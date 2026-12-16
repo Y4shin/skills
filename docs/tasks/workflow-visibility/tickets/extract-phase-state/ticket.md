@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: One phase-state module behind the opener and the view
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: l
 ---
