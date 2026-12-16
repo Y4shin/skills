@@ -30,7 +30,7 @@ import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
-import { registerLiveLine } from "./live-line.js";
+import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
 import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 
@@ -603,6 +603,9 @@ export default function (pi: ExtensionAPI) {
     }
     // The live footer line's first read: the same coalesced refresh the tool
     // completions use, so a session start draws once and a burst stays one read.
+    // A new session starts with nothing reported, so a settings typo speaks
+    // once per session rather than once per process.
+    resetStatusDiagnosticMemory();
     liveContext = ctx;
     subagentClient.ping();
     liveLine.schedule(ctx);

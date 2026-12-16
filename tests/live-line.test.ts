@@ -20,14 +20,21 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import taskWorkflow from "../src/pi.js";
 
 import { composeLiveLine } from "../src/core/status-line.js";
 import { readStatusSettings } from "../src/core/repo-gate.js";
 import { skillEntry } from "../src/disclosure.js";
-import { LIVE_STATUS_KEY, liveStateFor, refreshLiveLine, registerLiveLine, type LiveStatusSurface } from "../src/live-line.js";
+import {
+  LIVE_STATUS_KEY,
+  liveStateFor,
+  refreshLiveLine,
+  registerLiveLine,
+  resetStatusDiagnosticMemory,
+  type LiveStatusSurface,
+} from "../src/live-line.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -455,3 +462,127 @@ describe("the footer honours the settings level", () => {
     expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
   });
 });
+
+// ─── The unknown-value diagnostic, reported once per session ─────────────────
+
+describe("the unknown-value diagnostic", () => {
+  /** One repo with an unknown `status.live` in its project settings. */
+  function unknownValueRepo(value: string): { root: string; settings: string } {
+    const root = fixtureRoot("live-diag");
+    seedEffort(root);
+    const settings = join(root, ".pi", "settings.json");
+    write(settings, JSON.stringify({ taskWorkflow: { status: { live: value } } }));
+    return { root, settings };
+  }
+
+  const OPEN = (): string[] => skillEntry("implement-ticket")!.toolset;
+
+  // A fresh session, so a report left in the module by an earlier test does not
+  // suppress this one's.
+  beforeEach(() => resetStatusDiagnosticMemory());
+
+  test("two refreshes with the same unknown value report it once", () => {
+    const { root } = unknownValueRepo("verbose");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
+    expect(ui.notifies).toHaveLength(1);
+    expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
+  });
+
+  test("a changed unknown value reports again, naming the new value", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    write(settings, JSON.stringify({ taskWorkflow: { status: { live: "chatty" } } }));
+    refreshLiveLine(root, OPEN(), ui);
+    expect(ui.notifies).toHaveLength(2);
+    expect(ui.notifies[1]).toContain("chatty");
+  });
+
+  test("a valid value reports nothing, however often it refreshes", () => {
+    const { root } = unknownValueRepo("detail");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
+    expect(ui.notifies).toEqual([]);
+    expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
+  });
+
+  test("neither the settings file nor the artifact tree is written to", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const before = snapshot(join(root, ".pi"));
+    const tree = join(root, "docs", "tasks");
+    const beforeTree = snapshot(tree);
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
+    expect(snapshot(join(root, ".pi"))).toEqual(before);
+    expect(snapshot(tree)).toEqual(beforeTree);
+    expect(readFileSync(settings, "utf-8")).toContain("verbose");
+    // The dedupe memory is the module's, so no file appeared to hold it.
+    expect(readdirSync(root).sort()).toEqual([".git", ".pi", "docs"]);
+  });
+
+  test("the same value in a different scope reports again", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const agentDir = join(root, "agent");
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    const ui = surface();
+    try {
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      refreshLiveLine(root, OPEN(), ui);
+      // The typo moves from the project file to the user file: the value is the
+      // same, the scope is not, so the operator hears about it once more.
+      rmSync(settings);
+      write(join(agentDir, "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "verbose" } } }));
+      refreshLiveLine(root, OPEN(), ui);
+    } finally {
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    }
+    expect(ui.notifies).toHaveLength(2);
+    expect(ui.notifies[0]).toContain("project settings");
+    expect(ui.notifies[1]).toContain("global settings");
+  });
+
+  test("a session start forgets the last report, so the next session reports once", async () => {
+    const { root } = unknownValueRepo("verbose");
+    const notifies: string[] = [];
+    const handlers: Record<string, Array<(...args: any[]) => any>> = {};
+    const pi = {
+      registerTool() {},
+      registerCommand() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
+      on(event: string, handler: (...args: any[]) => any) {
+        (handlers[event] ??= []).push(handler);
+      },
+      getAllTools: () => [],
+      getActiveTools: () => [],
+    };
+    taskWorkflow(pi as unknown as ExtensionAPI);
+    const ctx = {
+      cwd: root,
+      ui: {
+        setStatus() {},
+        notify(message: string) {
+          notifies.push(message);
+        },
+      },
+    };
+    const start = handlers["session_start"][0];
+    // Two sessions in one process, the same typo in both: each reports it once.
+    await start({ reason: "startup" }, ctx);
+    await settle();
+    await start({ reason: "startup" }, ctx);
+    await settle();
+    const statusNotifies = notifies.filter((message) => message.includes("taskWorkflow.status.live"));
+    expect(statusNotifies).toHaveLength(2);
+  });
+});
+
+/** Let the coalesced refresh run: one queued task behind one zero-delay timer. */
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
