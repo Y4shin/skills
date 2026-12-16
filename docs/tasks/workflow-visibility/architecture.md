@@ -158,6 +158,9 @@ Modified:
 
 - the gate family: `phaseGate` asks the phase-state module instead of
   carrying its own checks.
+- the archive tool family: `tw_archive_effort` asks the phase-state module
+  for finalize-effort's completion question instead of filtering scan hits
+  itself, so that phase has one implementation.
 - the extension entry: registers the command, the entry renderer, the two new
   tools, and the live-line listeners.
 - the disclosure registry: the note tool joins the activation that `tw_open`
@@ -221,18 +224,34 @@ Do not build:
 
 ### 1. `extract-phase-state`
 
-Exports a pure phase-state function and the row types it returns:
+Exports a pure phase-state module in `src/core/phase-state.ts`:
 
-- `phaseState(readable effort)`, returning an ordered list of phases, each
-  with a state (`through`, `current`, `not-started`), the position (done
-  count, total count, artifact in flight) when the phase is current, and the
-  per-artifact rows for the current phase;
-- `phaseThrough(effort, phase)`, the single question the opener asks, so a
+- `effortFacts(index, dir, archived?)`, which builds an effort's facts from one
+  scan index: its graph, its architecture document and its review artifacts.
+  No file I/O and no in-process input. Callers get the facts this way; the
+  module takes a scan index and an effort directory, not a path.
+- `PHASES`, the ordered phase list.
+- `phaseThrough(facts, phase)`, the single question the opener asks, so a
   caller that needs one answer does not compute six.
+- `phaseHolds(facts, phase)`, the same answer as reason codes (`no-map`,
+  `map-not-ready`, `no-spec`, `spec-not-stable`, `no-tickets`,
+  `no-architecture`, `architecture-unstable`, `tickets-unfinished`,
+  `findings-undispositioned`, `not-archived`). It exists so the opener keeps
+  its refusal wording and legal-next hints; `phaseThrough` is
+  `phaseHolds(...).length === 0`.
+- `undispositionedReviews(facts)`, finalize-effort's completion question, read
+  by the archive tool as well so that phase has one implementation.
+- `phaseState(facts)`, the ordered phases each with a state (`through`,
+  `current`, `not-started`), the position (done count, total count, artifact in
+  flight), and the per-artifact rows. It populates position and rows for every
+  phase, a superset of the original "current phase only" contract; a caller that
+  wants only the current phase's rows filters on `status === "current"`.
 
 The gate family's opener stops carrying its own checks and asks this module.
-The contract for later tickets: they call this module and never inspect the
-tree for phase questions themselves.
+Refusal texts, legal-next hints and refusal order stay in the gate.
+
+Contract for later tickets: they call this module and never inspect the tree
+for phase questions themselves.
 
 ### 2. `effort-status-command`
 
