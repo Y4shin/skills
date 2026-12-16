@@ -40,6 +40,7 @@ export function statusTools(): Record<string, Tool> {
         return outcome(renderEffortLine(view.state), {
           effort: view.state.effort,
           archived: view.state.archived,
+          state: view.state,
         });
       },
     ),

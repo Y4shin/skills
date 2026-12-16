@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { PHASES } from "../src/core/phase-state.js";
+import { PHASES, type EffortPhaseState } from "../src/core/phase-state.js";
 import { createTools } from "../src/pi.js";
 
 // ─── Fixtures: a real effort tree on disk ───────────────────────────────────
@@ -107,5 +107,38 @@ describe("the effort-state tool's text result", () => {
     expect(result.text).toContain("alpha");
     expect(result.text).toContain("implement-ticket");
     expect(result.text).toContain("1/3");
+  });
+});
+
+// ─── The structured result: the full phase state ────────────────────────────
+
+describe("the effort-state tool's structured result", () => {
+  test("carries the full phase state, not just the line it printed", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "alpha");
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+      details: { state?: EffortPhaseState };
+    };
+    const state = result.details.state;
+    expect(state, "the details carry the phase state").toBeDefined();
+    if (state === undefined) return;
+    expect(state.effort).toBe("alpha");
+    expect(state.archived).toBe(false);
+    expect(state.through).toBe(false);
+    expect(state.phases.map((row) => row.phase)).toEqual([...PHASES]);
+
+    const implementation = state.phases.find((row) => row.phase === "implement-ticket");
+    expect(implementation?.status).toBe("current");
+    expect(implementation?.done).toBe(1);
+    expect(implementation?.total).toBe(3);
+    const rows = (implementation?.artifacts ?? [])
+      .map((art) => [art.slug, art.done] as const)
+      .sort(([left], [right]) => left.localeCompare(right));
+    expect(rows).toEqual([
+      ["ticket-a", true],
+      ["ticket-b", false],
+      ["ticket-c", false],
+    ]);
   });
 });
