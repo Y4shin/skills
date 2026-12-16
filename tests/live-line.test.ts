@@ -524,6 +524,28 @@ describe("the unknown-value diagnostic", () => {
     expect(readdirSync(root).sort()).toEqual([".git", ".pi", "docs"]);
   });
 
+  test("the same value in a different scope reports again", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const agentDir = join(root, "agent");
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    const ui = surface();
+    try {
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      refreshLiveLine(root, OPEN(), ui);
+      // The typo moves from the project file to the user file: the value is the
+      // same, the scope is not, so the operator hears about it once more.
+      rmSync(settings);
+      write(join(agentDir, "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "verbose" } } }));
+      refreshLiveLine(root, OPEN(), ui);
+    } finally {
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    }
+    expect(ui.notifies).toHaveLength(2);
+    expect(ui.notifies[0]).toContain("project settings");
+    expect(ui.notifies[1]).toContain("global settings");
+  });
+
   test("a session start forgets the last report, so the next session reports once", async () => {
     const { root } = unknownValueRepo("verbose");
     const notifies: string[] = [];
