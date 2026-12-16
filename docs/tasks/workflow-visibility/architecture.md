@@ -137,20 +137,23 @@ the new note tool, which writes nothing at all.
 
 As built: eight new source modules, one new skill, and seven modified source
 files. The plan counted three new modules holding five responsibilities;
-three of the responsibilities grew their own module.
+three of the responsibilities grew their own module. The five follow-on
+corrections below then revised six of those modules again and added one more
+modified file, `src/core/shape.ts`.
 
 New:
 
 - `src/core/phase-state.ts` (pure): given one effort's facts, reports each
   phase's state, the position inside every phase, and the per-artifact rows.
   The extraction target for the opener's predicates and the only place a
-  phase's completion is decided.
+  phase's completion is decided. It also declares `ArtifactRef`, the one named
+  slug-and-type shape the line and the view reuse.
 - `src/core/status-line.ts` (pure): composes the live line from its segments
   and the detail level; owns the cumulative level thresholds and the segment
   order.
-- `src/core/effort-view.ts` (pure): `renderEffortBlock(state)` turns the phase
-  state into the block lines for both reach paths, and `renderEffortLine(state)`
-  into the one-line text the tool returns.
+- `src/core/effort-view.ts` (pure): `renderEffortBlock(state, width?)` turns
+  the phase state into the block lines for both reach paths, and
+  `renderEffortLine(state)` into the one-line text the tool returns.
 - `src/tools/status.ts`: the status tool family, `statusTools()`, holding both
   `tw_effort_state` and `tw_status_note`, plus `renderEffortStateResult`.
 - `src/subagent-client.ts` (impure, injected bus): the pi-subagents `ping` and
@@ -159,9 +162,9 @@ New:
 - `src/status.ts`: the `/effort-status` command, its entry type, and its entry
   renderer. The plan folded this into the extension entry; a command, an entry
   type and a renderer are their own surface.
-- `src/live-line.ts`: the phase mapping, the refresh, and the coalescing
-  controller. The plan put the listeners in the extension entry; the entry
-  only imports and calls.
+- `src/live-line.ts`: the phase mapping, the refresh, the coalescing
+  controller, and the diagnostic dedupe. The plan put the listeners in the
+  extension entry; the entry only imports and calls.
 - `src/status-note.ts`: the note store, its bound and its single-line strip.
   The plan folded it into the tool; it is memory-only state another module
   reads, so it is its own module.
@@ -177,7 +180,7 @@ Modified:
 - `src/pi.ts`: registers the command, the entry renderer, the two new tools,
   the subagent client and the live-line listeners; forwards `renderResult` and
   `isError` into `pi.registerTool`; adds the note tool to the gated passive
-  registration set.
+  registration set; resets the diagnostic memory at session start.
 - `src/disclosure.ts`: `tw_effort_state` joins `ALWAYS_DECLARED`;
   `STATUS_NOTE_TOOL` and `PHASE_GRANTED_TOOLS` are the note's grant, outside
   every skill's toolset.
@@ -187,6 +190,10 @@ Modified:
   shared result-renderer seam (`Tool.renderResult`, `ToolOutcome.isError`,
   `ToolRenderInput`, `ToolResultComponent`, and `defStructured`'s
   `renderResult` option).
+- `src/core/shape.ts`: the shared `oneLine` collapse helper and the `cutTo`
+  truncation helper beside `text()`, with the one `ELLIPSIS` marker, and a
+  module docstring widened to match (follow-on `shared-status-helpers`, then
+  the coherence pass).
 - Documentation: `README.md`, `skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md`
   (tool count, tool table, command surface), `docs/migration-target.yaml`
   (`promoted_skills`), and the `status-notes` docs page.
@@ -319,12 +326,13 @@ As built:
   mean"; it is a suggestion, never a resolution. A path or artifact selector
   that `liveEffortDir` accepts is refused here, and the tool answers the same
   way.
-- `src/core/effort-view.ts` holds `renderEffortBlock(state)`, pure over
-  `EffortPhaseState`: a header line naming the effort and whether it is live or
-  archived, one line per phase (name padded to 16 columns, then `done/total` or
-  a state word), and, under the current phase only, one line per artifact.
-  Marks are `[x]` through or done, `[~]` current or in progress, `[>]` next,
-  `[ ]` not started or not reached.
+- `src/core/effort-view.ts` holds `renderEffortBlock(state, width?)`, pure over
+  `EffortPhaseState` (the optional width came later, with
+  `live-line-width-truncation`; the command passes none): a header line naming
+  the effort and whether it is live or archived, one line per phase (name padded
+  to 16 columns, then `done/total` or a state word), and, under the current phase
+  only, one line per artifact. Marks are `[x]` through or done, `[~]` current or
+  in progress, `[>]` next, `[ ]` not started or not reached.
 - `src/status.ts` holds `EFFORT_STATUS_ENTRY` (`"task-workflow.effort-status"`),
   `EffortStatusEntryData`, `EffortStatusView`, `effortStatusView(root, selector)`
   (one memoised scan, resolve, phase state, render) and `registerEffortStatus(pi)`.
@@ -360,10 +368,11 @@ text form.
   progress` when the phase state names an artifact in flight; a fully through
   effort reads `effort <slug>: every phase through`. `details.state` carries
   the whole `EffortPhaseState`, and the result renderer draws
-  `renderEffortBlock` from it.
+  `renderEffortBlock` from it inside the component's own `render(width)`
+  callback, so the pane width bounds every line.
 - A refusal returns the command's own reason as the text, the candidates in
   `details.candidates`, and `isError: true`: the model reads an error, a caller
-  reads data.
+  reads data. The refusal text is drawn verbatim, untruncated.
 - `src/tools/support.ts` grew the shared result-renderer seam every family now
   has: `Tool.renderResult?`, `ToolOutcome.isError?`, `ToolRenderInput`,
   `ToolResultComponent`, and a `renderResult` option on `defStructured`.
@@ -389,20 +398,23 @@ As built:
 - `src/core/status-line.ts` is the composition module: `composeLiveLine(input)`
   over `LiveLineInput { phase, effort, position, detail, children?, note? }`,
   plus `LIVE_DETAIL_LEVELS`, `LiveDetail`, `DEFAULT_LIVE_DETAIL = "position"`,
-  `isLiveDetail`, `LiveLineArtifact` and `LiveLinePosition`. `composeLiveLine`
-  returns the drawn line string. The input carries the effort slug,
-  which the five-field signature the plan named omitted; the `detail` level
-  draws it, so it has to come from somewhere. Cumulativity is structural: one
-  `parts` array with two level guards, so `phase` is a prefix of `position`,
-  which is a prefix of `detail`. Children then note are appended after the
-  derived segment and joined with ` · `, so the note is last by construction.
+  `isLiveDetail`, `LiveLineArtifact` (an alias of the shared `ArtifactRef`) and
+  `LiveLinePosition`. `composeLiveLine` returns the drawn line string. The input
+  carries the effort slug, which the five-field signature the plan named
+  omitted; the `detail` level draws it, so it has to come from somewhere.
+  Cumulativity is structural: one `parts` array with two level guards, so
+  `phase` is a prefix of `position`, which is a prefix of `detail`. Children
+  then note are appended after the derived segment and joined with ` · `, so
+  the note is last by construction.
 - `src/live-line.ts` holds `LIVE_STATUS_KEY = "task-workflow"`,
   `LiveStatusSurface`, `LiveState`, `openPhase(activeTools)` (`PHASES` iterated
   over `openSkillsIn`, so a nested discipline draws nothing),
   `liveStateFor(root, activeTools)`, `refreshLiveLine(root, activeTools, ui,
   sources?)`, `LiveSegmentSources { children?, note? }`, `createLiveLine` (the
-  coalescing controller) and `registerLiveLine`. Both segment sources go
-  through one `readSegment`; the note defaults to `currentStatusNote`.
+  coalescing controller), `registerLiveLine` and, added by
+  `status-setting-diagnostic-dedupe`, `resetStatusDiagnosticMemory()`. Both
+  segment sources go through one `readSegment`; the note defaults to
+  `currentStatusNote`.
 - Line format: `off` clears the line; `phase` draws the phase name; `position`
   adds `beta (ticket 2 of 4)`; `detail` adds `workflow-visibility, 3
   remaining`. The ordinal is `done` plus one when something is in flight,
@@ -415,7 +427,8 @@ As built:
 - `src/pi.ts` calls `registerLiveLine(pi, undefined, { children: () => subagentClient.segment() })`
   beside `registerEffortStatus(pi)`. The first read is a `schedule(ctx)` call
   inside the existing `session_start` handler, so the extension keeps one
-  session-start handler. One `tool_execution_end` listener filters on
+  session-start handler, and `resetStatusDiagnosticMemory()` is called there
+  before `schedule(ctx)`. One `tool_execution_end` listener filters on
   `event.toolName.startsWith("tw_")`.
 - Coalescing is one queued closure behind a single `setTimeout(..., 0)`; the
   active tool set is read when the queued read runs, so the newest phase wins,
@@ -431,8 +444,12 @@ diverge. The composition is untouched by both tickets, so the derived
 segment's rendering path and the note-last order hold. The refresh is
 scheduled at session start in every repo, including a gated or
 workflow-disabled one, where it reads settings and the tree and then clears a
-footer that was never drawn. An unknown detail level notifies once per refresh,
-not once per session.
+footer that was never drawn. Diagnostics are deduped: `reportDiagnostics`
+compares each diagnostic's setting name, offending value and scope, so an
+unknown detail level notifies once per session for that value rather than once
+per refresh. `resetStatusDiagnosticMemory()` clears that memory from the
+existing `session_start` handler, before the first `schedule(ctx)`, so the first
+read of a session is not itself suppressed.
 
 ### 5. `live-line-children-segment`
 
@@ -440,8 +457,8 @@ As built: `src/subagent-client.ts` holds
 `createSubagentClient({ bus?, onChange? })`, returning
 `{ ping, segment, observeForeground, clearForeground, dispose }`, plus
 `registerSubagentChildren(pi, client)`, `childSegmentText(rows)`, `ChildRow`,
-`EventBusLike`, and the literal channel constants
-(`SUBAGENT_RPC_REQUEST_EVENT`, `SUBAGENT_RPC_REPLY_PREFIX`,
+`EventBusLike`, `CHILD_GOAL_BOUND`, `CHILD_GOAL_ELLIPSIS` and the literal
+channel constants (`SUBAGENT_RPC_REQUEST_EVENT`, `SUBAGENT_RPC_REPLY_PREFIX`,
 `SUBAGENT_RPC_VERSION`). The jobs-changed channel is learned from the peer's
 ping reply, so no fallback literal for it lives in `src/`. It never imports the
 peer: everything crosses the injected bus.
@@ -453,9 +470,13 @@ peer: everything crosses the injected bus.
   leaves on the next read. Nothing is cached across refreshes and nothing is
   persisted.
 - Segment format: `2 children: tdd-worker (implement alpha), reviewer (review
-  beta)`, singular `1 child: ...`, `null` for zero rows. Goals are stripped to
-  one line but not length-bounded; an entry with no goal draws the agent alone,
-  and an entry with no `agent` is dropped.
+  beta)`, singular `1 child: ...`, `null` for zero rows. Goals are collapsed to
+  one line and then bounded: a goal longer than `CHILD_GOAL_BOUND` (60) is cut at
+  60 and marked with `CHILD_GOAL_ELLIPSIS` (`…`), so a cut goal draws 61
+  characters while a goal at 60 is drawn whole. One bound and one marker serve
+  the singular and plural forms, the agent name is collapsed but never bounded,
+  an entry with no goal draws the agent alone, and an entry with no `agent` is
+  dropped.
 - Foreground children come from the `subagent` tool call's
   `tool_execution_update` rows, filtered to `running` or `pending`, and clear
   on `tool_execution_end`. While any foreground row exists it is the segment and
@@ -463,8 +484,11 @@ peer: everything crosses the injected bus.
   merging, so a foreground call hides background children for its window.
 - Every failure mode answers `null`: an absent bus, a silent peer, `success !==
   true`, a missing `data.fleet`, a non-list `entries`, an entry without a string
-  `agent`, a non-object reply. The capability gate tests presence, so a peer
-  replying `fleetStatus: false` still subscribes and still yields nothing.
+  `agent`, a non-object reply. The capability gate tests advertised capability,
+  not presence: `fleetStatus` counts only when it is truthy, so `false`, `0`,
+  `""`, `null` and absence all mean unsupported, and such a peer is subscribed
+  to no job-event channel and asked for no status. Truthiness alone covers both
+  documented shapes, because every object is truthy.
 - `refreshLiveLine`, `createLiveLine` and `registerLiveLine` take one
   `LiveSegmentSources` input; each source is read at draw time inside a
   `try/catch`, so a throwing source loses only its segment and the derived line
@@ -543,61 +567,119 @@ filesystem.
   gate state and `tw_effort_state` does not, because gated registration is the
   passive set plus skill-creator's scripts.
 - Child rows are a footer, not a report: foreground rows replace the fleet
-  while a foreground `subagent` call runs, goals are not length-bounded, and
-  `dispose()` is wired to session shutdown. The capability gate accepts a peer
-  that answers `fleetStatus: false`.
+  while a foreground `subagent` call runs, and `dispose()` is wired to session
+  shutdown. A bounded goal draws at most 61 characters while a bounded note
+  carries no marker and never exceeds its bound, so the two bounds are not the
+  same arithmetic and a reader comparing them will find them unequal.
 - The live line refreshes from events. A phase whose work happens without tool
   completions (a long bash call, a child streaming) shows a count correct as of
   the last refresh, which is the accepted behaviour. The child segment can lag
   one redraw behind the burst that triggered it, because the status reply is
   asynchronous.
-- An unknown `taskWorkflow.status.live` notifies on every refresh, not once per
-  session: noise during a phase that the operator cannot dismiss.
+- Block truncation measures string length, not display width: exact today,
+  because every string the block emits is ASCII apart from the markers, and
+  wrong for a future line carrying wide or combining characters. Only the tool
+  result renderer is bounded; `composeLiveLine` returns an unbounded line and
+  `/effort-status` draws its entry without a width, so both leave wrapping to
+  the host. The refusal branch of the tool result renderer is untruncated by
+  design.
+- The diagnostic dedupe compares the message text: `UNKNOWN_VALUE_MARKER` is
+  exported from `src/core/repo-gate.ts`, used there to build the message, and
+  imported by `src/live-line.ts` to split it, so both sides move together. Every
+  status diagnostic is deduped, not only the unknown value, and memory is keyed
+  by setting name alone rather than by repository root, which is invisible while
+  the root is the session's `cwd`.
+- One unresolved flake predates the follow-on corrections and was left in
+  place: `the session shutdown ends the child client > the entry disposes it on
+  session shutdown, so a late job event draws nothing` failed twice in 26 cold
+  runs of the full suite and never in a file-scoped run. It sits in
+  `live-line-children-segment` territory and is not attributable to any
+  follow-on diff.
 
 ## Follow-on tickets
 
-The finalize review added five implementation tickets to this effort. They are
-corrections to the delivered surfaces, not new features, and the existing
-module boundaries hold.
+The finalize review added five implementation tickets to this effort. All five
+landed after the end-of-effort pass above. They are corrections to the
+delivered surfaces, not new features, and the existing module boundaries held.
+What follows is what was built.
 
-### `live-line-width-truncation`
+#### `live-line-width-truncation`
 
-`src/core/effort-view.ts`: `renderEffortBlock(state, width?)` truncates each
-produced line to `width` with one ellipsis marker when the line is longer, and
-returns the lines unchanged when `width` is absent. `src/tools/status.ts`'s
-`renderEffortStateResult` forwards the width from `ToolRenderInput` it already
-receives. The live line's status string carries no width, so it stays as is and
-the host's status surface wraps; record that in the note rather than inventing
-a width.
+Landed. `renderEffortBlock(state, width?)` truncates each produced line to
+`width` through `fit(line, width)`, a thin caller of the shared `cutTo` in
+`src/core/shape.ts` with its one `ELLIPSIS` marker, and returns the lines
+unchanged when `width` is absent. The only surface the ticket added is the
+optional trailing parameter, and every existing caller compiles unchanged.
+`renderEffortStateResult` now evaluates the block inside the component's
+`render(width)` callback, which is where the pane width already arrived. The
+`/effort-status` entry renderer still calls `renderEffortBlock(state)` with no
+width, so the command's block is byte-identical to before. `src/core/status-line.ts`
+and `src/live-line.ts` are untouched, and the no-width decision is recorded in
+`renderEffortBlock`'s docblock. Width is string length, not display width. The
+refusal branch of the tool result renderer stays untruncated, as scoped.
 
-### `child-capability-gate`
+#### `child-capability-gate`
 
-`src/subagent-client.ts`: the component's ping handler treats `fleetStatus` as
-advertised only when it is truthy or an object. `false`, `0`, `""`, `null` and
-absence all mean unsupported: no job-event subscription, no `status` request,
-no segment. `events.jobsChanged` handling is unchanged. No pi-subagents type
-import is added; the accepted shapes are pinned in tests.
+Landed. The gate in the ping handler of `src/subagent-client.ts` is
+`if (!capabilities.fleetStatus) return;`, replacing the presence test, so
+`false`, `0`, `""`, `null` and absence all mean unsupported: no job-event
+subscription, no `status` request, no segment. `events.jobsChanged` handling is
+unchanged, as are the interfaces, the channel constants and the segment text.
+Truthiness covers both accepted shapes (`true` and a descriptor object) because
+every object is truthy; it also accepts shapes the peer does not document
+(`"false"`, a non-zero number, an array), which is breadth rather than a defect.
+No pi-subagents type import was added, and the accepted and declining shapes are
+pinned in `tests/live-line-children.test.ts`.
 
-### `child-goal-bound`
+#### `child-goal-bound`
 
-`src/subagent-client.ts`: `childSegmentText` bounds each goal after whitespace
-collapse and trim, using one bound and one ellipsis marker shared with the
-singular form. The agent name is never truncated, and an entry with no goal
-still draws the agent alone.
+Landed. `childSegmentText` bounds each goal after `oneLine` collapses and trims
+it, through `CHILD_GOAL_BOUND = 60` and a module-private `boundGoal` that
+cuts through the shared `cutTo`; `CHILD_GOAL_ELLIPSIS` names the one shared
+`ELLIPSIS` marker. A goal strictly longer than 60 is cut at 60 and
+marked, so it draws 61 characters; a goal at exactly 60 is drawn whole. One
+bound and one marker serve the singular and plural forms, the agent name is
+never bounded, and an entry with no goal still draws the agent alone. Both
+constants are exported beside `childSegmentText`; no test imports them, so the
+expected strings stay literal. Collapse-before-cut is pinned by tests that fail
+when the order is inverted.
 
-### `status-setting-diagnostic-dedupe`
+#### `status-setting-diagnostic-dedupe`
 
-`src/core/repo-gate.ts` or `src/live-line.ts`: the unknown-value diagnostic is
-reported once per session for a given offending value and scope, held in
-memory and reset at session start, and reported again only when the offending
-value changes. `readStatusSettings` keeps its return shape; the dedupe sits
-between the read and the `notify` call, or in the read through injected state.
-Nothing is persisted.
+Landed in `src/live-line.ts`, not in `src/core/repo-gate.ts`: `repo-gate.ts` is
+untouched and `StatusSettings` still returns `{ live, diagnostics }`.
+`reportDiagnostics(diagnostics, ui)` replaces the unconditional notify loop
+inside `refreshLiveLine`, keying a module-level `Map` on the diagnostic's
+setting name, offending value and scope, all three read by splitting the message
+at the exported `UNKNOWN_VALUE_MARKER` that `pickSetting` also uses to build it.
+The
+one new exported surface is `resetStatusDiagnosticMemory()`, called from
+`src/pi.ts`'s existing `session_start` handler before `liveLine.schedule(ctx)`.
+The dedupe covers every status diagnostic, including the malformed-file and
+non-object-block ones, not only the unknown value, so a setting that goes valid
+and then invalid again with the same value stays silent for the rest of the
+session. Nothing is persisted, and memory is keyed by setting name rather than
+repository root.
 
-### `shared-status-helpers`
+#### `shared-status-helpers`
 
-One named artifact-reference shape (`ArtifactRef`) replaces the three
-declarations (`LiveLineArtifact`, the inline shape in `src/live-line.ts`, and
-the identity fields of `ArtifactRow`), and one `oneLine(text)` helper replaces
-the five whitespace-collapse sites. No rendered string changes and no
-behaviour changes; the existing suite is the guard.
+Landed. `ArtifactRef { slug, type }` is declared once, in the pure
+`src/core/phase-state.ts`. `ArtifactRow extends ArtifactRef` and keeps `path`,
+`done` and `workflowState`; `LiveState.position.inFlight` in `src/live-line.ts`
+is typed `ArtifactRef | null`; `src/core/status-line.ts` keeps its public name
+as `export type LiveLineArtifact = ArtifactRef` rather than declaring a second
+shape. `oneLine(value: unknown): string` lives in `src/core/shape.ts` beside
+`text()`, reads a non-string as `""`, and has five call sites
+(`src/status-note.ts`, `src/subagent-client.ts`, `src/core/changesets.ts` twice,
+`src/tools/effort.ts`). Two private one-line helpers were deleted in its favour,
+and `normalizeStatusNote` lost its `typeof` guard because the shared helper
+screens non-strings itself. The coherence pass then added `cutTo` and the one
+`ELLIPSIS` marker beside it, and routed `fit`, `boundGoal` and
+`normalizeStatusNote` through them. This is the one file outside the effort's
+own status modules that the follow-ons edited: `src/core/shape.ts`'s charter widened from
+the two shape guards to guards plus one behaviour helper, so its module docstring
+and `tests/skills.test.ts`'s `shape-docstring-truth` pins moved with it (the
+importer list is still exact; no assertion was loosened). No rendered string
+changed. The coherence pass closed both remainders: `src/live-line.ts` passes
+`row.inFlight` straight through, and `src/core/status-line.ts` calls `oneLine`,
+whose trimmed output is identical for that template.
