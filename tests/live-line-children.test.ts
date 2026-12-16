@@ -21,6 +21,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import {
+  childSegmentText,
   createSubagentClient,
   registerSubagentChildren,
   SUBAGENT_RPC_REPLY_PREFIX,
@@ -487,6 +488,26 @@ describe("foreground children", () => {
       await handler({ toolName: "subagent" });
     }
     expect(client.segment()).toBeNull();
+  });
+});
+
+// ─── Criterion 9: a long goal is bounded like the note is ──────────────────
+
+/**
+ * The goal bound and its marker, as the ticket decides them: 60 characters and
+ * one ellipsis. The expected strings below are written out in full rather than
+ * recomputed from the module's own constants, so a change to either the bound
+ * or the marker has to be argued for here.
+ */
+describe("the child segment bounds each goal", () => {
+  const LONG_GOAL =
+    "rewrite the child segment so every goal fits the line without pushing the footer past a readable width";
+  const LONG_GOAL_CUT = "rewrite the child segment so every goal fits the line withou";
+
+  test("a goal longer than the bound is cut at the bound and ends with the ellipsis", () => {
+    expect(childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }])).toBe(
+      `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
+    );
   });
 });
 

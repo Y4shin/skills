@@ -44,6 +44,26 @@ export interface ChildRow {
   goal: string;
 }
 
+/**
+ * The longest goal the segment draws, in characters. A goal is what the child
+ * was asked to do, which reads as a sentence, so it is bounded the way the note
+ * is: the footer already shares one terminal line with the derived segment, and
+ * a goal that runs on would push the rest of the line off the screen.
+ */
+export const CHILD_GOAL_BOUND = 60;
+
+/** The marker that shows a goal was cut. One marker, so `1 child:` and
+ * `2 children:` read the same way. */
+export const CHILD_GOAL_ELLIPSIS = "\u2026";
+
+/**
+ * Bound one goal: cut at `CHILD_GOAL_BOUND` and mark the cut. The bound applies
+ * to the whole goal, so a goal at the bound is drawn as written.
+ */
+function boundGoal(goal: string): string {
+  return goal.length > CHILD_GOAL_BOUND ? `${goal.slice(0, CHILD_GOAL_BOUND)}${CHILD_GOAL_ELLIPSIS}` : goal;
+}
+
 /** The child segment's source: `null` when there is nothing to say. */
 export interface SubagentClient {
   /** Ask the peer what it can do. One call per session start. */
@@ -72,10 +92,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Render the child segment from its rows. One line naming each child and what
  * it works; empty when there are no rows.
+ *
+ * The agent name is the child's identity and is drawn whole; the goal is prose
+ * and is bounded. Both are collapsed to one line first, so the bound counts
+ * what the footer actually draws.
  */
 export function childSegmentText(rows: readonly ChildRow[]): string | null {
   const clean = rows
-    .map((row) => ({ agent: oneLine(row.agent), goal: oneLine(row.goal) }))
+    .map((row) => ({ agent: oneLine(row.agent), goal: boundGoal(oneLine(row.goal)) }))
     .filter((row) => row.agent !== "");
   if (clean.length === 0) return null;
   const noun = clean.length === 1 ? "child" : "children";
