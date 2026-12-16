@@ -153,6 +153,16 @@ describe("the effort block renderer", () => {
   });
 });
 
+// ─── The block renderer, bounded by the width it is given ────────────────────
+
+describe("the effort block renderer at a supplied width", () => {
+  test("cuts every line to the width and never runs past it", () => {
+    const lines = renderEffortBlock(mixedState(), 12);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(12);
+  });
+});
+
 // ─── The resolver ────────────────────────────────────────────────────────────
 
 const FIXTURE_MAP = "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n";
