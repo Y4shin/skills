@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ALWAYS_DECLARED, CLOSER, SKILL_REGISTRY, openSkillsIn } from "../src/disclosure.js";
+import { ALWAYS_DECLARED, CLOSER, PHASE_GRANTED_TOOLS, SKILL_REGISTRY, openSkillsIn } from "../src/disclosure.js";
 import { LIVE_STATUS_KEY, refreshLiveLine } from "../src/live-line.js";
 import { createTools } from "../src/pi.js";
 import { STATUS_NOTE_BOUND, currentStatusNote } from "../src/status-note.js";
@@ -326,6 +326,16 @@ describe("how the note tool is reached", () => {
       const after = [...openSkillsIn([...active, "tw_status_note"])].sort();
       expect(after, `granting the note changes how '${entry.name}' derives`).toEqual(before);
       expect(before).toContain(entry.name);
+    }
+  });
+
+  test("every tool an open grants is a registered tool", () => {
+    // A grant that names an unregistered tool is the "kept in name only"
+    // failure: the phase believes it can call it and the harness has nothing
+    // to call. The gated registration set is pinned in the gate-factory suite,
+    // which registers exactly this surface in a work repo.
+    for (const name of PHASE_GRANTED_TOOLS) {
+      expect(tools()[name], `${name} is granted by every open and must exist`).toBeDefined();
     }
   });
 });

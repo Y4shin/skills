@@ -382,7 +382,17 @@ export function notifyConfigPath(home: string = homedir()): string {
  * tw_next and tw_request_tool and every other tw_* tool stay unregistered in
  * a gated repo.
  */
-const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback"] as const;
+const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback", "tw_status_note"] as const;
+
+/**
+ * The live line's manual note registers in both gate states, inactive as it is
+ * everywhere. It writes nothing, so it is not one of the writers the gate
+ * withholds, and the status surfaces it feeds register in both states too. It
+ * must register here rather than be granted into an empty space: `tw_open`
+ * grants it with every open, and a gated repo keeps skill-creator openable, so
+ * a grant naming an unregistered tool would be the "kept in name only" failure
+ * the bundled script tools avoid the same way.
+ */
 
 /**
  * skill-creator's bundled script tools register in gated repos too, inactive
