@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: tw_effort_state draws the same block inside an answer
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - effort-status-command
 size: m
