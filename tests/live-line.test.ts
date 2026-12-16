@@ -67,3 +67,30 @@ describe("the live line at position detail", () => {
     expect(line).toContain("ticket 3 of 5");
   });
 });
+
+// ─── Criterion 2: the cumulative detail levels ───────────────────────────────
+
+describe("the live line detail levels", () => {
+  const input = {
+    phase: "implement-ticket" as const,
+    effort: "workflow-visibility",
+    position: POSITION,
+  };
+
+  test("off clears the line", () => {
+    expect(composeLiveLine({ ...input, detail: "off" }).line).toBe("");
+  });
+
+  test("phase draws the phase and drops the position", () => {
+    const { line } = composeLiveLine({ ...input, detail: "phase" });
+    expect(line).toContain("implement-ticket");
+    expect(line).not.toContain("beta");
+    expect(line).not.toContain("2 of 4");
+  });
+
+  test("detail adds the effort slug and the remaining count", () => {
+    const { line } = composeLiveLine({ ...input, detail: "detail" });
+    expect(line).toContain("workflow-visibility");
+    expect(line).toContain("3 remaining");
+  });
+});
