@@ -106,11 +106,13 @@ function liveEffortSlugs(root: string): string[] {
 
 /**
  * The phase precondition behind tw_open: the gate and the disclosure are the
- * same call, so a refused open activates nothing. Preconditions are computed
- * from the real artifact tree through the scan seam and the pure
- * art.ts/graph.ts layers; the registry's `gate` row decides which checks a
- * phase gets, and this is their only implementation. No phase precondition is
- * duplicated anywhere else, and none lives in skill prose.
+ * same call, so a refused open activates nothing. The registry's `gate` row
+ * decides which precondition a phase gets; the question itself is the
+ * phase-state module's, answered from the real artifact tree through the scan
+ * seam, so the opener and every later reader of an effort's phase ask the same
+ * code. This file keeps only the refusal wording and the order the refusals
+ * come in. No phase precondition is duplicated anywhere else, and none lives
+ * in skill prose.
  */
 function phaseGate(
   root: string,
@@ -122,6 +124,10 @@ function phaseGate(
     case "none":
       return null;
     case "effort":
+      // The effort phases (wayfinder and finalize-effort) open on an effort
+      // that exists and is live. That is resolution, not a phase's completion:
+      // its refusal names the live efforts, and the completion questions live
+      // in the phase-state module.
       return requireLiveEffort(root, effort);
     case "spec-ready": {
       const missing = requireLiveEffort(root, effort);
@@ -131,9 +137,9 @@ function phaseGate(
       // precondition, the consumer owns only the flag. The decision is the
       // phase-state module's; the wording below is the opener's.
       const facts = effortFacts(scanMemo(root)(), liveEffortDir(root, effort)!);
-      const hold = phaseHolds(facts, "wayfinder")[0];
-      if (hold === undefined) return null;
-      if (hold === "no-map") {
+      const holds = phaseHolds(facts, "wayfinder");
+      if (holds.length === 0) return null;
+      if (holds[0] === "no-map") {
         return {
           reason: `no map in '${effort}': the Wayfinder reconcile has not run`,
           legalNext: ["run wayfinder"],
@@ -153,10 +159,10 @@ function phaseGate(
       const missing = requireLiveEffort(root, effort);
       if (missing !== null) return missing;
       const facts = effortFacts(scanMemo(root)(), liveEffortDir(root, effort)!);
-      const hold = phaseHolds(facts, "to-spec")[0];
-      if (hold === undefined) return null;
+      const holds = phaseHolds(facts, "to-spec");
+      if (holds.length === 0) return null;
       const spec = facts.graph.spec;
-      if (hold === "no-spec" || spec === null) {
+      if (holds[0] === "no-spec" || spec === null) {
         return {
           reason: `no spec in '${effort}': to-tickets consumes the settled specification`,
           legalNext: ["run to-spec"],
@@ -202,8 +208,8 @@ function phaseGate(
           legalNext: ["run to-tickets"],
         };
       }
-      if (holds.includes("architecture-unstable")) {
-        const arch = facts.architecture!;
+      const arch = facts.architecture;
+      if (arch !== null && holds.includes("architecture-unstable")) {
         return {
           reason:
             `'${relPosix(root, arch.path ?? "")}' has status '${arch.status}', not stable: ` +
