@@ -313,10 +313,16 @@ export function liveEffortDir(root: string, selector: string): string | null {
   return null;
 }
 
-/** An effort resolved to its directory, or the refusal that named no effort. */
+/**
+ * An effort resolved to its directory, or the refusal that named no effort.
+ *
+ * The refusal carries its candidates as data as well as in its wording: the
+ * command prints the reason, and the tool returns an error result whose
+ * details name the same candidates, so a caller never has to parse prose.
+ */
 export type EffortResolution =
   | { kind: "resolved"; dir: string; effort: string; archived: boolean }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string; candidates: string[] };
 
 /**
  * Resolve an effort name to its directory: live before archive, exact only.
@@ -336,6 +342,7 @@ export function resolveEffort(root: string, selector: string): EffortResolution 
     return {
       kind: "refused",
       reason: `no effort named: name one of the efforts (${[...live, ...archived].join(", ") || "none"})`,
+      candidates: [...live, ...archived],
     };
   }
   if (live.includes(name)) return { kind: "resolved", dir: join(taskRoot(root), name), effort: name, archived: false };
@@ -352,17 +359,20 @@ export function resolveEffort(root: string, selector: string): EffortResolution 
     return {
       kind: "refused",
       reason: `no effort '${name}': did you mean '${candidates[0]}'? A name is used exactly and never guessed`,
+      candidates,
     };
   }
   if (candidates.length > 1) {
     return {
       kind: "refused",
       reason: `no effort '${name}': candidates are ${candidates.join(", ")}`,
+      candidates,
     };
   }
   return {
     kind: "refused",
     reason: `no effort '${name}': no live or archived effort by that name (efforts: ${[...live, ...archived].join(", ") || "none"})`,
+    candidates: [...live, ...archived],
   };
 }
 

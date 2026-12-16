@@ -28,6 +28,7 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLiveLine } from "./live-line.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
@@ -49,6 +50,7 @@ export function createTools(gated: boolean = false): Record<string, Tool> {
     ...releaseTools(),
     ...gateTools(gated),
     ...feedbackTools(),
+    ...statusTools(),
   };
 }
 
