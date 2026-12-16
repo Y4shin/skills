@@ -88,14 +88,28 @@ function tools(): Tools {
   return createTools() as unknown as Tools;
 }
 
-/** A tool context over a mutable active set, the opener's own seam. */
-function ctx(directory: string, active: string[]) {
+/**
+ * A tool context over a mutable active set, the opener's own seam. `branch`
+ * answers the branch gates without a repository, exactly as the session's own
+ * exec would: a phase the profile gives a branch reads its checkout.
+ */
+function ctx(directory: string, active: string[], branch?: string) {
   return {
     directory,
     getActiveTools: () => [...active],
     setActiveTools: (names: string[]) => {
       active.splice(0, active.length, ...names);
     },
+    ...(branch === undefined
+      ? {}
+      : {
+          git: async (gitArgs: string[]): Promise<string> => {
+            if (gitArgs.join(" ") !== "rev-parse --abbrev-ref HEAD") {
+              throw new Error(`unexpected git command: ${gitArgs.join(" ")}`);
+            }
+            return `${branch}\n`;
+          },
+        }),
   };
 }
 
@@ -196,7 +210,10 @@ describe("the note inside an open phase", () => {
     const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
     const t = tools();
     await t.tw_status_note.execute({ note: "reading the ticket doc" }, { directory: root });
-    await t.tw_close.execute({ skill: "implement-ticket", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_close.execute(
+      { skill: "implement-ticket", effort: "demo-effort" },
+      ctx(root, active, "effort/demo-effort"),
+    );
     expect(currentStatusNote()).toBeNull();
     const ui = surface();
     refreshLiveLine(root, active, ui);
@@ -210,7 +227,10 @@ describe("the note inside an open phase", () => {
     const t = tools();
     await t.tw_status_note.execute({ note: "reading the ticket doc" }, { directory: root });
     // The phases conflict, so a different one opens after the first closes.
-    await t.tw_close.execute({ skill: "implement-ticket", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_close.execute(
+      { skill: "implement-ticket", effort: "demo-effort" },
+      ctx(root, active, "effort/demo-effort"),
+    );
     await t.tw_status_note.execute({ note: "back at the planning frontier" }, { directory: root });
     await t.tw_open.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
     expect(currentStatusNote()).toBeNull();
