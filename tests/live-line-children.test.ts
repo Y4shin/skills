@@ -564,6 +564,31 @@ describe("the child segment bounds each goal", () => {
       ]),
     ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer (review beta)`);
   });
+
+  // An entry that names no goal draws the agent alone, exactly as before the
+  // bound existed: there is nothing to cut.
+  test("an entry with no goal draws the agent alone", () => {
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "" }])).toBe("1 child: tdd-worker");
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "   " }])).toBe("1 child: tdd-worker");
+    expect(
+      childSegmentText([
+        { agent: "tdd-worker", goal: LONG_GOAL },
+        { agent: "reviewer", goal: "" },
+      ]),
+    ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer`);
+  });
+
+  // The bound reaches the footer through the client's own segment, not only
+  // through the text helper, so a peer's long goal cannot outrun the line.
+  test("a long goal from the peer reaches the footer already bounded", async () => {
+    const h = fakeBus();
+    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", LONG_GOAL)])] });
+    const client = createSubagentClient({ bus: h.bus });
+    client.ping();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(client.segment()).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
+  });
 });
 
 // ─── Criterion 7: the fake bus covers every degradation ────────────────────
