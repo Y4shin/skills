@@ -521,6 +521,24 @@ describe("the child segment bounds each goal", () => {
   test("a goal under the bound is drawn as written", () => {
     expect(childSegmentText([{ agent: "reviewer", goal: "review beta" }])).toBe("1 child: reviewer (review beta)");
   });
+
+  // The bound counts what the footer draws, so the collapse and the trim run
+  // first: a goal carrying newlines and runs of spaces is cut by its flattened
+  // length, not by its raw length.
+  test("whitespace collapses and trims before the cut", () => {
+    const spacious = `  ${LONG_GOAL.replace("the child", "the\n  child").replace("every ", "every   ")}
+ `;
+    expect(childSegmentText([{ agent: "tdd-worker", goal: spacious }])).toBe(
+      `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
+    );
+  });
+
+  test("a goal whose flattened form is exactly at the bound is unchanged, so the trim happens first", () => {
+    const padded = "   implement ticket alpha exactly as written and verify it all!    ";
+    expect(childSegmentText([{ agent: "tdd-worker", goal: padded }])).toBe(
+      "1 child: tdd-worker (implement ticket alpha exactly as written and verify it all!)",
+    );
+  });
 });
 
 // ─── Criterion 7: the fake bus covers every degradation ────────────────────
