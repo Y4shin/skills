@@ -21,6 +21,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import {
+  childSegmentText,
   createSubagentClient,
   registerSubagentChildren,
   SUBAGENT_RPC_REPLY_PREFIX,
@@ -487,6 +488,106 @@ describe("foreground children", () => {
       await handler({ toolName: "subagent" });
     }
     expect(client.segment()).toBeNull();
+  });
+});
+
+// ─── Criterion 9: a long goal is bounded like the note is ──────────────────
+
+/**
+ * The goal bound and its marker, as the ticket decides them: 60 characters and
+ * one ellipsis. The expected strings below are written out in full rather than
+ * recomputed from the module's own constants, so a change to either the bound
+ * or the marker has to be argued for here.
+ */
+describe("the child segment bounds each goal", () => {
+  const LONG_GOAL =
+    "rewrite the child segment so every goal fits the line without pushing the footer past a readable width";
+  const LONG_GOAL_CUT = "rewrite the child segment so every goal fits the line withou";
+
+  test("a goal longer than the bound is cut at the bound and ends with the ellipsis", () => {
+    expect(childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }])).toBe(
+      `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
+    );
+  });
+
+  test("a goal exactly at the bound is drawn as written", () => {
+    const exactFit = "implement ticket alpha exactly as written and verify it all!";
+    expect(exactFit.length).toBe(60);
+    expect(childSegmentText([{ agent: "tdd-worker", goal: exactFit }])).toBe(
+      `1 child: tdd-worker (${exactFit})`,
+    );
+  });
+
+  test("a goal under the bound is drawn as written", () => {
+    expect(childSegmentText([{ agent: "reviewer", goal: "review beta" }])).toBe("1 child: reviewer (review beta)");
+  });
+
+  // The bound counts what the footer draws, so the collapse and the trim run
+  // first: a goal carrying newlines and runs of spaces is cut by its flattened
+  // length, not by its raw length.
+  test("whitespace collapses and trims before the cut", () => {
+    const spacious = `  ${LONG_GOAL.replace("the child", "the\n  child").replace("every ", "every   ")}
+ `;
+    expect(childSegmentText([{ agent: "tdd-worker", goal: spacious }])).toBe(
+      `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
+    );
+  });
+
+  test("a goal whose flattened form is exactly at the bound is unchanged, so the trim happens first", () => {
+    const padded = "   implement ticket alpha exactly as written and verify it all!    ";
+    expect(childSegmentText([{ agent: "tdd-worker", goal: padded }])).toBe(
+      "1 child: tdd-worker (implement ticket alpha exactly as written and verify it all!)",
+    );
+  });
+
+  // The agent name is the child's identity: an operator looking a child up needs
+  // it whole, so the bound applies to the goal alone.
+  test("the agent name is drawn whole even when it is longer than the bound", () => {
+    const agent = "a-very-long-agent-name-that-runs-past-the-sixty-character-bound";
+    expect(agent.length).toBeGreaterThan(60);
+    expect(childSegmentText([{ agent, goal: LONG_GOAL }])).toBe(
+      `1 child: ${agent} (${LONG_GOAL_CUT}\u2026)`,
+    );
+  });
+
+  // Both forms share the bound and the marker, so a bounded plural entry reads
+  // the same way as a bounded singular one.
+  test("the plural form bounds each goal with the same marker", () => {
+    const short = childSegmentText([{ agent: "reviewer", goal: "review beta" }]);
+    const long = childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }]);
+    expect(short).toBe("1 child: reviewer (review beta)");
+    expect(long).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
+    expect(
+      childSegmentText([
+        { agent: "tdd-worker", goal: LONG_GOAL },
+        { agent: "reviewer", goal: "review beta" },
+      ]),
+    ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer (review beta)`);
+  });
+
+  // An entry that names no goal draws the agent alone, exactly as before the
+  // bound existed: there is nothing to cut.
+  test("an entry with no goal draws the agent alone", () => {
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "" }])).toBe("1 child: tdd-worker");
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "   " }])).toBe("1 child: tdd-worker");
+    expect(
+      childSegmentText([
+        { agent: "tdd-worker", goal: LONG_GOAL },
+        { agent: "reviewer", goal: "" },
+      ]),
+    ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer`);
+  });
+
+  // The bound reaches the footer through the client's own segment, not only
+  // through the text helper, so a peer's long goal cannot outrun the line.
+  test("a long goal from the peer reaches the footer already bounded", async () => {
+    const h = fakeBus();
+    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", LONG_GOAL)])] });
+    const client = createSubagentClient({ bus: h.bus });
+    client.ping();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(client.segment()).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
   });
 });
 
