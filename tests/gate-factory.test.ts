@@ -100,6 +100,7 @@ const FULL_TOOL_SURFACE = [
   "tw_write_task_note",
   "tw_write_ticket_note",
   "tw_feedback",
+  "tw_effort_state",
   "notify_user",
 ];
 
