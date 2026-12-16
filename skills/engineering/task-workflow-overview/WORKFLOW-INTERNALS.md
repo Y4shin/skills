@@ -212,6 +212,9 @@ The disclosure scopes, outermost first:
 2. **Phase toolsets.** Disclosed by a passing `tw_open`, revoked by
    `tw_close` where no other open skill still needs them. Every toolset in
    the registry carries `tw_feedback`.
+   Every open also grants `tw_status_note`, the live line's manual note: it
+   belongs to no skill's toolset, so the grant cannot make a closed skill
+   derive as open, and it rides any open phase until the last one closes.
 3. **Granted ad hoc.** `tw_request_tool` adds one tool of this package to
    the session after the operator approves; the grant lasts until the next
    `tw_close`, and every outcome (granted, denied, blocked, unavailable)
@@ -310,6 +313,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_resolve_uncertainty | implement-ticket | records a ticket's uncertainty resolution beside its .work/uncertainty.md and deletes the file |
 | tw_finalizable | implement-ticket, finalize-effort | checks an artifact is ready to finalize (workflow_state done) |
 | tw_archive_effort | finalize-effort | checks the effort is finalizable, marks the map and its done items deprecated, moves the effort under archive/ as a unit, and updates the index |
+| tw_status_note | granted by every open phase, off by default | writes one bounded, single-line note into the last segment of the live status line, or clears it with an empty note; cleared when any phase opens or closes; held in process memory only, never written to disk; registered but never declared, so a model sees it only inside an open phase (a code-execution script can call it by name in any state) |
 | tw_phase_brief | always declared | the read-only brief a branch-bearing phase asks for before it opens: it takes a phase or one of the five implementation agents plus an effort, and answers with the resolved required branch, the step that creates it, the trunk, the merge flag and push policy, the push step that policy renders (a command under `always`, none under `never`), and the phase's instruction text |
 | tw_write_changesets | finalize-effort | writes the effort's pending changeset entries under `.changeset/` after the operator confirms the proposal; the dry run is the proposal, and an identical staged entry is never repeated |
 | tw_release_plan | always declared | computes the release plan without writing: the pending entries, the versions they produce, and the changelog sections |

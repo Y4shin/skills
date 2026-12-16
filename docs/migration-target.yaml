@@ -69,6 +69,7 @@ promoted_skills:
     - improve-codebase-architecture
     - skill-creator
     - skill-review
+    - status-notes             # the live line's manual note and its discipline
     - eval-review
     # Utility skills
     - prototype

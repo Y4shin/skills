@@ -64,6 +64,9 @@ Model- or user-reachable.
 - **[skill-review](./skill-review/SKILL.md)**: Multi-criterion review of an
   Agent Skill: audience fit, trigger behavior, spec portability, progressive
   disclosure.
+- **[status-notes](./status-notes/SKILL.md)**: The one short note a model may
+  write onto the live status line: when it applies, how to phrase it, and what
+  it must not be used for.
 - **[eval-review](./eval-review/SKILL.md)**: Multi-criterion review of an
   eval suite (contract validity, outcome grading, isolation, scorer
   integrity), or single-pass triage of a failed run.

@@ -141,6 +141,7 @@ const SKILL_FILES = [
   "skills/engineering/to-spec/SKILL.md",
   "skills/engineering/to-tickets/SKILL.md",
   "skills/engineering/skill-review/SKILL.md",
+  "skills/engineering/status-notes/SKILL.md",
   "skills/engineering/eval-review/SKILL.md",
   "skills/engineering/pr/SKILL.md",
   "skills/engineering/release/SKILL.md",
@@ -191,8 +192,9 @@ describe("package.json", () => {
 
   test("has skills list", () => {
     expect(Array.isArray(pkg.pi.skills)).toBe(true);
-    expect(pkg.pi.skills.length).toBe(33);
+    expect(pkg.pi.skills.length).toBe(34);
     expect(pkg.pi.skills).toContain("./skills/engineering/codebase-design");
+    expect(pkg.pi.skills).toContain("./skills/engineering/status-notes");
     expect(pkg.pi.skills).toContain("./skills/engineering/domain-modeling");
     expect(pkg.pi.skills).toContain("./skills/engineering/improve-codebase-architecture");
     expect(pkg.pi.skills).toContain("./skills/engineering/grilling");
@@ -573,7 +575,7 @@ describe("triage is retired (intake-skill)", () => {
     const pkg = JSON.parse(readFile("package.json"));
     expect(pkg.pi.skills).toContain("./skills/engineering/intake");
     expect(pkg.pi.skills).not.toContain("./skills/engineering/triage");
-    expect(pkg.pi.skills.length).toBe(33);
+    expect(pkg.pi.skills.length).toBe(34);
     expect(pkg.pi.skills.filter((s: string) => s.includes("intake") || s.includes("triage"))).toEqual([
       "./skills/engineering/intake",
     ]);
@@ -1811,6 +1813,9 @@ const SURVIVING_TOOLS = new Set([
   // release.
   "tw_release_plan",
   "tw_release_apply",
+  // status-note-tool-and-skill: the live line's manual note, granted by every
+  // open phase and reachable by name from a code-execution script.
+  "tw_status_note",
 ]);
 
 function toolNamesIn(content: string): string[] {
