@@ -426,6 +426,14 @@ export interface Tool {
    * open activates tools and a close releases them.
    */
   executionMode?: "sequential";
+  /**
+   * How the extension UI draws this tool's result. A tool that renders its
+   * result defines it here, so a family module keeps the drawing beside the
+   * definition instead of the entry growing a renderer table. The result
+   * renderer sees exactly what the model saw, which is why a caller can draw
+   * the same picture from the structured details and the text alike.
+   */
+  renderResult?(result: ToolRenderInput): ToolResultComponent;
   execute(args: Record<string, any>, ctx: ToolContext): Promise<string> | Promise<ToolOutcome>;
 }
 
@@ -433,6 +441,29 @@ export interface Tool {
 interface ToolOutcome {
   text: string;
   details: Record<string, unknown>;
+  /** Report a failure without throwing: the model reads it as an error result. */
+  isError?: boolean;
+}
+
+/**
+ * What a result renderer is handed: the content the model saw, the structured
+ * details, and whether the result is an error. The shape is the extension
+ * API's `AgentToolResult` narrowed to what a renderer may read.
+ */
+export interface ToolRenderInput {
+  content: Array<{ type: string; text?: string }>;
+  details?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+/**
+ * The lines a result renderer draws, as the extension UI's component. Plain
+ * lines: the terminal is the UI's to draw, and a pure function returning lines
+ * is the renderer idiom this package tests.
+ */
+export interface ToolResultComponent {
+  render(width: number): string[];
+  invalidate(): void;
 }
 
 /** What a tool execute gets: the directory plus, when a session is bound, the active tool set. */
@@ -480,7 +511,11 @@ export function defStructured(
   description: string,
   parameters: TSchema,
   exec: (args: any, ctx: ToolContext) => Promise<ToolOutcome>,
-  options: { activeByDefault?: boolean; executionMode?: "sequential" } = {},
+  options: {
+    activeByDefault?: boolean;
+    executionMode?: "sequential";
+    renderResult?: (result: ToolRenderInput) => ToolResultComponent;
+  } = {},
 ): Tool {
   return {
     description,
@@ -488,6 +523,7 @@ export function defStructured(
     parameters,
     activeByDefault: options.activeByDefault,
     executionMode: options.executionMode,
+    ...(options.renderResult !== undefined ? { renderResult: options.renderResult } : {}),
     execute: exec,
   };
 }

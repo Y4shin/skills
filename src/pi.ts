@@ -457,6 +457,11 @@ export default function (pi: ExtensionAPI) {
       exposure: "direct",
       defaultActive: def.activeByDefault ?? false,
       ...(def.executionMode !== undefined ? { executionMode: def.executionMode } : {}),
+      // The family's own renderer, when it defines one: a tool that draws its
+      // result keeps the drawing beside its definition, not in the entry.
+      ...(def.renderResult !== undefined
+        ? { renderResult: (result: any) => def.renderResult!(result) }
+        : {}),
       async execute(_id: string, args: any, _sig: any, _upd: any, ctx: any) {
         const result = await def.execute(args, {
           directory: ctx.cwd,

@@ -27,6 +27,7 @@ import { afterAll, describe, expect, test } from "vitest";
 
 import { PHASES, type EffortPhaseState } from "../src/core/phase-state.js";
 import { createTools } from "../src/pi.js";
+import { effortStatusView } from "../src/status.js";
 
 // ─── Fixtures: a real effort tree on disk ───────────────────────────────────
 
@@ -140,5 +141,33 @@ describe("the effort-state tool's structured result", () => {
       ["ticket-b", false],
       ["ticket-c", false],
     ]);
+  });
+});
+
+// ─── The result renderer: the command's own block ───────────────────────────
+
+describe("the effort-state tool's result renderer", () => {
+  test("draws the block the command draws, from the same pure renderer", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "alpha");
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+      text: string;
+      details: Record<string, unknown>;
+    };
+    const renderer = tools.tw_effort_state.renderResult;
+    expect(renderer, "the tool defines a result renderer").toBeDefined();
+    if (renderer === undefined) return;
+    const lines = renderer({ content: [{ type: "text", text: result.text }], details: result.details }).render(
+      120,
+    );
+
+    // The command's own lines, read from the same tree: the two surfaces draw
+    // one block, so a change to either is a change to both.
+    const view = effortStatusView(root, "alpha");
+    expect(view.kind).toBe("view");
+    if (view.kind !== "view") return;
+    expect(lines).toEqual(view.entry.block);
+    expect(lines.join("\n")).toContain("[~] implement-ticket");
   });
 });

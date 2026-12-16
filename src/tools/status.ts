@@ -14,9 +14,36 @@
  */
 
 import { Type } from "typebox";
-import { renderEffortLine } from "../core/effort-view.js";
+import { renderEffortBlock, renderEffortLine } from "../core/effort-view.js";
+import type { EffortPhaseState } from "../core/phase-state.js";
 import { effortStatusView } from "../status.js";
-import { defStructured, findRoot, outcome, type Tool } from "./support.js";
+import { defStructured, findRoot, outcome, type Tool, type ToolRenderInput, type ToolResultComponent } from "./support.js";
+
+/** The details one successful call carries: the effort, and the phase state the block is drawn from. */
+interface EffortStateDetails {
+  effort: string;
+  archived: boolean;
+  state: EffortPhaseState;
+}
+
+/**
+ * The result renderer: the command's block, drawn from the phase state in the
+ * details.
+ *
+ * The lines come from `renderEffortBlock`, the same pure function
+ * `/effort-status` appends through its entry renderer, so the two surfaces
+ * cannot drift. An error result has no phase state to draw: its text is the
+ * refusal the command would have printed, so the renderer shows that and
+ * nothing else.
+ */
+export function renderEffortStateResult(result: ToolRenderInput): ToolResultComponent {
+  const details = result.details as Partial<EffortStateDetails> | undefined;
+  const lines =
+    result.isError === true || details?.state === undefined
+      ? result.content.map((part) => part.text ?? "").filter((text) => text !== "")
+      : renderEffortBlock(details.state);
+  return { render: () => lines, invalidate: () => {} };
+}
 
 export function statusTools(): Record<string, Tool> {
   return {
@@ -43,6 +70,7 @@ export function statusTools(): Record<string, Tool> {
           state: view.state,
         });
       },
+      { renderResult: renderEffortStateResult },
     ),
   };
 }
