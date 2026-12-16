@@ -442,3 +442,25 @@ describe("the extension entry", () => {
     expect(handlers["tool_execution_end"]?.length ?? 0).toBeGreaterThan(0);
   });
 });
+
+describe("the footer honours the settings level", () => {
+  test("off clears the footer even with a phase open", () => {
+    const root = fixtureRoot("live-off");
+    seedEffort(root);
+    write(join(root, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "off" } } }));
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
+    expect(ui.calls.at(-1)).toEqual([LIVE_STATUS_KEY, undefined]);
+  });
+
+  test("an unknown level draws the default and reports one diagnostic", () => {
+    const root = fixtureRoot("live-unknown");
+    seedEffort(root);
+    write(join(root, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "loud" } } }));
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
+    expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
+    expect(ui.notifies).toHaveLength(1);
+    expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
+  });
+});
