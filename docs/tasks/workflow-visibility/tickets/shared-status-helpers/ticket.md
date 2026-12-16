@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: One in-flight shape and one one-line helper
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -33,3 +33,11 @@ One definition each, without changing behaviour.
 - `src/core/status-line.ts`, `src/live-line.ts`, `src/core/phase-state.ts` for the shape.
 - `src/status-note.ts`, `src/subagent-client.ts`, `src/core/changesets.ts`, `src/tools/effort.ts` for the one-liner.
 - `docs/testing.md` holds the repo's test conventions.
+
+## Implementation notes
+
+`ArtifactRef { slug, type }` now lives in `src/core/phase-state.ts`; `ArtifactRow` extends it, `src/live-line.ts` types `inFlight` as `ArtifactRef | null`, and `src/core/status-line.ts` keeps its public name as `type LiveLineArtifact = ArtifactRef` so nothing loses an export.
+
+`oneLine(value: unknown)` now lives in `src/core/shape.ts` beside `text()`: whitespace runs collapse to one space, ends trim, non-strings read as `""`. Five call sites use it (`status-note.ts`, `subagent-client.ts`, `changesets.ts` twice, `effort.ts`), and the two private copies are deleted. `tests/shape.test.ts` is new with 5 tests.
+
+`tests/skills.test.ts`'s `shape-docstring-truth` pins and the `shape.ts` docstring moved with the module's widened charter (guards plus the one-line helper); the importer list stays an exact `toEqual`, so no assertion was relaxed. Deliberately left alone: `src/live-line.ts:85` still projects slug and type explicitly, and `status-line.ts:69`'s non-trimming collapse is not one of the five sites.

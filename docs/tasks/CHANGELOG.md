@@ -67,6 +67,15 @@ title: Task Changelog
   skill-review skill, wired into skill-creator phase 7. Adds a 'Cut meta-level
   narrative' core principle. 28 promoted skills.
 
+
+## 2026-12-16, One in-flight shape and one one-line helper (shared-status-helpers)
+
+Collapsed the in-flight artifact shape to one `ArtifactRef` in `src/core/phase-state.ts`, with `ArtifactRow` extending it and `LiveLineArtifact` kept as a public alias.
+
+Added `oneLine()` to `src/core/shape.ts` and moved all five whitespace-collapse sites onto it, deleting the two private copies.
+
+No rendered string or behaviour changed; the whole suite passes (1750 tests) with the structural shape tests updated to the module's new charter.
+
 ## 2026-12-16, Coherence pass over the six landed tickets (workflow-visibility)
 
 The tickets shipped one surface each; this pass makes the combined result answer each question once. `renderEffortBlock` now reads `PhaseRow.inFlight` instead of re-deriving the in-flight artifact from `workflowState === "in-progress"`, so one `tw_effort_state` answer can no longer say "in progress" in its text and draw `[>] (next)` in its block. `composeLiveLine` returns the drawn line and nothing else: the structured out-port nothing in `src/` consumed is gone.
