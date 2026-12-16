@@ -539,6 +539,31 @@ describe("the child segment bounds each goal", () => {
       "1 child: tdd-worker (implement ticket alpha exactly as written and verify it all!)",
     );
   });
+
+  // The agent name is the child's identity: an operator looking a child up needs
+  // it whole, so the bound applies to the goal alone.
+  test("the agent name is drawn whole even when it is longer than the bound", () => {
+    const agent = "a-very-long-agent-name-that-runs-past-the-sixty-character-bound";
+    expect(agent.length).toBeGreaterThan(60);
+    expect(childSegmentText([{ agent, goal: LONG_GOAL }])).toBe(
+      `1 child: ${agent} (${LONG_GOAL_CUT}\u2026)`,
+    );
+  });
+
+  // Both forms share the bound and the marker, so a bounded plural entry reads
+  // the same way as a bounded singular one.
+  test("the plural form bounds each goal with the same marker", () => {
+    const short = childSegmentText([{ agent: "reviewer", goal: "review beta" }]);
+    const long = childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }]);
+    expect(short).toBe("1 child: reviewer (review beta)");
+    expect(long).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
+    expect(
+      childSegmentText([
+        { agent: "tdd-worker", goal: LONG_GOAL },
+        { agent: "reviewer", goal: "review beta" },
+      ]),
+    ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer (review beta)`);
+  });
 });
 
 // ─── Criterion 7: the fake bus covers every degradation ────────────────────
