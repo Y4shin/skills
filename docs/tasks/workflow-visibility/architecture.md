@@ -10,7 +10,8 @@ Produced by `to-tickets` from the specification at `../spec.md`, whose
 `## Implementation Decisions` section is inlined below in full and is
 archival from this point. Everything after the inlined content is the
 implementation-facing material: the module layout, the existing abstractions
-to stand on, the seams, and the per-ticket contracts.
+to stand on, the seams, and the per-ticket contracts. Where the inlined text
+and the material below disagree, the material below is what was built.
 
 ## Inlined from the specification
 
@@ -101,8 +102,8 @@ asking for status.
 One tool, holding its text in memory only, never written to disk. Its text is
 bounded in length and stripped to one line. Inside a workflow it sets the note
 segment, which is cleared on phase open and phase close. Outside a workflow
-the note is the whole line. It is registered so that it is not declared to
-the model by default, reachable from a codemode script, and `tw_open`
+the note is the whole line. It is registered so that it is not declared to the
+model by default, reachable from a codemode script, and `tw_open`
 activates it into the phase toolset so a workflow skill can call it directly.
 
 ### One new skill
@@ -134,102 +135,143 @@ the new note tool, which writes nothing at all.
 
 ## Module layout
 
-Five new modules, three modified files, one new skill.
+As built: eight new source modules, one new skill, and seven modified source
+files. The plan counted three new modules holding five responsibilities;
+three of the responsibilities grew their own module.
 
 New:
 
-- **phase state** (pure): given one effort's readable artifacts, reports each
-  phase's state, the position inside the current phase, and the per-artifact
-  rows. This is the extraction target for the opener's predicates and the only
-  place a phase's completion is decided.
-- **status composition** (pure): composes the live line from its segments and
-  the detail level; owns the cumulative level thresholds and the segment
+- `src/core/phase-state.ts` (pure): given one effort's facts, reports each
+  phase's state, the position inside every phase, and the per-artifact rows.
+  The extraction target for the opener's predicates and the only place a
+  phase's completion is decided.
+- `src/core/status-line.ts` (pure): composes the live line from its segments
+  and the detail level; owns the cumulative level thresholds and the segment
   order.
-- **effort view renderer** (pure): turns the structured phase state into the
-  block lines for both reach paths, and into the one-line text the tool
-  returns.
-- **status tool family**: the `tw_effort_state` definition and the note tool
-  definition, built like every other family (a record of tool definitions,
-  file I/O through the support module).
-- **subagent client** (impure, injected bus): the pi-subagents `ping` and
-  `status` exchange, the coalescing, and the degradation to "unknown".
+- `src/core/effort-view.ts` (pure): `renderEffortBlock(state)` turns the phase
+  state into the block lines for both reach paths, and `renderEffortLine(state)`
+  into the one-line text the tool returns.
+- `src/tools/status.ts`: the status tool family, `statusTools()`, holding both
+  `tw_effort_state` and `tw_status_note`, plus `renderEffortStateResult`.
+- `src/subagent-client.ts` (impure, injected bus): the pi-subagents `ping` and
+  `status` exchange, the coalescing, the foreground listener, and the
+  degradation to "unknown".
+- `src/status.ts`: the `/effort-status` command, its entry type, and its entry
+  renderer. The plan folded this into the extension entry; a command, an entry
+  type and a renderer are their own surface.
+- `src/live-line.ts`: the phase mapping, the refresh, and the coalescing
+  controller. The plan put the listeners in the extension entry; the entry
+  only imports and calls.
+- `src/status-note.ts`: the note store, its bound and its single-line strip.
+  The plan folded it into the tool; it is memory-only state another module
+  reads, so it is its own module.
 
 Modified:
 
-- the gate family: `phaseGate` asks the phase-state module instead of
-  carrying its own checks.
-- the archive tool family: `tw_archive_effort` asks the phase-state module
-  for finalize-effort's completion question instead of filtering scan hits
-  itself, so that phase has one implementation.
-- the extension entry: registers the command, the entry renderer, the two new
-  tools, and the live-line listeners.
-- the disclosure registry: the note tool joins the activation that `tw_open`
-  performs for every open phase, without joining any skill's toolset.
+- `src/tools/gates.ts`: `phaseGate` asks the phase-state module instead of
+  carrying its own checks, the note is granted on every open and cleared on a
+  real phase change in both tools, and `activeAfterClose` releases the grant.
+- `src/tools/effort.ts`: `tw_archive_effort` asks the phase-state module for
+  finalize-effort's completion question instead of filtering scan hits itself,
+  so that phase has one implementation.
+- `src/pi.ts`: registers the command, the entry renderer, the two new tools,
+  the subagent client and the live-line listeners; forwards `renderResult` and
+  `isError` into `pi.registerTool`; adds the note tool to the gated passive
+  registration set.
+- `src/disclosure.ts`: `tw_effort_state` joins `ALWAYS_DECLARED`;
+  `STATUS_NOTE_TOOL` and `PHASE_GRANTED_TOOLS` are the note's grant, outside
+  every skill's toolset.
+- `src/core/repo-gate.ts`: `readStatusSettings` and `statusBlockOf`, and an
+  optional `label` on `pickSetting`, so the new key reports under its own name.
+- `src/tools/support.ts`: `resolveEffort` and `EffortResolution`, plus the
+  shared result-renderer seam (`Tool.renderResult`, `ToolOutcome.isError`,
+  `ToolRenderInput`, `ToolResultComponent`, and `defStructured`'s
+  `renderResult` option).
+- Documentation: `README.md`, `skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md`
+  (tool count, tool table, command surface), `docs/migration-target.yaml`
+  (`promoted_skills`), and the `status-notes` docs page.
 
-New skill: `status-notes`, promoted.
+New skill: `status-notes`, model-invoked and promoted.
 
 ## What to reuse, and what not to build twice
 
-Reuse:
+Reuse, as honoured:
 
-- The artifact scan and its memo, and the effort graph view. Every question
-  this effort asks about an effort ("does a spec exist", "is it stable",
-  "which tickets are done", "is it bug-only", "is there an architecture
-  document") is already answered there, and the answer must be the same one
-  the openers read.
-- The existing artifact accessors: the live-effort resolver, the directory
-  leaf lookup, the artifact parser, the scan index, and the graph lookup by
-  effort directory.
-- The existing settings seam: the settings path pair, the per-key picker with
-  its project-over-user precedence and diagnostics, and the section reader
-  for the `taskWorkflow` block. The new key is one more `pickSetting` call,
-  not a new settings reader.
-- The done-ness rule the workflow already uses (workflow state done,
-  deprecated counting as done).
-- The tool definition helpers and the family-record pattern.
+- The artifact scan and its memo, and the effort graph view: every phase
+  question is answered from `effortFacts` built over one scan index, and the
+  phase-state module never reads a file, so the view and the opener answer from
+  the same scan.
+- The existing settings seam: `readStatusSettings` is one wrapper over
+  `settingsPaths`, `readSettingsJson`, `getTaskWorkflow` and `pickSetting`,
+  with project-over-user precedence and the existing diagnostics. `pickSetting`
+  gained an optional `label` so `taskWorkflow.status.live` does not report
+  itself as `taskWorkflow.git.live`.
+- The existing artifact accessors, with one narrowing: the phase state uses
+  `effortGraphs` and `itemFinalizable` from `graph.ts` and the caller's scan
+  memo, and reads `graph.map` / `graph.spec` from the scan. It does not use
+  `directoryLeaf` or `parseArtifactFile`, and it deleted the gate file's
+  private `graphForEffortDir`, `architectureDocIn` and `isBugOnly` so no second
+  rule survives. `liveEffortDir` remains the opener's own effort selector.
+- The done-ness rule the workflow already uses (`itemFinalizable`).
+- The tool definition helpers and the family-record pattern; `tw_effort_state`
+  and `tw_status_note` are two entries in one family record.
 - The renderer idiom the migration report already uses: a pure function
-  returning lines, formatted for the terminal, tested as a string.
+  returning lines, tested as a string.
 - The skill registration and documentation surface: `package.json`
   `pi.skills`, the top-level README, the bucket README, the docs page, the
-  overview router.
+  overview router, and `docs/migration-target.yaml`'s `promoted_skills`.
 
-Do not build:
+Do not build, as honoured unless noted:
 
-- A second phase-completion rule. If the view needs a question the phase
-  state module does not answer, the module gains it and the opener uses it.
-- A second effort resolver, or fuzzy effort matching.
+- A second phase-completion rule. Honoured: the opener and the archive tool
+  both call the module.
+- A second effort resolver, or fuzzy effort matching. Partly honoured. No
+  fuzzy matching exists, and a candidate is only ever suggested, never
+  resolved. A new exact-slug resolver (`resolveEffort`) does sit beside
+  `liveEffortDir`, because the plan's reuse list and ticket 2's contract
+  disagreed about it and ticket 2's contract won.
 - A second settings reader, or an environment variable for the detail level.
-- A fourth status-data tool. The view reads the existing graph and artifact
-  data; it does not re-expose it as new JSON.
+- A fourth status-data tool. The view presents existing data and adds none.
 - A child-count bookkeeping loop of our own. The count is asked for, never
   remembered.
-- A persisted step or note. There is no state file field for either.
-- A terminal renderer of our own. Status, entries and tool results are drawn
-  through the extension UI, and the block itself is plain lines.
+- A persisted step or note. No state-file field carries either.
+- A terminal renderer of our own. The block is plain lines drawn through the
+  extension UI.
+- An out-port nothing consumes. Honoured: the end-of-effort pass removed
+  `LiveLineStructured` and `LiveLineOutput`, so `composeLiveLine` returns the
+  drawn line itself and no export lacks a consumer.
 
 ## Seams
 
-- **Extension UI**: the status surface, the entry append, the entry renderer
-  registration, the command registration, and the tool result renderer.
-- **Extension events**: tool completion (for refresh), session start (for the
-  first refresh and the peer `ping`), and phase open and close (for the
-  derived segment and the note reset).
-- **pi-subagents event bus**: literal channel names, no import of the peer's
-  internals, capability-gated.
-- **The artifact scan**: the only source of counts and of phase completion.
-- **The settings files**: read through the existing seam, once per refresh at
-  most, and never cached across a refresh.
+- **Extension UI**: `setStatus` under `LIVE_STATUS_KEY = "task-workflow"`,
+  `appendEntry` plus an entry renderer for `task-workflow.effort-status`,
+  `registerCommand("effort-status")`, a tool result renderer forwarded through
+  `pi.registerTool`, and `notify`, read as optional.
+- **Extension events**: `tool_execution_end` filtered on
+  `event.toolName.startsWith("tw_")` for the refresh. A phase open and a phase
+  close are `tw_*` completions, so there are no separate open and close
+  listeners. The entry's one `session_start` handler does the first read and
+  the peer `ping`. Foreground children arrive on `tool_execution_update` and
+  `tool_execution_end` for `subagent`. The note is not cleared from an event of
+  its own: `tw_open` and `tw_close` clear it when the derived phase changes.
+- **pi-subagents event bus**: literal channel constants in
+  `src/subagent-client.ts`, capability-gated by one `ping` per session, with no
+  import of the peer's internals.
+- **The artifact scan**: `scanMemo(root)`, a fresh memo per refresh, so no
+  count or artifact survives from one refresh to the next.
+- **The settings files**: read once per refresh through `readStatusSettings`,
+  never cached across refreshes.
 
 ## Per-ticket contracts
 
 ### 1. `extract-phase-state`
 
-Exports a pure phase-state module in `src/core/phase-state.ts`:
+As built, `src/core/phase-state.ts` exports:
 
 - `effortFacts(index, dir, archived?)`, which builds an effort's facts from one
   scan index: its graph, its architecture document and its review artifacts.
-  No file I/O and no in-process input. Callers get the facts this way; the
-  module takes a scan index and an effort directory, not a path.
+  No file I/O and no in-process input. Callers pass a scan index and an effort
+  directory, not a path.
 - `PHASES`, the ordered phase list.
 - `phaseThrough(facts, phase)`, the single question the opener asks, so a
   caller that needs one answer does not compute six.
@@ -247,88 +289,267 @@ Exports a pure phase-state module in `src/core/phase-state.ts`:
   phase, a superset of the original "current phase only" contract; a caller that
   wants only the current phase's rows filters on `status === "current"`.
 
-The gate family's opener stops carrying its own checks and asks this module.
+The gate family's opener no longer carries its own checks and asks this module.
 Refusal texts, legal-next hints and refusal order stay in the gate.
+
+Behaviour the extraction changed, all recorded by the implementer and none of
+them a decision: a `map.md` or `spec.md` that exists but does not parse now
+refuses with the `no-map` / `no-spec` sentence instead of "is not a readable
+artifact"; a bare effort directory with no readable artifact refuses
+`implement-ticket` with "no architecture document" instead of falling through
+to the target checks; and each `spec-ready` / `tickets-ready` open now runs a
+full artifact scan instead of a single-file read. The parity test covers every
+phase decision, and it asserts the bare-directory case explicitly rather than
+by agreement, because the opener's `effort` gate is the resolver and no tool
+creates that tree.
 
 Contract for later tickets: they call this module and never inspect the tree
 for phase questions themselves.
 
 ### 2. `effort-status-command`
 
-Consumes ticket 1's phase state and adds:
+As built:
 
-- the effort resolver: `resolveEffort(root, selector)`, exact slug only, live
-  before archive, a refusal naming the candidates;
-- the block renderer: `renderEffortBlock(state)`, a pure function returning
-  lines;
-- the command: resolves the effort, appends one custom entry carrying the
-  rendered block, and returns without starting a turn.
+- `src/tools/support.ts` gains `resolveEffort(root, selector)` and the
+  `EffortResolution` type, beside `liveEffortDir`. It is a new resolver, not a
+  reuse of the tools' existing one: exact slug only, live before archive,
+  refusing an empty name, a missing name and a name matching several efforts,
+  with the candidates named. Candidate selection for the refusal is a
+  case-insensitive substring match, so a single near match reads as "did you
+  mean"; it is a suggestion, never a resolution. A path or artifact selector
+  that `liveEffortDir` accepts is refused here, and the tool answers the same
+  way.
+- `src/core/effort-view.ts` holds `renderEffortBlock(state)`, pure over
+  `EffortPhaseState`: a header line naming the effort and whether it is live or
+  archived, one line per phase (name padded to 16 columns, then `done/total` or
+  a state word), and, under the current phase only, one line per artifact.
+  Marks are `[x]` through or done, `[~]` current or in progress, `[>]` next,
+  `[ ]` not started or not reached.
+- `src/status.ts` holds `EFFORT_STATUS_ENTRY` (`"task-workflow.effort-status"`),
+  `EffortStatusEntryData`, `EffortStatusView`, `effortStatusView(root, selector)`
+  (one memoised scan, resolve, phase state, render) and `registerEffortStatus(pi)`.
+  The command appends one entry through `pi.appendEntry` and starts no turn; a
+  refusal is a `ctx.ui.notify` warning and appends nothing.
+- `src/pi.ts` calls `registerEffortStatus(pi)` unconditionally, in every gate
+  state, so even a gated work repo has the command. There is no
+  `getArgumentCompletions`: a candidate lister would be the second effort
+  lister the reuse rules forbid.
+- Three foreign `ExtensionAPI` stubs (`tests/gate-factory.test.ts`,
+  `tests/spawn-guard.test.ts`, `tests/branch-gate.test.ts`) gained no-op
+  `registerCommand`, `registerEntryRenderer` and `appendEntry`.
+- The documented surface is one README paragraph beside the `tw_next`
+  guidance and a `## The command surface` table in `WORKFLOW-INTERNALS.md`.
 
-Contract for ticket 3: the block renderer is a pure function of the phase
-state, so the tool path draws identical lines from the same input, and it reads
-the in-flight artifact from `PhaseRow.inFlight`, the same answer the one-line
-text reads. The first build derived it a second time from
-`workflowState === "in-progress"`, which agreed for `implement-ticket` and not
-for other phases; the coherence pass replaced that with `row.inFlight`.
+Corrected in the end-of-effort pass: `renderEffortBlock` reads
+`PhaseRow.inFlight`, the same answer the one-line text reads, so a single tool
+answer cannot contradict itself. `next` resolves to the following unfinished
+artifact, and a test pins the ready-but-in-flight case, which fails against the
+pre-refactor block.
 
 ### 3. `effort-state-tool`
 
-Consumes ticket 2's renderer and adds the tool definition: effort parameter,
-resolution and refusals shared with the command, a single-line text result,
-and a result renderer drawing the block. Contract: the text result names the
-effort, the current phase and the position, in one line, and is the only
-model-visible cost.
+As built: `src/tools/status.ts` exports `statusTools()` (the record holding
+`tw_effort_state` and `tw_status_note`) and `renderEffortStateResult(result)`.
+`src/core/effort-view.ts` also exports `renderEffortLine(state)`, the one-line
+text form.
+
+- The tool takes one `effort` parameter and resolves through
+  `effortStatusView`, so command and tool share resolution, refusal wording and
+  rendering. Its text is `effort <slug>`, ` (archived)` when archived, then
+  `: <phase>, <done>/<total>` (or `no artifacts yet`), and `, <slug> in
+  progress` when the phase state names an artifact in flight; a fully through
+  effort reads `effort <slug>: every phase through`. `details.state` carries
+  the whole `EffortPhaseState`, and the result renderer draws
+  `renderEffortBlock` from it.
+- A refusal returns the command's own reason as the text, the candidates in
+  `details.candidates`, and `isError: true`: the model reads an error, a caller
+  reads data.
+- `src/tools/support.ts` grew the shared result-renderer seam every family now
+  has: `Tool.renderResult?`, `ToolOutcome.isError?`, `ToolRenderInput`,
+  `ToolResultComponent`, and a `renderResult` option on `defStructured`.
+  `src/pi.ts` forwards both into `pi.registerTool`. A tool that needs to draw
+  its result uses that seam; no renderer table lives in the entry.
+- `EffortResolution`'s refusal branch and `EffortStatusView`'s refused branch
+  gained a required `candidates: string[]`; the view branch gained `state`.
+  Additive for the command, whose wording is unchanged.
+- Disclosure: `tw_effort_state` is in `ALWAYS_DECLARED` with
+  `activeByDefault: true`, because no phase owns a read-only view and a refused
+  open must not refuse the answer. The always-declared set is now eight. A
+  gated work repo registers `GATED_REGISTERED_TOOLS` (the passive set) plus
+  skill-creator's scripts, so `/effort-status` exists there and
+  `tw_effort_state` does not.
+
+Contract, as shipped: the one-line text and the block are one answer, both
+reading the phase state's own in-flight artifact.
 
 ### 4. `live-line-derived-segment`
 
-Consumes ticket 1 and adds the composition module, the settings key, the
-refresh trigger set with coalescing, the phase-to-skill mapping, and the
-clearance on close.
+As built:
 
-As built: `src/core/status-line.ts` holds `composeLiveLine(input)` with
-`LiveLineInput { phase, effort, position, detail, children?, note? }`, so the
-input carries the effort slug the `detail` level draws, and it returns the drawn
-line itself. `src/live-line.ts` holds `openPhase`, `liveStateFor`,
-`refreshLiveLine`, and the coalescing controller. The settings read is
-`readStatusSettings` in `src/core/repo-gate.ts`. The phase comes from the active
-tool set through `openSkillsIn`; the position is re-read from the phase-state
-module on every refresh.
+- `src/core/status-line.ts` is the composition module: `composeLiveLine(input)`
+  over `LiveLineInput { phase, effort, position, detail, children?, note? }`,
+  plus `LIVE_DETAIL_LEVELS`, `LiveDetail`, `DEFAULT_LIVE_DETAIL = "position"`,
+  `isLiveDetail`, `LiveLineArtifact` and `LiveLinePosition`. `composeLiveLine`
+  returns the drawn line string. The input carries the effort slug,
+  which the five-field signature the plan named omitted; the `detail` level
+  draws it, so it has to come from somewhere. Cumulativity is structural: one
+  `parts` array with two level guards, so `phase` is a prefix of `position`,
+  which is a prefix of `detail`. Children then note are appended after the
+  derived segment and joined with ` · `, so the note is last by construction.
+- `src/live-line.ts` holds `LIVE_STATUS_KEY = "task-workflow"`,
+  `LiveStatusSurface`, `LiveState`, `openPhase(activeTools)` (`PHASES` iterated
+  over `openSkillsIn`, so a nested discipline draws nothing),
+  `liveStateFor(root, activeTools)`, `refreshLiveLine(root, activeTools, ui,
+  sources?)`, `LiveSegmentSources { children?, note? }`, `createLiveLine` (the
+  coalescing controller) and `registerLiveLine`. Both segment sources go
+  through one `readSegment`; the note defaults to `currentStatusNote`.
+- Line format: `off` clears the line; `phase` draws the phase name; `position`
+  adds `beta (ticket 2 of 4)`; `detail` adds `workflow-visibility, 3
+  remaining`. The ordinal is `done` plus one when something is in flight,
+  clamped at `total`, and the segment disappears at `total === 0`.
+- `src/core/repo-gate.ts` gains `StatusSettings`, `statusBlockOf` and
+  `readStatusSettings(cwd, deps?)`. Precedence is project, then global, then
+  `DEFAULT_LIVE_DETAIL`. An unknown value, and a `taskWorkflow.status` key that
+  is not an object, each return the defaults and report one diagnostic naming
+  the key.
+- `src/pi.ts` calls `registerLiveLine(pi, undefined, { children: () => subagentClient.segment() })`
+  beside `registerEffortStatus(pi)`. The first read is a `schedule(ctx)` call
+  inside the existing `session_start` handler, so the extension keeps one
+  session-start handler. One `tool_execution_end` listener filters on
+  `event.toolName.startsWith("tw_")`.
+- Coalescing is one queued closure behind a single `setTimeout(..., 0)`; the
+  active tool set is read when the queued read runs, so the newest phase wins,
+  and a queued read whose session is gone is swallowed rather than thrown.
 
-Contract for tickets 5 and 6: the composition takes optional child and note
-segments, so neither modifies the derived segment's rendering path. Both reach
-the footer through one segment-source input, `LiveSegmentSources { children?,
-note? }`, read at draw time with the same `try/catch`; the note source defaults
-to the in-process note store, so `src/pi.ts` injects the child source alone and a
-test substitutes either. The coherence pass unified the two hooks: before it,
-the child segment arrived as a parameter while the note was read by direct
-import, and `composeLiveLine` also returned a `LiveLineStructured` out-port that
-nothing in `src/` consumed. That out-port is gone; the drawn line is the whole
-answer.
+As built, the segment sources are unified by the end-of-effort pass:
+`refreshLiveLine`, `createLiveLine` and `registerLiveLine` take one
+`LiveSegmentSources { children?, note? }` input, both sources are read through
+one `readSegment`, and the note source defaults to `currentStatusNote`. So
+production behaviour is unchanged while either segment is substitutable, and
+ticket 5's `children` parameter and ticket 6's direct import no longer
+diverge. The composition is untouched by both tickets, so the derived
+segment's rendering path and the note-last order hold. The refresh is
+scheduled at session start in every repo, including a gated or
+workflow-disabled one, where it reads settings and the tree and then clears a
+footer that was never drawn. An unknown detail level notifies once per refresh,
+not once per session.
 
 ### 5. `live-line-children-segment`
 
-Consumes ticket 4's composition and adds the subagent client: capability
-`ping`, coalesced `status`, fleet rows to the child segment, foreground rows
-from the `subagent` tool call updates, and "unknown" for every failure mode.
-Contract: never a count without a source; absence removes the segment.
+As built: `src/subagent-client.ts` holds
+`createSubagentClient({ bus?, onChange? })`, returning
+`{ ping, segment, observeForeground, clearForeground, dispose }`, plus
+`registerSubagentChildren(pi, client)`, `childSegmentText(rows)`, `ChildRow`,
+`EventBusLike`, and the literal channel constants
+(`SUBAGENT_RPC_REQUEST_EVENT`, `SUBAGENT_RPC_REPLY_PREFIX`,
+`SUBAGENT_RPC_VERSION`). The jobs-changed channel is learned from the peer's
+ping reply, so no fallback literal for it lives in `src/`. It never imports the
+peer: everything crosses the injected bus.
+
+- One `ping` per session, inside the existing `session_start` handler. One
+  `status` request per coalesced jobs-changed burst, behind a `statusQueued`
+  flag and one `setTimeout(..., 0)` that is not reset per event. The reply's
+  `data.fleet.entries` replaces the stored rows wholesale, so a finished child
+  leaves on the next read. Nothing is cached across refreshes and nothing is
+  persisted.
+- Segment format: `2 children: tdd-worker (implement alpha), reviewer (review
+  beta)`, singular `1 child: ...`, `null` for zero rows. Goals are stripped to
+  one line but not length-bounded; an entry with no goal draws the agent alone,
+  and an entry with no `agent` is dropped.
+- Foreground children come from the `subagent` tool call's
+  `tool_execution_update` rows, filtered to `running` or `pending`, and clear
+  on `tool_execution_end`. While any foreground row exists it is the segment and
+  the fleet is not drawn: the two sources replace each other rather than
+  merging, so a foreground call hides background children for its window.
+- Every failure mode answers `null`: an absent bus, a silent peer, `success !==
+  true`, a missing `data.fleet`, a non-list `entries`, an entry without a string
+  `agent`, a non-object reply. The capability gate tests presence, so a peer
+  replying `fleetStatus: false` still subscribes and still yields nothing.
+- `refreshLiveLine`, `createLiveLine` and `registerLiveLine` take one
+  `LiveSegmentSources` input; each source is read at draw time inside a
+  `try/catch`, so a throwing source loses only its segment and the derived line
+  still draws. Three-argument callers are unchanged.
+- `src/pi.ts` keeps the latest session `ExtensionContext` in `liveContext` and
+  the controller in `liveLine`, so the client's asynchronous reply can schedule
+  a redraw; a stale context fails open inside the coalescer's `try/catch`.
+  `dispose()` is wired to the extension's `session_shutdown` handler, drops the
+  stale live context and the rows, and guards the ping and reply handlers so a
+  late reply cannot re-subscribe.
+
+Contract, as shipped: never a count without a source, and absence removes the
+segment.
 
 ### 6. `status-note-tool-and-skill`
 
-Consumes ticket 4's composition and adds the note tool with its in-memory
-store, its bound and its single-line strip, its non-defaulted exposure, its
-activation by the opener, its clearing on open and close, and the
-`status-notes` skill with its registration and documentation. Contract: the
-note segment is the last segment, and the tool never touches the filesystem.
+As built: the note store is its own module, `src/status-note.ts`, one more than
+the plan enumerated: `STATUS_NOTE_BOUND` (120), `normalizeStatusNote(text)`,
+`currentStatusNote()`, `setStatusNote(text)` and `clearStatusNote()`, over one
+module-level string. No filesystem import, so the note is process-global: two
+sessions in one process share it, two agents in two processes do not.
+
+- `tw_status_note` sits in `src/tools/status.ts` beside `tw_effort_state`, with
+  one `note` parameter (empty clears), a one-line result, `details.note`, and no
+  `activeByDefault`.
+- Disclosure: `src/disclosure.ts` adds `STATUS_NOTE_TOOL` and
+  `PHASE_GRANTED_TOOLS = [STATUS_NOTE_TOOL]`, a grant list outside
+  `SKILL_REGISTRY` because toolset membership would make a closed skill derive
+  as open. `tw_open` adds the grant to every open. `activeAfterClose` keeps it
+  while any skill remains open and releases it with the last close, so a nested
+  close does not drop it. The open-set derivation is untouched, and a test
+  proves granting the note changes no skill's derived open state.
+- `src/pi.ts` adds `tw_status_note` to `GATED_REGISTERED_TOOLS`, inactive as
+  everywhere, so a gated repo's `tw_open` never grants an unregistered tool.
+- Clearing fires on a real phase change: both `tw_open` and `tw_close` clear
+  through the footer's own `openPhase` derivation, plus `remaining.size === 0`
+  on close, so a nested `skill-creator` open or close under a phase that stays
+  open leaves the note alone. A test pins that case and fails against the old
+  gates.
+- `src/live-line.ts` reads the note through the `LiveSegmentSources` note
+  source, which defaults to `currentStatusNote`, into the composer's `note`
+  slot. Inside an open phase the note is the last segment; with no phase open it
+  is the whole line, so a repository with no workflow still has a status
+  surface, and clearing the note clears the line.
+- Redraw is the existing `tw_*` `tool_execution_end` listener's, so the tool
+  itself draws nothing: its own result is the only in-turn feedback.
+- The skill ships as `status-notes`, model-invoked and promoted: `package.json`
+  `pi.skills`, the top-level README, the bucket README, `docs/engineering/status-notes.md`,
+  and the overview router, plus `docs/migration-target.yaml`'s
+  `promoted_skills`, which a suite test compares against `pi.skills`.
+
+Contract: the note segment is the last segment, and the tool never touches the
+filesystem.
 
 ## Risks
 
-- The extraction in ticket 1 touches code every phase gate depends on. If it
-  lands subtly differently, phases open when they should refuse. Its parity
-  test is the guard, and the existing gate tests are the second guard; both
-  must pass unchanged.
-- The opener gates carry refusal text as well as decisions. The extraction
-  moves the decisions, not the wording, so the messages a user sees stay
-  where they are and keep their helpful "legal next" hints.
-- The live line is refreshed from events. A phase whose work happens without
-  tool completions (a long bash call, a child streaming) will show a count
-  that is correct as of the last refresh, which is the accepted behaviour.
+- The extraction in ticket 1 touched code every phase gate depends on, and it
+  landed with two user-visible wording changes: an unreadable `map.md` or
+  `spec.md` now reads as `no map` or `no spec` instead of "is not a readable
+  artifact", and an effort directory with no readable artifact refuses
+  `implement-ticket` with "no architecture document" rather than falling
+  through to the target checks. Every decision and every legal-next hint is
+  unchanged and no test covered those branches. The parity test plus the
+  unchanged gate suite is the guard that the decisions did not move.
+- One artifact state the module and the opener necessarily part on: a bare
+  effort directory. The opener's `effort` gate is the resolver, so no two
+  functions can agree there; the parity test asserts that state explicitly. No
+  tool creates that tree.
+- Each `spec-ready` / `tickets-ready` open now runs a full artifact scan rather
+  than a single-file read. The suite time is unchanged on this tree; a very
+  large tree pays a scan per open.
+- The in-flight artifact has one derivation: both the one-line text and the
+  block read `PhaseRow.inFlight`. The end-of-effort pass corrected the block's
+  earlier re-derivation, and a test pins the ready-but-in-flight case.
+- Reach-path asymmetry in a gated repo: `/effort-status` registers in every
+  gate state and `tw_effort_state` does not, because gated registration is the
+  passive set plus skill-creator's scripts.
+- Child rows are a footer, not a report: foreground rows replace the fleet
+  while a foreground `subagent` call runs, goals are not length-bounded, and
+  `dispose()` is wired to session shutdown. The capability gate accepts a peer
+  that answers `fleetStatus: false`.
+- The live line refreshes from events. A phase whose work happens without tool
+  completions (a long bash call, a child streaming) shows a count correct as of
+  the last refresh, which is the accepted behaviour. The child segment can lag
+  one redraw behind the burst that triggered it, because the status reply is
+  asynchronous.
+- An unknown `taskWorkflow.status.live` notifies on every refresh, not once per
+  session: noise during a phase that the operator cannot dismiss.
