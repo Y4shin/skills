@@ -54,8 +54,10 @@ function activeAfterClose(active: string[], closing: SkillEntry, remaining: Set<
   }
   // A granted tool (the manual note) belongs to no skill's toolset, so the
   // registry alone would leave it behind as if it were another extension's
-  // tool. The granted list is what makes it part of this engine's surface: the
-  // open grants it, the close takes it back.
+  // tool, and a toolset-only rule would drop it when a *nested* discipline
+  // closes under a phase that stays open. It rides any open phase: present
+  // while a skill remains open, released with the last one.
+  if (remaining.size > 0) for (const tool of PHASE_GRANTED_TOOLS) stillNeeded.add(tool);
   const workflow = new Set([...SKILL_REGISTRY.flatMap((entry) => entry.toolset), ...PHASE_GRANTED_TOOLS]);
   return active.filter((tool) => (workflow.has(tool) ? stillNeeded.has(tool) : true));
 }

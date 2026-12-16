@@ -101,6 +101,8 @@ const FULL_TOOL_SURFACE = [
   "tw_write_ticket_note",
   "tw_feedback",
   "tw_effort_state",
+  // The manual note: registered off by default, granted by every open phase.
+  "tw_status_note",
   "notify_user",
 ];
 
