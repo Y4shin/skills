@@ -19,6 +19,7 @@ import { openSkillsIn } from "./disclosure.js";
 import { effortFacts, PHASES, phaseState, type PhaseKind } from "./core/phase-state.js";
 import { composeLiveLine } from "./core/status-line.js";
 import { readStatusSettings } from "./core/repo-gate.js";
+import { currentStatusNote } from "./status-note.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "./tools/support.js";
 
 /** The footer key the line is drawn under, and cleared under. */
@@ -114,7 +115,11 @@ export function refreshLiveLine(
   }
   const state = liveStateFor(root, activeTools);
   if (state === null) {
-    ui.setStatus(LIVE_STATUS_KEY, undefined);
+    // Outside any workflow skill the note is the whole line, so a session in a
+    // repository with no workflow still has somewhere to say what it is doing,
+    // and clearing the note clears the line.
+    const note = currentStatusNote();
+    ui.setStatus(LIVE_STATUS_KEY, note === null ? undefined : note);
     return;
   }
   let childText: string | null = null;
@@ -131,6 +136,7 @@ export function refreshLiveLine(
     position: state.position,
     detail: settings.live,
     children: childText,
+    note: currentStatusNote(),
   });
   ui.setStatus(LIVE_STATUS_KEY, line === "" ? undefined : line);
 }
