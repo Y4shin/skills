@@ -86,6 +86,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, Live footer line: phase, position and artifact in flight (live-line-derived-segment)
+
+A live footer line now names where a workflow run is: the phase, the position inside it, and the artifact in flight. The phase comes from the extension's own open state, the position is re-read from the phase-state module on every refresh, and nothing is written to disk.
+
+A pure composition module owns the line and its cumulative `off`, `phase`, `position` and `detail` levels, with optional child and note slots left empty for the next two tickets. The detail level is read from `taskWorkflow.status.live` through the existing settings seam, project before user, with one diagnostic on an unknown value. Refreshes are event-triggered by `tw_*` completions and session start, coalesced to one read per burst.
+
+Outcome: 25 new tests cover the composition, settings precedence, clearing, triggers, coalescing and artifact-read freshness; the full suite (1687 tests) and both typechecks pass. Two seams carry forward: `refreshLiveLine` has no parameter for the child and note segments, and `composeLiveLine`'s structured output has no consumer in `src/`.
+
 ## 2026-12-16, /effort-status renders an effort's timeline into the transcript (effort-status-command)
 
 `/effort-status <effort>` now renders an effort's timeline into the transcript as a custom entry, so the block stays out of model context and starts no turn. A pure renderer in `src/core/effort-view.ts` turns the phase state into lines: every phase in order with a mark per state, and the current phase expanded into its artifacts with done, next and in-flight visible. An archived effort renders fully through.
