@@ -88,6 +88,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, Live footer line: running subagents from pi-subagents (live-line-children-segment)
+
+The live line now names running subagents: how many, and what they work. A new client in `src/subagent-client.ts` talks to pi-subagents over an injected event bus using literal channel names: one capability `ping` at session start, then one `status` read per coalesced burst of job events. Foreground children are read from the `subagent` tool call's own progress rows and cost no status request.
+
+Every failure mode degrades to no segment: an absent capability, a silent peer, a failed reply, a missing fleet, or malformed entries. Nothing is persisted, a count never survives a refresh, and the composition module is unchanged; the client hands it a pre-rendered string through the slot the previous ticket defined.
+
+Outcome: 22 new tests against a fake event bus cover the capability gate, the silent peer, malformed replies, burst coalescing, foreground children and a finished child leaving; the full suite (1719 tests) and both typechecks pass. Deviations logged for the end-of-effort pass: foreground rows replace fleet rows, the capability gate accepts a declining peer, and `dispose()` is unused and unguarded.
+
 ## 2026-12-16, tw_effort_state draws the same block inside an answer (effort-state-tool)
 
 `tw_effort_state` lets the model answer where an effort stands from artifacts instead of prose. It returns one line of text naming the effort, the current phase and the position, and draws the full timeline block in the transcript through a result renderer that reuses the command's renderer, resolver and refusals. So the two reach paths cannot disagree on the block.
