@@ -68,6 +68,15 @@ title: Task Changelog
   narrative' core principle. 28 promoted skills.
 
 
+
+## 2026-12-16, Treat a declining pi-subagents peer as unsupported (child-capability-gate)
+
+The child segment's capability gate now reads `fleetStatus`'s value instead of its presence: a peer answering `false`, `0`, `""`, `null` or nothing gets no job-event subscription, no `status` request and no segment.
+
+`true` and the descriptor object still subscribe; a peer advertising the fleet without `events.jobsChanged` still yields no segment. No pi-subagents type import was added.
+
+Tests pin the five declining answers and both accepting shapes; the suite passes at 1758 tests with the existing failure-mode tests unchanged.
+
 ## 2026-12-16, One in-flight shape and one one-line helper (shared-status-helpers)
 
 Collapsed the in-flight artifact shape to one `ArtifactRef` in `src/core/phase-state.ts`, with `ArtifactRow` extending it and `LiveLineArtifact` kept as a public alias.
