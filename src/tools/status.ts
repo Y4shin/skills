@@ -100,8 +100,8 @@ export function statusTools(): Record<string, Tool> {
       "Write one short note onto the live status line, or clear it. The note is the last segment of the " +
         "footer, after the derived phase and the running children, so it can never displace a fact the " +
         "extension derived. Inside a workflow it sets that segment; outside one it is the whole line, so a " +
-        "session in a repository without the workflow still has a status surface. The note is cleared when a " +
-        "phase opens or closes, so it never outlives the phase it was written for. It is held in memory " +
+        "session in a repository without the workflow still has a status surface. The note is cleared on a " +
+        "phase change, so it never outlives the phase it was written for. It is held in memory " +
         `only and never written to disk. Text is stripped to one line and cut at ${STATUS_NOTE_BOUND} ` +
         "characters. Say what you are doing or waiting on, in the operator's terms; do not restate the phase, " +
         "the counts, or the running children, which the line already derives, and do not narrate routine " +

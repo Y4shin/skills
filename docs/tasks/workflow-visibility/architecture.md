@@ -265,10 +265,11 @@ Consumes ticket 1's phase state and adds:
   rendered block, and returns without starting a turn.
 
 Contract for ticket 3: the block renderer is a pure function of the phase
-state, so the tool path draws identical lines from the same input. It re-derives
-the in-flight artifact from `workflowState === "in-progress"` instead of reading
-`PhaseRow.inFlight`, which agrees for `implement-ticket` and not for other
-phases; the end-of-effort pass corrects it.
+state, so the tool path draws identical lines from the same input, and it reads
+the in-flight artifact from `PhaseRow.inFlight`, the same answer the one-line
+text reads. The first build derived it a second time from
+`workflowState === "in-progress"`, which agreed for `implement-ticket` and not
+for other phases; the coherence pass replaced that with `row.inFlight`.
 
 ### 3. `effort-state-tool`
 
@@ -286,19 +287,23 @@ clearance on close.
 
 As built: `src/core/status-line.ts` holds `composeLiveLine(input)` with
 `LiveLineInput { phase, effort, position, detail, children?, note? }`, so the
-input carries the effort slug the `detail` level draws, and
-`LiveLineOutput { line, structured }`. `src/live-line.ts` holds `openPhase`,
-`liveStateFor`, `refreshLiveLine`, and the coalescing controller. The settings
-read is `readStatusSettings` in `src/core/repo-gate.ts`. The phase comes from
-the active tool set through `openSkillsIn`; the position is re-read from the
-phase-state module on every refresh.
+input carries the effort slug the `detail` level draws, and it returns the drawn
+line itself. `src/live-line.ts` holds `openPhase`, `liveStateFor`,
+`refreshLiveLine`, and the coalescing controller. The settings read is
+`readStatusSettings` in `src/core/repo-gate.ts`. The phase comes from the active
+tool set through `openSkillsIn`; the position is re-read from the phase-state
+module on every refresh.
 
 Contract for tickets 5 and 6: the composition takes optional child and note
-segments, so neither modifies the derived segment's rendering path. As built,
-`refreshLiveLine` accepts no child or note source, so each of tickets 5 and 6
-adds one hook there; the end-of-effort pass unifies it. `LiveLineStructured`
-currently has no consumer in `src/` and is a candidate for removal at the
-end-of-effort pass.
+segments, so neither modifies the derived segment's rendering path. Both reach
+the footer through one segment-source input, `LiveSegmentSources { children?,
+note? }`, read at draw time with the same `try/catch`; the note source defaults
+to the in-process note store, so `src/pi.ts` injects the child source alone and a
+test substitutes either. The coherence pass unified the two hooks: before it,
+the child segment arrived as a parameter while the note was read by direct
+import, and `composeLiveLine` also returned a `LiveLineStructured` out-port that
+nothing in `src/` consumed. That out-port is gone; the drawn line is the whole
+answer.
 
 ### 5. `live-line-children-segment`
 

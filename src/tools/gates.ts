@@ -14,6 +14,7 @@ import { migrate } from "../core/migrate.js";
 import { FsPort } from "../core/fs-port.js";
 import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
+import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
@@ -587,8 +588,12 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const next = [...new Set([...active, ...entry.toolset, CLOSER, ...PHASE_GRANTED_TOOLS])].sort();
         activeSet.set(next);
         // A fresh phase starts with no note: a note describes the work in
-        // flight, so a stale one would describe the phase that just ended.
-        clearStatusNote();
+        // flight, so a stale one would describe the phase that just ended. A
+        // nested discipline opening under a phase that stays open is not a
+        // phase change, so it leaves the note where it is; the phase is read
+        // with the footer's own derivation, so the two cannot disagree about
+        // whether it changed.
+        if (openPhase(next) !== openPhase(active)) clearStatusNote();
         const disclosed = next.filter((tool) => !active.includes(tool));
         await recordSkillTelemetry(ctx, entry.name, p.effort as string, p.target as string | undefined);
         const opened = [`Opened ${entry.name}: now active ${disclosed.join(", ")}.`];
@@ -674,8 +679,11 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const next = activeAfterClose(active, entry, remaining);
         activeSet.set(next);
         // The phase is over, so its note goes with it: what the operator sees
-        // after a close is the derived state alone.
-        clearStatusNote();
+        // after a close is the derived state alone. Only a close that ends the
+        // last open skill, or one that changes the derived phase, is a phase
+        // change; a nested discipline closing under a phase that stays open
+        // releases nothing but its own tools, so the note survives.
+        if (remaining.size === 0 || openPhase(next) !== openPhase(active)) clearStatusNote();
         const removed = active.filter((tool) => !next.includes(tool));
         // The profile's closing instructions ride the close's result, the
         // channel that reaches the model as the phase ends. They come from the

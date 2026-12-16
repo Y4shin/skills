@@ -67,34 +67,19 @@ title: Task Changelog
   skill-review skill, wired into skill-creator phase 7. Adds a 'Cut meta-level
   narrative' core principle. 28 promoted skills.
 
+## 2026-12-16, Coherence pass over the six landed tickets (workflow-visibility)
 
+The tickets shipped one surface each; this pass makes the combined result answer each question once. `renderEffortBlock` now reads `PhaseRow.inFlight` instead of re-deriving the in-flight artifact from `workflowState === "in-progress"`, so one `tw_effort_state` answer can no longer say "in progress" in its text and draw `[>] (next)` in its block. `composeLiveLine` returns the drawn line and nothing else: the structured out-port nothing in `src/` consumed is gone.
 
+`refreshLiveLine` takes one segment-source input for both optional segments, `LiveSegmentSources { children?, note? }`, so the note is substituted the way the child segment was and a throwing source loses its own segment only. `tw_open` and `tw_close` clear the note on a real phase change, read with the footer's own phase derivation, so a nested skill-creator open or close under a phase that stays open no longer wipes it. `SubagentClient.dispose()` is wired to `session_shutdown`, with a disposed guard on the reply handlers, and the job-event channel constant the client never named itself is removed.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Outcome: 5 new tests pin the two surfaces agreeing on the in-flight artifact, the substituted note source, the nested open and close leaving the note alone, and disposal stopping the peer exchange; the full suite (1745 tests) and both typechecks pass. The architecture's "as built" notes and the note documentation are resynced, and the repository vocabulary is "codemode" throughout.
 
 ## 2026-12-16, In-memory status note tool, hidden by default, with its teaching skill (status-note-tool-and-skill)
 
 A model can write one short note onto the live line. `tw_status_note` holds its text in memory only, bounded at 120 characters and collapsed to one line, so two agents in one directory cannot collide and a repository without the workflow needs no setup. Inside an open phase the note is drawn after the derived and child segments; outside any workflow it is the whole line.
 
-The tool is not declared by default. A codemod script can call it, and `tw_open` grants it to every open phase while `tw_close` releases it with the last close. `status-notes` ships as a new promoted, model-invoked skill explaining when a note applies and what it must not be used for, with the package entry, both README lines, its docs page and the overview router updated.
+The tool is not declared by default. A codemode script can call it, and `tw_open` grants it to every open phase while `tw_close` releases it with the last close. `status-notes` ships as a new promoted, model-invoked skill explaining when a note applies and what it must not be used for, with the package entry, both README lines, its docs page and the overview router updated.
 
 Outcome: 16 new tests cover the note in and out of a phase, clearing, the reach paths, the bound and memory-only holding; the full suite (1740 tests) and both typechecks pass. Two items are left for the end-of-effort pass: a nested skill-creator open or close currently wipes the note, and the note reaches the line by direct import where the child segment uses a parameter.
 

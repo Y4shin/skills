@@ -88,7 +88,7 @@ const POSITION = { done: 1, total: 4, inFlight: { slug: "beta", type: "ticket" }
 
 describe("the live line at position detail", () => {
   test("names the phase, the artifact in flight and the position in the total of that kind", () => {
-    const { line } = composeLiveLine({
+    const line = composeLiveLine({
       phase: "implement-ticket",
       effort: "workflow-visibility",
       position: POSITION,
@@ -100,7 +100,7 @@ describe("the live line at position detail", () => {
   });
 
   test("counts the artifact in flight as done plus the running one", () => {
-    const { line } = composeLiveLine({
+    const line = composeLiveLine({
       phase: "implement-ticket",
       effort: "workflow-visibility",
       position: { done: 2, total: 5, inFlight: { slug: "gamma", type: "ticket" } },
@@ -120,18 +120,18 @@ describe("the live line detail levels", () => {
   };
 
   test("off clears the line", () => {
-    expect(composeLiveLine({ ...input, detail: "off" }).line).toBe("");
+    expect(composeLiveLine({ ...input, detail: "off" })).toBe("");
   });
 
   test("phase draws the phase and drops the position", () => {
-    const { line } = composeLiveLine({ ...input, detail: "phase" });
+    const line = composeLiveLine({ ...input, detail: "phase" });
     expect(line).toContain("implement-ticket");
     expect(line).not.toContain("beta");
     expect(line).not.toContain("2 of 4");
   });
 
   test("detail adds the effort slug and the remaining count", () => {
-    const { line } = composeLiveLine({ ...input, detail: "detail" });
+    const line = composeLiveLine({ ...input, detail: "detail" });
     expect(line).toContain("workflow-visibility");
     expect(line).toContain("3 remaining");
   });
@@ -353,15 +353,15 @@ describe("the composition as a pure function", () => {
   };
 
   test("each level is a superset of the level below it", () => {
-    const phase = composeLiveLine({ ...base, detail: "phase" }).line;
-    const position = composeLiveLine({ ...base, detail: "position" }).line;
-    const detail = composeLiveLine({ ...base, detail: "detail" }).line;
+    const phase = composeLiveLine({ ...base, detail: "phase" });
+    const position = composeLiveLine({ ...base, detail: "position" });
+    const detail = composeLiveLine({ ...base, detail: "detail" });
     expect(position.startsWith(phase)).toBe(true);
     expect(detail.startsWith(position)).toBe(true);
   });
 
   test("children come before the note, and the note is always last", () => {
-    const { line } = composeLiveLine({
+    const line = composeLiveLine({
       ...base,
       detail: "detail",
       children: "2 children running",
@@ -372,22 +372,13 @@ describe("the composition as a pure function", () => {
   });
 
   test("an empty child or note slot removes that segment", () => {
-    const { line } = composeLiveLine({ ...base, detail: "position", children: "", note: null });
-    expect(line).toBe(composeLiveLine({ ...base, detail: "position" }).line);
+    const line = composeLiveLine({ ...base, detail: "position", children: "", note: null });
+    expect(line).toBe(composeLiveLine({ ...base, detail: "position" }));
   });
 
-  test("the structured form carries the position separately from the drawn line", () => {
-    const { structured } = composeLiveLine({ ...base, detail: "detail", note: "n" });
-    expect(structured).toMatchObject({
-      phase: "implement-ticket",
-      effort: "workflow-visibility",
-      done: 1,
-      total: 4,
-      inFlight: "beta",
-      remaining: 3,
-      note: "n",
-      detail: "detail",
-    });
+  test("the answer is the line itself: there is no second, structured out-port", () => {
+    const drawn = composeLiveLine({ ...base, detail: "detail", note: "n" });
+    expect(drawn).toBe("implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining · n");
   });
 });
 

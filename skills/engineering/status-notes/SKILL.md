@@ -27,8 +27,10 @@ segment only. The derived segments are never yours to write; the note is.
 - It is last, always. Inside a workflow the note is appended after the derived
   segments and after the running children, so nothing you write can displace a
   fact the extension derived.
-- It is cleared on every phase change: opening any phase clears it, closing one
-  clears it. A note never survives into the phase after the one it described.
+- It is cleared on a phase change: opening a phase clears it, and so does the
+  close that ends one. A nested discipline (skill-creator) rides a phase that
+  stays open, so it neither opens nor closes a phase and leaves the note alone.
+  A note never survives into the phase after the one it described.
 - Outside a workflow skill the note is the whole line. That is the point: a
   session in a repository that never ran `/skill:setup-workflow` still has
   somewhere to say what it is doing.
@@ -53,9 +55,8 @@ is noise; the line redraws itself.
 
 ## How to phrase one
 
-Write it for the operator, in their terms, the way
-[operator-communication](../operator-communication/SKILL.md) asks a message to
-be written.
+Write it for the operator, in their terms: the `operator-communication` skill
+applies here too, and asks a message to be written the same way.
 
 - **The work in flight, not the mechanism**: "narrowing the flaky test" beats
   "running vitest with a filter".
@@ -94,5 +95,5 @@ be written.
   the tools the phase now has. `tw_close` takes it back.
 - **Outside a workflow**: the tool is registered but never declared, so it does
   not appear in the model's tool list and a model doing unrelated work does not
-  reach for it. A code-execution (codemod) script can still call it by name,
+  reach for it. A code-execution (codemode) script can still call it by name,
   which is how a harness drives the line without a workflow.

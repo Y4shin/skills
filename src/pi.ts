@@ -565,7 +565,14 @@ export default function (pi: ExtensionAPI) {
     },
   });
   registerSubagentChildren(pi, subagentClient);
-  liveLine = registerLiveLine(pi, undefined, () => subagentClient.segment());
+  liveLine = registerLiveLine(pi, undefined, { children: () => subagentClient.segment() });
+  // The client stops listening when the session ends: the footer it fed is
+  // gone, so a reply that lands afterwards would subscribe a client nobody
+  // reads. A reload builds a fresh client for the fresh session.
+  pi.on("session_shutdown", async () => {
+    subagentClient.dispose();
+    liveContext = null;
+  });
 
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only

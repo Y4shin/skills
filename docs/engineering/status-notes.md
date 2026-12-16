@@ -12,8 +12,9 @@ clears it. The text is stripped to a single line and cut at 120 characters,
 because the surface it lands on is one terminal line shared with the derived
 segments. Inside a workflow the note is appended after the derived segment and
 after the running children, so it is always last and can never displace a
-derived fact. Opening any phase clears it and closing one clears it, so a note
-never describes a phase that is no longer open. Outside a workflow skill the
+derived fact. A phase change clears it, opening a phase and the close that ends
+one alike, so a note never describes a phase that is no longer open; a nested
+discipline that rides an open phase changes no phase, so the note survives it. Outside a workflow skill the
 note is the whole line, which is what gives a session in a repository that never
 ran `/skill:setup-workflow` a status surface.
 
@@ -23,7 +24,7 @@ have one.
 
 The tool is deliberately not declared to the model. `tw_open` grants it to every
 phase, so an open phase calls it directly and `tw_close` takes it back; a
-code-execution (codemod) script can call it by name without an open phase, which
+code-execution (codemode) script can call it by name without an open phase, which
 is how the line is reachable outside the workflow. It belongs to no phase's
 toolset, so granting it can never make a closed skill derive as open.
 

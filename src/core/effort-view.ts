@@ -78,8 +78,10 @@ export function renderEffortBlock(state: EffortPhaseState): string[] {
     if (row.status !== "current") continue;
     // The position names the artifact in flight (or the first unfinished one);
     // "next" is the unfinished artifact after it, so a phase that has something
-    // running still shows what comes after it.
-    const inFlight = row.artifacts.find((a) => !a.done && a.workflowState === "in-progress") ?? null;
+    // running still shows what comes after it. The in-flight artifact is the
+    // phase state's answer, the same one `renderEffortLine` reads, so the two
+    // halves of one answer cannot contradict each other.
+    const inFlight = row.inFlight;
     const next = row.artifacts.find((a) => !a.done && a !== inFlight) ?? null;
     for (const art of row.artifacts) lines.push(artifactLine(art, inFlight, next));
   }

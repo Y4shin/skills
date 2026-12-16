@@ -12,9 +12,11 @@
  * lands on is one terminal line shared with the derived segments. A note an
  * operator cannot read is worse than no note.
  *
- * Clearing is event-driven, not timed: `tw_open` and `tw_close` clear it, so a
- * stale note can never describe a phase that is no longer open. This module
- * holds the state and the rules; the tools and the footer read them.
+ * Clearing is event-driven, not timed: `tw_open` and `tw_close` clear it when
+ * they change the phase, so a stale note can never describe a phase that is no
+ * longer open, and a nested discipline opening or closing under a phase that
+ * stays open leaves the note where it is. This module holds the state and the
+ * rules; the tools and the footer read them.
  */
 
 /** The longest note the line carries, in characters. */
@@ -52,8 +54,9 @@ export function setStatusNote(text: unknown): string {
 }
 
 /**
- * Clear the note. The opener and the closer call this on every phase change,
- * so a note never outlives the phase it was written for.
+ * Clear the note. The opener and the closer call this on a real phase change,
+ * so a note never outlives the phase it was written for and is never wiped by
+ * a nested discipline that rides a phase already open.
  */
 export function clearStatusNote(): void {
   note = null;

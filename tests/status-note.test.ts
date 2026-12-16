@@ -204,6 +204,26 @@ describe("the note inside an open phase", () => {
     expect(line).toContain("beta");
   });
 
+  test("the note source is one seam, so a caller supplies the note instead of the store", () => {
+    const root = fixtureRoot("note-source");
+    seedEffort(root);
+    const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
+    const ui = surface();
+    refreshLiveLine(root, active, ui, { note: () => "from a source" });
+    expect(ui.line()!.endsWith("from a source")).toBe(true);
+    // A source that throws loses the note segment alone, exactly as a throwing
+    // child source loses only the child segment.
+    refreshLiveLine(root, active, ui, {
+      note: () => {
+        throw new Error("store gone");
+      },
+      children: () => "1 child: tdd-worker (implement beta)",
+    });
+    expect(ui.line()).toContain("implement-ticket");
+    expect(ui.line()).toContain("1 child: tdd-worker (implement beta)");
+    expect(ui.line()).not.toContain("store gone");
+  });
+
   test("closing the phase clears the note", async () => {
     const root = fixtureRoot("note-close");
     seedEffort(root);
@@ -218,6 +238,28 @@ describe("the note inside an open phase", () => {
     const ui = surface();
     refreshLiveLine(root, active, ui);
     expect(ui.line()).toBeUndefined();
+  });
+
+  test("a nested discipline opening or closing under an open phase leaves the note alone", async () => {
+    const root = fixtureRoot("note-nested");
+    seedEffort(root);
+    const active = ["tw_open", "tw_close"];
+    const t = tools();
+    await t.tw_open.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_status_note.execute({ note: "grilling the non-negotiables" }, { directory: root });
+    // skill-creator rides the open phase: the derived phase does not change, so
+    // the note written for that phase is still the note that applies.
+    const nested = await t.tw_open.execute({ skill: "skill-creator", effort: "demo-effort" }, ctx(root, active));
+    expect(nested.details.opened, nested.text).toBe(true);
+    expect(currentStatusNote()).toBe("grilling the non-negotiables");
+    const closed = await t.tw_close.execute({ skill: "skill-creator" }, ctx(root, active, "effort/demo-effort"));
+    expect(closed.details.closed, closed.text).toBe(true);
+    expect(openSkillsIn(active)).toContain("wayfinder");
+    expect(currentStatusNote()).toBe("grilling the non-negotiables");
+    // The phase itself closing is a real phase change, so the note goes.
+    await t.tw_close.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    expect(openSkillsIn(active)).not.toContain("wayfinder");
+    expect(currentStatusNote()).toBeNull();
   });
 
   test("opening a different phase clears the note", async () => {

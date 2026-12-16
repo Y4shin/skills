@@ -23,15 +23,22 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   createSubagentClient,
   registerSubagentChildren,
-  SUBAGENT_JOBS_CHANGED_EVENT,
   SUBAGENT_RPC_REPLY_PREFIX,
   SUBAGENT_RPC_REQUEST_EVENT,
   type EventBusLike,
 } from "../src/subagent-client.js";
 import { LIVE_STATUS_KEY, refreshLiveLine } from "../src/live-line.js";
 import { skillEntry } from "../src/disclosure.js";
+import taskWorkflow from "../src/pi.js";
 
 // ─── The fake bus and peer ───────────────────────────────────────────────────
+
+/**
+ * The peer's job-event channel, as the peer names it in its ping reply. The
+ * client never names the channel itself: it reads it from that reply, so this
+ * literal belongs to the fake peer alone.
+ */
+const JOBS_CHANGED = "subagent:jobs-changed";
 
 interface FakeBus {
   bus: EventBusLike;
@@ -93,7 +100,7 @@ function attachPeer(h: FakeBus, options: PeerOptions = {}): void {
         success: true,
         data: {
           capabilities: options.capability === false ? {} : { fleetStatus: { version: 1 } },
-          events: { jobsChanged: SUBAGENT_JOBS_CHANGED_EVENT },
+          events: { jobsChanged: JOBS_CHANGED },
         },
       };
       reply(h, request, options.pingReply ?? shaped);
@@ -196,7 +203,7 @@ describe("the child segment names the running children", () => {
     });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, { type: "subagent:jobs-changed" });
+    h.bus.emit(JOBS_CHANGED, { type: "subagent:jobs-changed" });
     await flush();
 
     expect(h.pingRequests()).toBe(1);
@@ -214,7 +221,7 @@ describe("the child segment names the running children", () => {
     attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement\nticket   alpha")])] });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toBe("1 child: tdd-worker (implement ticket alpha)");
   });
@@ -235,16 +242,16 @@ describe("a finished child leaves the segment", () => {
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
 
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toContain("2 children");
     expect(client.segment()).toContain("reviewer");
 
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toBe("1 child: tdd-worker (implement alpha)");
 
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toBeNull();
   });
@@ -258,7 +265,7 @@ describe("the capability gate", () => {
     attachPeer(h, { capability: false });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
 
     expect(client.segment()).toBeNull();
@@ -273,7 +280,7 @@ describe("a silent peer", () => {
     const h = fakeBus();
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toBeNull();
     expect(h.statusRequests()).toBe(0);
@@ -286,7 +293,7 @@ describe("a silent peer", () => {
     const root = fixtureRoot("children-silent");
     seedEffort(root);
     const ui = surface();
-    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, () => client.segment());
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, { children: () => client.segment() });
     expect(ui.calls.at(-1)![0]).toBe(LIVE_STATUS_KEY);
     expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
     expect(ui.calls.at(-1)![1]).toContain("beta");
@@ -297,7 +304,7 @@ describe("a silent peer", () => {
     attachPeer(h, { answerStatus: false, capability: true });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(h.statusRequests()).toBe(1);
     expect(client.segment()).toBeNull();
@@ -312,7 +319,7 @@ describe("job event coalescing", () => {
     attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    for (let i = 0; i < 6; i++) h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, { seq: i });
+    for (let i = 0; i < 6; i++) h.bus.emit(JOBS_CHANGED, { seq: i });
     expect(h.statusRequests()).toBe(0);
     await flush();
     expect(h.statusRequests()).toBe(1);
@@ -323,9 +330,9 @@ describe("job event coalescing", () => {
     attachPeer(h, { statusReplies: [fleet([])] });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(h.statusRequests()).toBe(2);
   });
@@ -415,12 +422,12 @@ describe("every unusable reply removes the segment", () => {
       attachPeer(h, { rawStatusReplies: [good, malformed] });
       const client = createSubagentClient({ bus: h.bus });
       client.ping();
-      h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+      h.bus.emit(JOBS_CHANGED, {});
       await flush();
       expect(client.segment()).not.toBeNull();
 
       // The peer now answers a fresh status request with an unusable reply.
-      h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+      h.bus.emit(JOBS_CHANGED, {});
       await flush();
       expect(client.segment()).toBeNull();
     });
@@ -453,11 +460,11 @@ describe("the child segment writes nothing", () => {
     attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
 
     const ui = surface();
-    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, () => client.segment());
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, { children: () => client.segment() });
     expect(ui.calls.at(-1)![1]).toContain("1 child: tdd-worker (implement alpha)");
     expect(snapshot(tree)).toEqual(before);
   });
@@ -469,12 +476,72 @@ describe("the child segment writes nothing", () => {
     });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toContain("2 children");
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(client.segment()).toBe("1 child: a (one)");
+  });
+});
+
+// ─── Disposal: the session shutdown ends the client ────────────────────────
+
+describe("the session shutdown ends the child client", () => {
+  test("a client that was disposed asks the peer nothing more", async () => {
+    const h = fakeBus();
+    attachPeer(h);
+    const client = createSubagentClient({ bus: h.bus });
+    client.ping();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(h.statusRequests()).toBe(1);
+
+    client.dispose();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(h.statusRequests()).toBe(1);
+    expect(client.segment()).toBeNull();
+  });
+
+  test("the entry disposes it on session shutdown, so a late job event draws nothing", async () => {
+    const root = fixtureRoot("children-dispose");
+    seedEffort(root);
+    const h = fakeBus();
+    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
+    const handlers: Record<string, Array<(...args: any[]) => any>> = {};
+    const pi = {
+      events: h.bus,
+      registerTool() {},
+      registerCommand() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
+      on(event: string, handler: (...args: any[]) => any) {
+        (handlers[event] ??= []).push(handler);
+      },
+      getAllTools: () => [],
+      getActiveTools: () => [],
+    };
+    taskWorkflow(pi as unknown as ExtensionAPI);
+
+    const ui = surface();
+    const ctx = { cwd: root, ui: { setStatus: ui.setStatus, notify: () => {} } };
+    for (const handler of handlers["session_start"] ?? []) await handler({ type: "session_start", reason: "start" }, ctx);
+    await flush();
+    expect(h.pingRequests()).toBe(1);
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(h.statusRequests()).toBe(1);
+
+    // The session ends: the client stops listening, so the next event asks the
+    // peer nothing and no footer is drawn from a reply that arrives later.
+    expect(handlers["session_shutdown"]?.length ?? 0).toBeGreaterThan(0);
+    for (const handler of handlers["session_shutdown"] ?? []) await handler({ type: "session_shutdown", reason: "exit" }, ctx);
+    const callsBefore = ui.calls.length;
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(h.statusRequests()).toBe(1);
+    expect(ui.calls.length).toBe(callsBefore);
   });
 });
 
@@ -487,13 +554,15 @@ describe("the refresh draws the child segment after the derived one", () => {
     const active = skillEntry("implement-ticket")!.toolset;
 
     const withChild = surface();
-    refreshLiveLine(root, active, withChild, () => "2 children: tdd-worker (implement alpha)");
+    refreshLiveLine(root, active, withChild, { children: () => "2 children: tdd-worker (implement alpha)" });
     expect(withChild.calls.at(-1)![1]).toContain("implement-ticket");
     expect(withChild.calls.at(-1)![1]).toContain("2 children: tdd-worker (implement alpha)");
 
     const broken = surface();
-    refreshLiveLine(root, active, broken, () => {
-      throw new Error("peer gone");
+    refreshLiveLine(root, active, broken, {
+      children: () => {
+        throw new Error("peer gone");
+      },
     });
     expect(broken.calls.at(-1)![1]).toContain("implement-ticket");
     expect(broken.calls.at(-1)![1]).not.toContain("children");
@@ -505,7 +574,7 @@ describe("the refresh draws the child segment after the derived one", () => {
     let redraws = 0;
     const client = createSubagentClient({ bus: h.bus, onChange: () => (redraws += 1) });
     client.ping();
-    h.bus.emit(SUBAGENT_JOBS_CHANGED_EVENT, {});
+    h.bus.emit(JOBS_CHANGED, {});
     await flush();
     expect(redraws).toBeGreaterThan(0);
   });

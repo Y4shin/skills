@@ -18,7 +18,8 @@
  * empty. Nothing here is written to disk.
  *
  * The event and channel names are literal strings because the peer's public
- * subpath exports types only.
+ * subpath exports types only. The one exception is the job-event channel: the
+ * peer names it in its ping reply, so it is read from there and never guessed.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -27,8 +28,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export const SUBAGENT_RPC_REQUEST_EVENT = "subagents:rpc:v1:request";
 /** The prefix the peer replies on, suffixed with the request id. */
 export const SUBAGENT_RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
-/** The peer's fleet-changed event channel. */
-export const SUBAGENT_JOBS_CHANGED_EVENT = "subagent:jobs-changed";
 /** The RPC protocol version this client speaks. */
 export const SUBAGENT_RPC_VERSION = 1;
 
@@ -54,7 +53,7 @@ export interface SubagentClient {
   observeForeground(result: unknown): void;
   /** A foreground run ended: its rows leave the segment. */
   clearForeground(): void;
-  /** Stop listening; the peer is no longer asked. */
+  /** Stop listening: the peer is no longer asked, and a late reply is dropped. */
   dispose(): void;
 }
 
@@ -161,6 +160,9 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
     const requestId = `task-workflow-${method}-${++sequence}`;
     const off = listen(`${SUBAGENT_RPC_REPLY_PREFIX}${requestId}`, (reply) => {
       off();
+      // A reply that lands after disposal has no footer to feed, and acting on
+      // it would re-subscribe the disposed client: it is dropped here.
+      if (disposed) return;
       handler(reply);
     });
     bus.emit(SUBAGENT_RPC_REQUEST_EVENT, {
@@ -172,6 +174,7 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
   };
 
   const applyStatusReply = (reply: unknown): void => {
+    if (disposed) return;
     const rows = fleetRowsFrom(reply);
     if (rows === null) {
       if (fleetRows !== null) {
@@ -203,6 +206,7 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
   const ping = (): void => {
     if (disposed || capable) return;
     request("ping", (reply) => {
+      if (disposed) return;
       if (!isRecord(reply) || reply.success !== true || !isRecord(reply.data)) return;
       const capabilities = reply.data.capabilities;
       const events = reply.data.events;
@@ -241,6 +245,8 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
   const dispose = (): void => {
     disposed = true;
     jobsOff = null;
+    fleetRows = null;
+    foregroundRows = [];
     for (const off of unsubscribers) off();
     unsubscribers.clear();
   };

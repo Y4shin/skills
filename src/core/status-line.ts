@@ -53,25 +53,6 @@ export interface LiveLineInput {
   note?: string | null;
 }
 
-/** The structured form the effort view consumes, separate from the drawn line. */
-export interface LiveLineStructured {
-  phase: PhaseKind;
-  effort: string;
-  done: number;
-  total: number;
-  inFlight: string | null;
-  remaining: number;
-  children: string | null;
-  note: string | null;
-  detail: LiveDetail;
-}
-
-export interface LiveLineOutput {
-  /** The string to hand the status surface; an empty string clears the line. */
-  line: string;
-  structured: LiveLineStructured;
-}
-
 /** The ordinal the line reports: done plus the artifact in flight. */
 function ordinal(position: LiveLinePosition): number {
   if (position.total === 0) return 0;
@@ -79,7 +60,7 @@ function ordinal(position: LiveLinePosition): number {
   return Math.min(position.total, position.done + running);
 }
 
-/** The kind word a position reads with: the artifact's type, or the phase's own. */
+/** The kind word a position reads with: the artifact's type, or "" when nothing is in flight. */
 function kindWord(position: LiveLinePosition): string {
   return position.inFlight?.type ?? "";
 }
@@ -111,22 +92,12 @@ function detailSegment(input: LiveLineInput): string {
  * `off` clears it, `phase` draws the phase alone, `position` adds the artifact
  * in flight and the ordinal, and `detail` adds the effort slug and the
  * remaining count. Children and note are appended in that order at every level
- * that draws a line, so the note is always last.
+ * that draws a line, so the note is always last. The answer is the line alone:
+ * the status surface is the only consumer, so there is no second, structured
+ * form for it to drift from.
  */
-export function composeLiveLine(input: LiveLineInput): LiveLineOutput {
-  const structured: LiveLineStructured = {
-    phase: input.phase,
-    effort: input.effort,
-    done: input.position.done,
-    total: input.position.total,
-    inFlight: input.position.inFlight?.slug ?? null,
-    remaining: Math.max(0, input.position.total - input.position.done),
-    children: input.children ?? null,
-    note: input.note ?? null,
-    detail: input.detail,
-  };
-
-  if (input.detail === "off") return { line: "", structured };
+export function composeLiveLine(input: LiveLineInput): string {
+  if (input.detail === "off") return "";
 
   const parts: string[] = [input.phase];
   if (input.detail === "position" || input.detail === "detail") {
@@ -144,6 +115,5 @@ export function composeLiveLine(input: LiveLineInput): LiveLineOutput {
     parts.push(input.note);
   }
 
-  const line = parts.length === 1 ? parts[0]! : `${parts[0]}: ${parts.slice(1).join(" · ")}`;
-  return { line, structured };
+  return parts.length === 1 ? parts[0]! : `${parts[0]}: ${parts.slice(1).join(" · ")}`;
 }

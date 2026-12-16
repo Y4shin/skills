@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { renderEffortBlock } from "../src/core/effort-view.js";
+import { renderEffortBlock, renderEffortLine } from "../src/core/effort-view.js";
 import type { ArtifactRow, EffortPhaseState, PhaseRow, PhaseStatus } from "../src/core/phase-state.js";
 import taskWorkflow from "../src/pi.js";
 import { EFFORT_STATUS_ENTRY, effortStatusView, registerEffortStatus } from "../src/status.js";
@@ -113,6 +113,28 @@ describe("the effort block renderer", () => {
     expect(artifactLine("gamma")).toContain("next");
     expect(artifactLine("delta")).toContain("[ ]");
     expect(artifactLine("delta")).toContain("blocked");
+  });
+
+  test("the block and the one line name the same in-flight artifact", () => {
+    // The phase state names the artifact in flight; the block must read that
+    // answer, not a second rule of its own, so a current phase whose artifact
+    // carries no "in-progress" workflow state still draws as in flight and the
+    // one-line text and the block agree.
+    const map = artifact("map", false, "ready");
+    const state: EffortPhaseState = {
+      effort: "view",
+      archived: false,
+      through: false,
+      phases: [
+        phase("intake", "through", { done: 1, total: 1 }),
+        phase("wayfinder", "current", { done: 0, total: 1, artifacts: [map], inFlight: map }),
+        phase("to-spec", "not-started"),
+      ],
+    };
+    const block = renderEffortBlock(state).find((line) => line.includes(" map ")) ?? "";
+    expect(block).toContain("[~]");
+    expect(block).toContain("in progress");
+    expect(renderEffortLine(state)).toContain("map in progress");
   });
 
   test("expands no artifact of a phase that is not current", () => {

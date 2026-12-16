@@ -87,23 +87,41 @@ export function liveStateFor(root: string, activeTools: readonly string[]): Live
   };
 }
 
-/** The child segment's source: read on every refresh, never remembered here. */
-export type ChildSegmentSource = () => string | null;
+/**
+ * The line's optional segments, read at draw time and never remembered here.
+ * One seam for both: a source is a function returning the segment text or null,
+ * so a test substitutes either one and the composition reads both the same way.
+ */
+export interface LiveSegmentSources {
+  /** The running children segment, drawn after the derived one. */
+  children?: () => string | null;
+  /** The manual note, drawn last; the in-process note store unless given. */
+  note?: () => string | null;
+}
+
+/** One segment, read from its source. A source that throws loses the segment, never the line. */
+function readSegment(source: () => string | null): string | null {
+  try {
+    return source();
+  } catch {
+    return null;
+  }
+}
 
 /**
  * One refresh: read the detail level from the settings, read the effort's
  * position once, and draw or clear the footer. The settings are read per
  * refresh and never cached, as the architecture requires.
  *
- * The child segment comes from its source at draw time. A source that throws
- * loses the segment, never the derived line: the footer degrades to what the
- * extension knows for certain.
+ * Both optional segments come from their sources at draw time. A source that
+ * throws loses its own segment, never the derived line: the footer degrades to
+ * what the extension knows for certain.
  */
 export function refreshLiveLine(
   root: string,
   activeTools: readonly string[],
   ui: LiveStatusSurface,
-  children?: ChildSegmentSource,
+  segments: LiveSegmentSources = {},
 ): void {
   const settings = readStatusSettings(root);
   for (const diagnostic of settings.diagnostics) {
@@ -113,30 +131,23 @@ export function refreshLiveLine(
     ui.setStatus(LIVE_STATUS_KEY, undefined);
     return;
   }
+  const note = readSegment(segments.note ?? currentStatusNote);
   const state = liveStateFor(root, activeTools);
   if (state === null) {
     // Outside any workflow skill the note is the whole line, so a session in a
     // repository with no workflow still has somewhere to say what it is doing,
     // and clearing the note clears the line.
-    const note = currentStatusNote();
     ui.setStatus(LIVE_STATUS_KEY, note === null ? undefined : note);
     return;
   }
-  let childText: string | null = null;
-  if (children !== undefined) {
-    try {
-      childText = children();
-    } catch {
-      childText = null;
-    }
-  }
-  const { line } = composeLiveLine({
+  const children = segments.children === undefined ? null : readSegment(segments.children);
+  const line = composeLiveLine({
     phase: state.phase,
     effort: state.effort,
     position: state.position,
     detail: settings.live,
-    children: childText,
-    note: currentStatusNote(),
+    children,
+    note,
   });
   ui.setStatus(LIVE_STATUS_KEY, line === "" ? undefined : line);
 }
@@ -159,9 +170,9 @@ export function createLiveLine(
     root: string,
     activeTools: string[],
     surface: LiveStatusSurface,
-    children?: ChildSegmentSource,
+    segments?: LiveSegmentSources,
   ) => void = refreshLiveLine,
-  children?: ChildSegmentSource,
+  segments: LiveSegmentSources = {},
 ): LiveLineController {
   let queued: (() => void) | null = null;
   let scheduled = false;
@@ -177,7 +188,7 @@ export function createLiveLine(
     // load-bearing, so a stale context fails open and drops the read.
     queued = () => {
       try {
-        refresh(root, pi.getActiveTools(), surface, children);
+        refresh(root, pi.getActiveTools(), surface, segments);
       } catch {
         /* the session moved on: no line to draw for it */
       }
@@ -208,11 +219,11 @@ export function registerLiveLine(
     root: string,
     activeTools: string[],
     surface: LiveStatusSurface,
-    children?: ChildSegmentSource,
+    segments?: LiveSegmentSources,
   ) => void = refreshLiveLine,
-  children?: ChildSegmentSource,
+  segments: LiveSegmentSources = {},
 ): LiveLineController {
-  const controller = createLiveLine(pi, refresh, children);
+  const controller = createLiveLine(pi, refresh, segments);
   pi.on("tool_execution_end", async (event, ctx) => {
     if (event.toolName.startsWith("tw_")) controller.schedule(ctx);
   });
