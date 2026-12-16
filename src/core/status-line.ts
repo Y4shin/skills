@@ -13,7 +13,7 @@
  * phase-state module, and draws the returned string on the status surface.
  */
 
-import type { PhaseKind } from "./phase-state.js";
+import type { ArtifactRef, PhaseKind } from "./phase-state.js";
 
 /** The detail levels, least to most. Each level includes the one before it. */
 export const LIVE_DETAIL_LEVELS = ["off", "phase", "position", "detail"] as const;
@@ -29,10 +29,7 @@ export function isLiveDetail(value: unknown): value is LiveDetail {
 }
 
 /** The artifact in flight, as the composition needs it: a slug and its kind. */
-export interface LiveLineArtifact {
-  slug: string;
-  type: string;
-}
+export type LiveLineArtifact = ArtifactRef;
 
 /** How far through its own artifacts the phase is, from the phase-state module. */
 export interface LiveLinePosition {
