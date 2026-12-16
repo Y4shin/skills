@@ -179,6 +179,36 @@ describe("the effort block renderer at a supplied width", () => {
     });
     expect(cut.some((line) => line.endsWith(marker))).toBe(true);
   });
+
+  test("a line exactly as long as the width is untouched", () => {
+    const full = renderEffortBlock(mixedState());
+    const header = full[0] ?? "";
+    expect(header.length).toBeGreaterThan(0);
+    const lines = renderEffortBlock(mixedState(), header.length);
+    expect(lines[0]).toBe(header);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(header.length);
+  });
+
+  test("without a width, a long line comes back whole: the command's output is unchanged", () => {
+    const longSlug = "a-ticket-with-a-much-longer-slug-than-the-terminal";
+    const inFlight = artifact(longSlug, false, "in-progress");
+    const state: EffortPhaseState = {
+      effort: "view",
+      archived: false,
+      through: false,
+      phases: [
+        phase("intake", "through", { done: 1, total: 1 }),
+        phase("implement-ticket", "current", { done: 0, total: 1, artifacts: [inFlight], inFlight }),
+      ],
+    };
+    const lines = renderEffortBlock(state);
+    const line = lines.find((l) => l.includes(longSlug));
+    expect(line, "the artifact's own line is drawn").toBeDefined();
+    expect(line?.length ?? 0).toBeGreaterThan(40);
+    expect(lines.some((l) => l.endsWith("…"))).toBe(false);
+    // Byte-identical to the unwidened call the command path makes.
+    expect(renderEffortBlock(state, undefined)).toEqual(lines);
+  });
 });
 
 // ─── The resolver ────────────────────────────────────────────────────────────
