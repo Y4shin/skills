@@ -499,4 +499,28 @@ describe("the unknown-value diagnostic", () => {
     expect(ui.notifies).toHaveLength(2);
     expect(ui.notifies[1]).toContain("chatty");
   });
+
+  test("a valid value reports nothing, however often it refreshes", () => {
+    const { root } = unknownValueRepo("detail");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
+    expect(ui.notifies).toEqual([]);
+    expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
+  });
+
+  test("neither the settings file nor the artifact tree is written to", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const before = snapshot(join(root, ".pi"));
+    const tree = join(root, "docs", "tasks");
+    const beforeTree = snapshot(tree);
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
+    expect(snapshot(join(root, ".pi"))).toEqual(before);
+    expect(snapshot(tree)).toEqual(beforeTree);
+    expect(readFileSync(settings, "utf-8")).toContain("verbose");
+    // The dedupe memory is the module's, so no file appeared to hold it.
+    expect(readdirSync(root).sort()).toEqual([".git", ".pi", "docs"]);
+  });
 });
