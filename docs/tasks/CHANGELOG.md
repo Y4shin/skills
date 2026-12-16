@@ -89,6 +89,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, In-memory status note tool, hidden by default, with its teaching skill (status-note-tool-and-skill)
+
+A model can write one short note onto the live line. `tw_status_note` holds its text in memory only, bounded at 120 characters and collapsed to one line, so two agents in one directory cannot collide and a repository without the workflow needs no setup. Inside an open phase the note is drawn after the derived and child segments; outside any workflow it is the whole line.
+
+The tool is not declared by default. A codemod script can call it, and `tw_open` grants it to every open phase while `tw_close` releases it with the last close. `status-notes` ships as a new promoted, model-invoked skill explaining when a note applies and what it must not be used for, with the package entry, both README lines, its docs page and the overview router updated.
+
+Outcome: 16 new tests cover the note in and out of a phase, clearing, the reach paths, the bound and memory-only holding; the full suite (1740 tests) and both typechecks pass. Two items are left for the end-of-effort pass: a nested skill-creator open or close currently wipes the note, and the note reaches the line by direct import where the child segment uses a parameter.
+
 ## 2026-12-16, Live footer line: running subagents from pi-subagents (live-line-children-segment)
 
 The live line now names running subagents: how many, and what they work. A new client in `src/subagent-client.ts` talks to pi-subagents over an injected event bus using literal channel names: one capability `ping` at session start, then one `status` read per coalesced burst of job events. Foreground children are read from the `subagent` tool call's own progress rows and cost no status request.
