@@ -161,6 +161,24 @@ describe("the effort block renderer at a supplied width", () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(12);
   });
+
+  test("a cut line ends with the ellipsis; a line that fits is left alone", () => {
+    const marker = "…";
+    const width = 12;
+    const full = renderEffortBlock(mixedState());
+    const cut = renderEffortBlock(mixedState(), width);
+    cut.forEach((line, i) => {
+      const original = full[i] ?? "";
+      if (original.length <= width) {
+        expect(line, original).toBe(original);
+        return;
+      }
+      expect(line.endsWith(marker), line).toBe(true);
+      // The cut keeps the line's own start, so the mark and the phase still read.
+      expect(line.slice(0, -marker.length)).toBe(original.slice(0, width - marker.length));
+    });
+    expect(cut.some((line) => line.endsWith(marker))).toBe(true);
+  });
 });
 
 // ─── The resolver ────────────────────────────────────────────────────────────

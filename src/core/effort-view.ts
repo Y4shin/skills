@@ -21,9 +21,18 @@ import type { ArtifactRow, EffortPhaseState, PhaseRow } from "./phase-state.js";
 /** The longest phase name, so the position column lines up. */
 const PHASE_WIDTH = 16;
 
-/** Cut a line to the width it is given, so it never runs past it. */
+/**
+ * The marker a cut line ends with. One character, so the line it is appended
+ * to still fits the width exactly, and one choice used everywhere the block
+ * is bounded.
+ */
+const ELLIPSIS = "…";
+
+/** Cut a line to the width it is given, so it never runs past it, and mark the cut. */
 function fit(line: string, width: number): string {
-  return line.length <= width ? line : line.slice(0, width);
+  if (line.length <= width) return line;
+  if (width <= 0) return "";
+  return `${line.slice(0, width - ELLIPSIS.length)}${ELLIPSIS}`;
 }
 
 function phaseMark(status: PhaseRow["status"]): string {
