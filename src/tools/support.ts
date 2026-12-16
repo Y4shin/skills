@@ -313,10 +313,16 @@ export function liveEffortDir(root: string, selector: string): string | null {
   return null;
 }
 
-/** An effort resolved to its directory, or the refusal that named no effort. */
+/**
+ * An effort resolved to its directory, or the refusal that named no effort.
+ *
+ * The refusal carries its candidates as data as well as in its wording: the
+ * command prints the reason, and the tool returns an error result whose
+ * details name the same candidates, so a caller never has to parse prose.
+ */
 export type EffortResolution =
   | { kind: "resolved"; dir: string; effort: string; archived: boolean }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string; candidates: string[] };
 
 /**
  * Resolve an effort name to its directory: live before archive, exact only.
@@ -336,6 +342,7 @@ export function resolveEffort(root: string, selector: string): EffortResolution 
     return {
       kind: "refused",
       reason: `no effort named: name one of the efforts (${[...live, ...archived].join(", ") || "none"})`,
+      candidates: [...live, ...archived],
     };
   }
   if (live.includes(name)) return { kind: "resolved", dir: join(taskRoot(root), name), effort: name, archived: false };
@@ -352,17 +359,20 @@ export function resolveEffort(root: string, selector: string): EffortResolution 
     return {
       kind: "refused",
       reason: `no effort '${name}': did you mean '${candidates[0]}'? A name is used exactly and never guessed`,
+      candidates,
     };
   }
   if (candidates.length > 1) {
     return {
       kind: "refused",
       reason: `no effort '${name}': candidates are ${candidates.join(", ")}`,
+      candidates,
     };
   }
   return {
     kind: "refused",
     reason: `no effort '${name}': no live or archived effort by that name (efforts: ${[...live, ...archived].join(", ") || "none"})`,
+    candidates: [...live, ...archived],
   };
 }
 
@@ -404,9 +414,9 @@ export interface Tool {
   /**
    * Whether registration activates the tool. The always-declared set
    * (`ALWAYS_DECLARED`: tw_open, tw_next, tw_request_tool, tw_close,
-   * tw_phase_brief, and the release pair) needs no opener; every other tool is
-   * activated by one, and a gated repo registers the opener and the closer
-   * only.
+   * tw_phase_brief, the release pair, and the effort view) needs no opener;
+   * every other tool is activated by one, and a gated repo registers the
+   * opener and the closer only.
    */
   activeByDefault?: boolean;
   /**
@@ -416,6 +426,14 @@ export interface Tool {
    * open activates tools and a close releases them.
    */
   executionMode?: "sequential";
+  /**
+   * How the extension UI draws this tool's result. A tool that renders its
+   * result defines it here, so a family module keeps the drawing beside the
+   * definition instead of the entry growing a renderer table. The result
+   * renderer sees exactly what the model saw, which is why a caller can draw
+   * the same picture from the structured details and the text alike.
+   */
+  renderResult?(result: ToolRenderInput): ToolResultComponent;
   execute(args: Record<string, any>, ctx: ToolContext): Promise<string> | Promise<ToolOutcome>;
 }
 
@@ -423,6 +441,29 @@ export interface Tool {
 interface ToolOutcome {
   text: string;
   details: Record<string, unknown>;
+  /** Report a failure without throwing: the model reads it as an error result. */
+  isError?: boolean;
+}
+
+/**
+ * What a result renderer is handed: the content the model saw, the structured
+ * details, and whether the result is an error. The shape is the extension
+ * API's `AgentToolResult` narrowed to what a renderer may read.
+ */
+export interface ToolRenderInput {
+  content: Array<{ type: string; text?: string }>;
+  details?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+/**
+ * The lines a result renderer draws, as the extension UI's component. Plain
+ * lines: the terminal is the UI's to draw, and a pure function returning lines
+ * is the renderer idiom this package tests.
+ */
+export interface ToolResultComponent {
+  render(width: number): string[];
+  invalidate(): void;
 }
 
 /** What a tool execute gets: the directory plus, when a session is bound, the active tool set. */
@@ -470,7 +511,11 @@ export function defStructured(
   description: string,
   parameters: TSchema,
   exec: (args: any, ctx: ToolContext) => Promise<ToolOutcome>,
-  options: { activeByDefault?: boolean; executionMode?: "sequential" } = {},
+  options: {
+    activeByDefault?: boolean;
+    executionMode?: "sequential";
+    renderResult?: (result: ToolRenderInput) => ToolResultComponent;
+  } = {},
 ): Tool {
   return {
     description,
@@ -478,6 +523,7 @@ export function defStructured(
     parameters,
     activeByDefault: options.activeByDefault,
     executionMode: options.executionMode,
+    ...(options.renderResult !== undefined ? { renderResult: options.renderResult } : {}),
     execute: exec,
   };
 }

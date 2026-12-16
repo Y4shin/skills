@@ -28,6 +28,7 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLiveLine } from "./live-line.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
@@ -49,6 +50,7 @@ export function createTools(gated: boolean = false): Record<string, Tool> {
     ...releaseTools(),
     ...gateTools(gated),
     ...feedbackTools(),
+    ...statusTools(),
   };
 }
 
@@ -455,6 +457,11 @@ export default function (pi: ExtensionAPI) {
       exposure: "direct",
       defaultActive: def.activeByDefault ?? false,
       ...(def.executionMode !== undefined ? { executionMode: def.executionMode } : {}),
+      // The family's own renderer, when it defines one: a tool that draws its
+      // result keeps the drawing beside its definition, not in the entry.
+      ...(def.renderResult !== undefined
+        ? { renderResult: (result: any) => def.renderResult!(result) }
+        : {}),
       async execute(_id: string, args: any, _sig: any, _upd: any, ctx: any) {
         const result = await def.execute(args, {
           directory: ctx.cwd,
@@ -482,7 +489,13 @@ export default function (pi: ExtensionAPI) {
         if (typeof result === "string") {
           return { content: [{ type: "text", text: result }], details: {} };
         }
-        return { content: [{ type: "text", text: result.text }], details: result.details };
+        return {
+          content: [{ type: "text", text: result.text }],
+          details: result.details,
+          // A tool that reports a failure without throwing keeps its details:
+          // the model reads an error result, a caller keeps the data.
+          ...(result.isError === true ? { isError: true } : {}),
+        };
       },
     });
   }

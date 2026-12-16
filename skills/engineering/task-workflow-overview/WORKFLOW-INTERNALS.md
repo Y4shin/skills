@@ -196,9 +196,11 @@ The machine's rules, exactly:
 
 The disclosure scopes, outermost first:
 
-1. **Always declared.** Seven tools are active in every state, including idle:
+1. **Always declared.** Eight tools are active in every state, including idle:
    `tw_open`, `tw_next`, `tw_close`, `tw_request_tool`, `tw_phase_brief`,
-   `tw_release_plan`, and `tw_release_apply`. The closer rides along so a
+   `tw_release_plan`, `tw_release_apply`, and `tw_effort_state`. The effort
+   view rides along because no phase owns it: "where does this effort stand?"
+   is a question any state may be asked. The closer rides along so a
    session that lost track of its open set gets a refusal from the tool itself
    instead of a missing-tool error, and the requester rides along because a
    phase that needs a tool must be able to ask for it without already having
@@ -298,6 +300,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_get | every phase | prints one frontmatter field of an artifact |
 | tw_list | every phase | lists artifacts (maps, specs, tasks, tickets); excludes archived by default |
 | tw_feedback | every registry entry | records workflow feedback through the pi-telemetry store, labelled as feedback about this workflow; requires the pi-telemetry extension |
+| tw_effort_state | always declared | reports where one effort stands: a one-line text result naming the effort, its current phase and the position inside it, and a result renderer drawing the same timeline block /effort-status draws; both read one phase state through one pure renderer, and a missing or ambiguous name is refused with the candidates named |
 | tw_write_spec | to-spec | writes spec.md; the only writer of the spec body; publish: true sets status stable |
 | tw_write_architecture | to-tickets, implement-ticket, finalize-effort | writes architecture.md; the only writer of the living architecture; publish: true sets status stable |
 | tw_split_ticket | to-tickets, implement-ticket | splits a failed or oversized ticket into sub-tickets that inherit its subtype and edges, and supersedes the original as deprecated and done |

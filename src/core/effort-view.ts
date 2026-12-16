@@ -52,6 +52,21 @@ function artifactLine(art: ArtifactRow, inFlight: ArtifactRow | null, next: Arti
 }
 
 /**
+ * The one line the model pays for: the effort, the phase it is on, and the
+ * position inside that phase. Single-line and plain, like the block's lines:
+ * a tool result is context, so the text form says the facts and leaves the
+ * picture to the result renderer.
+ */
+export function renderEffortLine(state: EffortPhaseState): string {
+  const where = state.archived ? " (archived)" : "";
+  const current = state.phases.find((row) => row.status === "current") ?? null;
+  if (current === null) return `effort ${state.effort}${where}: every phase through`;
+  const position = current.total > 0 ? `${current.done}/${current.total}` : "no artifacts yet";
+  const inFlight = current.inFlight === null ? "" : `, ${current.inFlight.slug} in progress`;
+  return `effort ${state.effort}${where}: ${current.phase}, ${position}${inFlight}`;
+}
+
+/**
  * The block: a header naming the effort and whether it is archived, then every
  * phase in the effort's order, with the current phase expanded into its
  * artifacts.

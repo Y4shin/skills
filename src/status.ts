@@ -17,7 +17,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { renderEffortBlock } from "./core/effort-view.js";
-import { effortFacts, phaseState } from "./core/phase-state.js";
+import { effortFacts, phaseState, type EffortPhaseState } from "./core/phase-state.js";
 import { findRoot, resolveEffort, scanMemo } from "./tools/support.js";
 
 /** The custom entry type the command appends and the renderer draws. */
@@ -30,10 +30,15 @@ export interface EffortStatusEntryData {
   block: string[];
 }
 
-/** The command's answer: a block to append, or the refusal that changed nothing. */
+/**
+ * The answer both reach paths read: a block to draw, its phase state, or the
+ * refusal that changed nothing. The phase state travels beside the entry so
+ * the tool path needs no second read of the tree, and the two surfaces cannot
+ * disagree about which effort they answered for.
+ */
 export type EffortStatusView =
-  | { kind: "view"; entry: EffortStatusEntryData }
-  | { kind: "refused"; reason: string };
+  | { kind: "view"; entry: EffortStatusEntryData; state: EffortPhaseState }
+  | { kind: "refused"; reason: string; candidates: string[] };
 
 /**
  * Read one effort by name and render its phase state.
@@ -45,12 +50,15 @@ export type EffortStatusView =
  */
 export function effortStatusView(root: string, selector: string): EffortStatusView {
   const resolution = resolveEffort(root, selector);
-  if (resolution.kind === "refused") return { kind: "refused", reason: resolution.reason };
+  if (resolution.kind === "refused") {
+    return { kind: "refused", reason: resolution.reason, candidates: resolution.candidates };
+  }
   const facts = effortFacts(scanMemo(root)(), resolution.dir, resolution.archived);
   const state = phaseState(facts);
   return {
     kind: "view",
     entry: { effort: state.effort, archived: state.archived, block: renderEffortBlock(state) },
+    state,
   };
 }
 

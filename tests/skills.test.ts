@@ -4442,6 +4442,7 @@ describe("the tool families (extract-tool-families)", () => {
     "release",
     "feedback",
     "skill-creator",
+    "status",
     "support",
   ];
 
@@ -4460,7 +4461,7 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("every tool has exactly one definition in the source tree, and it is not the entry", () => {
     const names = Object.keys(createTools());
-    expect(names).toHaveLength(40);
+    expect(names).toHaveLength(41);
     for (const name of names) {
       const holders = SOURCE_CORPUS.filter(
         (file) =>
@@ -4532,9 +4533,13 @@ describe("the trimmed entry (trim-the-entry)", () => {
     assertFamilyFactory("feedback", "feedbackTools");
   });
 
+  test("the status family is a factory the entry composes", () => {
+    assertFamilyFactory("status", "statusTools");
+  });
+
   test("the entry imports each family's factory and nothing else from it", () => {
     const entry = readFile("src/pi.ts");
-    for (const family of ["artifacts", "effort", "tickets", "skill-creator", "release", "feedback", "gates"]) {
+    for (const family of ["artifacts", "effort", "tickets", "skill-creator", "release", "feedback", "gates", "status"]) {
       const imports = [...entry.matchAll(new RegExp(`import \\{([^}]*)\\} from "\\./tools/${family}\\.js"`, "g"))];
       expect(imports, `${family} is not imported once`).toHaveLength(1);
       const names = imports[0][1].split(",").map((name) => name.trim()).filter((name) => name !== "");
@@ -4553,9 +4558,9 @@ describe("the trimmed entry (trim-the-entry)", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
-    // Seven families, one spread each: a bare tool name would mean the entry
+    // Eight families, one spread each: a bare tool name would mean the entry
     // enumerates a definition again.
-    expect(spreads).toHaveLength(7);
+    expect(spreads).toHaveLength(8);
     for (const spread of spreads) expect(spread, "the entry enumerates a tool").toMatch(/^\.\.\.\w+\([^)]*\),$/);
   });
 
