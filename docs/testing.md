@@ -142,6 +142,12 @@ byte-order mark.
   escalation) is unit-testable with a mock, independent of the real
   subprocess. _(The former `scripts/eval/` harness that illustrated this was
   removed with the grilling-with-ui CLI it drove; the pattern stands.)_
+- **UI notifications do not survive the recording harness.** pi's extension
+  runner spreads the UI context when it builds a command or handler context,
+  so `ctx.ui.notify` is lost in the recording harness (`AgentSession`). Assert
+  refusal text through a fake `ExtensionAPI` whose `ui` object records calls,
+  and assert the context half (appends nothing, starts no turn) through the
+  real session. See `tests/effort-status-command.test.ts`.
 - **Parity between a shared predicate and the tool that enforces it:** when a
   completion or gate decision moves out of a tool into a pure module, test both
   answers over the same fixture states and drive the real tool (`tw_open`, and
