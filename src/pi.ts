@@ -529,11 +529,7 @@ export default function (pi: ExtensionAPI) {
   // The effort view is read-only and model-free: it appends a custom entry,
   // which never joins model context, so it registers in every gate state.
   registerEffortStatus(pi);
-
-  // The live footer line: model-free and read-only, like the effort view. It
-  // refreshes on a workflow tool completion, a phase open or close (both are
-  // workflow tool completions), and a session start, and coalesces a burst.
-  registerLiveLine(pi);
+  const liveLine = registerLiveLine(pi);
 
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only
@@ -562,6 +558,9 @@ export default function (pi: ExtensionAPI) {
     if (workflowEnabled(gate)) {
       await restoreDeclaredSetFromTranscript(pi, ctx, event.reason);
     }
+    // The live footer line's first read: the same coalesced refresh the tool
+    // completions use, so a session start draws once and a burst stays one read.
+    liveLine.schedule(ctx);
     // Check required peer extensions: both matter in a gated repo too, since
     // tw_feedback registers there (claimed by the shipped subagent
     // allowlists) and the subagents launch there.

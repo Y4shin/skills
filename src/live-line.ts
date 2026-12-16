@@ -118,18 +118,22 @@ export function refreshLiveLine(
   ui.setStatus(LIVE_STATUS_KEY, line === "" ? undefined : line);
 }
 
+/** What one registration hands back: the coalesced refresh the entry schedules. */
+export interface LiveLineController {
+  /** Queue one refresh for a session context; a burst collapses into one read. */
+  schedule(ctx: { cwd: string; ui: ExtensionUIContext }): void;
+}
+
 /**
- * Register the live-line listeners: a session start, and every `tw_*` tool
- * completion (which is where a phase opens and closes too, since the opener
- * and the closer are workflow tools). No other event refreshes. A burst is
- * coalesced into one read by a queued task: the latest active tool set is read
- * when the read actually runs, so the line always shows the newest state. The
- * queue is a one-shot task, not a polling timer: it draws once and stops.
+ * The coalescing core. One queued task serves every trigger, so a burst of
+ * completions inside one turn produces one read. The latest active tool set is
+ * read when the read actually runs, so the line always shows the newest state.
+ * The queue is a one-shot task, not a polling timer: it draws once and stops.
  */
-export function registerLiveLine(
+export function createLiveLine(
   pi: ExtensionAPI,
   refresh: (root: string, activeTools: string[], surface: LiveStatusSurface) => void = refreshLiveLine,
-): void {
+): LiveLineController {
   let queued: (() => void) | null = null;
   let scheduled = false;
 
@@ -139,7 +143,16 @@ export function registerLiveLine(
       setStatus: (key, text) => ctx.ui.setStatus(key, text),
       notify: (message, level) => ctx.ui.notify(message, level),
     };
-    queued = () => refresh(root, pi.getActiveTools(), surface);
+    // A queued read can outlive the session that scheduled it (a replacement,
+    // a reload, or a test disposing the session). The footer is never
+    // load-bearing, so a stale context fails open and drops the read.
+    queued = () => {
+      try {
+        refresh(root, pi.getActiveTools(), surface);
+      } catch {
+        /* the session moved on: no line to draw for it */
+      }
+    };
     if (scheduled) return;
     scheduled = true;
     setTimeout(() => {
@@ -150,10 +163,23 @@ export function registerLiveLine(
     }, 0);
   };
 
-  pi.on("session_start", async (_event, ctx) => {
-    schedule(ctx);
-  });
+  return { schedule };
+}
+
+/**
+ * Register the live-line listeners: every `tw_*` tool completion (which is
+ * where a phase opens and closes too, since the opener and the closer are
+ * workflow tools). No other tool completion refreshes. The entry's existing
+ * session-start handler calls `schedule` for the first read, so the extension
+ * keeps one session-start handler rather than a second one.
+ */
+export function registerLiveLine(
+  pi: ExtensionAPI,
+  refresh: (root: string, activeTools: string[], surface: LiveStatusSurface) => void = refreshLiveLine,
+): LiveLineController {
+  const controller = createLiveLine(pi, refresh);
   pi.on("tool_execution_end", async (event, ctx) => {
-    if (event.toolName.startsWith("tw_")) schedule(ctx);
+    if (event.toolName.startsWith("tw_")) controller.schedule(ctx);
   });
+  return controller;
 }

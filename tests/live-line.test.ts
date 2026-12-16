@@ -249,7 +249,7 @@ describe("the live line refresh triggers", () => {
     const root = fixtureRoot("live-triggers");
     const reads: string[] = [];
     const pi = fakeExtensionApi();
-    registerLiveLine(pi as unknown as ExtensionAPI, (readRoot): void => {
+    const live = registerLiveLine(pi as unknown as ExtensionAPI, (readRoot): void => {
       reads.push(readRoot);
     });
     const fire = async (event: string, payload: unknown): Promise<void> => {
@@ -257,7 +257,10 @@ describe("the live line refresh triggers", () => {
       await flush();
     };
 
-    await fire("session_start", { type: "session_start", reason: "startup" });
+    // The entry's session-start handler schedules the first read through the
+    // same controller the tool completions use.
+    live.schedule(contextOf(root));
+    await flush();
     expect(reads).toHaveLength(1);
     await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_mark_done" });
     expect(reads).toHaveLength(2);
