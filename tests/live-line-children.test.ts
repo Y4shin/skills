@@ -307,6 +307,56 @@ describe("the capability gate", () => {
       expect(h.statusRequests()).toBe(0);
     });
   }
+
+  // The two ways a peer says yes: the plain boolean and the descriptor object
+  // its documentation shows. Both subscribe and both ask for rows.
+  const acceptances: Array<[string, unknown]> = [
+    ["fleetStatus: true", true],
+    ["a fleetStatus descriptor object", { version: 1 }],
+  ];
+
+  for (const [name, fleetStatus] of acceptances) {
+    test(`a peer replying ${name} yields the segment from the fleet rows`, async () => {
+      const h = fakeBus();
+      attachPeer(h, {
+        pingReply: {
+          version: 1,
+          requestId: "",
+          method: "ping",
+          success: true,
+          data: { capabilities: { fleetStatus }, events: { jobsChanged: JOBS_CHANGED } },
+        },
+        statusReplies: [fleet([entry("tdd-worker", "implement alpha"), entry("reviewer", "review beta")])],
+      });
+      const client = createSubagentClient({ bus: h.bus });
+      client.ping();
+      h.bus.emit(JOBS_CHANGED, {});
+      await flush();
+
+      expect(h.statusRequests()).toBe(1);
+      expect(client.segment()).toBe("2 children: tdd-worker (implement alpha), reviewer (review beta)");
+    });
+  }
+
+  test("a peer that advertises the fleet but no job event channel yields no segment", async () => {
+    const h = fakeBus();
+    attachPeer(h, {
+      pingReply: {
+        version: 1,
+        requestId: "",
+        method: "ping",
+        success: true,
+        data: { capabilities: { fleetStatus: true }, events: {} },
+      },
+    });
+    const client = createSubagentClient({ bus: h.bus });
+    client.ping();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+
+    expect(client.segment()).toBeNull();
+    expect(h.statusRequests()).toBe(0);
+  });
 });
 
 // ─── Criterion 4: a silent peer degrades, the derived line survives ─────────
