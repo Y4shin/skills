@@ -193,10 +193,20 @@ function isStable(art: Artifact): boolean {
 /**
  * A review the archive gate reads: the finalize pass's own, neither superseded
  * nor the advisory end-of-effort pass (whose findings are an input to the close,
- * never a gate).
+ * never a gate). The archive tool reads it too, so the question "is the
+ * effort's review settled" has one implementation.
  */
 function gatingReviews(facts: EffortFacts): Artifact[] {
   return facts.reviews.filter((r) => r.status !== "deprecated" && r.data.pass !== "end-of-effort");
+}
+
+/**
+ * The reviews whose findings still block the archive: the finalize-effort
+ * phase's own completion question, answered for the phase state and for the
+ * archive tool's refusal alike.
+ */
+export function undispositionedReviews(facts: EffortFacts): Artifact[] {
+  return gatingReviews(facts).filter((r) => r.data.dispositioned !== true);
 }
 
 /**
@@ -238,9 +248,7 @@ function holdsOf(facts: EffortFacts, phase: PhaseKind): PhaseHold[] {
       return tickets.every((t) => itemFinalizable(t) === null) ? [] : ["tickets-unfinished"];
     }
     case "finalize-effort":
-      return gatingReviews(facts).some((r) => r.data.dispositioned !== true)
-        ? ["findings-undispositioned"]
-        : [];
+      return undispositionedReviews(facts).length > 0 ? ["findings-undispositioned"] : [];
     case "archive":
       return facts.archived ? [] : ["not-archived"];
   }
