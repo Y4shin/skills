@@ -24,6 +24,15 @@ export function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/**
+ * The value as one line: every run of whitespace collapses to one space and
+ * the ends are trimmed. A value that is not a string reads as "", because a
+ * single-line surface draws text and nothing else.
+ */
+export function oneLine(value: unknown): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
 /** Whether a value is a plain object: not null, and not an array. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
