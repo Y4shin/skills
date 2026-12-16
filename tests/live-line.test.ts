@@ -338,3 +338,51 @@ describe("the live line position follows the artifacts", () => {
     expect(second).not.toContain("beta");
   });
 });
+
+// ─── Criterion 7: the composition is pure and cumulative ─────────────────────
+
+describe("the composition as a pure function", () => {
+  const base = {
+    phase: "implement-ticket" as const,
+    effort: "workflow-visibility",
+    position: POSITION,
+  };
+
+  test("each level is a superset of the level below it", () => {
+    const phase = composeLiveLine({ ...base, detail: "phase" }).line;
+    const position = composeLiveLine({ ...base, detail: "position" }).line;
+    const detail = composeLiveLine({ ...base, detail: "detail" }).line;
+    expect(position.startsWith(phase)).toBe(true);
+    expect(detail.startsWith(position)).toBe(true);
+  });
+
+  test("children come before the note, and the note is always last", () => {
+    const { line } = composeLiveLine({
+      ...base,
+      detail: "detail",
+      children: "2 children running",
+      note: "waiting on review",
+    });
+    expect(line.endsWith("waiting on review")).toBe(true);
+    expect(line.indexOf("2 children running")).toBeLessThan(line.indexOf("waiting on review"));
+  });
+
+  test("an empty child or note slot removes that segment", () => {
+    const { line } = composeLiveLine({ ...base, detail: "position", children: "", note: null });
+    expect(line).toBe(composeLiveLine({ ...base, detail: "position" }).line);
+  });
+
+  test("the structured form carries the position separately from the drawn line", () => {
+    const { structured } = composeLiveLine({ ...base, detail: "detail", note: "n" });
+    expect(structured).toMatchObject({
+      phase: "implement-ticket",
+      effort: "workflow-visibility",
+      done: 1,
+      total: 4,
+      inFlight: "beta",
+      remaining: 3,
+      note: "n",
+      detail: "detail",
+    });
+  });
+});
