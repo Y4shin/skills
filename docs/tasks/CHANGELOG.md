@@ -85,6 +85,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, /effort-status renders an effort's timeline into the transcript (effort-status-command)
+
+`/effort-status <effort>` now renders an effort's timeline into the transcript as a custom entry, so the block stays out of model context and starts no turn. A pure renderer in `src/core/effort-view.ts` turns the phase state into lines: every phase in order with a mark per state, and the current phase expanded into its artifacts with done, next and in-flight visible. An archived effort renders fully through.
+
+Effort resolution is one shared `resolveEffort` seam (exact slug, live before archive, refusal naming the candidates), so the effort-state tool can reuse both it and the renderer. The command is registered in every gate state and documented in the README and the workflow internals.
+
+Outcome: 18 new tests cover the renderer, the resolver, the command and the documented surface; the full suite (1662 tests) and both typechecks pass. One known limitation carries forward: the in-flight mark is re-derived from workflow state instead of read from the phase state, which is correct for `implement-ticket` and wrong for other phases.
+
 ## 2026-12-16, One phase-state module behind the opener and the view (extract-phase-state)
 
 Phase completion now comes from one pure module, `src/core/phase-state.ts`, instead of from checks carried inside the phase opener. The opener's `spec-ready`, `tickets-ready` and `implementation` cases build the effort's facts once and ask the module, keeping their refusal wording and legal-next hints. The module also answers the whole effort's state (phase order, through/current/not-started, done and total counts, the artifact in flight, and per-artifact rows), which the effort view will consume. `tw_archive_effort` reads finalize-effort's predicate from the same module, removing a second copy of that rule.
