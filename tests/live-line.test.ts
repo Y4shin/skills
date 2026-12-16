@@ -523,4 +523,44 @@ describe("the unknown-value diagnostic", () => {
     // The dedupe memory is the module's, so no file appeared to hold it.
     expect(readdirSync(root).sort()).toEqual([".git", ".pi", "docs"]);
   });
+
+  test("a session start forgets the last report, so the next session reports once", async () => {
+    const { root } = unknownValueRepo("verbose");
+    const notifies: string[] = [];
+    const handlers: Record<string, Array<(...args: any[]) => any>> = {};
+    const pi = {
+      registerTool() {},
+      registerCommand() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
+      on(event: string, handler: (...args: any[]) => any) {
+        (handlers[event] ??= []).push(handler);
+      },
+      getAllTools: () => [],
+      getActiveTools: () => [],
+    };
+    taskWorkflow(pi as unknown as ExtensionAPI);
+    const ctx = {
+      cwd: root,
+      ui: {
+        setStatus() {},
+        notify(message: string) {
+          notifies.push(message);
+        },
+      },
+    };
+    const start = handlers["session_start"][0];
+    // Two sessions in one process, the same typo in both: each reports it once.
+    await start({ reason: "startup" }, ctx);
+    await settle();
+    await start({ reason: "startup" }, ctx);
+    await settle();
+    const statusNotifies = notifies.filter((message) => message.includes("taskWorkflow.status.live"));
+    expect(statusNotifies).toHaveLength(2);
+  });
 });
+
+/** Let the coalesced refresh run: one queued task behind one zero-delay timer. */
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
