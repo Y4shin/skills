@@ -414,9 +414,9 @@ export interface Tool {
   /**
    * Whether registration activates the tool. The always-declared set
    * (`ALWAYS_DECLARED`: tw_open, tw_next, tw_request_tool, tw_close,
-   * tw_phase_brief, and the release pair) needs no opener; every other tool is
-   * activated by one, and a gated repo registers the opener and the closer
-   * only.
+   * tw_phase_brief, the release pair, and the effort view) needs no opener;
+   * every other tool is activated by one, and a gated repo registers the
+   * opener and the closer only.
    */
   activeByDefault?: boolean;
   /**
