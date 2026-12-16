@@ -70,6 +70,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, Report an unknown status detail once per session (status-setting-diagnostic-dedupe)
+
+An unknown `taskWorkflow.status.live` value, or any other status diagnostic, now reports once per session for a given value and settings scope, held in memory in `src/live-line.ts` and cleared at session start.
+
+A changed offending value or a changed scope reports again; a valid value reports nothing. `readStatusSettings` and `StatusSettings` keep their shape.
+
+The comparison reads the diagnostic message, so a later wording change degrades it to whole-message comparison (more notifications, never silence). Six tests cover the repeat, the change, the valid value, the no-write guarantee, the scope change and the session-start reset; the suite passes at 1773 tests.
+
 ## 2026-12-16, Bound child goals in the child segment (child-goal-bound)
 
 The child segment now bounds each agent goal at 60 characters after whitespace collapse and trim, marking a cut goal with an ellipsis; a goal at or under the bound reads as written.

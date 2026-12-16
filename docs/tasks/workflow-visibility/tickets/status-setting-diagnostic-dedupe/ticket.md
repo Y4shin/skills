@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Report an unknown status detail once per session
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -33,3 +33,11 @@ Report the unknown-value diagnostic once per session, and again only when the re
 - `src/live-line.ts` holds the refresh path that calls it.
 - `src/pi.ts` holds the session-start wiring.
 - `tests/live-line.test.ts` holds the settings and diagnostic tests.
+
+## Implementation notes
+
+Dedupe lives in `src/live-line.ts`, not `src/core/repo-gate.ts`; `readStatusSettings` and `StatusSettings` are unchanged. `reportDiagnostics` replaces the notify loop in `refreshLiveLine`, comparing a per-setting signature split out of the diagnostic string at the phrase ` has an unknown value ` that `pickSetting` writes, so key, value and scope are all compared from the one message.
+
+Memory is a module-level `Map`, cleared by the newly exported `resetStatusDiagnosticMemory()` from the existing `session_start` handler in `src/pi.ts`, before `liveLine.schedule`, and never persisted. Because the comparison reads the message text, a change to that template in `repo-gate.ts` degrades the dedupe to whole-message comparison (more notifications, never silence) rather than breaking it.
+
+Every status diagnostic is deduped, including the malformed-file and non-object-block ones, not only the unknown value. A setting that goes valid and then invalid again with the same value stays silent for the rest of the session, which is the ticket's "keep it simple" choice. Six tests in `tests/live-line.test.ts` (`the unknown-value diagnostic`) cover the repeat, the changed value, the valid value, nothing written to disk, the scope change across project and global settings, and the session-start reset driven through the real `session_start` handler twice.
