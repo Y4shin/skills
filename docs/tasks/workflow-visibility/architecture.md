@@ -553,3 +553,51 @@ filesystem.
   asynchronous.
 - An unknown `taskWorkflow.status.live` notifies on every refresh, not once per
   session: noise during a phase that the operator cannot dismiss.
+
+## Follow-on tickets
+
+The finalize review added five implementation tickets to this effort. They are
+corrections to the delivered surfaces, not new features, and the existing
+module boundaries hold.
+
+### `live-line-width-truncation`
+
+`src/core/effort-view.ts`: `renderEffortBlock(state, width?)` truncates each
+produced line to `width` with one ellipsis marker when the line is longer, and
+returns the lines unchanged when `width` is absent. `src/tools/status.ts`'s
+`renderEffortStateResult` forwards the width from `ToolRenderInput` it already
+receives. The live line's status string carries no width, so it stays as is and
+the host's status surface wraps; record that in the note rather than inventing
+a width.
+
+### `child-capability-gate`
+
+`src/subagent-client.ts`: the component's ping handler treats `fleetStatus` as
+advertised only when it is truthy or an object. `false`, `0`, `""`, `null` and
+absence all mean unsupported: no job-event subscription, no `status` request,
+no segment. `events.jobsChanged` handling is unchanged. No pi-subagents type
+import is added; the accepted shapes are pinned in tests.
+
+### `child-goal-bound`
+
+`src/subagent-client.ts`: `childSegmentText` bounds each goal after whitespace
+collapse and trim, using one bound and one ellipsis marker shared with the
+singular form. The agent name is never truncated, and an entry with no goal
+still draws the agent alone.
+
+### `status-setting-diagnostic-dedupe`
+
+`src/core/repo-gate.ts` or `src/live-line.ts`: the unknown-value diagnostic is
+reported once per session for a given offending value and scope, held in
+memory and reset at session start, and reported again only when the offending
+value changes. `readStatusSettings` keeps its return shape; the dedupe sits
+between the read and the `notify` call, or in the read through injected state.
+Nothing is persisted.
+
+### `shared-status-helpers`
+
+One named artifact-reference shape (`ArtifactRef`) replaces the three
+declarations (`LiveLineArtifact`, the inline shape in `src/live-line.ts`, and
+the identity fields of `ArtifactRow`), and one `oneLine(text)` helper replaces
+the five whitespace-collapse sites. No rendered string changes and no
+behaviour changes; the existing suite is the guard.
