@@ -68,7 +68,10 @@ function seedEffort(root: string, name: string, options: SeedOptions = {}): stri
   const dir = options.archived
     ? join(root, "docs", "tasks", "archive", name)
     : join(root, "docs", "tasks", name);
-  write(join(dir, "map.md"), doc({ type: "map", title: "Map", ready_for_spec: true, status: "stable" }));
+  // The archive move deprecates the map and its done items; the spec keeps
+  // its status, and the architecture is a living document like the spec.
+  const itemStatus = options.archived ? "deprecated" : "stable";
+  write(join(dir, "map.md"), doc({ type: "map", title: "Map", ready_for_spec: true, status: itemStatus }));
   write(join(dir, "spec.md"), doc({ type: "spec", title: "Spec", status: "stable" }));
   write(join(dir, "architecture.md"), doc({ type: "architecture", title: "Architecture", status: "stable" }));
   const total = options.tickets ?? 3;
@@ -81,7 +84,7 @@ function seedEffort(root: string, name: string, options: SeedOptions = {}): stri
         type: "ticket",
         subtype: "feature",
         title: slug,
-        status: "stable",
+        status: itemStatus,
         workflow_state: i < done ? "done" : i === done ? "in-progress" : "ready",
       }),
     );
@@ -246,5 +249,34 @@ describe("the effort-state tool through a session", () => {
     expect((end?.result.details as { candidates?: string[] } | undefined)?.candidates).toEqual([
       "known-effort",
     ]);
+  });
+});
+
+// ─── An archived effort: every phase through ────────────────────────────────
+
+describe("an archived effort", () => {
+  test("renders as fully through, in the line and in the block", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "closed", { archived: true, tickets: 2, done: 2 });
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "closed" }, { directory: root })) as {
+      text: string;
+      details: { state?: EffortPhaseState };
+    };
+
+    const state = result.details.state;
+    expect(state?.archived).toBe(true);
+    expect(state?.through).toBe(true);
+    expect(state?.phases.every((row) => row.status === "through")).toBe(true);
+    expect(result.text).toContain("closed");
+    expect(result.text).toContain("through");
+
+    const renderer = tools.tw_effort_state.renderResult!;
+    const block = renderer({ content: [{ type: "text", text: result.text }], details: result.details })
+      .render(120)
+      .join("\n");
+    expect(block).toContain("archived");
+    expect(block).not.toContain("[~]");
+    expect(block).not.toContain("[ ]");
   });
 });
