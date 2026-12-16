@@ -509,6 +509,18 @@ describe("the child segment bounds each goal", () => {
       `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
     );
   });
+
+  test("a goal exactly at the bound is drawn as written", () => {
+    const exactFit = "implement ticket alpha exactly as written and verify it all!";
+    expect(exactFit.length).toBe(60);
+    expect(childSegmentText([{ agent: "tdd-worker", goal: exactFit }])).toBe(
+      `1 child: tdd-worker (${exactFit})`,
+    );
+  });
+
+  test("a goal under the bound is drawn as written", () => {
+    expect(childSegmentText([{ agent: "reviewer", goal: "review beta" }])).toBe("1 child: reviewer (review beta)");
+  });
 });
 
 // ─── Criterion 7: the fake bus covers every degradation ────────────────────
