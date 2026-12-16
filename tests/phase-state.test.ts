@@ -25,7 +25,9 @@ import {
   phaseThrough,
   type PhaseKind,
 } from "../src/core/phase-state.js";
-import { parseArtifactFile, scanMemo } from "../src/tools/support.js";
+import { scanMemo } from "../src/tools/support.js";
+import { ALWAYS_DECLARED } from "../src/disclosure.js";
+import { createTools } from "../src/pi.js";
 
 // ─── Fixture tree ─────────────────────────────────────────────────────────────
 
@@ -301,5 +303,162 @@ describe("the facts the module is handed", () => {
     expect(facts.archived).toBe(true);
     expect(facts.dir).toBe(join(repo, "docs", "tasks", "archive", "finished"));
     expect(facts.graph.tickets).toHaveLength(2);
+  });
+});
+
+// ─── Parity: the module and the opener answer the same question ──────────────
+
+/**
+ * The parity guard for the extraction: for every phase, "the module says this
+ * phase is through" must agree with "the opener lets the effort leave this
+ * phase". Both are driven for real (the module through its facts, the opener
+ * through tw_open and tw_archive_effort), so a gate that keeps its own copy of
+ * a completion check, or a module that drifts from one, fails here.
+ */
+interface Leaving {
+  /** True when the opener lets the effort out of the phase. */
+  allowed: boolean;
+  /** The refusal the opener gave, for the assertion message. */
+  reason: string;
+}
+
+/** A checkout seam answering with the branch the profile's phase template names. */
+function checkoutOn(effort: string) {
+  return async (gitArgs: string[]): Promise<string> => {
+    if (gitArgs.join(" ") !== "rev-parse --abbrev-ref HEAD") {
+      throw new Error(`unexpected git command: ${gitArgs.join(" ")}`);
+    }
+    return `effort/${effort}\n`;
+  };
+}
+
+/** Drive tw_open on a fresh session, and report what the gate decided. */
+async function openPhase(skill: string, effort: string, target?: string): Promise<{ opened: boolean; reason: string }> {
+  const active: string[] = [...ALWAYS_DECLARED];
+  const args: Record<string, unknown> = { skill, effort };
+  if (target !== undefined) args.target = target;
+  const result = (await createTools().tw_open!.execute(args, {
+    directory: repo,
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active.splice(0, active.length, ...names);
+    },
+    git: checkoutOn(effort),
+  })) as { text: string; details: { opened?: boolean; reason?: string } };
+  return { opened: result.details.opened === true, reason: result.details.reason ?? result.text };
+}
+
+/** Drive tw_archive_effort and report its refusal text, or "" when it archived. */
+async function archiveRefusal(slug: string): Promise<string> {
+  try {
+    await createTools().tw_archive_effort!.execute({ selector: slug }, { directory: repo });
+    return "";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** An open's verdict as the phase-leaving question: the gate opened, or it did not. */
+function asLeaving(result: { opened: boolean; reason: string }): Leaving {
+  return { allowed: result.opened, reason: result.reason };
+}
+
+/** The reason the implementation gate gives when the phase is over. */
+const EVERY_TICKET_DONE = /every ticket of '.*' is done/;
+
+/**
+ * What the opener decides about leaving one phase. Each phase's successor is
+ * reached by its own call: an opener for the phases before implementation, the
+ * implementation gate's own "no work left" answer for that phase, and the
+ * archive tool for finalize-effort. The archive move has no successor at all.
+ */
+async function openerLeaves(phase: PhaseKind, slug: string, target?: string): Promise<Leaving> {
+  switch (phase) {
+    case "intake":
+      return asLeaving(await openPhase("wayfinder", slug));
+    case "wayfinder":
+      return asLeaving(await openPhase("to-spec", slug));
+    case "to-spec":
+      return asLeaving(await openPhase("to-tickets", slug));
+    case "to-tickets": {
+      // The opener either opens the ticket phase, or refuses for the phase
+      // after this one ("every ticket is done"): that refusal is implement-ticket
+      // speaking, so it does not contradict to-tickets being through.
+      const result = await openPhase("implement-ticket", slug, target);
+      return EVERY_TICKET_DONE.test(result.reason) ? { allowed: true, reason: result.reason } : asLeaving(result);
+    }
+    case "implement-ticket": {
+      // The phase is over exactly when the opener says no work is left behind.
+      const result = await openPhase("implement-ticket", slug, target);
+      return { allowed: !result.opened && EVERY_TICKET_DONE.test(result.reason), reason: result.reason };
+    }
+    case "finalize-effort": {
+      // The archive precondition is the phase's own gate, and it names the one
+      // thing this phase must settle: every finding dispositioned.
+      const reason = await archiveRefusal(slug);
+      return { allowed: !/undispositioned/.test(reason), reason };
+    }
+    case "archive":
+      // Nothing opens behind the archive move. Its answer is pinned by the
+      // state tests above (the archived effort reads through; a live one does
+      // not), so there is no opener to compare against here.
+      return { allowed: phaseThrough(factsOf(slug), "archive"), reason: "no successor phase" };
+  }
+}
+
+describe("the module and the opener agree about leaving a phase", () => {
+  const CASES: Array<{ phase: PhaseKind; slug: string; through: boolean; target?: string }> = [
+    // intake: the created effort is through, an uncreated one never gets here
+    // (the opener refuses at resolution, which is the resolver's question).
+    { phase: "intake", slug: "finished", through: true },
+    { phase: "intake", slug: "implementing", through: true },
+    // wayfinder: the map's ready flag.
+    { phase: "wayfinder", slug: "unreconciled", through: false },
+    { phase: "wayfinder", slug: "draft-spec", through: true },
+    { phase: "wayfinder", slug: "finished", through: true },
+    // to-spec: a published specification.
+    { phase: "to-spec", slug: "draft-spec", through: false },
+    { phase: "to-spec", slug: "spec-only", through: true },
+    { phase: "to-spec", slug: "no-arch", through: true },
+    // to-tickets: the ticket graph and the architecture document.
+    { phase: "to-tickets", slug: "spec-only", through: false },
+    { phase: "to-tickets", slug: "no-arch", through: false, target: "only" },
+    { phase: "to-tickets", slug: "draft-arch", through: false, target: "only" },
+    { phase: "to-tickets", slug: "bug-only", through: true, target: "fix-one" },
+    { phase: "to-tickets", slug: "implementing", through: true, target: "current" },
+    { phase: "to-tickets", slug: "finished", through: true, target: "first" },
+    // implement-ticket: every ticket done, deprecated counting as done.
+    { phase: "implement-ticket", slug: "implementing", through: false, target: "current" },
+    { phase: "implement-ticket", slug: "bug-only", through: false, target: "fix-one" },
+    { phase: "implement-ticket", slug: "finished", through: true, target: "first" },
+    // finalize-effort: every finding dispositioned.
+    { phase: "finalize-effort", slug: "review-pending", through: false },
+    { phase: "finalize-effort", slug: "review-advisory", through: true },
+    { phase: "finalize-effort", slug: "finished", through: true },
+    // archive: the effort sits under the archive.
+    { phase: "archive", slug: "finished", through: false },
+  ];
+
+  for (const { phase, slug, through, target } of CASES) {
+    test(`${phase}: '${slug}' is ${through ? "through" : "held"} for both`, async () => {
+      const facts = factsOf(slug);
+      const leaving = await openerLeaves(phase, slug, target);
+      expect(
+        phaseThrough(facts, phase),
+        `the module says ${phase} is ${through ? "through" : "held"} on '${slug}'; the opener said: ${leaving.reason}`,
+      ).toBe(through);
+      expect(
+        leaving.allowed,
+        `the opener ${through ? "must leave" : "must hold"} ${phase} on '${slug}': ${leaving.reason}`,
+      ).toBe(through);
+    });
+  }
+
+  test("the bare directory is the one state the two part on: the opener resolves, the module asks for the map", async () => {
+    // tw_create_effort writes the map with the directory, so no tool produces
+    // this state; the opener's effort gate is the resolver, which is a
+    // different question from intake's, and the extraction changed neither.
+    expect(phaseThrough(factsOf("empty-dir"), "intake")).toBe(false);
+    expect((await openPhase("wayfinder", "empty-dir")).opened).toBe(true);
   });
 });
