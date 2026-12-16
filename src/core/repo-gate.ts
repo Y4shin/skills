@@ -7,6 +7,7 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-line.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { execSync } from "node:child_process";
@@ -465,6 +466,8 @@ function pickSetting<T>(o: {
   fallback: T;
   valid: (value: unknown) => T | null;
   diagnostics: string[];
+  /** The dotted settings name a diagnostic names; the git block when absent. */
+  label?: string;
 }): T {
   const scopes: Array<["project" | "global", Record<string, unknown>]> = [
     ["project", o.project],
@@ -475,12 +478,64 @@ function pickSetting<T>(o: {
     const value = o.valid(block[o.key]);
     if (value !== null) return value;
     o.diagnostics.push(
-      `taskWorkflow.git.${o.path} has an unknown value ${JSON.stringify(block[o.key])} in ${scope} settings, ` +
+      `${o.label ?? `taskWorkflow.git.${o.path}`} has an unknown value ${JSON.stringify(block[o.key])} in ${scope} settings, ` +
         `using ${JSON.stringify(o.fallback)}`,
     );
     return o.fallback;
   }
   return o.fallback;
+}
+
+/**
+ * The `status` block of one settings file, or an empty block. A `status` key
+ * that is not an object is a diagnostic, not a crash: the block reads as absent.
+ */
+function statusBlockOf(
+  settings: Record<string, unknown> | null,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  const taskWorkflow = getTaskWorkflow(settings);
+  if (!taskWorkflow || !("status" in taskWorkflow)) return {};
+  const status = taskWorkflow.status;
+  if (status && typeof status === "object" && !Array.isArray(status)) return status as Record<string, unknown>;
+  diagnostics.push(`taskWorkflow.status is not an object in ${scope} settings, using defaults`);
+  return {};
+}
+
+/** The live-line detail level plus the diagnostics reading it produced. */
+export interface StatusSettings {
+  live: LiveDetail;
+  diagnostics: string[];
+}
+
+/**
+ * Read the `taskWorkflow.status.live` detail level from the global and project
+ * settings. The project file overrides the global one, the built-in default
+ * comes last, and an unknown value is one diagnostic that falls back to the
+ * default, exactly as the git block treats a malformed key. Never throws.
+ */
+export function readStatusSettings(
+  cwd: string,
+  deps: ReadGateConfigDeps = {},
+): StatusSettings {
+  const diagnostics: string[] = [];
+  const readFile = deps.readFileSync ?? readFileSync;
+  const exists = deps.existsSync ?? existsSync;
+  const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
+  const globalStatus = statusBlockOf(readSettingsJson(globalPath, readFile, diagnostics), "global", diagnostics);
+  const projectStatus = statusBlockOf(readSettingsJson(projectPath, readFile, diagnostics), "project", diagnostics);
+  const live = pickSetting({
+    key: "live",
+    path: "live",
+    label: "taskWorkflow.status.live",
+    project: projectStatus,
+    global: globalStatus,
+    fallback: DEFAULT_LIVE_DETAIL,
+    valid: (value) => (isLiveDetail(value) ? value : null),
+    diagnostics,
+  });
+  return { live, diagnostics };
 }
 
 function readSettingsJson(

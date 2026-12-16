@@ -23,10 +23,16 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { composeLiveLine } from "../src/core/status-line.js";
+import { readStatusSettings } from "../src/core/repo-gate.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
 const roots: string[] = [];
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
 
 function fixtureRoot(prefix: string): string {
   const root = join(tmpdir(), `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
@@ -92,5 +98,55 @@ describe("the live line detail levels", () => {
     const { line } = composeLiveLine({ ...input, detail: "detail" });
     expect(line).toContain("workflow-visibility");
     expect(line).toContain("3 remaining");
+  });
+});
+
+// ─── Criterion 3: the settings key ───────────────────────────────────────────
+
+describe("the taskWorkflow.status.live settings key", () => {
+  function settingsRepo(global: unknown, project: unknown) {
+    const root = fixtureRoot("live-settings");
+    const globalPath = join(root, "global", "settings.json");
+    const projectPath = join(root, ".pi", "settings.json");
+    if (global !== null) write(globalPath, JSON.stringify(global));
+    if (project !== null) write(projectPath, JSON.stringify(project));
+    return { root, globalPath, projectPath };
+  }
+
+  test("defaults to position when neither file names the key", () => {
+    const { root, globalPath, projectPath } = settingsRepo(null, null);
+    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    expect(read.live).toBe("position");
+    expect(read.diagnostics).toEqual([]);
+  });
+
+  test("the project settings file wins over the user file", () => {
+    const { root, globalPath, projectPath } = settingsRepo(
+      { taskWorkflow: { status: { live: "off" } } },
+      { taskWorkflow: { status: { live: "detail" } } },
+    );
+    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    expect(read.live).toBe("detail");
+    expect(read.diagnostics).toEqual([]);
+  });
+
+  test("an unknown value falls back to the default and reports one diagnostic", () => {
+    const { root, globalPath, projectPath } = settingsRepo(null, {
+      taskWorkflow: { status: { live: "verbose" } },
+    });
+    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    expect(read.live).toBe("position");
+    expect(read.diagnostics).toHaveLength(1);
+    expect(read.diagnostics[0]).toContain("taskWorkflow.status.live");
+  });
+
+  test("a valid project value wins even when the user file carries an unknown one", () => {
+    const { root, globalPath, projectPath } = settingsRepo(
+      { taskWorkflow: { status: { live: "loud" } } },
+      { taskWorkflow: { status: { live: "phase" } } },
+    );
+    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    expect(read.live).toBe("phase");
+    expect(read.diagnostics).toEqual([]);
   });
 });
