@@ -314,6 +314,16 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_context | setup-workflow | returns the artifact schema (plus an optional profile) |
 | skill_validate, skill_scaffold, skill_discover | skill-creator | the bundled script tools of the skill-authoring discipline, run directly, no shell |
 
+## The command surface
+
+Two kinds of surface sit beside the tools: the `/skill:<name>` commands that
+load a skill into the model, and the operator commands that cost no model turn
+at all.
+
+| Command | What it does |
+|---|---|
+| `/effort-status <effort>` | draws one effort's timeline as a block in the transcript: every phase in order, marked through (`[x]`), current (`[~]`) or not started (`[ ]`), with the current phase expanded into its artifacts (done, in progress, next). An archived effort renders with every phase through. The block is appended as a custom entry, so it never joins model context and starts no turn; the operator can call it as often as they like. Effort resolution is the tools' own: exact name, live before archive, and a refusal naming the candidates when the name matches nothing or several efforts. |
+
 ## The refusal shapes and their legal routes
 
 The standing rule: every `tw_*` refusal names a `reason`, and an opener

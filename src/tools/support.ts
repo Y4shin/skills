@@ -313,6 +313,59 @@ export function liveEffortDir(root: string, selector: string): string | null {
   return null;
 }
 
+/** An effort resolved to its directory, or the refusal that named no effort. */
+export type EffortResolution =
+  | { kind: "resolved"; dir: string; effort: string; archived: boolean }
+  | { kind: "refused"; reason: string };
+
+/**
+ * Resolve an effort name to its directory: live before archive, exact only.
+ *
+ * The two surfaces that read an effort by name (`/effort-status` and the
+ * effort-state tool) share this resolver, so the same name answers the same
+ * way everywhere. A name is never guessed: when it matches no directory
+ * exactly, the refusal names the candidates instead of picking one, and a
+ * live effort and an archived effort of the same name resolve to the live
+ * one, which is the tree the workflow is working in.
+ */
+export function resolveEffort(root: string, selector: string): EffortResolution {
+  const name = typeof selector === "string" ? selector.trim() : "";
+  const live = listSubdirs(taskRoot(root), new Set(["archive"]));
+  const archived = listSubdirs(join(taskRoot(root), "archive"));
+  if (name === "") {
+    return {
+      kind: "refused",
+      reason: `no effort named: name one of the efforts (${[...live, ...archived].join(", ") || "none"})`,
+    };
+  }
+  if (live.includes(name)) return { kind: "resolved", dir: join(taskRoot(root), name), effort: name, archived: false };
+  if (archived.includes(name)) {
+    return { kind: "resolved", dir: join(taskRoot(root), "archive", name), effort: name, archived: true };
+  }
+  // A name that is not exact names its candidates and stops there: an effort
+  // view of the wrong effort is worse than no view at all.
+  const lower = name.toLowerCase();
+  const candidates = [...live, ...archived].filter(
+    (n) => n.toLowerCase().includes(lower) || lower.includes(n.toLowerCase()),
+  );
+  if (candidates.length === 1) {
+    return {
+      kind: "refused",
+      reason: `no effort '${name}': did you mean '${candidates[0]}'? A name is used exactly and never guessed`,
+    };
+  }
+  if (candidates.length > 1) {
+    return {
+      kind: "refused",
+      reason: `no effort '${name}': candidates are ${candidates.join(", ")}`,
+    };
+  }
+  return {
+    kind: "refused",
+    reason: `no effort '${name}': no live or archived effort by that name (efforts: ${[...live, ...archived].join(", ") || "none"})`,
+  };
+}
+
 /**
  * Normalize a whole-body write: trimmed content wrapped in single blank
  * margins, so a dumped document reads with one blank line after the opening

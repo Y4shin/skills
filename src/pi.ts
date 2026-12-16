@@ -28,6 +28,7 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { registerEffortStatus } from "./status.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 
 // ─── The tool record ──────────────────────────────────────────────────────────
@@ -522,6 +523,11 @@ export default function (pi: ExtensionAPI) {
       }
     },
   });
+
+  // ── Operator surfaces ──────────────────────────────────────────────
+  // The effort view is read-only and model-free: it appends a custom entry,
+  // which never joins model context, so it registers in every gate state.
+  registerEffortStatus(pi);
 
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only
