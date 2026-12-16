@@ -176,6 +176,24 @@ describe("the effort-state tool's result renderer", () => {
     expect(lines).toEqual(view.entry.block);
     expect(lines.join("\n")).toContain("[~] implement-ticket");
   });
+
+  test("forwards the width it is given, so the block fits the pane it draws into", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "alpha");
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+      text: string;
+      details: Record<string, unknown>;
+    };
+    const renderer = tools.tw_effort_state.renderResult;
+    expect(renderer, "the tool defines a result renderer").toBeDefined();
+    if (renderer === undefined) return;
+    const input = { content: [{ type: "text", text: result.text }], details: result.details };
+
+    const narrow = renderer(input).render(10);
+    for (const line of narrow) expect(line.length).toBeLessThanOrEqual(10);
+    expect(narrow.some((line) => line.endsWith("…"))).toBe(true);
+  });
 });
 
 // ─── The refusal: the command's own wording, as an error result ─────────────

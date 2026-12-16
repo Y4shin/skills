@@ -33,17 +33,19 @@ interface EffortStateDetails {
  *
  * The lines come from `renderEffortBlock`, the same pure function
  * `/effort-status` appends through its entry renderer, so the two surfaces
- * cannot drift. An error result has no phase state to draw: its text is the
- * refusal the command would have printed, so the renderer shows that and
- * nothing else.
+ * cannot drift. The width the component is drawn at is forwarded, so the block
+ * fits the pane instead of relying on the host to wrap it. An error result has
+ * no phase state to draw: its text is the refusal the command would have
+ * printed, so the renderer shows that and nothing else.
  */
 export function renderEffortStateResult(result: ToolRenderInput): ToolResultComponent {
   const details = result.details as Partial<EffortStateDetails> | undefined;
-  const lines =
-    result.isError === true || details?.state === undefined
-      ? result.content.map((part) => part.text ?? "").filter((text) => text !== "")
-      : renderEffortBlock(details.state);
-  return { render: () => lines, invalidate: () => {} };
+  const state = result.isError === true ? undefined : details?.state;
+  const refusal = result.content.map((part) => part.text ?? "").filter((text) => text !== "");
+  return {
+    render: (width: number) => (state === undefined ? refusal : renderEffortBlock(state, width)),
+    invalidate: () => {},
+  };
 }
 
 export function statusTools(): Record<string, Tool> {

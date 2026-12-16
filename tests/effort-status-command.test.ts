@@ -153,6 +153,64 @@ describe("the effort block renderer", () => {
   });
 });
 
+// ─── The block renderer, bounded by the width it is given ────────────────────
+
+describe("the effort block renderer at a supplied width", () => {
+  test("cuts every line to the width and never runs past it", () => {
+    const lines = renderEffortBlock(mixedState(), 12);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(12);
+  });
+
+  test("a cut line ends with the ellipsis; a line that fits is left alone", () => {
+    const marker = "…";
+    const width = 12;
+    const full = renderEffortBlock(mixedState());
+    const cut = renderEffortBlock(mixedState(), width);
+    cut.forEach((line, i) => {
+      const original = full[i] ?? "";
+      if (original.length <= width) {
+        expect(line, original).toBe(original);
+        return;
+      }
+      expect(line.endsWith(marker), line).toBe(true);
+      // The cut keeps the line's own start, so the mark and the phase still read.
+      expect(line.slice(0, -marker.length)).toBe(original.slice(0, width - marker.length));
+    });
+    expect(cut.some((line) => line.endsWith(marker))).toBe(true);
+  });
+
+  test("a line exactly as long as the width is untouched", () => {
+    const full = renderEffortBlock(mixedState());
+    const header = full[0] ?? "";
+    expect(header.length).toBeGreaterThan(0);
+    const lines = renderEffortBlock(mixedState(), header.length);
+    expect(lines[0]).toBe(header);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(header.length);
+  });
+
+  test("without a width, a long line comes back whole: the command's output is unchanged", () => {
+    const longSlug = "a-ticket-with-a-much-longer-slug-than-the-terminal";
+    const inFlight = artifact(longSlug, false, "in-progress");
+    const state: EffortPhaseState = {
+      effort: "view",
+      archived: false,
+      through: false,
+      phases: [
+        phase("intake", "through", { done: 1, total: 1 }),
+        phase("implement-ticket", "current", { done: 0, total: 1, artifacts: [inFlight], inFlight }),
+      ],
+    };
+    const lines = renderEffortBlock(state);
+    const line = lines.find((l) => l.includes(longSlug));
+    expect(line, "the artifact's own line is drawn").toBeDefined();
+    expect(line?.length ?? 0).toBeGreaterThan(40);
+    expect(lines.some((l) => l.endsWith("…"))).toBe(false);
+    // Byte-identical to the unwidened call the command path makes.
+    expect(renderEffortBlock(state, undefined)).toEqual(lines);
+  });
+});
+
 // ─── The resolver ────────────────────────────────────────────────────────────
 
 const FIXTURE_MAP = "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n";

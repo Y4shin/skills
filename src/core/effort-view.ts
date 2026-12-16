@@ -21,6 +21,20 @@ import type { ArtifactRow, EffortPhaseState, PhaseRow } from "./phase-state.js";
 /** The longest phase name, so the position column lines up. */
 const PHASE_WIDTH = 16;
 
+/**
+ * The marker a cut line ends with. One character, so the line it is appended
+ * to still fits the width exactly, and one choice used everywhere the block
+ * is bounded.
+ */
+const ELLIPSIS = "…";
+
+/** Cut a line to the width it is given, so it never runs past it, and mark the cut. */
+function fit(line: string, width: number): string {
+  if (line.length <= width) return line;
+  if (width <= 0) return "";
+  return `${line.slice(0, width - ELLIPSIS.length)}${ELLIPSIS}`;
+}
+
 function phaseMark(status: PhaseRow["status"]): string {
   switch (status) {
     case "through":
@@ -70,8 +84,16 @@ export function renderEffortLine(state: EffortPhaseState): string {
  * The block: a header naming the effort and whether it is archived, then every
  * phase in the effort's order, with the current phase expanded into its
  * artifacts.
+ *
+ * `width` is the pane the block is drawn into. When it is supplied every line
+ * is cut to it and marked with the ellipsis; when it is absent the lines come
+ * back whole, which is what the command path wants, because it stores the
+ * block in an entry and draws it at whatever width the transcript has. The
+ * live line is not drawn here and takes no width: `ui.setStatus` hands the
+ * line to the host's own status surface, so the host wraps it and the
+ * composition invents no width of its own.
  */
-export function renderEffortBlock(state: EffortPhaseState): string[] {
+export function renderEffortBlock(state: EffortPhaseState, width?: number): string[] {
   const lines = [`effort ${state.effort} (${state.archived ? "archived" : "live"})`];
   for (const row of state.phases) {
     lines.push(`  ${phaseMark(row.status)} ${row.phase.padEnd(PHASE_WIDTH)} ${positionText(row)}`);
@@ -85,5 +107,5 @@ export function renderEffortBlock(state: EffortPhaseState): string[] {
     const next = row.artifacts.find((a) => !a.done && a !== inFlight) ?? null;
     for (const art of row.artifacts) lines.push(artifactLine(art, inFlight, next));
   }
-  return lines;
+  return width === undefined ? lines : lines.map((line) => fit(line, width));
 }
