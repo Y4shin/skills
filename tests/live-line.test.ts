@@ -308,6 +308,26 @@ describe("the live line refresh triggers", () => {
     await flush();
     expect(reads).toBe(1);
   });
+
+  test("a stopped line drops a queued read and refuses later ones", async () => {
+    const root = fixtureRoot("live-stop");
+    let reads = 0;
+    const pi = fakeExtensionApi();
+    const live = registerLiveLine(pi as unknown as ExtensionAPI, () => {
+      reads++;
+    });
+
+    // The read is queued, then the session ends before its timer fires.
+    live.schedule(contextOf(root));
+    live.stop();
+    await flush();
+    expect(reads).toBe(0);
+
+    // A trigger that arrives after the stop draws nothing either.
+    live.schedule(contextOf(root));
+    await flush();
+    expect(reads).toBe(0);
+  });
 });
 
 // ─── Criterion 6: the position is read, never remembered ─────────────────────

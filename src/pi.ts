@@ -567,9 +567,12 @@ export default function (pi: ExtensionAPI) {
   liveLine = registerLiveLine(pi, undefined, { children: () => subagentClient.segment() });
   // The client stops listening when the session ends: the footer it fed is
   // gone, so a reply that lands afterwards would subscribe a client nobody
-  // reads. A reload builds a fresh client for the fresh session.
+  // reads. The line stops too, so a read that was already queued draws
+  // nothing into the surface the session no longer owns. A reload builds a
+  // fresh client and a fresh line for the fresh session.
   pi.on("session_shutdown", async () => {
     subagentClient.dispose();
+    liveLine?.stop();
     liveContext = null;
   });
 

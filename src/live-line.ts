@@ -191,6 +191,8 @@ export function refreshLiveLine(
 export interface LiveLineController {
   /** Queue one refresh for a session context; a burst collapses into one read. */
   schedule(ctx: { cwd: string; ui: ExtensionUIContext }): void;
+  /** End this line: drop a queued read and refuse every later schedule. */
+  stop(): void;
 }
 
 /**
@@ -211,8 +213,10 @@ export function createLiveLine(
 ): LiveLineController {
   let queued: (() => void) | null = null;
   let scheduled = false;
+  let stopped = false;
 
   const schedule = (ctx: { cwd: string; ui: ExtensionUIContext }): void => {
+    if (stopped) return;
     const root = findRoot(ctx.cwd);
     const surface: LiveStatusSurface = {
       setStatus: (key, text) => ctx.ui.setStatus(key, text),
@@ -220,7 +224,8 @@ export function createLiveLine(
     };
     // A queued read can outlive the session that scheduled it (a replacement,
     // a reload, or a test disposing the session). The footer is never
-    // load-bearing, so a stale context fails open and drops the read.
+    // load-bearing, so `stop()` drops the queued read and refuses the next one
+    // instead of drawing into a surface the session no longer owns.
     queued = () => {
       try {
         refresh(root, pi.getActiveTools(), surface, segments);
@@ -238,7 +243,13 @@ export function createLiveLine(
     }, 0);
   };
 
-  return { schedule };
+  return {
+    schedule,
+    stop: () => {
+      stopped = true;
+      queued = null;
+    },
+  };
 }
 
 /**
