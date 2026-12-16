@@ -71,6 +71,14 @@ instead of quietly working around the toolset.
 Keep the planning phases (intake to to-tickets) in one session. Each
 `/skill:implement-ticket` run starts with a new context.
 
+To reorient without spending a model turn, type `/effort-status <effort>`.
+It draws the effort's timeline in the transcript: every phase in order,
+marked through, current or not started, with the current phase expanded into
+its artifacts (done, in progress, next). The block is a custom entry, so it
+never enters the model's context and stays in the transcript when you scroll.
+An archived effort still renders. A name that matches nothing, or several
+efforts, is refused with the candidates named, never guessed.
+
 ## What the repo holds
 
 ```
