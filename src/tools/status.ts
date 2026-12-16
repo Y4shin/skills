@@ -17,6 +17,7 @@ import { Type } from "typebox";
 import { renderEffortBlock, renderEffortLine } from "../core/effort-view.js";
 import type { EffortPhaseState } from "../core/phase-state.js";
 import { effortStatusView } from "../status.js";
+import { STATUS_NOTE_BOUND, setStatusNote } from "../status-note.js";
 import { defStructured, findRoot, outcome, type Tool, type ToolRenderInput, type ToolResultComponent } from "./support.js";
 
 /** The details one successful call carries: the effort, and the phase state the block is drawn from. */
@@ -78,6 +79,49 @@ export function statusTools(): Record<string, Tool> {
       // Declared in every state: the view answers any time, so no phase's
       // opener is its activation path.
       { activeByDefault: true, renderResult: renderEffortStateResult },
+    ),
+
+    /**
+     * The manual note: the last segment of the live line, and the only segment
+     * a model writes.
+     *
+     * Deliberately off by default. It is registered (a codemode script reaches
+     * it by name) but never declared, so a model doing unrelated work does not
+     * see it and does not reach for it; `tw_open` activates it into every
+     * phase's toolset so a workflow skill can call it directly, and `tw_close`
+     * takes it back. It carries no toolset membership, so activating it can
+     * never make a closed skill derive as open.
+     *
+     * It writes nothing: the note lives in `src/status-note.ts`'s own memory
+     * for this process only, which is what keeps two agents in one directory
+     * from colliding and a repo with no workflow from needing any setup.
+     */
+    tw_status_note: defStructured(
+      "Write one short note onto the live status line, or clear it. The note is the last segment of the " +
+        "footer, after the derived phase and the running children, so it can never displace a fact the " +
+        "extension derived. Inside a workflow it sets that segment; outside one it is the whole line, so a " +
+        "session in a repository without the workflow still has a status surface. The note is cleared when a " +
+        "phase opens or closes, so it never outlives the phase it was written for. It is held in memory " +
+        `only and never written to disk. Text is stripped to one line and cut at ${STATUS_NOTE_BOUND} ` +
+        "characters. Say what you are doing or waiting on, in the operator's terms; do not restate the phase, " +
+        "the counts, or the running children, which the line already derives, and do not narrate routine " +
+        "steps. Pass an empty note to clear the line.",
+      Type.Object({
+        note: Type.String({
+          description:
+            "The note, one short line. An empty string clears it. Restating a derived fact (the phase, " +
+            "the position, the running children) is not a note.",
+        }),
+      }),
+      async (p) => {
+        const written = setStatusNote(p.note);
+        if (written === "") {
+          return outcome("Cleared the status note: the line carries only what the extension derives.", {
+            note: null,
+          });
+        }
+        return outcome(`Status note: ${written}`, { note: written });
+      },
     ),
   };
 }
