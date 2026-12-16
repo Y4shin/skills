@@ -1,0 +1,155 @@
+/**
+ * The live line: the phase the session has open, the position inside it read
+ * from the artifact tree, and the footer redraw.
+ *
+ * The phase is never read from disk: it is derived from the same active tool
+ * set `tw_open` and `tw_close` change, through the skill registry. The position
+ * is never remembered: every refresh reads the effort named by the state
+ * pointer through the one phase-state module, so a tool that writes an
+ * artifact is reflected on the next refresh without a counter anywhere.
+ *
+ * Refresh is event-triggered and coalesced: a `tw_*` completion, a phase open,
+ * a phase close, and a session start schedule one read, and a burst of
+ * completions inside one turn collapses into that one read. No timer and no
+ * count carried between refreshes.
+ */
+
+import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { openSkillsIn } from "./disclosure.js";
+import { effortFacts, PHASES, phaseState, type PhaseKind } from "./core/phase-state.js";
+import { composeLiveLine } from "./core/status-line.js";
+import { readStatusSettings } from "./core/repo-gate.js";
+import { findRoot, loadState, resolveEffort, scanMemo } from "./tools/support.js";
+
+/** The footer key the line is drawn under, and cleared under. */
+export const LIVE_STATUS_KEY = "task-workflow";
+
+/** The status surface the refresh draws on: the extension UI, narrowed. */
+export interface LiveStatusSurface {
+  setStatus(key: string, text: string | undefined): void;
+  notify?(message: string, level?: "info" | "warning" | "error"): void;
+}
+
+/** What the phase state says about the open phase, narrowed for composition. */
+export interface LiveState {
+  phase: PhaseKind;
+  effort: string;
+  position: {
+    done: number;
+    total: number;
+    inFlight: { slug: string; type: string } | null;
+  };
+}
+
+/**
+ * The workflow phase the active tool set names, or null when no phase skill is
+ * open. A nested discipline (skill-creator) is not a phase: it rides an open
+ * phase, and on its own it draws nothing.
+ */
+export function openPhase(activeTools: readonly string[]): PhaseKind | null {
+  const open = openSkillsIn(activeTools);
+  for (const phase of PHASES) {
+    if (open.has(phase)) return phase;
+  }
+  return null;
+}
+
+/**
+ * Read the open phase and its position from the effort the state pointer
+ * names. One bounded read per call; nothing is cached across calls, so the
+ * answer always reflects the tree as it is now.
+ */
+export function liveStateFor(root: string, activeTools: readonly string[]): LiveState | null {
+  const phase = openPhase(activeTools);
+  if (phase === null) return null;
+  const pointer = loadState(root).map;
+  if (pointer === null) {
+    return { phase, effort: "", position: { done: 0, total: 0, inFlight: null } };
+  }
+  const resolution = resolveEffort(root, pointer);
+  if (resolution.kind === "refused") {
+    return { phase, effort: pointer, position: { done: 0, total: 0, inFlight: null } };
+  }
+  const facts = effortFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+  const row = phaseState(facts).phases.find((candidate) => candidate.phase === phase);
+  if (row === undefined) {
+    return { phase, effort: facts.slug, position: { done: 0, total: 0, inFlight: null } };
+  }
+  return {
+    phase,
+    effort: facts.slug,
+    position: {
+      done: row.done,
+      total: row.total,
+      inFlight: row.inFlight === null ? null : { slug: row.inFlight.slug, type: row.inFlight.type },
+    },
+  };
+}
+
+/**
+ * One refresh: read the detail level from the settings, read the effort's
+ * position once, and draw or clear the footer. The settings are read per
+ * refresh and never cached, as the architecture requires.
+ */
+export function refreshLiveLine(
+  root: string,
+  activeTools: readonly string[],
+  ui: LiveStatusSurface,
+): void {
+  const settings = readStatusSettings(root);
+  for (const diagnostic of settings.diagnostics) {
+    ui.notify?.(`task-workflow status: ${diagnostic}`, "info");
+  }
+  if (settings.live === "off") {
+    ui.setStatus(LIVE_STATUS_KEY, undefined);
+    return;
+  }
+  const state = liveStateFor(root, activeTools);
+  if (state === null) {
+    ui.setStatus(LIVE_STATUS_KEY, undefined);
+    return;
+  }
+  const { line } = composeLiveLine({
+    phase: state.phase,
+    effort: state.effort,
+    position: state.position,
+    detail: settings.live,
+  });
+  ui.setStatus(LIVE_STATUS_KEY, line === "" ? undefined : line);
+}
+
+/**
+ * Register the live-line listeners: a session start, and every `tw_*` tool
+ * completion (which is where a phase opens and closes too, since the opener
+ * and the closer are workflow tools). No other event refreshes. A burst is
+ * coalesced into one read by a queued microtask: the latest active tool set is
+ * read when the read actually runs, so the line always shows the newest state.
+ */
+export function registerLiveLine(pi: ExtensionAPI): void {
+  let queued: (() => void) | null = null;
+  let scheduled = false;
+
+  const schedule = (ctx: { cwd: string; ui: ExtensionUIContext }): void => {
+    const root = findRoot(ctx.cwd);
+    const surface: LiveStatusSurface = {
+      setStatus: (key, text) => ctx.ui.setStatus(key, text),
+      notify: (message, level) => ctx.ui.notify(message, level),
+    };
+    queued = () => refreshLiveLine(root, pi.getActiveTools(), surface);
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      const run = queued;
+      queued = null;
+      run?.();
+    });
+  };
+
+  pi.on("session_start", async (_event, ctx) => {
+    schedule(ctx);
+  });
+  pi.on("tool_execution_end", async (event, ctx) => {
+    if (event.toolName.startsWith("tw_")) schedule(ctx);
+  });
+}

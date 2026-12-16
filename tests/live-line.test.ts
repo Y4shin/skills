@@ -24,6 +24,8 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { composeLiveLine } from "../src/core/status-line.js";
 import { readStatusSettings } from "../src/core/repo-gate.js";
+import { skillEntry } from "../src/disclosure.js";
+import { LIVE_STATUS_KEY, liveStateFor, refreshLiveLine } from "../src/live-line.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -32,6 +34,38 @@ const roots: string[] = [];
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content, "utf-8");
+}
+
+const TICKET = (slug: string, workflowState: string) =>
+  `---\ntype: ticket\nsubtype: feature\ntitle: ${slug}\nstatus: stable\nworkflow_state: ${workflowState}\nblocked_by: []\n---\n`;
+
+/** One effort with a map, a published spec, and two tickets, one done. */
+function seedEffort(root: string, effort = "demo-effort"): void {
+  const dir = join(root, "docs", "tasks", effort);
+  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
+  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(join(dir, "tickets", "alpha", "ticket.md"), TICKET("alpha", "done"));
+  write(join(dir, "tickets", "beta", "ticket.md"), TICKET("beta", "ready"));
+  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${effort}\ntask: null\n`);
+}
+
+interface RecordingSurface {
+  setStatus: (key: string, text: string | undefined) => void;
+  calls: Array<[string, string | undefined]>;
+  notify: (message: string) => void;
+  notifies: string[];
+}
+
+/** A recording status surface: what the footer was handed, and what was cleared. */
+function surface(): RecordingSurface {
+  const calls: Array<[string, string | undefined]> = [];
+  const notifies: string[] = [];
+  return {
+    calls,
+    notifies,
+    setStatus: (key, text) => calls.push([key, text]),
+    notify: (message) => notifies.push(message),
+  };
 }
 
 function fixtureRoot(prefix: string): string {
@@ -148,5 +182,34 @@ describe("the taskWorkflow.status.live settings key", () => {
     const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
     expect(read.live).toBe("phase");
     expect(read.diagnostics).toEqual([]);
+  });
+});
+
+// ─── Criterion 4: clearing on close and with no phase ────────────────────────
+
+describe("the live line clearance", () => {
+  test("a session with no phase shows nothing", () => {
+    const root = fixtureRoot("live-empty");
+    seedEffort(root);
+    expect(liveStateFor(root, [])).toBeNull();
+    const ui = surface();
+    refreshLiveLine(root, [], ui);
+    expect(ui.calls).toEqual([[LIVE_STATUS_KEY, undefined]]);
+  });
+
+  test("a non-phase skill open shows nothing", () => {
+    const root = fixtureRoot("live-non-phase");
+    seedEffort(root);
+    expect(liveStateFor(root, skillEntry("setup-workflow")!.toolset)).toBeNull();
+  });
+
+  test("closing the phase clears the line", () => {
+    const root = fixtureRoot("live-close");
+    seedEffort(root);
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
+    expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
+    refreshLiveLine(root, [], ui);
+    expect(ui.calls.at(-1)).toEqual([LIVE_STATUS_KEY, undefined]);
   });
 });
