@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Live footer line: phase, position and artifact in flight"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - extract-phase-state
 size: l
