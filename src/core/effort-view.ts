@@ -84,6 +84,14 @@ export function renderEffortLine(state: EffortPhaseState): string {
  * The block: a header naming the effort and whether it is archived, then every
  * phase in the effort's order, with the current phase expanded into its
  * artifacts.
+ *
+ * `width` is the pane the block is drawn into. When it is supplied every line
+ * is cut to it and marked with the ellipsis; when it is absent the lines come
+ * back whole, which is what the command path wants, because it stores the
+ * block in an entry and draws it at whatever width the transcript has. The
+ * live line is not drawn here and takes no width: `ui.setStatus` hands the
+ * line to the host's own status surface, so the host wraps it and the
+ * composition invents no width of its own.
  */
 export function renderEffortBlock(state: EffortPhaseState, width?: number): string[] {
   const lines = [`effort ${state.effort} (${state.archived ? "archived" : "live"})`];
