@@ -227,6 +227,7 @@ describe("task-workflow tools", () => {
         "tw_split_ticket",
         "tw_state",
         "tw_state_set",
+        "tw_status_note",
         "tw_write_architecture",
         "tw_write_changelog",
         "tw_write_changesets",

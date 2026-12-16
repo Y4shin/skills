@@ -85,6 +85,24 @@ inside it, and draws the block the command draws in the transcript. One line
 is the model's whole cost, and both surfaces read the same phase state through
 the same renderer, so they cannot disagree.
 
+While a phase runs, the line under your prompt shows it: the phase and the
+position inside it, read from the artifact tree on every workflow tool call,
+phase open, phase close, and session start. The detail level is
+`taskWorkflow.status.live` in the Pi settings (`off`, `phase`, `position`,
+`detail`; default `position`), and the project file wins over yours.
+
+The last segment of that line is the one a model may write, through
+`tw_status_note`: one short note about the work in flight, bounded to a single
+line of 120 characters. It sits after everything the extension derived, so it
+can never hide the phase or the counts, and it is cleared whenever a phase
+opens or closes. Outside a workflow skill the note is the whole line, so a
+session in a repository that never ran `/skill:setup-workflow` still has a
+status surface. It is held in memory only and never written to disk, so two
+agents in one directory cannot collide over it. The tool is not declared to
+the model: `tw_open` grants it to every phase, and the `status-notes` skill
+teaches when and how to write one. That skill is the shipped skill page for
+the discipline.
+
 ## What the repo holds
 
 ```
@@ -167,6 +185,7 @@ the phases a request walks.
 - [resolving-merge-conflicts](./skills/engineering/resolving-merge-conflicts/SKILL.md)
 - [skill-creator](./skills/engineering/skill-creator/SKILL.md)
 - [skill-review](./skills/engineering/skill-review/SKILL.md)
+- [status-notes](./skills/engineering/status-notes/SKILL.md)
 - [task-workflow-doctor](./skills/engineering/task-workflow-doctor/SKILL.md)
 - [task-workflow-overview](./skills/engineering/task-workflow-overview/SKILL.md)
 - [tdd](./skills/engineering/tdd/SKILL.md)

@@ -7,13 +7,14 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import { type Artifact } from "../core/art.js";
-import { ALWAYS_DECLARED, CLOSER, GATED_SKILL_NAMES, SKILL_REGISTRY, buildOpenParameters, conflictReason, duplicateReason, gatedReason, openSkillsIn, openableWhenGated, skillEntry, validateOpenArgs, type SkillEntry } from "../disclosure.js";
+import { ALWAYS_DECLARED, CLOSER, GATED_SKILL_NAMES, PHASE_GRANTED_TOOLS, SKILL_REGISTRY, buildOpenParameters, conflictReason, duplicateReason, gatedReason, openSkillsIn, openableWhenGated, skillEntry, validateOpenArgs, type SkillEntry } from "../disclosure.js";
 import { effortFacts, phaseHolds, phaseThrough } from "../core/phase-state.js";
 import { effortFrontier, itemFinalizable, type EffortGraph } from "../core/graph.js";
 import { migrate } from "../core/migrate.js";
 import { FsPort } from "../core/fs-port.js";
 import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
+import { clearStatusNote } from "../status-note.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
 // does not register, so the gate family reads the factory's own record. The binding is a
@@ -51,7 +52,13 @@ function activeAfterClose(active: string[], closing: SkillEntry, remaining: Set<
   for (const name of remaining) {
     for (const tool of skillEntry(name)?.toolset ?? []) stillNeeded.add(tool);
   }
-  const workflow = new Set(SKILL_REGISTRY.flatMap((entry) => entry.toolset));
+  // A granted tool (the manual note) belongs to no skill's toolset, so the
+  // registry alone would leave it behind as if it were another extension's
+  // tool, and a toolset-only rule would drop it when a *nested* discipline
+  // closes under a phase that stays open. It rides any open phase: present
+  // while a skill remains open, released with the last one.
+  if (remaining.size > 0) for (const tool of PHASE_GRANTED_TOOLS) stillNeeded.add(tool);
+  const workflow = new Set([...SKILL_REGISTRY.flatMap((entry) => entry.toolset), ...PHASE_GRANTED_TOOLS]);
   return active.filter((tool) => (workflow.has(tool) ? stillNeeded.has(tool) : true));
 }
 
@@ -574,8 +581,14 @@ export function gateTools(gated: boolean): Record<string, Tool> {
             diagnostics: gate.brief.diagnostics,
           });
         }
-        const next = [...new Set([...active, ...entry.toolset, CLOSER])].sort();
+        // The phase's toolset plus the closer and the tools every phase is
+        // granted: the manual note rides every open, so a workflow skill can
+        // call it directly instead of asking for it.
+        const next = [...new Set([...active, ...entry.toolset, CLOSER, ...PHASE_GRANTED_TOOLS])].sort();
         activeSet.set(next);
+        // A fresh phase starts with no note: a note describes the work in
+        // flight, so a stale one would describe the phase that just ended.
+        clearStatusNote();
         const disclosed = next.filter((tool) => !active.includes(tool));
         await recordSkillTelemetry(ctx, entry.name, p.effort as string, p.target as string | undefined);
         const opened = [`Opened ${entry.name}: now active ${disclosed.join(", ")}.`];
@@ -660,6 +673,9 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const remaining = new Set([...open].filter((name) => name !== entry.name));
         const next = activeAfterClose(active, entry, remaining);
         activeSet.set(next);
+        // The phase is over, so its note goes with it: what the operator sees
+        // after a close is the derived state alone.
+        clearStatusNote();
         const removed = active.filter((tool) => !next.includes(tool));
         // The profile's closing instructions ride the close's result, the
         // channel that reaches the model as the phase ends. They come from the
