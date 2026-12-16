@@ -206,9 +206,17 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
       if (!isRecord(reply) || reply.success !== true || !isRecord(reply.data)) return;
       const capabilities = reply.data.capabilities;
       const events = reply.data.events;
-      if (!isRecord(capabilities) || capabilities.fleetStatus === undefined || capabilities.fleetStatus === null) {
-        return;
-      }
+      if (!isRecord(capabilities)) return;
+      // The capability is a value, not a key: a peer that answers `false`,
+      // `0`, `""` or `null` has said it supports no fleet status, so asking it
+      // for one would be a wasted exchange that can never yield a segment.
+      // Truthy and object shapes (the peer's documented descriptor) are the
+      // only two ways it says yes; this repo imports none of its types, so the
+      // accepted shapes are pinned in tests.
+      const advertised = capabilities.fleetStatus;
+      const supportsFleet =
+        typeof advertised === "object" && advertised !== null ? true : Boolean(advertised);
+      if (!supportsFleet) return;
       if (!isRecord(events) || typeof events.jobsChanged !== "string") return;
       capable = true;
       if (jobsOff === null) {
