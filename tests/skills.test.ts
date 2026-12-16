@@ -141,6 +141,7 @@ const SKILL_FILES = [
   "skills/engineering/to-spec/SKILL.md",
   "skills/engineering/to-tickets/SKILL.md",
   "skills/engineering/skill-review/SKILL.md",
+  "skills/engineering/status-notes/SKILL.md",
   "skills/engineering/eval-review/SKILL.md",
   "skills/engineering/pr/SKILL.md",
   "skills/engineering/release/SKILL.md",
@@ -191,8 +192,9 @@ describe("package.json", () => {
 
   test("has skills list", () => {
     expect(Array.isArray(pkg.pi.skills)).toBe(true);
-    expect(pkg.pi.skills.length).toBe(33);
+    expect(pkg.pi.skills.length).toBe(34);
     expect(pkg.pi.skills).toContain("./skills/engineering/codebase-design");
+    expect(pkg.pi.skills).toContain("./skills/engineering/status-notes");
     expect(pkg.pi.skills).toContain("./skills/engineering/domain-modeling");
     expect(pkg.pi.skills).toContain("./skills/engineering/improve-codebase-architecture");
     expect(pkg.pi.skills).toContain("./skills/engineering/grilling");
@@ -573,7 +575,7 @@ describe("triage is retired (intake-skill)", () => {
     const pkg = JSON.parse(readFile("package.json"));
     expect(pkg.pi.skills).toContain("./skills/engineering/intake");
     expect(pkg.pi.skills).not.toContain("./skills/engineering/triage");
-    expect(pkg.pi.skills.length).toBe(33);
+    expect(pkg.pi.skills.length).toBe(34);
     expect(pkg.pi.skills.filter((s: string) => s.includes("intake") || s.includes("triage"))).toEqual([
       "./skills/engineering/intake",
     ]);
@@ -1811,6 +1813,12 @@ const SURVIVING_TOOLS = new Set([
   // release.
   "tw_release_plan",
   "tw_release_apply",
+  // status-note-tool-and-skill: the live line's manual note, granted by every
+  // open phase and reachable by name from a code-execution script.
+  "tw_status_note",
+  // effort-state-tool: the model-facing form of the effort view, always
+  // declared, so the overview's prose names it beside /effort-status.
+  "tw_effort_state",
 ]);
 
 function toolNamesIn(content: string): string[] {
@@ -4442,6 +4450,7 @@ describe("the tool families (extract-tool-families)", () => {
     "release",
     "feedback",
     "skill-creator",
+    "status",
     "support",
   ];
 
@@ -4460,7 +4469,7 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("every tool has exactly one definition in the source tree, and it is not the entry", () => {
     const names = Object.keys(createTools());
-    expect(names).toHaveLength(40);
+    expect(names).toHaveLength(42);
     for (const name of names) {
       const holders = SOURCE_CORPUS.filter(
         (file) =>
@@ -4532,9 +4541,13 @@ describe("the trimmed entry (trim-the-entry)", () => {
     assertFamilyFactory("feedback", "feedbackTools");
   });
 
+  test("the status family is a factory the entry composes", () => {
+    assertFamilyFactory("status", "statusTools");
+  });
+
   test("the entry imports each family's factory and nothing else from it", () => {
     const entry = readFile("src/pi.ts");
-    for (const family of ["artifacts", "effort", "tickets", "skill-creator", "release", "feedback", "gates"]) {
+    for (const family of ["artifacts", "effort", "tickets", "skill-creator", "release", "feedback", "gates", "status"]) {
       const imports = [...entry.matchAll(new RegExp(`import \\{([^}]*)\\} from "\\./tools/${family}\\.js"`, "g"))];
       expect(imports, `${family} is not imported once`).toHaveLength(1);
       const names = imports[0][1].split(",").map((name) => name.trim()).filter((name) => name !== "");
@@ -4553,9 +4566,9 @@ describe("the trimmed entry (trim-the-entry)", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
-    // Seven families, one spread each: a bare tool name would mean the entry
+    // Eight families, one spread each: a bare tool name would mean the entry
     // enumerates a definition again.
-    expect(spreads).toHaveLength(7);
+    expect(spreads).toHaveLength(8);
     for (const spread of spreads) expect(spread, "the entry enumerates a tool").toMatch(/^\.\.\.\w+\([^)]*\),$/);
   });
 
@@ -4589,12 +4602,13 @@ describe("the trimmed entry (trim-the-entry)", () => {
 
 // ─── The shape module's docstring (shape-docstring-truth) ───────────────────
 //
-// The docstring told a false story: it named the tool families as readers of the
-// guards beside the resolver and the spawn guard, and no family imports this
-// module. Each family trims an untrusted value by hand instead, which is the gap
-// the docstring now names. These pins read the module's importers out of the
-// tree, so the docstring's claim about its consumers can be checked against the
-// only evidence there is.
+// The docstring told a false story once: it named the tool families as readers
+// of the guards beside the resolver and the spawn guard, and no family imported
+// the module. Each family trimmed an untrusted value by hand instead. The shared
+// `oneLine` helper closed that gap, so the docstring now names every consumer,
+// the one-line surfaces included. These pins read the module's importers out of
+// the tree, so the docstring's claim about its consumers can be checked against
+// the only evidence there is.
 
 describe("the shape module's docstring (shape-docstring-truth)", () => {
   const SHAPE_MODULE = "src/core/shape.ts";
@@ -4610,30 +4624,42 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       .sort();
   }
 
-  test("its consumers are the two core modules that import it, and no tool family", () => {
+  test("its consumers are the modules that import it", () => {
     expect(shape, "the shape module imports something").not.toMatch(/^import /m);
     const importers = importersOf("shape.js");
-    expect(importers).toEqual(["src/core/git-profile.ts", "src/core/spawn-guard.ts"]);
-    // The families read a tool call's arguments too, but they trim them in
-    // place. If one ever imports the guards, this pin fails and the docstring's
-    // account of its consumers has to be written again.
-    expect(importers.filter((rel) => rel.startsWith("src/tools/")), "a tool family imports the guards").toEqual(
-      [],
-    );
+    expect(importers).toEqual([
+      "src/core/changesets.ts",
+      "src/core/effort-view.ts",
+      "src/core/git-profile.ts",
+      "src/core/spawn-guard.ts",
+      "src/core/status-line.ts",
+      "src/status-note.ts",
+      "src/subagent-client.ts",
+      "src/tools/effort.ts",
+    ]);
+    // The one-line and bounded-line helpers' consumers are pinned above; a ninth
+    // importer has to be a deliberate choice, so the docstring's account of its
+    // consumers gets written again rather than drifting.
   });
 
-  test("the docstring names the consumers that import it and no others", () => {
-    for (const consumer of [/git resolver/, /spawn guard/]) expect(doc).toMatch(consumer);
-    // The false claim: the families reading a value the same way through this
-    // module, listed beside the two modules that do import it.
-    expect(doc).not.toMatch(/(?:resolver|guard)[^.]*tool famil(?:y|ies)\s+(?:all\s+)?read/);
+  test("the docstring names the consumers that import it", () => {
+    for (const consumer of [
+      /git resolver/,
+      /spawn guard/,
+      /status note/,
+      /subagent client/,
+      /changesets/,
+      /effort tools/,
+    ]) {
+      expect(doc).toMatch(consumer);
+    }
   });
 
-  test("the docstring names the families' hand-rolled trims as a known gap", () => {
-    expect(doc, "the docstring never mentions the tool families").toMatch(/tool famil/i);
-    expect(doc, "the hand-rolled trims go unnamed").toMatch(/hand-roll/i);
-    expect(doc, "the duplication is not called a trim").toMatch(/trim/i);
-    expect(doc, "the gap is not named as one").toMatch(/known gap/i);
+  test("the docstring names the one-line helper and the duplication it replaced", () => {
+    expect(doc, "the docstring never names the helper").toMatch(/oneLine/);
+    expect(doc, "the single-line surfaces go unnamed").toMatch(/single-line/);
+    expect(doc, "the duplication is not named").toMatch(/hand-rolled/);
+    expect(doc, "the collapse is not called one").toMatch(/whitespace collapse/);
   });
 });
 

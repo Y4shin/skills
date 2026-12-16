@@ -28,6 +28,10 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { statusTools } from "./tools/status.js";
+import { registerEffortStatus } from "./status.js";
+import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
+import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 
 // ─── The tool record ──────────────────────────────────────────────────────────
@@ -47,6 +51,7 @@ export function createTools(gated: boolean = false): Record<string, Tool> {
     ...releaseTools(),
     ...gateTools(gated),
     ...feedbackTools(),
+    ...statusTools(),
   };
 }
 
@@ -377,7 +382,17 @@ export function notifyConfigPath(home: string = homedir()): string {
  * tw_next and tw_request_tool and every other tw_* tool stay unregistered in
  * a gated repo.
  */
-const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback"] as const;
+const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback", "tw_status_note"] as const;
+
+/**
+ * The live line's manual note registers in both gate states, inactive as it is
+ * everywhere. It writes nothing, so it is not one of the writers the gate
+ * withholds, and the status surfaces it feeds register in both states too. It
+ * must register here rather than be granted into an empty space: `tw_open`
+ * grants it with every open, and a gated repo keeps skill-creator openable, so
+ * a grant naming an unregistered tool would be the "kept in name only" failure
+ * the bundled script tools avoid the same way.
+ */
 
 /**
  * skill-creator's bundled script tools register in gated repos too, inactive
@@ -447,12 +462,16 @@ export default function (pi: ExtensionAPI) {
       parameters: def.parameters ?? Type.Object(params),
       // The bypass-free gate: a phase tool is direct and inactive by default,
       // activated only by the opener, except the always-declared set
-      // (`ALWAYS_DECLARED`), which needs no opener; a gated repo registers the
-      // opener and the closer only, so a gated repo keeps the passive set it
-      // had before the set grew.
+      // (`ALWAYS_DECLARED`), which needs no opener. Registration is a separate
+      // branch: a gated repo registers the four-tool passive set and the
+      // skill-creator scripts, whatever this record holds.
       exposure: "direct",
       defaultActive: def.activeByDefault ?? false,
       ...(def.executionMode !== undefined ? { executionMode: def.executionMode } : {}),
+      // The family's own renderer, when it defines one: a tool that draws its
+      // result keeps the drawing beside its definition, not in the entry, and
+      // the definition's renderer is registered as it is.
+      ...(def.renderResult !== undefined ? { renderResult: def.renderResult } : {}),
       async execute(_id: string, args: any, _sig: any, _upd: any, ctx: any) {
         const result = await def.execute(args, {
           directory: ctx.cwd,
@@ -480,7 +499,13 @@ export default function (pi: ExtensionAPI) {
         if (typeof result === "string") {
           return { content: [{ type: "text", text: result }], details: {} };
         }
-        return { content: [{ type: "text", text: result.text }], details: result.details };
+        return {
+          content: [{ type: "text", text: result.text }],
+          details: result.details,
+          // A tool that reports a failure without throwing keeps its details:
+          // the model reads an error result, a caller keeps the data.
+          ...(result.isError === true ? { isError: true } : {}),
+        };
       },
     });
   }
@@ -523,6 +548,31 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // ── Operator surfaces ──────────────────────────────────────────────
+  // The effort view is read-only and model-free: it appends a custom entry,
+  // which never joins model context, so it registers in every gate state.
+  registerEffortStatus(pi);
+  // The child segment's source: the client's last asked-for fleet, read at
+  // draw time. The client's own change callback redraws the footer, so a
+  // status reply that arrives after a refresh still reaches the line.
+  let liveLine: ReturnType<typeof registerLiveLine> | null = null;
+  let liveContext: ExtensionContext | null = null;
+  const subagentClient = createSubagentClient({
+    bus: pi.events,
+    onChange: () => {
+      if (liveContext !== null) liveLine?.schedule(liveContext);
+    },
+  });
+  registerSubagentChildren(pi, subagentClient);
+  liveLine = registerLiveLine(pi, undefined, { children: () => subagentClient.segment() });
+  // The client stops listening when the session ends: the footer it fed is
+  // gone, so a reply that lands afterwards would subscribe a client nobody
+  // reads. A reload builds a fresh client for the fresh session.
+  pi.on("session_shutdown", async () => {
+    subagentClient.dispose();
+    liveContext = null;
+  });
+
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only
   // writers of the tree. It keys on the workflow-enabled condition, not on
@@ -550,6 +600,14 @@ export default function (pi: ExtensionAPI) {
     if (workflowEnabled(gate)) {
       await restoreDeclaredSetFromTranscript(pi, ctx, event.reason);
     }
+    // The live footer line's first read: the same coalesced refresh the tool
+    // completions use, so a session start draws once and a burst stays one read.
+    // A new session starts with nothing reported, so a settings typo speaks
+    // once per session rather than once per process.
+    resetStatusDiagnosticMemory();
+    liveContext = ctx;
+    subagentClient.ping();
+    liveLine.schedule(ctx);
     // Check required peer extensions: both matter in a gated repo too, since
     // tw_feedback registers there (claimed by the shipped subagent
     // allowlists) and the subagents launch there.

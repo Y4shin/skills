@@ -72,17 +72,100 @@ title: Task Changelog
 
 
 
+## 2026-12-16, Truncate the rendered lines to the width they are given (live-line-width-truncation)
 
+`renderEffortBlock` now takes an optional width and fits each produced line to it, cutting with one ellipsis when the line is longer; with no width the lines are returned unchanged, so `/effort-status` output is byte-identical.
 
+The `tw_effort_state` result renderer draws the block inside its `render(width)` callback and forwards the width. The live line, the entry renderer and the refusal branch stay unwidthed by design, leaving wrapping to the host.
 
+Five tests cover a narrow width, an exact fit, a fitting line left whole, the no-width path and the forwarding; the suite passes at 1778 tests.
 
+## 2026-12-16, Report an unknown status detail once per session (status-setting-diagnostic-dedupe)
 
+An unknown `taskWorkflow.status.live` value, or any other status diagnostic, now reports once per session for a given value and settings scope, held in memory in `src/live-line.ts` and cleared at session start.
 
+A changed offending value or a changed scope reports again; a valid value reports nothing. `readStatusSettings` and `StatusSettings` keep their shape.
 
+The comparison reads the diagnostic message, so a later wording change degrades it to whole-message comparison (more notifications, never silence). Six tests cover the repeat, the change, the valid value, the no-write guarantee, the scope change and the session-start reset; the suite passes at 1773 tests.
 
+## 2026-12-16, Bound child goals in the child segment (child-goal-bound)
 
+The child segment now bounds each agent goal at 60 characters after whitespace collapse and trim, marking a cut goal with an ellipsis; a goal at or under the bound reads as written.
 
+Agent names stay whole. The bound and marker are shared by the singular and plural forms, and an entry with no goal still draws the agent alone.
 
+Nine tests cover the long goal, exact fit, collapse-before-cut order, long agent name, plural form, no-goal entry and the peer-to-footer path; the suite passes at 1767 tests.
+
+## 2026-12-16, Treat a declining pi-subagents peer as unsupported (child-capability-gate)
+
+The child segment's capability gate now reads `fleetStatus`'s value instead of its presence: a peer answering `false`, `0`, `""`, `null` or nothing gets no job-event subscription, no `status` request and no segment.
+
+`true` and the descriptor object still subscribe; a peer advertising the fleet without `events.jobsChanged` still yields no segment. No pi-subagents type import was added.
+
+Tests pin the five declining answers and both accepting shapes; the suite passes at 1758 tests with the existing failure-mode tests unchanged.
+
+## 2026-12-16, One in-flight shape and one one-line helper (shared-status-helpers)
+
+Collapsed the in-flight artifact shape to one `ArtifactRef` in `src/core/phase-state.ts`, with `ArtifactRow` extending it and `LiveLineArtifact` kept as a public alias.
+
+Added `oneLine()` to `src/core/shape.ts` and moved all five whitespace-collapse sites onto it, deleting the two private copies.
+
+No rendered string or behaviour changed; the whole suite passes (1750 tests) with the structural shape tests updated to the module's new charter.
+
+## 2026-12-16, Coherence pass over the six landed tickets (workflow-visibility)
+
+The tickets shipped one surface each; this pass makes the combined result answer each question once. `renderEffortBlock` now reads `PhaseRow.inFlight` instead of re-deriving the in-flight artifact from `workflowState === "in-progress"`, so one `tw_effort_state` answer can no longer say "in progress" in its text and draw `[>] (next)` in its block. `composeLiveLine` returns the drawn line and nothing else: the structured out-port nothing in `src/` consumed is gone.
+
+`refreshLiveLine` takes one segment-source input for both optional segments, `LiveSegmentSources { children?, note? }`, so the note is substituted the way the child segment was and a throwing source loses its own segment only. `tw_open` and `tw_close` clear the note on a real phase change, read with the footer's own phase derivation, so a nested skill-creator open or close under a phase that stays open no longer wipes it. `SubagentClient.dispose()` is wired to `session_shutdown`, with a disposed guard on the reply handlers, and the job-event channel constant the client never named itself is removed.
+
+Outcome: 5 new tests pin the two surfaces agreeing on the in-flight artifact, the substituted note source, the nested open and close leaving the note alone, and disposal stopping the peer exchange; the full suite (1745 tests) and both typechecks pass. The architecture's "as built" notes and the note documentation are resynced, and the repository vocabulary is "codemode" throughout.
+
+## 2026-12-16, In-memory status note tool, hidden by default, with its teaching skill (status-note-tool-and-skill)
+
+A model can write one short note onto the live line. `tw_status_note` holds its text in memory only, bounded at 120 characters and collapsed to one line, so two agents in one directory cannot collide and a repository without the workflow needs no setup. Inside an open phase the note is drawn after the derived and child segments; outside any workflow it is the whole line.
+
+The tool is not declared by default. A codemode script can call it, and `tw_open` grants it to every open phase while `tw_close` releases it with the last close. `status-notes` ships as a new promoted, model-invoked skill explaining when a note applies and what it must not be used for, with the package entry, both README lines, its docs page and the overview router updated.
+
+Outcome: 16 new tests cover the note in and out of a phase, clearing, the reach paths, the bound and memory-only holding; the full suite (1740 tests) and both typechecks pass. Two items are left for the end-of-effort pass: a nested skill-creator open or close currently wipes the note, and the note reaches the line by direct import where the child segment uses a parameter.
+
+## 2026-12-16, Live footer line: running subagents from pi-subagents (live-line-children-segment)
+
+The live line now names running subagents: how many, and what they work. A new client in `src/subagent-client.ts` talks to pi-subagents over an injected event bus using literal channel names: one capability `ping` at session start, then one `status` read per coalesced burst of job events. Foreground children are read from the `subagent` tool call's own progress rows and cost no status request.
+
+Every failure mode degrades to no segment: an absent capability, a silent peer, a failed reply, a missing fleet, or malformed entries. Nothing is persisted, a count never survives a refresh, and the composition module is unchanged; the client hands it a pre-rendered string through the slot the previous ticket defined.
+
+Outcome: 22 new tests against a fake event bus cover the capability gate, the silent peer, malformed replies, burst coalescing, foreground children and a finished child leaving; the full suite (1719 tests) and both typechecks pass. Deviations logged for the end-of-effort pass: foreground rows replace fleet rows, the capability gate accepts a declining peer, and `dispose()` is unused and unguarded.
+
+## 2026-12-16, tw_effort_state draws the same block inside an answer (effort-state-tool)
+
+`tw_effort_state` lets the model answer where an effort stands from artifacts instead of prose. It returns one line of text naming the effort, the current phase and the position, and draws the full timeline block in the transcript through a result renderer that reuses the command's renderer, resolver and refusals. So the two reach paths cannot disagree on the block.
+
+The tool lives in a new status tool family, and the shared tool contract gains `renderResult` and `isError`, forwarded through the extension entry, so a tool can draw a result and return an error. Refusals carry the candidate names as data as well as in the command's wording.
+`tw_effort_state` is always declared and active by default, because no phase owns a read-only view.
+
+Outcome: 9 new tests cover the one-line text, the structured state, the block parity with the command, refusals as error results, an archived effort and the documented surface; the full suite (1697 tests) and both typechecks pass. The inherited in-flight mark disagreement is now visible inside one answer and is left for the end-of-effort pass.
+
+## 2026-12-16, Live footer line: phase, position and artifact in flight (live-line-derived-segment)
+
+A live footer line now names where a workflow run is: the phase, the position inside it, and the artifact in flight. The phase comes from the extension's own open state, the position is re-read from the phase-state module on every refresh, and nothing is written to disk.
+
+A pure composition module owns the line and its cumulative `off`, `phase`, `position` and `detail` levels, with optional child and note slots left empty for the next two tickets. The detail level is read from `taskWorkflow.status.live` through the existing settings seam, project before user, with one diagnostic on an unknown value. Refreshes are event-triggered by `tw_*` completions and session start, coalesced to one read per burst.
+
+Outcome: 25 new tests cover the composition, settings precedence, clearing, triggers, coalescing and artifact-read freshness; the full suite (1687 tests) and both typechecks pass. Two seams carry forward: `refreshLiveLine` has no parameter for the child and note segments, and `composeLiveLine`'s structured output has no consumer in `src/`.
+
+## 2026-12-16, /effort-status renders an effort's timeline into the transcript (effort-status-command)
+
+`/effort-status <effort>` now renders an effort's timeline into the transcript as a custom entry, so the block stays out of model context and starts no turn. A pure renderer in `src/core/effort-view.ts` turns the phase state into lines: every phase in order with a mark per state, and the current phase expanded into its artifacts with done, next and in-flight visible. An archived effort renders fully through.
+
+Effort resolution is one shared `resolveEffort` seam (exact slug, live before archive, refusal naming the candidates), so the effort-state tool can reuse both it and the renderer. The command is registered in every gate state and documented in the README and the workflow internals.
+
+Outcome: 18 new tests cover the renderer, the resolver, the command and the documented surface; the full suite (1662 tests) and both typechecks pass. One known limitation carries forward: the in-flight mark is re-derived from workflow state instead of read from the phase state, which is correct for `implement-ticket` and wrong for other phases.
+
+## 2026-12-16, One phase-state module behind the opener and the view (extract-phase-state)
+
+Phase completion now comes from one pure module, `src/core/phase-state.ts`, instead of from checks carried inside the phase opener. The opener's `spec-ready`, `tickets-ready` and `implementation` cases build the effort's facts once and ask the module, keeping their refusal wording and legal-next hints. The module also answers the whole effort's state (phase order, through/current/not-started, done and total counts, the artifact in flight, and per-artifact rows), which the effort view will consume. `tw_archive_effort` reads finalize-effort's predicate from the same module, removing a second copy of that rule.
+
+Outcome: a new parity test drives the real opener and archive tool across 21 fixture states and asserts the module and the tools agree per phase; the existing suite (1644 tests) and both typechecks pass unchanged.
 
 ## 2026-11-12, Correct the shape module's docstring to state its real consumers (shape-docstring-truth)
 

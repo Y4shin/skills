@@ -161,6 +161,11 @@ function stubPi(): { api: any; tools: any[] } {
       registerTool(tool: any) {
         tools.push(tool);
       },
+      // The factory also registers the operator's /effort-status command and
+      // its entry renderer; neither touches a branch gate.
+      registerCommand() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
       on() {},
       getAllTools: () => tools,
       getActiveTools: () => [...active],

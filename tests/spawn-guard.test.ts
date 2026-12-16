@@ -88,6 +88,11 @@ function stubPi(checkout: { branch: string }): Stub {
   const notices: string[] = [];
   const api: any = {
     registerTool() {},
+    // The factory also registers the operator's /effort-status command and its
+    // entry renderer; neither touches the spawn guard.
+    registerCommand() {},
+    registerEntryRenderer() {},
+    appendEntry() {},
     on(event: string, handler: (...args: any[]) => any) {
       (handlers[event] ??= []).push(handler);
     },

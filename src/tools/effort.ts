@@ -13,8 +13,10 @@ import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "nod
 import { Type } from "typebox";
 import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
 import { slugRejection } from "../core/slug.js";
+import { oneLine } from "../core/shape.js";
 import { TYPE_LEAF, readMapSection, writeMapSection, effortDirOf, MAP_SECTION_NON_GOALS, MAP_SECTION_NON_NEGOTIABLE_FACTS, TASK_SUBTYPES, type Artifact } from "../core/art.js";
 import { effortGraphs, effortFrontier, effortFinalizable } from "../core/graph.js";
+import { effortFacts, undispositionedReviews } from "../core/phase-state.js";
 import { OKF_VERSION } from "../core/migrate.js";
 import { OptBool, OptStr, ScanHit, ScanIndex, Str, Tool, clearReadyForSpec, def, defStructured, findRoot, graphForPath, isDir, isFile, isInside, liveEffortDir, loadState, normalizedBody, outcome, parseArtifactFile, readArtifactTitle, readText, relPosix, requireV4Shape, resolveArt, saveState, scanMemo, taskRoot } from "./support.js";
 
@@ -157,7 +159,7 @@ const RECONCILE_PREFIXES = ["done", "none", "unavailable"] as const;
 
 function normalizeReconcile(raw: unknown): string | undefined {
   if (typeof raw !== "string" || raw.trim() === "") return undefined;
-  const value = raw.trim().replace(/\s+/g, " ");
+  const value = oneLine(raw);
   const head = value.split(":")[0].trim().toLowerCase();
   if (!(RECONCILE_PREFIXES as readonly string[]).includes(head)) {
     throw new Error(
@@ -1016,18 +1018,14 @@ export function effortTools(): Record<string, Tool> {
         // The advisory end-of-effort review is an input to the finalize
         // review, not a gate: its writer is forbidden from dispositioning
         // findings, so counting it here would make every effort with an
-        // advisory review unarchivable.
-        const unDispositioned = scanMemo(root)().hits.filter(
-          (h) =>
-            isInside(liveDir, h.path) &&
-            h.art.type === "review" &&
-            h.art.status !== "deprecated" &&
-            h.art.data.pass !== "end-of-effort" &&
-            h.art.data.dispositioned !== true,
-        );
+        // advisory review unarchivable. The question itself is the
+        // phase-state module's: finalize-effort is through exactly when no
+        // review it gates is undispositioned, so the phase state and this
+        // refusal cannot drift.
+        const unDispositioned = undispositionedReviews(effortFacts(scanMemo(root)(), liveDir));
         if (unDispositioned.length > 0) {
           throw new Error(
-            `cannot archive '${effortKey}': ${unDispositioned.map((h) => relPosix(root, h.path)).join(", ")} ` +
+            `cannot archive '${effortKey}': ${unDispositioned.map((a) => relPosix(root, a.path ?? "")).join(", ")} ` +
               `carry undispositioned findings; disposition every finding (in-scope: an implementation ticket, ` +
               `out-of-scope: a follow-up effort after a human yes, informational: accepted) before archiving`,
           );

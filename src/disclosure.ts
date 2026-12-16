@@ -27,6 +27,12 @@ import { Type, type TSchema } from "typebox";
  * user-invoked skill with no registry entry, so the plan and the apply are
  * called outside the open-set machine entirely, and a registry membership
  * would be a phase that does not exist.
+ *
+ * The effort view is here because no phase owns it either: "where does this
+ * effort stand?" is a question any state may be asked, and the tool is
+ * read-only, so leaving it behind an opener would mean a refused open also
+ * refuses to answer. It belongs to no toolset: its one line answers from the
+ * same phase state the openers gate on, so it needs no activation of its own.
  */
 export const ALWAYS_DECLARED = [
   "tw_open",
@@ -36,6 +42,7 @@ export const ALWAYS_DECLARED = [
   "tw_phase_brief",
   "tw_release_plan",
   "tw_release_apply",
+  "tw_effort_state",
 ] as const;
 
 /**
@@ -45,6 +52,24 @@ export const ALWAYS_DECLARED = [
  * legal next call when nothing is open.
  */
 export const CLOSER = "tw_close";
+
+/**
+ * The manual note tool: registered off by default so a model doing unrelated
+ * work neither sees it nor reaches for it, reachable by name from a codemode
+ * script, and granted to every open phase by the opener.
+ */
+export const STATUS_NOTE_TOOL = "tw_status_note";
+
+/**
+ * The tools `tw_open` grants beside the phase's own toolset, and `tw_close`
+ * takes back with it.
+ *
+ * They belong to no skill's toolset on purpose: a toolset membership would make
+ * a closed skill derive as open, because the open set is derived by whole
+ * toolsets. So the grant is separate from the tables, and the close releases it
+ * by reading this list rather than the toolsets.
+ */
+export const PHASE_GRANTED_TOOLS: readonly string[] = [STATUS_NOTE_TOOL];
 
 /** Every tool the open/close engine itself manages. */
 export const OPEN_CLOSE_TOOLS = [...ALWAYS_DECLARED, CLOSER] as const;

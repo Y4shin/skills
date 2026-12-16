@@ -100,6 +100,9 @@ const FULL_TOOL_SURFACE = [
   "tw_write_task_note",
   "tw_write_ticket_note",
   "tw_feedback",
+  "tw_effort_state",
+  // The manual note: registered off by default, granted by every open phase.
+  "tw_status_note",
   "notify_user",
 ];
 
@@ -117,6 +120,9 @@ const GATED_TOOL_SURFACE = [
   "tw_open",
   "tw_close",
   "tw_feedback",
+  // The live line's manual note: inactive, allocated to no phase toolset, and
+  // registered here so the grant `tw_open` performs names a real tool.
+  "tw_status_note",
   "skill_validate",
   "skill_scaffold",
   "skill_discover",
@@ -233,6 +239,12 @@ function createStub(): StubExtensionAPI {
     registerTool(tool: any) {
       tools.push(tool);
     },
+    // The factory also registers the operator's /effort-status command and its
+    // entry renderer, in every gate state: read-only, model-free, and bearing
+    // no tw_* tool, so the gate's registration assertions do not count them.
+    registerCommand() {},
+    registerEntryRenderer() {},
+    appendEntry() {},
     on(event: string, handler: (...args: any[]) => any) {
       if (!handlers[event]) handlers[event] = [];
       handlers[event].push(handler);
@@ -335,7 +347,7 @@ describe("factory gate", () => {
     // as in an ungated repo: a phase's disclosure activates them.
     expect(byName.get("tw_open")?.defaultActive, "tw_open is declared in every state").toBe(true);
     expect(byName.get("tw_close")?.defaultActive, "tw_close is declared in every state").toBe(true);
-    for (const name of ["tw_feedback", "skill_validate", "skill_scaffold", "skill_discover"]) {
+    for (const name of ["tw_feedback", "tw_status_note", "skill_validate", "skill_scaffold", "skill_discover"]) {
       expect(byName.get(name)?.defaultActive, `${name} is off until an opener activates it`).toBe(false);
     }
     for (const name of GATED_TOOL_SURFACE.filter((n) => n !== "notify_user")) {
@@ -487,10 +499,15 @@ describe("factory gate", () => {
 
     test("documents the registered passive surface by name", () => {
       const content = readRepoGatingDoc();
+      // The four-tool passive `tw_*` set, plus the generic notifier and
+      // skill-creator's bundled scripts: `tw_status_note` joined the set with
+      // the live line, and the doc stated three for a whole effort because
+      // nothing pinned the list.
       for (const name of [
         "tw_open",
         "tw_close",
         "tw_feedback",
+        "tw_status_note",
         "notify_user",
         "skill_validate",
         "skill_scaffold",

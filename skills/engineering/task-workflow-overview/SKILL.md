@@ -105,7 +105,7 @@ A starting situation that generates work, then merges onto the main flow.
 
 ## References underneath
 
-Five model-invoked references that run *beneath* the other skills, each the
+Six model-invoked references that run *beneath* the other skills, each the
 single source of truth for its vocabulary or its discipline.
 
 - **`/skill:domain-modeling`**: sharpen the project's *domain* language:
@@ -122,6 +122,10 @@ single source of truth for its vocabulary or its discipline.
 - **`/skill:operator-communication`** is the discipline of the *message*: what
   every reply to the operator must define, lead with, and leave out. It is the
   one reference that applies to every other skill, not only to code work.
+- **`/skill:status-notes`** is the discipline of the *line*: the one short note
+  a model may write onto the live status line, when it is worth writing, how to
+  phrase it, and what it must not be used for (restating what the line already
+  derives, narrating routine steps).
 
 ## Standalone
 

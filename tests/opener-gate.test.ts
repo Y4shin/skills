@@ -21,6 +21,7 @@ import { createTools } from "../src/pi.js";
 import {
   ALWAYS_DECLARED,
   CLOSER,
+  PHASE_GRANTED_TOOLS,
   SKILL_REGISTRY,
   assertDerivableOpenSets,
   openSkillsIn,
@@ -716,7 +717,13 @@ describe("the opener gate", () => {
     expect(conflict.details.opened).toBe(false);
     expect(conflict.details.legal_next).toEqual(["tw_close wayfinder"]);
     expect(second).toEqual(
-      [...new Set([...ALWAYS_DECLARED, ...SKILL_REGISTRY.find((e) => e.name === "wayfinder")!.toolset])].sort(),
+      [
+        ...new Set([
+          ...ALWAYS_DECLARED,
+          ...SKILL_REGISTRY.find((e) => e.name === "wayfinder")!.toolset,
+          ...PHASE_GRANTED_TOOLS,
+        ]),
+      ].sort(),
     );
   });
 });
@@ -957,9 +964,10 @@ describe("the phase-to-toolset registry", () => {
 
   test("discloses every registered workflow tool through some phase toolset", () => {
     const tools = createTools();
-    const registered = Object.keys(tools).filter(
-      (n) => n.startsWith("tw_") && ![...ALWAYS_DECLARED, CLOSER].includes(n),
-    );
+    // The always-declared pair, the closer and the phase-granted note need no
+    // toolset: they are declared everywhere, or granted by every open.
+    const exempt: readonly string[] = [...ALWAYS_DECLARED, CLOSER, ...PHASE_GRANTED_TOOLS];
+    const registered = Object.keys(tools).filter((n) => n.startsWith("tw_") && !exempt.includes(n));
     const disclosed = new Set(SKILL_REGISTRY.flatMap((e) => e.toolset));
     for (const name of registered) {
       expect(disclosed.has(name), `${name} must be disclosed by some phase toolset`).toBe(true);
@@ -1016,7 +1024,7 @@ describe("the phase-to-toolset registry", () => {
     }
   });
 
-  test("the opener serves the registry: a legal open discloses exactly the entry's toolset plus the closer", async () => {
+  test("the opener serves the registry: a legal open discloses exactly the entry's toolset, the closer and the granted note", async () => {
     const tools = createTools();
     for (const entry of SKILL_REGISTRY) {
       const active: string[] = [...ALWAYS_DECLARED];
@@ -1030,8 +1038,8 @@ describe("the phase-to-toolset registry", () => {
         disclosureCtx(active, { git: checkoutOn("effort/ready-effort") }),
       )) as ToolResult;
       expect(result.details.opened, `${entry.name} opens`).toBe(true);
-      const idleAndCloser = [...ALWAYS_DECLARED, CLOSER];
-      const expected = [...new Set([...entry.toolset, CLOSER])].sort();
+      const idleAndCloser = [...ALWAYS_DECLARED, CLOSER, ...PHASE_GRANTED_TOOLS];
+      const expected = [...new Set([...entry.toolset, CLOSER, ...PHASE_GRANTED_TOOLS])].sort();
       expect([...active].sort(), `${entry.name} discloses its registry toolset`).toEqual(
         [...new Set([...idleAndCloser, ...entry.toolset])].sort(),
       );

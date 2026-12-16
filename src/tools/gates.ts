@@ -7,13 +7,16 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import { type Artifact } from "../core/art.js";
-import { ALWAYS_DECLARED, CLOSER, GATED_SKILL_NAMES, SKILL_REGISTRY, buildOpenParameters, conflictReason, duplicateReason, gatedReason, openSkillsIn, openableWhenGated, skillEntry, validateOpenArgs, type SkillEntry } from "../disclosure.js";
-import { effortGraphs, effortFrontier, itemFinalizable, type EffortGraph, type ScanIndexLike } from "../core/graph.js";
+import { ALWAYS_DECLARED, CLOSER, GATED_SKILL_NAMES, PHASE_GRANTED_TOOLS, SKILL_REGISTRY, buildOpenParameters, conflictReason, duplicateReason, gatedReason, openSkillsIn, openableWhenGated, skillEntry, validateOpenArgs, type SkillEntry } from "../disclosure.js";
+import { effortFacts, phaseHolds, phaseThrough } from "../core/phase-state.js";
+import { effortFrontier, itemFinalizable, type EffortGraph } from "../core/graph.js";
 import { migrate } from "../core/migrate.js";
 import { FsPort } from "../core/fs-port.js";
 import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
-import { Tool, ToolContext, defStructured, directoryLeaf, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
+import { openPhase } from "../live-line.js";
+import { clearStatusNote } from "../status-note.js";
+import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
 // does not register, so the gate family reads the factory's own record. The binding is a
 // function declaration and it is only read when a tool runs, so the cycle is bound by then.
@@ -50,7 +53,13 @@ function activeAfterClose(active: string[], closing: SkillEntry, remaining: Set<
   for (const name of remaining) {
     for (const tool of skillEntry(name)?.toolset ?? []) stillNeeded.add(tool);
   }
-  const workflow = new Set(SKILL_REGISTRY.flatMap((entry) => entry.toolset));
+  // A granted tool (the manual note) belongs to no skill's toolset, so the
+  // registry alone would leave it behind as if it were another extension's
+  // tool, and a toolset-only rule would drop it when a *nested* discipline
+  // closes under a phase that stays open. It rides any open phase: present
+  // while a skill remains open, released with the last one.
+  if (remaining.size > 0) for (const tool of PHASE_GRANTED_TOOLS) stillNeeded.add(tool);
+  const workflow = new Set([...SKILL_REGISTRY.flatMap((entry) => entry.toolset), ...PHASE_GRANTED_TOOLS]);
   return active.filter((tool) => (workflow.has(tool) ? stillNeeded.has(tool) : true));
 }
 
@@ -105,11 +114,13 @@ function liveEffortSlugs(root: string): string[] {
 
 /**
  * The phase precondition behind tw_open: the gate and the disclosure are the
- * same call, so a refused open activates nothing. Preconditions are computed
- * from the real artifact tree through the scan seam and the pure
- * art.ts/graph.ts layers; the registry's `gate` row decides which checks a
- * phase gets, and this is their only implementation. No phase precondition is
- * duplicated anywhere else, and none lives in skill prose.
+ * same call, so a refused open activates nothing. The registry's `gate` row
+ * decides which precondition a phase gets; the question itself is the
+ * phase-state module's, answered from the real artifact tree through the scan
+ * seam, so the opener and every later reader of an effort's phase ask the same
+ * code. This file keeps only the refusal wording and the order the refusals
+ * come in. No phase precondition is duplicated anywhere else, and none lives
+ * in skill prose.
  */
 function phaseGate(
   root: string,
@@ -121,36 +132,33 @@ function phaseGate(
     case "none":
       return null;
     case "effort":
+      // The effort phases (wayfinder and finalize-effort) open on an effort
+      // that exists and is live. That is resolution, not a phase's completion:
+      // its refusal names the live efforts, and the completion questions live
+      // in the phase-state module.
       return requireLiveEffort(root, effort);
     case "spec-ready": {
       const missing = requireLiveEffort(root, effort);
       if (missing !== null) return missing;
       // ready_for_spec is the only thing to-spec checks: the producer (the
       // Wayfinder reconcile, through tw_finalize_map) owns every other
-      // precondition, the consumer owns only the flag.
-      const mapPath = directoryLeaf(liveEffortDir(root, effort)!, "map");
-      if (mapPath === null) {
+      // precondition, the consumer owns only the flag. The decision is the
+      // phase-state module's; the wording below is the opener's.
+      const facts = effortFacts(scanMemo(root)(), liveEffortDir(root, effort)!);
+      const holds = phaseHolds(facts, "wayfinder");
+      if (holds.length === 0) return null;
+      if (holds[0] === "no-map") {
         return {
           reason: `no map in '${effort}': the Wayfinder reconcile has not run`,
           legalNext: ["run wayfinder"],
         };
       }
-      try {
-        if (parseArtifactFile(mapPath).art.ready_for_spec !== true) {
-          return {
-            reason:
-              `the map of '${effort}' has ready_for_spec false: the Wayfinder reconcile has not set it; ` +
-              `a run that finished every planning task but skipped reconciliation is refused here`,
-            legalNext: ["run wayfinder"],
-          };
-        }
-      } catch {
-        return {
-          reason: `the map of '${effort}' is not a readable artifact; the Wayfinder reconcile has not run`,
-          legalNext: ["run wayfinder"],
-        };
-      }
-      return null;
+      return {
+        reason:
+          `the map of '${effort}' has ready_for_spec false: the Wayfinder reconcile has not set it; ` +
+          `a run that finished every planning task but skipped reconciliation is refused here`,
+        legalNext: ["run wayfinder"],
+      };
     }
     case "tickets-ready": {
       // to-tickets consumes the settled spec: a live effort with a spec.md
@@ -158,79 +166,64 @@ function phaseGate(
       // ready_for_spec flag; this one owns the artifact the next phase reads.
       const missing = requireLiveEffort(root, effort);
       if (missing !== null) return missing;
-      const specPath = directoryLeaf(liveEffortDir(root, effort)!, "spec");
-      if (specPath === null) {
+      const facts = effortFacts(scanMemo(root)(), liveEffortDir(root, effort)!);
+      const holds = phaseHolds(facts, "to-spec");
+      if (holds.length === 0) return null;
+      const spec = facts.graph.spec;
+      if (holds[0] === "no-spec" || spec === null) {
         return {
           reason: `no spec in '${effort}': to-tickets consumes the settled specification`,
           legalNext: ["run to-spec"],
         };
       }
-      try {
-        const status = parseArtifactFile(specPath).art.status;
-        if (status !== null && status !== "stable") {
-          return {
-            reason: `'${relPosix(root, specPath)}' has status '${status}', not stable: to-tickets consumes the published spec`,
-            legalNext: ["publish the spec through to-spec"],
-          };
-        }
-      } catch {
-        return {
-          reason: `'${relPosix(root, specPath)}' is not a readable artifact: rewrite it through to-spec`,
-          legalNext: ["run to-spec"],
-        };
-      }
-      return null;
+      return {
+        reason: `'${relPosix(root, spec.path ?? "")}' has status '${spec.status}', not stable: to-tickets consumes the published spec`,
+        legalNext: ["publish the spec through to-spec"],
+      };
     }
     case "implementation": {
       const missing = requireLiveEffort(root, effort);
       if (missing !== null) return missing;
       const effortDir = liveEffortDir(root, effort)!;
-      const index = scanMemo(root)();
-      const graph = graphForEffortDir(effortGraphs(index), effortDir);
-      // The work-state checks come first: they diagnose the effort itself,
-      // whether or not a target was named.
-      if (graph?.spec != null) {
-        const ticketCount = graph.tickets.length + graph.deprecated.filter((a) => a.type === "ticket").length;
-        if (ticketCount === 0) {
-          return {
-            reason: `effort '${graph.slug}' has a spec but no tickets: ticket generation has not run`,
-            legalNext: ["run to-tickets"],
-          };
-        }
+      const facts = effortFacts(scanMemo(root)(), effortDir);
+      const graph = facts.graph;
+      // Every work-state check below is the phase-state module's decision; the
+      // opener keeps the order these refusals have always come in (the ticket
+      // graph, then the work state, then the architecture document) and the
+      // text the user reads.
+      const holds = phaseHolds(facts, "to-tickets");
+      if (holds.includes("no-tickets")) {
+        return {
+          reason: `effort '${graph.slug}' has a spec but no tickets: ticket generation has not run`,
+          legalNext: ["run to-tickets"],
+        };
       }
-      if (graph !== null) {
-        const deprecatedTickets = graph.deprecated.filter((a) => a.type === "ticket").length;
-        const hasTickets = graph.tickets.length + deprecatedTickets > 0;
-        const unfinished = graph.tickets.filter((t) => t.workflow_state !== "done");
-        if (hasTickets && unfinished.length === 0) {
-          return {
-            reason: `every ticket of '${graph.slug}' is done: there is no implementation work left`,
-            legalNext: ["run finalize-effort"],
-          };
-        }
+      if (phaseThrough(facts, "implement-ticket")) {
+        return {
+          reason: `every ticket of '${graph.slug}' is done: there is no implementation work left`,
+          legalNext: ["run finalize-effort"],
+        };
       }
       // The architecture document: missing or unstable is an opener refusal,
       // never a draft step. Bug-only efforts have none by design. The check
       // reads arch-spec.md today and names the schema-5 rename: the target
       // state's architecture.md is accepted before the migration runs.
-      if (graph !== null && !isBugOnly(graph)) {
-        const arch = architectureDocIn(index, effortDir);
-        if (arch === null) {
-          return {
-            reason:
-              `no architecture document in '${effort}': expected architecture.md (the schema-5 name), ` +
-              `or the legacy arch-spec.md until the migration renames it; the architecture document is never drafted here`,
-            legalNext: ["run to-tickets"],
-          };
-        }
-        if (arch.art.status !== null && arch.art.status !== "stable") {
-          return {
-            reason:
-              `'${relPosix(root, arch.path)}' has status '${arch.art.status}', not stable: ` +
-              `the architecture document is never drafted here`,
-            legalNext: ["run to-tickets"],
-          };
-        }
+      if (holds.includes("no-architecture")) {
+        return {
+          reason:
+            `no architecture document in '${effort}': expected architecture.md (the schema-5 name), ` +
+            `or the legacy arch-spec.md until the migration renames it; the architecture document is never drafted here`,
+          legalNext: ["run to-tickets"],
+        };
+      }
+      const arch = facts.architecture;
+      if (arch !== null && holds.includes("architecture-unstable")) {
+        return {
+          reason:
+            `'${relPosix(root, arch.path ?? "")}' has status '${arch.status}', not stable: ` +
+            `the architecture document is never drafted here`,
+          legalNext: ["run to-tickets"],
+        };
       }
       // A ticket open carries the effort and the target.
       if (typeof args.target !== "string" || args.target.trim() === "") {
@@ -369,35 +362,6 @@ function requireLiveEffort(root: string, effort: string): GateRefusal | null {
   };
 }
 
-/** The effort graph a live effort directory belongs to, or null. */
-function graphForEffortDir(graphs: Map<string, EffortGraph>, dir: string): EffortGraph | null {
-  for (const g of graphs.values()) {
-    for (const a of [g.map, g.spec, ...g.tasks, ...g.tickets, ...g.deprecated]) {
-      if (a?.path && isInside(dir, a.path)) return g;
-    }
-  }
-  return null;
-}
-
-/**
- * The effort's architecture document, preferring the schema-5 name
- * (architecture.md) over the legacy arch-spec.md the migration renames.
- */
-function architectureDocIn(
-  index: ScanIndexLike,
-  effortDir: string,
-): { path: string; art: Artifact } | null {
-  const hits = index.hits.filter(
-    (h) => isInside(effortDir, h.path) && (h.art.type === "architecture" || h.art.type === "arch spec"),
-  );
-  return hits.find((h) => h.art.type === "architecture") ?? hits[0] ?? null;
-}
-
-/** Bug-only efforts have no architecture document by design. */
-function isBugOnly(graph: EffortGraph): boolean {
-  return graph.tickets.length > 0 && graph.tickets.every((t) => t.subtype === "bug");
-}
-
 /**
  * The target ticket's unfinished same-kind blockers, by slug. Done-ness is
  * itemFinalizable's: workflow_state done, deprecated counting as done.
@@ -455,7 +419,7 @@ function requireTicketTarget(
   root: string,
   effort: string,
   effortDir: string,
-  graph: EffortGraph | null,
+  graph: EffortGraph,
   target: string,
 ): GateRefusal | null {
   const resolved = resolveTicketInEffort(root, effortDir, target);
@@ -475,7 +439,7 @@ function requireTicketTarget(
     };
   }
   if (resolved.workflow_state === "blocked") {
-    const blockers = graph === null ? [] : unfinishedBlockers(graph, resolved);
+    const blockers = unfinishedBlockers(graph, resolved);
     return {
       reason:
         blockers.length > 0
@@ -487,7 +451,7 @@ function requireTicketTarget(
           : [`retry tw_open once '${slug}' is unblocked`],
     };
   }
-  if (graph !== null && !readyTicketSlugs(graph).includes(slug)) {
+  if (!readyTicketSlugs(graph).includes(slug)) {
     const blockers = unfinishedBlockers(graph, resolved);
     return {
       reason: `ticket '${slug}' is not ready: blocked by ${blockers.join(", ")}`,
@@ -501,8 +465,7 @@ function requireTicketTarget(
  * The legal next for a target that cannot be worked: the ready tickets of the
  * effort, or the retry hint when the frontier is empty.
  */
-function readyTicketsOrRetry(graph: EffortGraph | null): string[] {
-  if (graph === null) return ["retry tw_open with the target ticket slug"];
+function readyTicketsOrRetry(graph: EffortGraph): string[] {
   const ready = readyTicketSlugs(graph);
   return ready.length > 0 ? ready.map((slug) => `implement-ticket: ${slug}`) : ["retry tw_open with the target ticket slug"];
 }
@@ -619,8 +582,18 @@ export function gateTools(gated: boolean): Record<string, Tool> {
             diagnostics: gate.brief.diagnostics,
           });
         }
-        const next = [...new Set([...active, ...entry.toolset, CLOSER])].sort();
+        // The phase's toolset plus the closer and the tools every phase is
+        // granted: the manual note rides every open, so a workflow skill can
+        // call it directly instead of asking for it.
+        const next = [...new Set([...active, ...entry.toolset, CLOSER, ...PHASE_GRANTED_TOOLS])].sort();
         activeSet.set(next);
+        // A fresh phase starts with no note: a note describes the work in
+        // flight, so a stale one would describe the phase that just ended. A
+        // nested discipline opening under a phase that stays open is not a
+        // phase change, so it leaves the note where it is; the phase is read
+        // with the footer's own derivation, so the two cannot disagree about
+        // whether it changed.
+        if (openPhase(next) !== openPhase(active)) clearStatusNote();
         const disclosed = next.filter((tool) => !active.includes(tool));
         await recordSkillTelemetry(ctx, entry.name, p.effort as string, p.target as string | undefined);
         const opened = [`Opened ${entry.name}: now active ${disclosed.join(", ")}.`];
@@ -705,6 +678,12 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const remaining = new Set([...open].filter((name) => name !== entry.name));
         const next = activeAfterClose(active, entry, remaining);
         activeSet.set(next);
+        // The phase is over, so its note goes with it: what the operator sees
+        // after a close is the derived state alone. Only a close that ends the
+        // last open skill, or one that changes the derived phase, is a phase
+        // change; a nested discipline closing under a phase that stays open
+        // releases nothing but its own tools, so the note survives.
+        if (remaining.size === 0 || openPhase(next) !== openPhase(active)) clearStatusNote();
         const removed = active.filter((tool) => !next.includes(tool));
         // The profile's closing instructions ride the close's result, the
         // channel that reaches the model as the phase ends. They come from the

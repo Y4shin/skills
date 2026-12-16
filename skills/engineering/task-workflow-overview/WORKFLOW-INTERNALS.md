@@ -196,9 +196,11 @@ The machine's rules, exactly:
 
 The disclosure scopes, outermost first:
 
-1. **Always declared.** Seven tools are active in every state, including idle:
+1. **Always declared.** Eight tools are active in every state, including idle:
    `tw_open`, `tw_next`, `tw_close`, `tw_request_tool`, `tw_phase_brief`,
-   `tw_release_plan`, and `tw_release_apply`. The closer rides along so a
+   `tw_release_plan`, `tw_release_apply`, and `tw_effort_state`. The effort
+   view rides along because no phase owns it: "where does this effort stand?"
+   is a question any state may be asked. The closer rides along so a
    session that lost track of its open set gets a refusal from the tool itself
    instead of a missing-tool error, and the requester rides along because a
    phase that needs a tool must be able to ask for it without already having
@@ -210,6 +212,9 @@ The disclosure scopes, outermost first:
 2. **Phase toolsets.** Disclosed by a passing `tw_open`, revoked by
    `tw_close` where no other open skill still needs them. Every toolset in
    the registry carries `tw_feedback`.
+   Every open also grants `tw_status_note`, the live line's manual note: it
+   belongs to no skill's toolset, so the grant cannot make a closed skill
+   derive as open, and it rides any open phase until the last one closes.
 3. **Granted ad hoc.** `tw_request_tool` adds one tool of this package to
    the session after the operator approves; the grant lasts until the next
    `tw_close`, and every outcome (granted, denied, blocked, unavailable)
@@ -298,6 +303,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_get | every phase | prints one frontmatter field of an artifact |
 | tw_list | every phase | lists artifacts (maps, specs, tasks, tickets); excludes archived by default |
 | tw_feedback | every registry entry | records workflow feedback through the pi-telemetry store, labelled as feedback about this workflow; requires the pi-telemetry extension |
+| tw_effort_state | always declared | reports where one effort stands: a one-line text result naming the effort, its current phase and the position inside it, and a result renderer drawing the same timeline block /effort-status draws; both read one phase state through one pure renderer, and a missing or ambiguous name is refused with the candidates named |
 | tw_write_spec | to-spec | writes spec.md; the only writer of the spec body; publish: true sets status stable |
 | tw_write_architecture | to-tickets, implement-ticket, finalize-effort | writes architecture.md; the only writer of the living architecture; publish: true sets status stable |
 | tw_split_ticket | to-tickets, implement-ticket | splits a failed or oversized ticket into sub-tickets that inherit its subtype and edges, and supersedes the original as deprecated and done |
@@ -307,12 +313,23 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_resolve_uncertainty | implement-ticket | records a ticket's uncertainty resolution beside its .work/uncertainty.md and deletes the file |
 | tw_finalizable | implement-ticket, finalize-effort | checks an artifact is ready to finalize (workflow_state done) |
 | tw_archive_effort | finalize-effort | checks the effort is finalizable, marks the map and its done items deprecated, moves the effort under archive/ as a unit, and updates the index |
+| tw_status_note | granted by every open phase, off by default | writes one bounded, single-line note into the last segment of the live status line, or clears it with an empty note; cleared when a phase change opens or ends, not by a nested discipline riding an open phase; held in process memory only, never written to disk; registered but never declared, so a model sees it only inside an open phase (a code-execution script can call it by name in any state) |
 | tw_phase_brief | always declared | the read-only brief a branch-bearing phase asks for before it opens: it takes a phase or one of the five implementation agents plus an effort, and answers with the resolved required branch, the step that creates it, the trunk, the merge flag and push policy, the push step that policy renders (a command under `always`, none under `never`), and the phase's instruction text |
 | tw_write_changesets | finalize-effort | writes the effort's pending changeset entries under `.changeset/` after the operator confirms the proposal; the dry run is the proposal, and an identical staged entry is never repeated |
 | tw_release_plan | always declared | computes the release plan without writing: the pending entries, the versions they produce, and the changelog sections |
 | tw_release_apply | always declared | applies a plan: bumps the manifest, writes the changelog sections, and removes the consumed changeset files |
 | tw_context | setup-workflow | returns the artifact schema (plus an optional profile) |
 | skill_validate, skill_scaffold, skill_discover | skill-creator | the bundled script tools of the skill-authoring discipline, run directly, no shell |
+
+## The command surface
+
+Two kinds of surface sit beside the tools: the `/skill:<name>` commands that
+load a skill into the model, and the operator commands that cost no model turn
+at all.
+
+| Command | What it does |
+|---|---|
+| `/effort-status <effort>` | draws one effort's timeline as a block in the transcript: every phase in order, marked through (`[x]`), current (`[~]`) or not started (`[ ]`), with the current phase expanded into its artifacts (done, in progress, next). An archived effort renders with every phase through. The block is appended as a custom entry, so it never joins model context and starts no turn; the operator can call it as often as they like. Effort resolution is the tools' own: exact name, live before archive, and a refusal naming the candidates when the name matches nothing or several efforts. |
 
 ## The refusal shapes and their legal routes
 
