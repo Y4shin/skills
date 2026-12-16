@@ -63,7 +63,12 @@ export function statusTools(): Record<string, Tool> {
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const view = effortStatusView(root, String(p.effort ?? ""));
-        if (view.kind === "refused") throw new Error(view.reason);
+        if (view.kind === "refused") {
+          // The refusal is an error result, not a throw: the command's own
+          // wording reaches the model, and the candidates stay readable as
+          // data beside it instead of being re-parsed out of the sentence.
+          return { text: view.reason, details: { candidates: view.candidates }, isError: true };
+        }
         return outcome(renderEffortLine(view.state), {
           effort: view.state.effort,
           archived: view.state.archived,

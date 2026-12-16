@@ -26,8 +26,10 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { PHASES, type EffortPhaseState } from "../src/core/phase-state.js";
+import taskWorkflow from "../src/pi.js";
 import { createTools } from "../src/pi.js";
 import { effortStatusView } from "../src/status.js";
+import { call, createTaskSession, reply, type TaskSession } from "./integration/harness.js";
 
 // ─── Fixtures: a real effort tree on disk ───────────────────────────────────
 
@@ -169,5 +171,80 @@ describe("the effort-state tool's result renderer", () => {
     if (view.kind !== "view") return;
     expect(lines).toEqual(view.entry.block);
     expect(lines.join("\n")).toContain("[~] implement-ticket");
+  });
+});
+
+// ─── The refusal: the command's own wording, as an error result ─────────────
+
+/** The tool result as the family record hands it back. */
+interface ToolOutcomeLike {
+  text: string;
+  details: { candidates?: string[] };
+  isError?: boolean;
+}
+
+describe("the effort-state tool's refusal", () => {
+  test("an ambiguous name returns the command's refusal as an error result, naming the candidates", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "alpha-one");
+    seedEffort(root, "alpha-two", { archived: true });
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as ToolOutcomeLike;
+
+    const view = effortStatusView(root, "alpha");
+    expect(view.kind).toBe("refused");
+    if (view.kind !== "refused") return;
+
+    // The same refusal, word for word: one resolver, one wording.
+    expect(result.text).toBe(view.reason);
+    expect(result.isError).toBe(true);
+    expect([...(result.details.candidates ?? [])].sort()).toEqual(["alpha-one", "alpha-two"]);
+  });
+
+  test("a name that matches nothing is refused, naming the efforts that exist", async () => {
+    const root = fixtureTree();
+    seedEffort(root, "beta-effort");
+    const tools = createTools();
+    const result = (await tools.tw_effort_state.execute({ effort: "nope" }, { directory: root })) as ToolOutcomeLike;
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("beta-effort");
+    expect(result.details.candidates).toEqual(["beta-effort"]);
+  });
+});
+
+// ─── The refusal through a real session: it is an error result there too ────
+
+describe("the effort-state tool through a session", () => {
+  const sessions: TaskSession[] = [];
+  afterAll(() => {
+    while (sessions.length) sessions.pop()?.dispose();
+  });
+
+  test("a refused name ends the tool call as an error, with the candidates in its text", async () => {
+    const s = await createTaskSession({
+      extensions: [taskWorkflow],
+      tools: ["tw_effort_state"],
+      projectFiles: {
+        "docs/tasks/known-effort/map.md": doc({ type: "map", title: "Map", status: "stable" }),
+      },
+    });
+    sessions.push(s);
+    s.setResponses([reply([call("tw_effort_state", { effort: "wrong-name" })])]);
+    await s.session.prompt("where does wrong-name stand?");
+
+    const end = s.events.find(
+      (event): event is Extract<typeof event, { type: "tool_execution_end" }> =>
+        event.type === "tool_execution_end" && event.toolName === "tw_effort_state",
+    );
+    expect(end, "the tool result reaches the session").toBeDefined();
+    expect(end?.isError).toBe(true);
+    const text = (end?.result.content ?? [])
+      .map((part: { text?: string }) => part.text ?? "")
+      .join(" ");
+    expect(text).toContain("known-effort");
+    // The candidates travel as data too, so a caller needs no prose parsing.
+    expect((end?.result.details as { candidates?: string[] } | undefined)?.candidates).toEqual([
+      "known-effort",
+    ]);
   });
 });

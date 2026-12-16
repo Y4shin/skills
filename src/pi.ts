@@ -489,7 +489,13 @@ export default function (pi: ExtensionAPI) {
         if (typeof result === "string") {
           return { content: [{ type: "text", text: result }], details: {} };
         }
-        return { content: [{ type: "text", text: result.text }], details: result.details };
+        return {
+          content: [{ type: "text", text: result.text }],
+          details: result.details,
+          // A tool that reports a failure without throwing keeps its details:
+          // the model reads an error result, a caller keeps the data.
+          ...(result.isError === true ? { isError: true } : {}),
+        };
       },
     });
   }
