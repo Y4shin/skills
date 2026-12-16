@@ -23,6 +23,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { oneLine } from "./core/shape.js";
 
 /** The peer's request channel. */
 export const SUBAGENT_RPC_REQUEST_EVENT = "subagents:rpc:v1:request";
@@ -66,11 +67,6 @@ export interface SubagentClientOptions {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** One line, no doubled spaces: the footer draws single-line text. */
-function oneLine(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
 }
 
 /**

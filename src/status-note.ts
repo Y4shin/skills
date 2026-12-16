@@ -19,6 +19,8 @@
  * rules; the tools and the footer read them.
  */
 
+import { oneLine } from "./core/shape.js";
+
 /** The longest note the line carries, in characters. */
 export const STATUS_NOTE_BOUND = 120;
 
@@ -28,8 +30,7 @@ export const STATUS_NOTE_BOUND = 120;
  * as an empty note, which clears.
  */
 export function normalizeStatusNote(text: unknown): string {
-  if (typeof text !== "string") return "";
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = oneLine(text);
   return flat.length > STATUS_NOTE_BOUND ? flat.slice(0, STATUS_NOTE_BOUND) : flat;
 }
 

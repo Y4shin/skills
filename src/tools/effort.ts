@@ -13,6 +13,7 @@ import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "nod
 import { Type } from "typebox";
 import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
 import { slugRejection } from "../core/slug.js";
+import { oneLine } from "../core/shape.js";
 import { TYPE_LEAF, readMapSection, writeMapSection, effortDirOf, MAP_SECTION_NON_GOALS, MAP_SECTION_NON_NEGOTIABLE_FACTS, TASK_SUBTYPES, type Artifact } from "../core/art.js";
 import { effortGraphs, effortFrontier, effortFinalizable } from "../core/graph.js";
 import { effortFacts, undispositionedReviews } from "../core/phase-state.js";
@@ -158,7 +159,7 @@ const RECONCILE_PREFIXES = ["done", "none", "unavailable"] as const;
 
 function normalizeReconcile(raw: unknown): string | undefined {
   if (typeof raw !== "string" || raw.trim() === "") return undefined;
-  const value = raw.trim().replace(/\s+/g, " ");
+  const value = oneLine(raw);
   const head = value.split(":")[0].trim().toLowerCase();
   if (!(RECONCILE_PREFIXES as readonly string[]).includes(head)) {
     throw new Error(
