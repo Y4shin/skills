@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Live footer line: running subagents from pi-subagents"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - live-line-derived-segment
 size: m
