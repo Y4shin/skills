@@ -233,6 +233,12 @@ function createStub(): StubExtensionAPI {
     registerTool(tool: any) {
       tools.push(tool);
     },
+    // The factory also registers the operator's /effort-status command and its
+    // entry renderer, in every gate state: read-only, model-free, and bearing
+    // no tw_* tool, so the gate's registration assertions do not count them.
+    registerCommand() {},
+    registerEntryRenderer() {},
+    appendEntry() {},
     on(event: string, handler: (...args: any[]) => any) {
       if (!handlers[event]) handlers[event] = [];
       handlers[event].push(handler);
