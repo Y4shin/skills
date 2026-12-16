@@ -298,3 +298,43 @@ describe("the live line refresh triggers", () => {
     expect(reads).toBe(1);
   });
 });
+
+// ─── Criterion 6: the position is read, never remembered ─────────────────────
+
+describe("the live line position follows the artifacts", () => {
+  test("a workflow tool writing an artifact is reflected on the next refresh", () => {
+    const root = fixtureRoot("live-read");
+    seedEffort(root);
+    const active = skillEntry("implement-ticket")!.toolset;
+
+    const before = liveStateFor(root, active);
+    expect(before?.position.done).toBe(1);
+    expect(before?.position.total).toBe(2);
+    expect(before?.position.inFlight?.slug).toBe("beta");
+
+    write(join(root, "docs", "tasks", "demo-effort", "tickets", "beta", "ticket.md"), TICKET("beta", "done"));
+
+    const after = liveStateFor(root, active);
+    expect(after?.position.done).toBe(2);
+    expect(after?.position.total).toBe(2);
+    expect(after?.position.inFlight).toBeNull();
+  });
+
+  test("the redrawn footer changes after the artifact write", () => {
+    const root = fixtureRoot("live-redraw");
+    seedEffort(root);
+    const active = skillEntry("implement-ticket")!.toolset;
+    const ui = surface();
+
+    refreshLiveLine(root, active, ui);
+    const first = ui.calls.at(-1)![1]!;
+    expect(first).toContain("ticket 2 of 2");
+
+    write(join(root, "docs", "tasks", "demo-effort", "tickets", "beta", "ticket.md"), TICKET("beta", "done"));
+
+    refreshLiveLine(root, active, ui);
+    const second = ui.calls.at(-1)![1]!;
+    expect(second).toContain("2 of 2");
+    expect(second).not.toContain("beta");
+  });
+});
