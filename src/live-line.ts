@@ -86,15 +86,23 @@ export function liveStateFor(root: string, activeTools: readonly string[]): Live
   };
 }
 
+/** The child segment's source: read on every refresh, never remembered here. */
+export type ChildSegmentSource = () => string | null;
+
 /**
  * One refresh: read the detail level from the settings, read the effort's
  * position once, and draw or clear the footer. The settings are read per
  * refresh and never cached, as the architecture requires.
+ *
+ * The child segment comes from its source at draw time. A source that throws
+ * loses the segment, never the derived line: the footer degrades to what the
+ * extension knows for certain.
  */
 export function refreshLiveLine(
   root: string,
   activeTools: readonly string[],
   ui: LiveStatusSurface,
+  children?: ChildSegmentSource,
 ): void {
   const settings = readStatusSettings(root);
   for (const diagnostic of settings.diagnostics) {
@@ -109,11 +117,20 @@ export function refreshLiveLine(
     ui.setStatus(LIVE_STATUS_KEY, undefined);
     return;
   }
+  let childText: string | null = null;
+  if (children !== undefined) {
+    try {
+      childText = children();
+    } catch {
+      childText = null;
+    }
+  }
   const { line } = composeLiveLine({
     phase: state.phase,
     effort: state.effort,
     position: state.position,
     detail: settings.live,
+    children: childText,
   });
   ui.setStatus(LIVE_STATUS_KEY, line === "" ? undefined : line);
 }
@@ -132,7 +149,13 @@ export interface LiveLineController {
  */
 export function createLiveLine(
   pi: ExtensionAPI,
-  refresh: (root: string, activeTools: string[], surface: LiveStatusSurface) => void = refreshLiveLine,
+  refresh: (
+    root: string,
+    activeTools: string[],
+    surface: LiveStatusSurface,
+    children?: ChildSegmentSource,
+  ) => void = refreshLiveLine,
+  children?: ChildSegmentSource,
 ): LiveLineController {
   let queued: (() => void) | null = null;
   let scheduled = false;
@@ -148,7 +171,7 @@ export function createLiveLine(
     // load-bearing, so a stale context fails open and drops the read.
     queued = () => {
       try {
-        refresh(root, pi.getActiveTools(), surface);
+        refresh(root, pi.getActiveTools(), surface, children);
       } catch {
         /* the session moved on: no line to draw for it */
       }
@@ -175,9 +198,15 @@ export function createLiveLine(
  */
 export function registerLiveLine(
   pi: ExtensionAPI,
-  refresh: (root: string, activeTools: string[], surface: LiveStatusSurface) => void = refreshLiveLine,
+  refresh: (
+    root: string,
+    activeTools: string[],
+    surface: LiveStatusSurface,
+    children?: ChildSegmentSource,
+  ) => void = refreshLiveLine,
+  children?: ChildSegmentSource,
 ): LiveLineController {
-  const controller = createLiveLine(pi, refresh);
+  const controller = createLiveLine(pi, refresh, children);
   pi.on("tool_execution_end", async (event, ctx) => {
     if (event.toolName.startsWith("tw_")) controller.schedule(ctx);
   });
