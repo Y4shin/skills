@@ -122,10 +122,14 @@ export function refreshLiveLine(
  * Register the live-line listeners: a session start, and every `tw_*` tool
  * completion (which is where a phase opens and closes too, since the opener
  * and the closer are workflow tools). No other event refreshes. A burst is
- * coalesced into one read by a queued microtask: the latest active tool set is
- * read when the read actually runs, so the line always shows the newest state.
+ * coalesced into one read by a queued task: the latest active tool set is read
+ * when the read actually runs, so the line always shows the newest state. The
+ * queue is a one-shot task, not a polling timer: it draws once and stops.
  */
-export function registerLiveLine(pi: ExtensionAPI): void {
+export function registerLiveLine(
+  pi: ExtensionAPI,
+  refresh: (root: string, activeTools: string[], surface: LiveStatusSurface) => void = refreshLiveLine,
+): void {
   let queued: (() => void) | null = null;
   let scheduled = false;
 
@@ -135,15 +139,15 @@ export function registerLiveLine(pi: ExtensionAPI): void {
       setStatus: (key, text) => ctx.ui.setStatus(key, text),
       notify: (message, level) => ctx.ui.notify(message, level),
     };
-    queued = () => refreshLiveLine(root, pi.getActiveTools(), surface);
+    queued = () => refresh(root, pi.getActiveTools(), surface);
     if (scheduled) return;
     scheduled = true;
-    queueMicrotask(() => {
+    setTimeout(() => {
       scheduled = false;
       const run = queued;
       queued = null;
       run?.();
-    });
+    }, 0);
   };
 
   pi.on("session_start", async (_event, ctx) => {

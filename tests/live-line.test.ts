@@ -21,11 +21,12 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { composeLiveLine } from "../src/core/status-line.js";
 import { readStatusSettings } from "../src/core/repo-gate.js";
 import { skillEntry } from "../src/disclosure.js";
-import { LIVE_STATUS_KEY, liveStateFor, refreshLiveLine } from "../src/live-line.js";
+import { LIVE_STATUS_KEY, liveStateFor, refreshLiveLine, registerLiveLine, type LiveStatusSurface } from "../src/live-line.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -211,5 +212,89 @@ describe("the live line clearance", () => {
     expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
     refreshLiveLine(root, [], ui);
     expect(ui.calls.at(-1)).toEqual([LIVE_STATUS_KEY, undefined]);
+  });
+});
+
+// ─── Criterion 5: the trigger set and coalescing ─────────────────────────────
+
+interface FakeExtensionApi {
+  handlers: Record<string, Array<(...args: any[]) => any>>;
+  activeTools: string[];
+  getActiveTools(): string[];
+  on(event: string, handler: (...args: any[]) => any): void;
+}
+
+function fakeExtensionApi(activeTools: string[] = []): FakeExtensionApi {
+  const handlers: Record<string, Array<(...args: any[]) => any>> = {};
+  return {
+    handlers,
+    activeTools,
+    getActiveTools: () => [...activeTools],
+    on(event, handler) {
+      if (!handlers[event]) handlers[event] = [];
+      handlers[event].push(handler);
+    },
+  };
+}
+
+function contextOf(cwd: string): any {
+  return { cwd, ui: { setStatus: () => {}, notify: () => {} } };
+}
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+
+describe("the live line refresh triggers", () => {
+  test("refreshes on a workflow tool completing, a phase open, a phase close and a session start", async () => {
+    const root = fixtureRoot("live-triggers");
+    const reads: string[] = [];
+    const pi = fakeExtensionApi();
+    registerLiveLine(pi as unknown as ExtensionAPI, (readRoot): void => {
+      reads.push(readRoot);
+    });
+    const fire = async (event: string, payload: unknown): Promise<void> => {
+      for (const handler of pi.handlers[event] ?? []) await handler(payload, contextOf(root));
+      await flush();
+    };
+
+    await fire("session_start", { type: "session_start", reason: "startup" });
+    expect(reads).toHaveLength(1);
+    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_mark_done" });
+    expect(reads).toHaveLength(2);
+    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_open" });
+    expect(reads).toHaveLength(3);
+    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_close" });
+    expect(reads).toHaveLength(4);
+  });
+
+  test("does not refresh on a tool that is not a workflow tool", async () => {
+    const root = fixtureRoot("live-other-tools");
+    let reads = 0;
+    const pi = fakeExtensionApi();
+    registerLiveLine(pi as unknown as ExtensionAPI, () => {
+      reads++;
+    });
+    for (const toolName of ["read", "bash", "subagent", "write"]) {
+      for (const handler of pi.handlers["tool_execution_end"] ?? []) {
+        await handler({ type: "tool_execution_end", toolName }, contextOf(root));
+      }
+    }
+    await flush();
+    expect(reads).toBe(0);
+  });
+
+  test("coalesces a burst of completions into one read", async () => {
+    const root = fixtureRoot("live-burst");
+    let reads = 0;
+    const pi = fakeExtensionApi();
+    registerLiveLine(pi as unknown as ExtensionAPI, () => {
+      reads++;
+    });
+    const handler = pi.handlers["tool_execution_end"]![0];
+    for (const toolName of ["tw_mark_done", "tw_add_ticket", "tw_write_changelog", "tw_get"]) {
+      await handler({ type: "tool_execution_end", toolName }, contextOf(root));
+    }
+    expect(reads).toBe(0);
+    await flush();
+    expect(reads).toBe(1);
   });
 });
