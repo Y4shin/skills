@@ -142,6 +142,14 @@ byte-order mark.
   escalation) is unit-testable with a mock, independent of the real
   subprocess. _(The former `scripts/eval/` harness that illustrated this was
   removed with the grilling-with-ui CLI it drove; the pattern stands.)_
+- **Parity between a shared predicate and the tool that enforces it:** when a
+  completion or gate decision moves out of a tool into a pure module, test both
+  answers over the same fixture states and drive the real tool (`tw_open`, and
+  `tw_archive_effort` for the archive predicate), not the tool's internal
+  branch. Assert, phase by phase, that "the module says this phase is through"
+  and "the tool allows leaving this phase" agree, and name the one state where
+  they legitimately differ (a bare effort directory with no map) as an explicit
+  case instead of widening the agreement claim. See `tests/phase-state.test.ts`.
 - **Lossless round-trip modules (state.yaml):** when a module reads and
   rewrites a user-owned file it does not fully model, give it an explicit
   bag for the unmodeled keys (`WorkflowState.rest`) and test fidelity at the
