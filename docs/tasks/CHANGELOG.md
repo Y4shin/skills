@@ -69,6 +69,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, Bound child goals in the child segment (child-goal-bound)
+
+The child segment now bounds each agent goal at 60 characters after whitespace collapse and trim, marking a cut goal with an ellipsis; a goal at or under the bound reads as written.
+
+Agent names stay whole. The bound and marker are shared by the singular and plural forms, and an entry with no goal still draws the agent alone.
+
+Nine tests cover the long goal, exact fit, collapse-before-cut order, long agent name, plural form, no-goal entry and the peer-to-footer path; the suite passes at 1767 tests.
+
 ## 2026-12-16, Treat a declining pi-subagents peer as unsupported (child-capability-gate)
 
 The child segment's capability gate now reads `fleetStatus`'s value instead of its presence: a peer answering `false`, `0`, `""`, `null` or nothing gets no job-event subscription, no `status` request and no segment.
