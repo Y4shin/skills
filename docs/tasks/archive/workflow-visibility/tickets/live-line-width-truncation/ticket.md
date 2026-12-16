@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: Truncate the rendered lines to the width they are given
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: m

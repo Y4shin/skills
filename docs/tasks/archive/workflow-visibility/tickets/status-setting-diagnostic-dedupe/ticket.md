@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: Report an unknown status detail once per session
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: s

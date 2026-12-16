@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: Bound child goals in the child segment
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: s

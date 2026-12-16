@@ -16,7 +16,6 @@ title: docs/tasks
 - conventions-and-writer-cleanups
 - eval-scorer-feedback
 - migration-surface-polish
-- workflow-visibility
 
 ## Archived
 
@@ -63,3 +62,4 @@ title: docs/tasks
 - run-adoption-migration
 - selective-repo-disable
 - task-tools-overhaul
+- workflow-visibility

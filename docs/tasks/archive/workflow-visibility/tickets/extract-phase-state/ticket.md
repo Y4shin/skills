@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: One phase-state module behind the opener and the view
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: l

@@ -1,7 +1,7 @@
 ---
 type: map
 title: Live phase status and effort state visualization
-status: stable
+status: deprecated
 ready_for_spec: true
 ---
 # Live phase status and effort state visualization

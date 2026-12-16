@@ -2,7 +2,7 @@
 type: task
 subtype: grilling
 title: Settle non-negotiables for live phase status and effort state visualization
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 ---

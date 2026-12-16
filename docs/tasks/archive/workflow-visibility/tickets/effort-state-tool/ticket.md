@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: tw_effort_state draws the same block inside an answer
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by:
 - effort-status-command

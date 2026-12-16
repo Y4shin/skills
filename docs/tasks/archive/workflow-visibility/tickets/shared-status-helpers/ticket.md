@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: One in-flight shape and one one-line helper
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: s

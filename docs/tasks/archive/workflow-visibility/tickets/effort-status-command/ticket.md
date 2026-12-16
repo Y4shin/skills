@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: /effort-status renders an effort's timeline into the transcript
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by:
 - extract-phase-state

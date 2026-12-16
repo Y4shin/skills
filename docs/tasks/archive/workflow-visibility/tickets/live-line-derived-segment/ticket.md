@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: "Live footer line: phase, position and artifact in flight"
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by:
 - extract-phase-state

@@ -2,7 +2,7 @@
 type: task
 subtype: research
 title: What pi-subagents exposes about running children to a sibling extension
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 ---

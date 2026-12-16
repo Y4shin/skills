@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: In-memory status note tool, hidden by default, with its teaching skill
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by:
 - live-line-derived-segment

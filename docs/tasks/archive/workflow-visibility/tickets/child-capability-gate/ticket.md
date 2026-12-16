@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: Treat a declining pi-subagents peer as unsupported
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by: []
 size: s

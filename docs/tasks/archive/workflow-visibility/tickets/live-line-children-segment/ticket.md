@@ -2,7 +2,7 @@
 type: ticket
 subtype: feature
 title: "Live footer line: running subagents from pi-subagents"
-status: stable
+status: deprecated
 workflow_state: done
 blocked_by:
 - live-line-derived-segment
