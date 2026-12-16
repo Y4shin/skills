@@ -63,11 +63,15 @@ export type PhaseHold =
   | "findings-undispositioned"
   | "not-archived";
 
-/** One artifact as a phase sees it: what it is, where it sits, and whether it is done. */
-export interface ArtifactRow {
+/** An artifact named by what it is: its slug and its type. */
+export interface ArtifactRef {
+  slug: string;
   /** The artifact type: map, task, ticket, spec, architecture, review. */
   type: string;
-  slug: string;
+}
+
+/** One artifact as a phase sees it: what it is, where it sits, and whether it is done. */
+export interface ArtifactRow extends ArtifactRef {
   /** The artifact's file path, or "" for an artifact the scanner did not locate. */
   path: string;
   /** The phase's own notion of done for this artifact. */

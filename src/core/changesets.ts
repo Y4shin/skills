@@ -28,6 +28,7 @@ import { validateConfig } from "@changesets/config";
 import { getCommitsThatAddFiles } from "@changesets/git";
 import { readChangesets } from "@changesets/read";
 import { writeChangeset } from "@changesets/write";
+import { oneLine } from "./shape.js";
 import type {
   Changeset,
   ComprehensiveRelease,
@@ -257,7 +258,7 @@ export async function readPending(workspace: Workspace): Promise<PendingRead> {
     // the operator has to edit one of them, and this is the shortest honest
     // path from the message to the file.
     const dir = join(workspace.rootDir, ".changeset");
-    const detail = (e as Error).message.replace(/\s+/g, " ").trim();
+    const detail = oneLine((e as Error).message);
     return {
       changesets: [],
       refusal: {
@@ -703,7 +704,12 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
     releasePlan = assembleReleasePlan(pending.changesets, workspace.reader, config, undefined, undefined);
   } catch (e) {
     return refusedRelease(
-      { code: "plan-failed", reason: `the changesets libraries could not assemble a release plan: ${oneLine(e)}` },
+      {
+        code: "plan-failed",
+        reason: `the changesets libraries could not assemble a release plan: ${oneLine(
+          (e as Error)?.message ?? String(e),
+        )}`,
+      },
       diagnostics,
     );
   }
@@ -967,10 +973,4 @@ function emptyPlanRefusal(releasePlan: ReleasePlan, workspace: Workspace, config
     return `${name} needs no release at this level`;
   });
   return { code: "empty-plan", reason: `the release plan is empty: ${skipped.join("; ")}` };
-}
-
-/** An error's message on one line, for a refusal that has to read as one. */
-function oneLine(error: unknown): string {
-  const message = (error as Error)?.message ?? String(error);
-  return message.replace(/\s+/g, " ").trim();
 }

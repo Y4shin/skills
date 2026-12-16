@@ -16,7 +16,7 @@
 
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { openSkillsIn } from "./disclosure.js";
-import { effortFacts, PHASES, phaseState, type PhaseKind } from "./core/phase-state.js";
+import { effortFacts, PHASES, phaseState, type ArtifactRef, type PhaseKind } from "./core/phase-state.js";
 import { composeLiveLine } from "./core/status-line.js";
 import { readStatusSettings } from "./core/repo-gate.js";
 import { currentStatusNote } from "./status-note.js";
@@ -38,7 +38,7 @@ export interface LiveState {
   position: {
     done: number;
     total: number;
-    inFlight: { slug: string; type: string } | null;
+    inFlight: ArtifactRef | null;
   };
 }
 
