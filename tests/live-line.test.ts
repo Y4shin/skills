@@ -489,4 +489,14 @@ describe("the unknown-value diagnostic", () => {
     expect(ui.notifies).toHaveLength(1);
     expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
   });
+
+  test("a changed unknown value reports again, naming the new value", () => {
+    const { root, settings } = unknownValueRepo("verbose");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    write(settings, JSON.stringify({ taskWorkflow: { status: { live: "chatty" } } }));
+    refreshLiveLine(root, OPEN(), ui);
+    expect(ui.notifies).toHaveLength(2);
+    expect(ui.notifies[1]).toContain("chatty");
+  });
 });
