@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import taskWorkflow from "../src/pi.js";
 
 import { composeLiveLine } from "../src/core/status-line.js";
 import { readStatusSettings } from "../src/core/repo-gate.js";
@@ -413,5 +414,28 @@ describe("the live line writes nothing", () => {
     refreshLiveLine(root, skillEntry("wayfinder")!.toolset, ui);
     refreshLiveLine(root, [], ui);
     expect(snapshot(tree)).toEqual(before);
+  });
+});
+
+// ─── The extension entry registers the listeners ─────────────────────────────
+
+describe("the extension entry", () => {
+  test("registers the live-line session-start and tool-completion listeners", () => {
+    const handlers: Record<string, Array<(...args: any[]) => any>> = {};
+    const pi = {
+      registerTool() {},
+      registerCommand() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
+      on(event: string, handler: (...args: any[]) => any) {
+        if (!handlers[event]) handlers[event] = [];
+        handlers[event].push(handler);
+      },
+      getAllTools: () => [],
+      getActiveTools: () => [],
+    };
+    taskWorkflow(pi as unknown as ExtensionAPI);
+    expect(handlers["session_start"]?.length ?? 0).toBeGreaterThan(0);
+    expect(handlers["tool_execution_end"]?.length ?? 0).toBeGreaterThan(0);
   });
 });

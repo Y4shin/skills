@@ -29,6 +29,7 @@ import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
 import { registerEffortStatus } from "./status.js";
+import { registerLiveLine } from "./live-line.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 
 // ─── The tool record ──────────────────────────────────────────────────────────
@@ -528,6 +529,11 @@ export default function (pi: ExtensionAPI) {
   // The effort view is read-only and model-free: it appends a custom entry,
   // which never joins model context, so it registers in every gate state.
   registerEffortStatus(pi);
+
+  // The live footer line: model-free and read-only, like the effort view. It
+  // refreshes on a workflow tool completion, a phase open or close (both are
+  // workflow tool completions), and a session start, and coalesces a burst.
+  registerLiveLine(pi);
 
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only
