@@ -31,6 +31,7 @@ import { gateTools } from "./tools/gates.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLiveLine } from "./live-line.js";
+import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 
 // ─── The tool record ──────────────────────────────────────────────────────────
@@ -542,7 +543,19 @@ export default function (pi: ExtensionAPI) {
   // The effort view is read-only and model-free: it appends a custom entry,
   // which never joins model context, so it registers in every gate state.
   registerEffortStatus(pi);
-  const liveLine = registerLiveLine(pi);
+  // The child segment's source: the client's last asked-for fleet, read at
+  // draw time. The client's own change callback redraws the footer, so a
+  // status reply that arrives after a refresh still reaches the line.
+  let liveLine: ReturnType<typeof registerLiveLine> | null = null;
+  let liveContext: ExtensionContext | null = null;
+  const subagentClient = createSubagentClient({
+    bus: pi.events,
+    onChange: () => {
+      if (liveContext !== null) liveLine?.schedule(liveContext);
+    },
+  });
+  registerSubagentChildren(pi, subagentClient);
+  liveLine = registerLiveLine(pi, undefined, () => subagentClient.segment());
 
   // Write lockdown: the built-in write and edit are refused on docs/tasks/**
   // wherever the workflow is enabled; the named tw_* tools are the only
@@ -573,6 +586,8 @@ export default function (pi: ExtensionAPI) {
     }
     // The live footer line's first read: the same coalesced refresh the tool
     // completions use, so a session start draws once and a burst stays one read.
+    liveContext = ctx;
+    subagentClient.ping();
     liveLine.schedule(ctx);
     // Check required peer extensions: both matter in a gated repo too, since
     // tw_feedback registers there (claimed by the shipped subagent
