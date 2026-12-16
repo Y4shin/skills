@@ -257,14 +257,18 @@ for phase questions themselves.
 
 Consumes ticket 1's phase state and adds:
 
-- the effort resolver: slug, live before archive, exact refusal with
-  candidates;
-- the block renderer: phase-state rows to lines;
+- the effort resolver: `resolveEffort(root, selector)`, exact slug only, live
+  before archive, a refusal naming the candidates;
+- the block renderer: `renderEffortBlock(state)`, a pure function returning
+  lines;
 - the command: resolves the effort, appends one custom entry carrying the
   rendered block, and returns without starting a turn.
 
 Contract for ticket 3: the block renderer is a pure function of the phase
-state, so the tool path draws identical lines from the same input.
+state, so the tool path draws identical lines from the same input. It re-derives
+the in-flight artifact from `workflowState === "in-progress"` instead of reading
+`PhaseRow.inFlight`, which agrees for `implement-ticket` and not for other
+phases; the end-of-effort pass corrects it.
 
 ### 3. `effort-state-tool`
 
@@ -278,9 +282,23 @@ model-visible cost.
 
 Consumes ticket 1 and adds the composition module, the settings key, the
 refresh trigger set with coalescing, the phase-to-skill mapping, and the
-clearance on close. Contract for tickets 5 and 6: the composition takes
-optional child and note segments, so neither modifies the derived segment's
-code path.
+clearance on close.
+
+As built: `src/core/status-line.ts` holds `composeLiveLine(input)` with
+`LiveLineInput { phase, effort, position, detail, children?, note? }`, so the
+input carries the effort slug the `detail` level draws, and
+`LiveLineOutput { line, structured }`. `src/live-line.ts` holds `openPhase`,
+`liveStateFor`, `refreshLiveLine`, and the coalescing controller. The settings
+read is `readStatusSettings` in `src/core/repo-gate.ts`. The phase comes from
+the active tool set through `openSkillsIn`; the position is re-read from the
+phase-state module on every refresh.
+
+Contract for tickets 5 and 6: the composition takes optional child and note
+segments, so neither modifies the derived segment's rendering path. As built,
+`refreshLiveLine` accepts no child or note source, so each of tickets 5 and 6
+adds one hook there; the end-of-effort pass unifies it. `LiveLineStructured`
+currently has no consumer in `src/` and is a candidate for removal at the
+end-of-effort pass.
 
 ### 5. `live-line-children-segment`
 
