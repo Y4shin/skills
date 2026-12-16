@@ -237,6 +237,63 @@ describe("the note inside an open phase", () => {
   });
 });
 
+// ─── Criterion 7: nothing the note writes reaches the filesystem ────────────
+
+/** Every file under a directory, with its bytes, keyed by relative path. */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else out[path] = readFileSync(path, "utf-8");
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+describe("the note is held in memory only", () => {
+  test("setting, changing and clearing a note leaves the tree byte-identical", async () => {
+    const root = fixtureRoot("note-nowrite");
+    seedEffort(root);
+    const before = snapshot(root);
+    const t = tools();
+    await t.tw_status_note.execute({ note: "first note" }, { directory: root });
+    await t.tw_status_note.execute({ note: "a second, longer note\nover two lines" }, { directory: root });
+    await t.tw_status_note.execute({ note: "" }, { directory: root });
+    expect(snapshot(root)).toEqual(before);
+    // No file anywhere under the repo carries the text either: a note that
+    // leaked into some log would be a second, undeclared store.
+    for (const content of Object.values(snapshot(root))) {
+      expect(content).not.toContain("a second, longer note");
+    }
+  });
+
+  test("the note module reads and writes no file", () => {
+    // The store is a module-level string. A file-system import would be the
+    // only way to persist it, so the absence of one is the property that makes
+    // "two agents in one directory cannot collide" true rather than hoped for.
+    const source = readFileSync(join(process.cwd(), "src", "status-note.ts"), "utf-8");
+    expect(source).not.toMatch(/node:fs|from "fs"|require\(|process\.env/);
+  });
+
+  test("two stores do not collide: the note is this process's, not the directory's", async () => {
+    // The same directory read by a second session sees the same in-memory note
+    // only because it is the same process. Nothing on disk carries it, so a
+    // separate process starts with no note at all.
+    const root = fixtureRoot("note-process");
+    seedEffort(root);
+    await tools().tw_status_note.execute({ note: "one process's note" }, { directory: root });
+    const files = Object.values(snapshot(root));
+    expect(files.some((content) => content.includes("one process's note"))).toBe(false);
+    // And the note survives a folder that holds no workflow at all: no setup.
+    const bare = fixtureRoot("note-bare");
+    await tools().tw_status_note.execute({ note: "still here" }, { directory: bare });
+    expect(currentStatusNote()).toBe("still here");
+  });
+});
+
 // ─── Criterion 5: the opener grants it, a script can call it ────────────────
 
 describe("how the note tool is reached", () => {
