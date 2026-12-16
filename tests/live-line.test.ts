@@ -386,3 +386,32 @@ describe("the composition as a pure function", () => {
     });
   });
 });
+
+// ─── Criterion 8: nothing is persisted ───────────────────────────────────────
+
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else out[path] = readFileSync(path, "utf-8");
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+describe("the live line writes nothing", () => {
+  test("a refresh leaves every file under docs/tasks byte-identical", () => {
+    const root = fixtureRoot("live-nowrite");
+    seedEffort(root);
+    const tree = join(root, "docs", "tasks");
+    const before = snapshot(tree);
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
+    refreshLiveLine(root, skillEntry("wayfinder")!.toolset, ui);
+    refreshLiveLine(root, [], ui);
+    expect(snapshot(tree)).toEqual(before);
+  });
+});
