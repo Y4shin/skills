@@ -20,11 +20,12 @@
  * reads, so the two surfaces are compared against one source.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
+import { ALWAYS_DECLARED } from "../src/disclosure.js";
 import { PHASES, type EffortPhaseState } from "../src/core/phase-state.js";
 import taskWorkflow from "../src/pi.js";
 import { createTools } from "../src/pi.js";
@@ -278,5 +279,30 @@ describe("an archived effort", () => {
     expect(block).toContain("archived");
     expect(block).not.toContain("[~]");
     expect(block).not.toContain("[ ]");
+  });
+});
+
+// ─── The package's surface and documentation ────────────────────────────────
+
+describe("the tool's place in the package surface", () => {
+  test("is registered, declared in every state, and described by when to call it", () => {
+    const tools = createTools();
+    const tool = tools.tw_effort_state;
+    expect(tool, "tw_effort_state is part of the tool record").toBeDefined();
+    const description = tool!.description;
+    // A description that says when to call it, not only what it does: the
+    // model reaches for it instead of reconstructing progress by hand.
+    expect(description).toMatch(/call it when/i);
+    expect(description).toMatch(/phase/);
+    expect(description).toMatch(/effort/i);
+    // The view answers in every state, so no phase's opener gates it.
+    expect(ALWAYS_DECLARED).toContain("tw_effort_state");
+    expect(tool!.activeByDefault).toBe(true);
+  });
+
+  test("is documented where the operator and the skill author read the surfaces", () => {
+    const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf-8");
+    expect(read("README.md")).toContain("tw_effort_state");
+    expect(read("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md")).toContain("tw_effort_state");
   });
 });

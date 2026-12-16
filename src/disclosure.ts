@@ -27,6 +27,12 @@ import { Type, type TSchema } from "typebox";
  * user-invoked skill with no registry entry, so the plan and the apply are
  * called outside the open-set machine entirely, and a registry membership
  * would be a phase that does not exist.
+ *
+ * The effort view is here because no phase owns it either: "where does this
+ * effort stand?" is a question any state may be asked, and the tool is
+ * read-only, so leaving it behind an opener would mean a refused open also
+ * refuses to answer. It belongs to no toolset: its one line answers from the
+ * same phase state the openers gate on, so it needs no activation of its own.
  */
 export const ALWAYS_DECLARED = [
   "tw_open",
@@ -36,6 +42,7 @@ export const ALWAYS_DECLARED = [
   "tw_phase_brief",
   "tw_release_plan",
   "tw_release_apply",
+  "tw_effort_state",
 ] as const;
 
 /**

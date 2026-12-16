@@ -79,6 +79,12 @@ never enters the model's context and stays in the transcript when you scroll.
 An archived effort still renders. A name that matches nothing, or several
 efforts, is refused with the candidates named, never guessed.
 
+Inside an answer, the model reaches the same view through `tw_effort_state`.
+It returns one line naming the effort, its current phase and the position
+inside it, and draws the block the command draws in the transcript. One line
+is the model's whole cost, and both surfaces read the same phase state through
+the same renderer, so they cannot disagree.
+
 ## What the repo holds
 
 ```

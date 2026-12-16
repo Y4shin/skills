@@ -75,7 +75,9 @@ export function statusTools(): Record<string, Tool> {
           state: view.state,
         });
       },
-      { renderResult: renderEffortStateResult },
+      // Declared in every state: the view answers any time, so no phase's
+      // opener is its activation path.
+      { activeByDefault: true, renderResult: renderEffortStateResult },
     ),
   };
 }
