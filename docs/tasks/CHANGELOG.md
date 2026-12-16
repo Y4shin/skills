@@ -71,6 +71,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, Truncate the rendered lines to the width they are given (live-line-width-truncation)
+
+`renderEffortBlock` now takes an optional width and fits each produced line to it, cutting with one ellipsis when the line is longer; with no width the lines are returned unchanged, so `/effort-status` output is byte-identical.
+
+The `tw_effort_state` result renderer draws the block inside its `render(width)` callback and forwards the width. The live line, the entry renderer and the refusal branch stay unwidthed by design, leaving wrapping to the host.
+
+Five tests cover a narrow width, an exact fit, a fitting line left whole, the no-width path and the forwarding; the suite passes at 1778 tests.
+
 ## 2026-12-16, Report an unknown status detail once per session (status-setting-diagnostic-dedupe)
 
 An unknown `taskWorkflow.status.live` value, or any other status diagnostic, now reports once per session for a given value and settings scope, held in memory in `src/live-line.ts` and cleared at session start.

@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Truncate the rendered lines to the width they are given
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -32,3 +32,11 @@ Make the two renderers honour the width they are given.
 - `src/tools/status.ts` holds `renderEffortStateResult`.
 - `src/core/status-line.ts` holds `composeLiveLine`, unchanged by this ticket.
 - The effort's architecture, inlined decisions, states the truncation requirement.
+
+## Implementation notes
+
+`renderEffortBlock(state, width?)` now fits each line to a supplied width through a private `fit` and one `ELLIPSIS = "…"` (U+2026, one character), so a cut line is exactly `width` long. Lines that fit are untouched, a non-positive width yields an empty line, and no width returns the lines unchanged, so `/effort-status` output is byte-identical.
+
+`renderEffortStateResult` renders the block inside the component's `render(width)` callback and forwards that width. `src/core/status-line.ts` and `src/live-line.ts` are untouched: the live line is set through `ui.setStatus`, where no width exists at composition time, so wrapping stays the host's job. The entry renderer and the refusal branch also stay unwidthed by design.
+
+Width is measured in string length, not terminal cells. Every block line is ASCII apart from the marker today, so the measure is exact; wide or combining characters would need a display-width measure. Five tests cover a narrow width, an exact fit, a fitting line left whole, the no-width path, and the tool renderer's forwarding.
