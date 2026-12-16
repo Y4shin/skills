@@ -210,13 +210,10 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
       // The capability is a value, not a key: a peer that answers `false`,
       // `0`, `""` or `null` has said it supports no fleet status, so asking it
       // for one would be a wasted exchange that can never yield a segment.
-      // Truthy and object shapes (the peer's documented descriptor) are the
-      // only two ways it says yes; this repo imports none of its types, so the
-      // accepted shapes are pinned in tests.
-      const advertised = capabilities.fleetStatus;
-      const supportsFleet =
-        typeof advertised === "object" && advertised !== null ? true : Boolean(advertised);
-      if (!supportsFleet) return;
+      // Truthy is the whole test, and the descriptor object shape the peer
+      // documents is truthy, so both ways of saying yes pass. This repo imports
+      // none of the peer's types, so the accepted shapes are pinned in tests.
+      if (!capabilities.fleetStatus) return;
       if (!isRecord(events) || typeof events.jobsChanged !== "string") return;
       capable = true;
       if (jobsOff === null) {
