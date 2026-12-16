@@ -87,10 +87,10 @@ export function statusTools(): Record<string, Tool> {
      *
      * Deliberately off by default. It is registered (a codemode script reaches
      * it by name) but never declared, so a model doing unrelated work does not
-     * see it and does not reach for it; `tw_open` activates it into every
+     * see it and does not reach for it; `tw_open` grants it beside every
      * phase's toolset so a workflow skill can call it directly, and `tw_close`
-     * takes it back. It carries no toolset membership, so activating it can
-     * never make a closed skill derive as open.
+     * takes it back with the phase. It carries no toolset membership, so
+     * granting it can never make a closed skill derive as open.
      *
      * It writes nothing: the note lives in `src/status-note.ts`'s own memory
      * for this process only, which is what keeps two agents in one directory
