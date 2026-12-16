@@ -87,6 +87,16 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, tw_effort_state draws the same block inside an answer (effort-state-tool)
+
+`tw_effort_state` lets the model answer where an effort stands from artifacts instead of prose. It returns one line of text naming the effort, the current phase and the position, and draws the full timeline block in the transcript through a result renderer that reuses the command's renderer, resolver and refusals. So the two reach paths cannot disagree on the block.
+
+The tool lives in a new status tool family, and the shared tool contract gains `renderResult` and `isError`, forwarded through the extension entry, so a tool can draw a result and return an error. Refusals carry the candidate names as data as well as in the command's wording.
+`tw_effort_state` is always declared and active by default, because no phase owns a read-only view.
+
+Outcome: 9 new tests cover the one-line text, the structured state, the block parity with the command, refusals as error results, an archived effort and the documented surface; the full suite (1697 tests) and both typechecks pass. The inherited in-flight mark disagreement is now visible inside one answer and is left for the end-of-effort pass.
+
 ## 2026-12-16, Live footer line: phase, position and artifact in flight (live-line-derived-segment)
 
 A live footer line now names where a workflow run is: the phase, the position inside it, and the artifact in flight. The phase comes from the extension's own open state, the position is re-read from the phase-state module on every refresh, and nothing is written to disk.
