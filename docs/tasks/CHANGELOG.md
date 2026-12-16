@@ -84,6 +84,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-16, One phase-state module behind the opener and the view (extract-phase-state)
+
+Phase completion now comes from one pure module, `src/core/phase-state.ts`, instead of from checks carried inside the phase opener. The opener's `spec-ready`, `tickets-ready` and `implementation` cases build the effort's facts once and ask the module, keeping their refusal wording and legal-next hints. The module also answers the whole effort's state (phase order, through/current/not-started, done and total counts, the artifact in flight, and per-artifact rows), which the effort view will consume. `tw_archive_effort` reads finalize-effort's predicate from the same module, removing a second copy of that rule.
+
+Outcome: a new parity test drives the real opener and archive tool across 21 fixture states and asserts the module and the tools agree per phase; the existing suite (1644 tests) and both typechecks pass unchanged.
+
 ## 2026-11-12, Correct the shape module's docstring to state its real consumers (shape-docstring-truth)
 
 The shape module's docstring now names its real consumers, the git resolver and
