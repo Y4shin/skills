@@ -1816,6 +1816,9 @@ const SURVIVING_TOOLS = new Set([
   // status-note-tool-and-skill: the live line's manual note, granted by every
   // open phase and reachable by name from a code-execution script.
   "tw_status_note",
+  // effort-state-tool: the model-facing form of the effort view, always
+  // declared, so the overview's prose names it beside /effort-status.
+  "tw_effort_state",
 ]);
 
 function toolNamesIn(content: string): string[] {
@@ -4626,15 +4629,17 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
     const importers = importersOf("shape.js");
     expect(importers).toEqual([
       "src/core/changesets.ts",
+      "src/core/effort-view.ts",
       "src/core/git-profile.ts",
       "src/core/spawn-guard.ts",
+      "src/core/status-line.ts",
       "src/status-note.ts",
       "src/subagent-client.ts",
       "src/tools/effort.ts",
     ]);
-    // The one-line helper's consumers are pinned above; a seventh importer has
-    // to be a deliberate choice, so the docstring's account of its consumers
-    // gets written again rather than drifting.
+    // The one-line and bounded-line helpers' consumers are pinned above; a ninth
+    // importer has to be a deliberate choice, so the docstring's account of its
+    // consumers gets written again rather than drifting.
   });
 
   test("the docstring names the consumers that import it", () => {

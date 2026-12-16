@@ -77,6 +77,16 @@ export interface Proposal {
 }
 
 /**
+ * One thrown value as a refusal detail: the message when it is an `Error`, the
+ * value itself otherwise, collapsed to one line. The libraries throw strings and
+ * plain objects as well as errors, and a refusal is a sentence, so the
+ * extraction is shared rather than spelled again at every catch site.
+ */
+function errorDetail(e: unknown): string {
+  return oneLine(e instanceof Error ? e.message : String(e));
+}
+
+/**
  * Propose the entries an effort's close should write.
  *
  * An effort with nothing a user can observe proposes the generic performance
@@ -258,7 +268,7 @@ export async function readPending(workspace: Workspace): Promise<PendingRead> {
     // the operator has to edit one of them, and this is the shortest honest
     // path from the message to the file.
     const dir = join(workspace.rootDir, ".changeset");
-    const detail = oneLine((e as Error).message);
+    const detail = errorDetail(e);
     return {
       changesets: [],
       refusal: {
@@ -401,7 +411,7 @@ export async function readWorkspace(cwd: string): Promise<WorkspaceRead> {
     packages = await getPackages(cwd);
   } catch (e) {
     return {
-      refusal: { code: "no-workspace", reason: `no workspace could be read from ${cwd}: ${(e as Error).message}` },
+      refusal: { code: "no-workspace", reason: `no workspace could be read from ${cwd}: ${errorDetail(e)}` },
       workspace: null,
       diagnostics: [],
     };
@@ -456,7 +466,7 @@ export async function readChangesetConfig(workspace: Workspace): Promise<ConfigR
     raw = JSON.parse(readFileSync(path, "utf-8"));
   } catch (e) {
     return {
-      refusal: { code: "invalid-config", reason: `${path} is not readable JSON: ${(e as Error).message}` },
+      refusal: { code: "invalid-config", reason: `${path} is not readable JSON: ${errorDetail(e)}` },
       config: null,
       diagnostics: [],
     };
@@ -706,9 +716,7 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
     return refusedRelease(
       {
         code: "plan-failed",
-        reason: `the changesets libraries could not assemble a release plan: ${oneLine(
-          (e as Error)?.message ?? String(e),
-        )}`,
+        reason: `the changesets libraries could not assemble a release plan: ${errorDetail(e)}`,
       },
       diagnostics,
     );

@@ -42,6 +42,16 @@ denial leaves the tool set unchanged, and either outcome is recorded as
 workflow feedback. That is the sanctioned path, so a phase never has to close
 early and reopen another one to borrow a tool.
 
+Status is drawn from the same phase state the flow walks, in three places. The
+line above the prompt is the operator's: the open phase and the position inside
+it, the children a run is working, and one short note a model may write with
+`tw_status_note` (memory only, cleared on a real phase change; the
+[`status-notes`](./status-notes.md) page carries its discipline).
+`/effort-status <effort>` draws one effort's whole timeline as a block in the
+transcript, never into model context, and `tw_effort_state` gives the model the
+same facts inside an answer. The command and the tool read one phase state
+through one renderer, so they cannot disagree with each other or with a gate.
+
 The explainer is layered so a reader can stop at any depth: the `tw_next`
 fast track, then a short narrative of the arc, then the main flow, then the skill's `PHASE-BOUNDARIES.md` reference for the
 context-management decisions at each phase boundary.
@@ -51,7 +61,9 @@ context-management decisions at each phase boundary.
 The model reaches for it automatically when you ask which skill or flow
 fits your situation, or what to run next; you can also type
 `/skill:task-workflow-overview` directly. Start here whenever you know what
-you want but not which skill does it.
+you want but not which skill does it. For a bare "where does this effort
+stand?", `/effort-status <effort>` answers without spending a turn, and the
+footer line answers the same question for the phase the session has open.
 
 ## Common questions
 
@@ -79,6 +91,13 @@ clear context per ticket: each `/skill:implement-ticket` run starts fresh
 from the ticket document. The phase-boundaries reference carries the full
 decision tree.
 
+**Where does an effort stand, without reading the tree myself?**
+`/effort-status <effort>` draws its timeline in the transcript: every phase
+marked through, current or not started, with the current phase expanded into
+its artifacts. An ambiguous or unknown name is refused with the candidates
+named. Inside a turn the model calls `tw_effort_state` for the same facts, and
+`/skill:status-notes` covers the one part of the footer a model writes.
+
 ## It's working if
 
 - The answer to "what do I run next?" is either the live `tw_next` answer or
@@ -96,6 +115,10 @@ decision tree.
   `/skill:wayfinder`.
 - Context hygiene is respected: planning stays in one window, execution
   gets a fresh one per ticket.
+- The status surfaces are reachable without a turn: `/effort-status <effort>`
+  draws the same timeline block the effort state tool reports, the footer line
+  shows the open phase and its position, and the note it carries is the only
+  segment a model wrote.
 - The routing turn ends with the completion report from the skill's
   `resources/report.md`: the route found, the invocation to run, and one
   pointer.

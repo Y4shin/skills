@@ -462,17 +462,16 @@ export default function (pi: ExtensionAPI) {
       parameters: def.parameters ?? Type.Object(params),
       // The bypass-free gate: a phase tool is direct and inactive by default,
       // activated only by the opener, except the always-declared set
-      // (`ALWAYS_DECLARED`), which needs no opener; a gated repo registers the
-      // opener and the closer only, so a gated repo keeps the passive set it
-      // had before the set grew.
+      // (`ALWAYS_DECLARED`), which needs no opener. Registration is a separate
+      // branch: a gated repo registers the four-tool passive set and the
+      // skill-creator scripts, whatever this record holds.
       exposure: "direct",
       defaultActive: def.activeByDefault ?? false,
       ...(def.executionMode !== undefined ? { executionMode: def.executionMode } : {}),
       // The family's own renderer, when it defines one: a tool that draws its
-      // result keeps the drawing beside its definition, not in the entry.
-      ...(def.renderResult !== undefined
-        ? { renderResult: (result: any) => def.renderResult!(result) }
-        : {}),
+      // result keeps the drawing beside its definition, not in the entry, and
+      // the definition's renderer is registered as it is.
+      ...(def.renderResult !== undefined ? { renderResult: def.renderResult } : {}),
       async execute(_id: string, args: any, _sig: any, _upd: any, ctx: any) {
         const result = await def.execute(args, {
           directory: ctx.cwd,

@@ -415,8 +415,10 @@ export interface Tool {
    * Whether registration activates the tool. The always-declared set
    * (`ALWAYS_DECLARED`: tw_open, tw_next, tw_request_tool, tw_close,
    * tw_phase_brief, the release pair, and the effort view) needs no opener;
-   * every other tool is activated by one, and a gated repo registers the
-   * opener and the closer only.
+   * every other tool is activated by one. `tw_status_note` is the opposite
+   * case: registered but never declared, granted by every open. A gated repo
+   * registers the four-tool passive set (`tw_open`, `tw_close`, `tw_feedback`,
+   * `tw_status_note`) and nothing else from this record.
    */
   activeByDefault?: boolean;
   /**
@@ -448,11 +450,14 @@ interface ToolOutcome {
 /**
  * What a result renderer is handed: the content the model saw, the structured
  * details, and whether the result is an error. The shape is the extension
- * API's `AgentToolResult` narrowed to what a renderer may read.
+ * API's `AgentToolResult` narrowed to what a renderer may read; `details` stays
+ * `unknown` because the API's own field is generic over the tool's details
+ * type, so a family's renderer is registered as it is and narrows the details
+ * itself.
  */
 export interface ToolRenderInput {
   content: Array<{ type: string; text?: string }>;
-  details?: Record<string, unknown>;
+  details?: unknown;
   isError?: boolean;
 }
 

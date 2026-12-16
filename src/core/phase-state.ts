@@ -214,51 +214,6 @@ export function undispositionedReviews(facts: EffortFacts): Artifact[] {
 }
 
 /**
- * The holds that keep a phase from being through, in the order the opener
- * diagnoses them. Empty means through.
- */
-function holdsOf(facts: EffortFacts, phase: PhaseKind): PhaseHold[] {
-  switch (phase) {
-    case "intake":
-      return facts.graph.map === null ? ["no-map"] : [];
-    case "wayfinder":
-      if (facts.graph.map === null) return ["no-map"];
-      // ready_for_spec is the only thing this phase checks: the producer (the
-      // Wayfinder reconcile) owns every other precondition.
-      return facts.graph.map.ready_for_spec ? [] : ["map-not-ready"];
-    case "to-spec": {
-      if (facts.graph.spec === null) return ["no-spec"];
-      return isStable(facts.graph.spec) ? [] : ["spec-not-stable"];
-    }
-    case "to-tickets": {
-      const holds: PhaseHold[] = [];
-      // A spec with no tickets is diagnosed as the ticket graph first: that is
-      // the step to-tickets exists to take. An effort with no spec at all is
-      // diagnosed by the architecture document, which is what the opener has
-      // always reported there.
-      if (facts.graph.spec !== null && allTickets(facts).length === 0) holds.push("no-tickets");
-      if (!bugOnly(facts)) {
-        if (facts.architecture === null) holds.push("no-architecture");
-        else if (!isStable(facts.architecture)) holds.push("architecture-unstable");
-      }
-      return holds;
-    }
-    case "implement-ticket": {
-      // Done-ness is the workflow's own rule: workflow_state done, deprecated
-      // counting as done. An effort with no tickets has no implementation work
-      // to be through, so it never reports this phase through.
-      const tickets = allTickets(facts);
-      if (tickets.length === 0) return ["tickets-unfinished"];
-      return tickets.every((t) => itemFinalizable(t) === null) ? [] : ["tickets-unfinished"];
-    }
-    case "finalize-effort":
-      return undispositionedReviews(facts).length > 0 ? ["findings-undispositioned"] : [];
-    case "archive":
-      return facts.archived ? [] : ["not-archived"];
-  }
-}
-
-/**
  * Why a phase is not through, as codes. Empty means through.
  *
  * An archived effort is through every phase: the archive move is the last step
@@ -268,7 +223,7 @@ function holdsOf(facts: EffortFacts, phase: PhaseKind): PhaseHold[] {
  */
 export function phaseHolds(facts: EffortFacts, phase: PhaseKind): PhaseHold[] {
   if (facts.archived) return [];
-  return holdsOf(facts, phase);
+  return answerOf(facts, phase).holds;
 }
 
 /**
@@ -301,41 +256,108 @@ function ordered(rows: ArtifactRow[], rank: (r: ArtifactRow) => number): Artifac
   });
 }
 
-/** The artifacts a phase works, marked with that phase's own notion of done. */
-function artifactsOf(facts: EffortFacts, phase: PhaseKind): { rows: ArtifactRow[]; missing: number; met: number } {
-  switch (phase) {
-    case "intake":
-      return facts.graph.map === null
-        ? { rows: [], missing: 1, met: 0 }
-        : { rows: [rowOf(facts.graph.map, true)], missing: 0, met: 0 };
-    case "wayfinder":
-      return { rows: allTasks(facts).map((a) => rowOf(a, itemFinalizable(a) === null)), missing: 0, met: 0 };
-    case "to-spec":
-      return facts.graph.spec === null
-        ? { rows: [], missing: 1, met: 0 }
-        : { rows: [rowOf(facts.graph.spec, isStable(facts.graph.spec))], missing: 0, met: 0 };
-    case "to-tickets": {
-      // Every ticket counts as produced once it exists; the architecture
-      // document counts once it is published.
-      const tickets = allTickets(facts).map((a) => rowOf(a, true));
-      const rows = facts.architecture === null ? tickets : [...tickets, rowOf(facts.architecture, isStable(facts.architecture))];
-      return { rows, missing: facts.architecture === null ? 1 : 0, met: 0 };
+/**
+ * One phase's answer to both questions it is asked: what keeps it from being
+ * through, and the artifacts it works.
+ *
+ * The hold and the rows describe the same phase read from the same facts, so
+ * they are decided together rather than in two switch cascades over the same
+ * case labels. A new phase is one entry here, and a phase's hold cannot drift
+ * from the rows it reports.
+ *
+ * `holds` is in the order the opener diagnoses them, and empty means through.
+ * `missing` counts a single expected artifact that is absent (1 or 0), so a
+ * phase whose one artifact does not exist yet reports unfinished work rather
+ * than an empty position. `met` counts a phase that is complete by a fact
+ * rather than by an artifact row, which only the archive move is.
+ */
+interface PhaseAnswer {
+  holds: PhaseHold[];
+  rows: ArtifactRow[];
+  missing: number;
+  met: number;
+}
+
+/** The rules, one per phase, in the order the effort walks them. */
+const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
+  intake: (facts) =>
+    facts.graph.map === null
+      ? { holds: ["no-map"], rows: [], missing: 1, met: 0 }
+      : { holds: [], rows: [rowOf(facts.graph.map, true)], missing: 0, met: 0 },
+  wayfinder: (facts) => {
+    // ready_for_spec is the only thing this phase checks: the producer (the
+    // Wayfinder reconcile) owns every other precondition.
+    const holds: PhaseHold[] =
+      facts.graph.map === null ? ["no-map"] : facts.graph.map.ready_for_spec ? [] : ["map-not-ready"];
+    return {
+      holds,
+      rows: allTasks(facts).map((a) => rowOf(a, itemFinalizable(a) === null)),
+      missing: 0,
+      met: 0,
+    };
+  },
+  "to-spec": (facts) => {
+    if (facts.graph.spec === null) return { holds: ["no-spec"], rows: [], missing: 1, met: 0 };
+    const stable = isStable(facts.graph.spec);
+    return {
+      holds: stable ? [] : ["spec-not-stable"],
+      rows: [rowOf(facts.graph.spec, stable)],
+      missing: 0,
+      met: 0,
+    };
+  },
+  "to-tickets": (facts) => {
+    const holds: PhaseHold[] = [];
+    // A spec with no tickets is diagnosed as the ticket graph first: that is
+    // the step to-tickets exists to take. An effort with no spec at all is
+    // diagnosed by the architecture document, which is what the opener has
+    // always reported there.
+    if (facts.graph.spec !== null && allTickets(facts).length === 0) holds.push("no-tickets");
+    if (!bugOnly(facts)) {
+      if (facts.architecture === null) holds.push("no-architecture");
+      else if (!isStable(facts.architecture)) holds.push("architecture-unstable");
     }
-    case "implement-ticket":
-      return { rows: ordered(allTickets(facts).map((a) => rowOf(a, itemFinalizable(a) === null)), ticketRank), missing: 0, met: 0 };
-    case "finalize-effort": {
-      const rows = facts.reviews.map((r) =>
-        rowOf(r, r.status === "deprecated" || r.data.pass === "end-of-effort" || r.data.dispositioned === true),
-      );
-      return { rows, missing: facts.reviews.length === 0 ? 1 : 0, met: 0 };
-    }
-    case "archive":
-      return facts.archived ? { rows: [], missing: 0, met: 1 } : { rows: [], missing: 1, met: 0 };
-  }
+    // Every ticket counts as produced once it exists; the architecture
+    // document counts once it is published.
+    const tickets = allTickets(facts).map((a) => rowOf(a, true));
+    const rows =
+      facts.architecture === null ? tickets : [...tickets, rowOf(facts.architecture, isStable(facts.architecture))];
+    return { holds, rows, missing: facts.architecture === null ? 1 : 0, met: 0 };
+  },
+  "implement-ticket": (facts) => {
+    // Done-ness is the workflow's own rule: workflow_state done, deprecated
+    // counting as done. An effort with no tickets has no implementation work
+    // to be through, so it never reports this phase through.
+    const tickets = allTickets(facts);
+    const unfinished = tickets.length === 0 || !tickets.every((t) => itemFinalizable(t) === null);
+    return {
+      holds: unfinished ? ["tickets-unfinished"] : [],
+      rows: ordered(tickets.map((a) => rowOf(a, itemFinalizable(a) === null)), ticketRank),
+      missing: 0,
+      met: 0,
+    };
+  },
+  "finalize-effort": (facts) => ({
+    holds: undispositionedReviews(facts).length > 0 ? ["findings-undispositioned"] : [],
+    rows: facts.reviews.map((r) =>
+      rowOf(r, r.status === "deprecated" || r.data.pass === "end-of-effort" || r.data.dispositioned === true),
+    ),
+    missing: facts.reviews.length === 0 ? 1 : 0,
+    met: 0,
+  }),
+  archive: (facts) =>
+    facts.archived
+      ? { holds: [], rows: [], missing: 0, met: 1 }
+      : { holds: ["not-archived"], rows: [], missing: 1, met: 0 },
+};
+
+/** One phase's answer, from its rule in the table. */
+function answerOf(facts: EffortFacts, phase: PhaseKind): PhaseAnswer {
+  return PHASE_RULES[phase](facts);
 }
 
 function positionOf(facts: EffortFacts, phase: PhaseKind): PhasePosition & { artifacts: ArtifactRow[] } {
-  const { rows, missing, met } = artifactsOf(facts, phase);
+  const { rows, missing, met } = answerOf(facts, phase);
   const done = rows.filter((r) => r.done).length + met;
   return {
     done,

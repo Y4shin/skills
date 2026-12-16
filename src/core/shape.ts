@@ -1,6 +1,7 @@
 /**
- * The shape guards and the one-line helper: what a string is, what an object
- * is, and how a value reads as one line.
+ * The shape guards and the one-line helpers: what a string is, what an object
+ * is, how a value reads as one line, and how it reads when the line has a
+ * limit.
  *
  * A shape guard answers a question about a value's runtime type and nothing
  * else, so this module imports nothing. Anything that needs to ask the question
@@ -14,9 +15,12 @@
  * branches is the wrong place to look for a generic type guard.
  *
  * `oneLine` is the one whitespace collapse every single-line surface calls: the
- * status note, the subagent client's child rows, the changesets refusals, and
- * the effort tools' reconcile record. It replaced five hand-rolled copies, so a
- * single-line surface cannot disagree about what one line means.
+ * status note, the live line's position segment, the subagent client's child
+ * rows, the changesets refusals, and the effort tools' reconcile record. It
+ * replaced five hand-rolled copies, so a single-line surface cannot disagree
+ * about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
+ * the effort block, the child goals, and the status note all cut through them,
+ * so a cut value is marked one way wherever a surface is bounded.
  */
 
 /** The trimmed string a value carries, or "" when the value is not a string. */
@@ -31,6 +35,30 @@ export function text(value: unknown): string {
  */
 export function oneLine(value: unknown): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * The one marker a bounded single-line value ends with when it is cut: one
+ * character, so a caller bounding a drawn line can subtract its length and
+ * still fit the width exactly.
+ */
+export const ELLIPSIS = "…";
+
+/**
+ * Cut `value` to at most `limit` of its own characters, marking the cut with
+ * `marker`, which is drawn after the limit. A value at the limit is returned
+ * whole, so a bound never marks a value it did not cut.
+ *
+ * `limit` counts the value, never the marker, because that is what a caller
+ * bounding a body means (a child goal is bounded at 60, so a cut goal draws
+ * 61). A caller bounding the drawn line instead subtracts the marker's length
+ * when it passes the limit, as the effort block does. An empty marker bounds
+ * the value without saying so, which is what the status note wants: it has the
+ * footer's whole width to itself and a marker there would eat one character of
+ * text for no information.
+ */
+export function cutTo(value: string, limit: number, marker: string = ELLIPSIS): string {
+  return value.length > limit ? `${value.slice(0, Math.max(0, limit))}${marker}` : value;
 }
 
 /** Whether a value is a plain object: not null, and not an array. */

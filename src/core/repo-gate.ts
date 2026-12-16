@@ -453,6 +453,15 @@ function trunkBlockOf(
 }
 
 /**
+ * The phrase `pickSetting` puts between a setting's name and the offending
+ * value in an unknown-value diagnostic. It is exported because the live line's
+ * dedupe splits a diagnostic at it: one template writes the message and one
+ * reader parses it, so the phrase is a shared constant rather than a string
+ * that two modules have to keep spelling the same way.
+ */
+export const UNKNOWN_VALUE_MARKER = " has an unknown value ";
+
+/**
  * One settings key, project over global over the built-in default. The first
  * scope that carries the key decides: a valid value wins, an invalid one is a
  * diagnostic and the built-in default, exactly as the repo gate treats a
@@ -478,7 +487,7 @@ function pickSetting<T>(o: {
     const value = o.valid(block[o.key]);
     if (value !== null) return value;
     o.diagnostics.push(
-      `${o.label ?? `taskWorkflow.git.${o.path}`} has an unknown value ${JSON.stringify(block[o.key])} in ${scope} settings, ` +
+      `${o.label ?? `taskWorkflow.git.${o.path}`}${UNKNOWN_VALUE_MARKER}${JSON.stringify(block[o.key])} in ${scope} settings, ` +
         `using ${JSON.stringify(o.fallback)}`,
     );
     return o.fallback;

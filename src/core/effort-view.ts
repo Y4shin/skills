@@ -16,23 +16,21 @@
  *   [ ] not started        [>] next, [ ] not reached yet
  */
 
+import { cutTo, ELLIPSIS } from "./shape.js";
 import type { ArtifactRow, EffortPhaseState, PhaseRow } from "./phase-state.js";
 
 /** The longest phase name, so the position column lines up. */
 const PHASE_WIDTH = 16;
 
 /**
- * The marker a cut line ends with. One character, so the line it is appended
- * to still fits the width exactly, and one choice used everywhere the block
- * is bounded.
+ * Cut a line to the width it is given, so it never runs past it, and mark the
+ * cut. The marker is one character and the width counts it, so a cut line
+ * fills the width exactly; a width with no room for the marker draws nothing.
  */
-const ELLIPSIS = "…";
-
-/** Cut a line to the width it is given, so it never runs past it, and mark the cut. */
 function fit(line: string, width: number): string {
   if (line.length <= width) return line;
   if (width <= 0) return "";
-  return `${line.slice(0, width - ELLIPSIS.length)}${ELLIPSIS}`;
+  return cutTo(line, width - ELLIPSIS.length);
 }
 
 function phaseMark(status: PhaseRow["status"]): string {

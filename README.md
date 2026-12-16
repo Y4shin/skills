@@ -134,10 +134,11 @@ people. For small work, use only the disciplines: `/skill:tdd`,
 The package installs for all repos. It disables its workflow in a work repo,
 based on the git origin: the planning skills are stripped, the `tw_*` writers
 never register, and a gated name is refused by `tw_open`. A small passive
-surface stays (the opener, the closer, the feedback wrapper, `notify_user`,
-and skill-creator with its bundled tools), so `skill-creator` still works
-there. You do not configure each repo. Read
-[`docs/repo-gating.md`](docs/repo-gating.md).
+surface stays (the opener, the closer, the feedback wrapper, the status note,
+`notify_user`, and skill-creator with its bundled tools), so `skill-creator`
+still works there and the status line still has a manual note: the note is
+held in memory for the session and never written to disk. You do not configure
+per repo. Read [`docs/repo-gating.md`](docs/repo-gating.md).
 
 One known limitation: the ten gated workflow skills still show in `/help` in
 a work repo (`skill-creator` is not stripped). Explicit `/skill:<name>` calls

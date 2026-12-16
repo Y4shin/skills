@@ -14,6 +14,7 @@
  */
 
 import type { ArtifactRef, PhaseKind } from "./phase-state.js";
+import { oneLine } from "./shape.js";
 
 /** The detail levels, least to most. Each level includes the one before it. */
 export const LIVE_DETAIL_LEVELS = ["off", "phase", "position", "detail"] as const;
@@ -62,11 +63,16 @@ function kindWord(position: LiveLinePosition): string {
   return position.inFlight?.type ?? "";
 }
 
-/** The position segment: the artifact in flight and its ordinal inside the total. */
+/**
+ * The position segment: the artifact in flight and its ordinal inside the
+ * total. The artifact's name and type come from the artifact tree, so they are
+ * collapsed to one line before they reach the footer: the segment is one of the
+ * single-line surfaces `oneLine` exists for.
+ */
 function positionSegment(position: LiveLinePosition): string {
   if (position.inFlight !== null) {
     const kind = kindWord(position);
-    return `${position.inFlight.slug} (${kind} ${ordinal(position)} of ${position.total})`.replace(/\s+/g, " ");
+    return oneLine(`${position.inFlight.slug} (${kind} ${ordinal(position)} of ${position.total})`);
   }
   if (position.total > 0) {
     return `${ordinal(position)} of ${position.total}`;

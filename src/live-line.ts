@@ -18,7 +18,7 @@ import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding
 import { openSkillsIn } from "./disclosure.js";
 import { effortFacts, PHASES, phaseState, type ArtifactRef, type PhaseKind } from "./core/phase-state.js";
 import { composeLiveLine } from "./core/status-line.js";
-import { readStatusSettings } from "./core/repo-gate.js";
+import { readStatusSettings, UNKNOWN_VALUE_MARKER } from "./core/repo-gate.js";
 import { currentStatusNote } from "./status-note.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "./tools/support.js";
 
@@ -82,7 +82,9 @@ export function liveStateFor(root: string, activeTools: readonly string[]): Live
     position: {
       done: row.done,
       total: row.total,
-      inFlight: row.inFlight === null ? null : { slug: row.inFlight.slug, type: row.inFlight.type },
+      // An artifact row carries a slug and a type, so it is the composition's
+      // artifact by structure and needs no second projection to become one.
+      inFlight: row.inFlight,
     },
   };
 }
@@ -109,17 +111,11 @@ function readSegment(source: () => string | null): string | null {
 }
 
 /**
- * The phrase the settings read puts between a setting's name and the offending
- * value, so one diagnostic carries all three facts the dedupe compares: the
- * key it names, the value it reports, and the scope the value came from (the
- * `... in project settings` tail).
- */
-const UNKNOWN_VALUE_MARKER = " has an unknown value ";
-
-/**
  * What was last reported, per setting: the offending value and scope, as the
  * diagnostic's own tail. In memory only, and cleared at session start, so a
  * settings typo draws one notification per session instead of one per refresh.
+ * The signature is read at `UNKNOWN_VALUE_MARKER`, the phrase the settings read
+ * writes, so the writer and the reader share one constant.
  */
 const reportedDiagnostics = new Map<string, string>();
 

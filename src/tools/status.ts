@@ -1,11 +1,15 @@
 /**
- * The status tool family: the model-facing form of the effort view.
+ * The status tool family: the model-facing surfaces of the live line.
  *
- * One tool, `tw_effort_state`. `/effort-status` draws the timeline as a custom
- * entry so it never enters context; the model needs the same facts and pays a
- * different price, so this tool answers with one line of text and draws the
- * block through its result renderer. Both read the same phase state through
- * the same pure renderer, so the two surfaces cannot disagree.
+ * Two tools, and they answer different halves of the same question: where the
+ * work stands. `tw_effort_state` is the effort view: `/effort-status` draws the
+ * timeline as a custom entry so it never enters context, while the model needs
+ * the same facts and pays a different price, so this tool answers with one line
+ * of text and draws the block through its result renderer. Both read the same
+ * phase state through the same pure renderer, so the two surfaces cannot
+ * disagree. `tw_status_note` writes the footer's last segment, the one part of
+ * the line a model authors; the note is held in this process's memory and never
+ * written to disk.
  *
  * The effort is resolved by the command's resolver (`resolveEffort`), and a
  * refusal is returned as an error result carrying the candidates: the model

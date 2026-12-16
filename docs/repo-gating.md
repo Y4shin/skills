@@ -10,21 +10,24 @@ repo can override them locally.
 
 The gate is a *narrowing*, not a full switch-off. In a gated repo a small
 passive surface stays registered (the opener, the closer, the feedback
-wrapper, `notify_user`, and skill-creator's bundled script tools), and the one
-non-workflow discipline, `skill-creator`, stays openable. Everything that
-writes the planning tree stays unregistered. In a personal repo, the full
-surface works exactly as today.
+wrapper, the status note, `notify_user`, and skill-creator's bundled script
+tools), and the one non-workflow discipline, `skill-creator`, stays openable.
+Everything that writes the planning tree stays unregistered. In a personal
+repo, the full surface works exactly as today.
 
 ## What gets gated in a work repo
 
 - **Tool registration splits by gate state.** A gated repo registers exactly
-  the passive `tw_*` set (`tw_open`, `tw_close`, `tw_feedback`), plus
-  skill-creator's bundled script tools (`skill_validate`, `skill_scaffold`,
-  `skill_discover`, registered inactive exactly as in an ungated repo), plus
-  `notify_user` (generic: it reads only the user's ntfy config). Every other
-  `tw_*` tool, including all writers and the dispatcher companions `tw_next`
-  and `tw_request_tool`, stays unregistered: the model never sees them. An
-  ungated repo registers the full surface.
+  the passive `tw_*` set (`tw_open`, `tw_close`, `tw_feedback`,
+  `tw_status_note`), plus skill-creator's bundled script tools
+  (`skill_validate`, `skill_scaffold`, `skill_discover`, registered inactive
+  exactly as in an ungated repo), plus `notify_user` (generic: it reads only
+  the user's ntfy config). Every other `tw_*` tool, including all writers and
+  the dispatcher companions `tw_next` and `tw_request_tool`, stays
+  unregistered: the model never sees them. `tw_status_note` is in the passive
+  set because it is not a writer: the note it sets lives in the extension's
+  memory for the session and is never written to disk. An ungated repo
+  registers the full surface.
 - **The ten workflow skills are stripped from the system prompt's
   `<available_skills>` block**, so the model doesn't auto-invoke them. The
   strip list is a static manifest of ten names: `task-workflow-overview`,

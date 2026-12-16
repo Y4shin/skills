@@ -15,7 +15,9 @@
  *
  * Every failure mode degrades to "unknown": an absent capability, a silent
  * peer, a reply without a fleet, or a malformed reply leaves the segment
- * empty. Nothing here is written to disk.
+ * empty. One malformed fleet entry is not a failure of the reply: an entry with
+ * no `agent` names a child the segment cannot draw, so it is dropped and the
+ * other children still draw. Nothing here is written to disk.
  *
  * The event and channel names are literal strings because the peer's public
  * subpath exports types only. The one exception is the job-event channel: the
@@ -23,7 +25,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { oneLine } from "./core/shape.js";
+import { cutTo, ELLIPSIS, isObject, oneLine } from "./core/shape.js";
 
 /** The peer's request channel. */
 export const SUBAGENT_RPC_REQUEST_EVENT = "subagents:rpc:v1:request";
@@ -46,22 +48,33 @@ export interface ChildRow {
 
 /**
  * The longest goal the segment draws, in characters. A goal is what the child
- * was asked to do, which reads as a sentence, so it is bounded the way the note
- * is: the footer already shares one terminal line with the derived segment, and
- * a goal that runs on would push the rest of the line off the screen.
+ * was asked to do, which reads as a sentence, so it is bounded: the footer
+ * already shares one terminal line with the derived segment, and a goal that
+ * runs on would push the rest of the line off the screen.
+ *
+ * The bound counts the goal's own characters and the cut marker is drawn after
+ * it, so a cut goal draws 61 characters while a goal at 60 is drawn whole. That
+ * is not the status note's arithmetic: `STATUS_NOTE_BOUND` counts what the note
+ * draws and carries no marker, so a cut note is never longer than its bound.
+ * The two are bounded for the same reason and measured differently on purpose.
  */
 export const CHILD_GOAL_BOUND = 60;
 
-/** The marker that shows a goal was cut. One marker, so `1 child:` and
- * `2 children:` read the same way. */
-export const CHILD_GOAL_ELLIPSIS = "\u2026";
+/**
+ * The child rows' name for the shared cut marker, so `1 child:` and
+ * `2 children:` read the same way. It is the one marker `src/core/shape.ts`
+ * declares rather than a second spelling of it: the effort block and the status
+ * note cut with the same character.
+ */
+export const CHILD_GOAL_ELLIPSIS = ELLIPSIS;
 
 /**
- * Bound one goal: cut at `CHILD_GOAL_BOUND` and mark the cut. The bound applies
- * to the whole goal, so a goal at the bound is drawn as written.
+ * Bound one goal: cut at `CHILD_GOAL_BOUND` and mark the cut with the shared
+ * marker. The bound applies to the goal alone, so an entry whose agent name is
+ * longer still draws that name whole.
  */
 function boundGoal(goal: string): string {
-  return goal.length > CHILD_GOAL_BOUND ? `${goal.slice(0, CHILD_GOAL_BOUND)}${CHILD_GOAL_ELLIPSIS}` : goal;
+  return cutTo(goal, CHILD_GOAL_BOUND, CHILD_GOAL_ELLIPSIS);
 }
 
 /** The child segment's source: `null` when there is nothing to say. */
@@ -85,10 +98,6 @@ export interface SubagentClientOptions {
   onChange?: () => void;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Render the child segment from its rows. One line naming each child and what
  * it works; empty when there are no rows.
@@ -109,12 +118,14 @@ export function childSegmentText(rows: readonly ChildRow[]): string | null {
 
 /** The fleet rows a status reply carries, or null when the reply is unusable. */
 function fleetRowsFrom(reply: unknown): ChildRow[] | null {
-  if (!isRecord(reply) || reply.success !== true || !isRecord(reply.data)) return null;
+  if (!isObject(reply) || reply.success !== true || !isObject(reply.data)) return null;
   const fleet = reply.data.fleet;
-  if (!isRecord(fleet) || !Array.isArray(fleet.entries)) return null;
+  if (!isObject(fleet) || !Array.isArray(fleet.entries)) return null;
   const rows: ChildRow[] = [];
   for (const entry of fleet.entries) {
-    if (!isRecord(entry) || typeof entry.agent !== "string") return null;
+    // An entry with no agent names no child to draw, so it is dropped on its
+    // own: one malformed row must not hide the children the reply does name.
+    if (!isObject(entry) || typeof entry.agent !== "string") continue;
     const goal =
       typeof entry.goal === "string" ? entry.goal : typeof entry.role === "string" ? entry.role : "";
     rows.push({ agent: entry.agent, goal });
@@ -124,13 +135,13 @@ function fleetRowsFrom(reply: unknown): ChildRow[] | null {
 
 /** The running foreground rows in a tool result, or null when it carries none. */
 function foregroundRowsFrom(result: unknown): ChildRow[] | null {
-  if (!isRecord(result)) return null;
-  const details = isRecord(result.details) ? result.details : result;
+  if (!isObject(result)) return null;
+  const details = isObject(result.details) ? result.details : result;
   const progress = details.progress;
   if (!Array.isArray(progress)) return null;
   const rows: ChildRow[] = [];
   for (const entry of progress) {
-    if (!isRecord(entry)) continue;
+    if (!isObject(entry)) continue;
     if (entry.status !== "running" && entry.status !== "pending") continue;
     if (typeof entry.agent !== "string") continue;
     const goal = typeof entry.task === "string" ? entry.task : "";
@@ -227,10 +238,10 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
     if (disposed || capable) return;
     request("ping", (reply) => {
       if (disposed) return;
-      if (!isRecord(reply) || reply.success !== true || !isRecord(reply.data)) return;
+      if (!isObject(reply) || reply.success !== true || !isObject(reply.data)) return;
       const capabilities = reply.data.capabilities;
       const events = reply.data.events;
-      if (!isRecord(capabilities)) return;
+      if (!isObject(capabilities)) return;
       // The capability is a value, not a key: a peer that answers `false`,
       // `0`, `""` or `null` has said it supports no fleet status, so asking it
       // for one would be a wasted exchange that can never yield a segment.
@@ -238,7 +249,7 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
       // documents is truthy, so both ways of saying yes pass. This repo imports
       // none of the peer's types, so the accepted shapes are pinned in tests.
       if (!capabilities.fleetStatus) return;
-      if (!isRecord(events) || typeof events.jobsChanged !== "string") return;
+      if (!isObject(events) || typeof events.jobsChanged !== "string") return;
       capable = true;
       if (jobsOff === null) {
         jobsOff = listen(events.jobsChanged, scheduleStatusRead);

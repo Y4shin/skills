@@ -19,19 +19,28 @@
  * rules; the tools and the footer read them.
  */
 
-import { oneLine } from "./core/shape.js";
+import { cutTo, oneLine } from "./core/shape.js";
 
-/** The longest note the line carries, in characters. */
+/**
+ * The longest note the line carries, in characters.
+ *
+ * The bound counts what the surface draws, and a cut note carries no marker, so
+ * a note is never longer than this number. That is not the child goal's
+ * arithmetic: `CHILD_GOAL_BOUND` bounds the goal's own characters and the cut
+ * is marked after them, so a cut goal draws one character past its bound. The
+ * note has the footer's width to itself and a marker would eat a character of
+ * text for nothing, while a goal shares the line with a derived segment and a
+ * reader has to know it was cut.
+ */
 export const STATUS_NOTE_BOUND = 120;
 
 /**
  * Strip a note to what the line can hold: one line, no run of whitespace, and
- * at most `STATUS_NOTE_BOUND` characters. Anything that is not a string reads
- * as an empty note, which clears.
+ * at most `STATUS_NOTE_BOUND` characters drawn. Anything that is not a string
+ * reads as an empty note, which clears.
  */
 export function normalizeStatusNote(text: unknown): string {
-  const flat = oneLine(text);
-  return flat.length > STATUS_NOTE_BOUND ? flat.slice(0, STATUS_NOTE_BOUND) : flat;
+  return cutTo(oneLine(text), STATUS_NOTE_BOUND, "");
 }
 
 /** The note the line currently carries, or null when there is none. */

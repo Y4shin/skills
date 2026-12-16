@@ -499,10 +499,15 @@ describe("factory gate", () => {
 
     test("documents the registered passive surface by name", () => {
       const content = readRepoGatingDoc();
+      // The four-tool passive `tw_*` set, plus the generic notifier and
+      // skill-creator's bundled scripts: `tw_status_note` joined the set with
+      // the live line, and the doc stated three for a whole effort because
+      // nothing pinned the list.
       for (const name of [
         "tw_open",
         "tw_close",
         "tw_feedback",
+        "tw_status_note",
         "notify_user",
         "skill_validate",
         "skill_scaffold",

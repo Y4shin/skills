@@ -9,7 +9,8 @@
  * - the segment text, naming each child and its goal;
  * - the disappearance of a finished child on the next refresh;
  * - the "unknown" degradation: absent capability, a silent peer, a reply that
- *   omits the fleet, and a malformed reply;
+ *   omits the fleet, and a malformed reply; one malformed fleet entry is not a
+ *   malformed reply, so an entry with no agent is dropped and the rest draw;
  * - foreground rows, read from the `subagent` tool call's own progress and
  *   costing no status request.
  */
@@ -578,6 +579,25 @@ describe("the child segment bounds each goal", () => {
     ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer`);
   });
 
+  // An entry that names no agent names no child to draw, so it is dropped on
+  // its own: one malformed row must not hide the children the reply does name.
+  test("an entry with no agent is dropped and the other entries still draw", async () => {
+    const h = fakeBus();
+    attachPeer(h, {
+      rawStatusReplies: [
+        {
+          success: true,
+          data: { fleet: { entries: [{ goal: "orphan" }, entry("tdd-worker", "implement alpha")] } },
+        },
+      ],
+    });
+    const client = createSubagentClient({ bus: h.bus });
+    client.ping();
+    h.bus.emit(JOBS_CHANGED, {});
+    await flush();
+    expect(client.segment()).toBe("1 child: tdd-worker (implement alpha)");
+  });
+
   // The bound reaches the footer through the client's own segment, not only
   // through the text helper, so a peer's long goal cannot outrun the line.
   test("a long goal from the peer reaches the footer already bounded", async () => {
@@ -598,7 +618,6 @@ describe("every unusable reply removes the segment", () => {
     ["a reply that omits the fleet", { success: true, data: {} }],
     ["a failed reply", { success: false, error: { code: "execution_failed", message: "no" } }],
     ["a fleet whose entries are not a list", { success: true, data: { fleet: { entries: "nope" } } }],
-    ["an entry without an agent", { success: true, data: { fleet: { entries: [{ goal: "orphan" }] } } }],
     ["a reply that is not an object", "not a reply"],
   ];
 
