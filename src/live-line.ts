@@ -109,6 +109,47 @@ function readSegment(source: () => string | null): string | null {
 }
 
 /**
+ * The phrase the settings read puts between a setting's name and the offending
+ * value, so one diagnostic carries all three facts the dedupe compares: the
+ * key it names, the value it reports, and the scope the value came from (the
+ * `... in project settings` tail).
+ */
+const UNKNOWN_VALUE_MARKER = " has an unknown value ";
+
+/**
+ * What was last reported, per setting: the offending value and scope, as the
+ * diagnostic's own tail. In memory only, and cleared at session start, so a
+ * settings typo draws one notification per session instead of one per refresh.
+ */
+const reportedDiagnostics = new Map<string, string>();
+
+/** Forget every reported diagnostic, so a new session reports again. */
+export function resetStatusDiagnosticMemory(): void {
+  reportedDiagnostics.clear();
+}
+
+/** One diagnostic's setting key and its value-and-scope tail, split for comparison. */
+function diagnosticSignature(diagnostic: string): { setting: string; value: string } {
+  const at = diagnostic.indexOf(UNKNOWN_VALUE_MARKER);
+  if (at === -1) return { setting: diagnostic, value: "" };
+  return { setting: diagnostic.slice(0, at), value: diagnostic.slice(at) };
+}
+
+/**
+ * Report each diagnostic once per session: a refresh naming the same offending
+ * value in the same scope stays silent, and a changed value or scope speaks
+ * again. A diagnostic that names no value at all is reported once.
+ */
+function reportDiagnostics(diagnostics: readonly string[], ui: LiveStatusSurface): void {
+  for (const diagnostic of diagnostics) {
+    const { setting, value } = diagnosticSignature(diagnostic);
+    if (reportedDiagnostics.get(setting) === value) continue;
+    reportedDiagnostics.set(setting, value);
+    ui.notify?.(`task-workflow status: ${diagnostic}`, "info");
+  }
+}
+
+/**
  * One refresh: read the detail level from the settings, read the effort's
  * position once, and draw or clear the footer. The settings are read per
  * refresh and never cached, as the architecture requires.
@@ -124,9 +165,7 @@ export function refreshLiveLine(
   segments: LiveSegmentSources = {},
 ): void {
   const settings = readStatusSettings(root);
-  for (const diagnostic of settings.diagnostics) {
-    ui.notify?.(`task-workflow status: ${diagnostic}`, "info");
-  }
+  reportDiagnostics(settings.diagnostics, ui);
   if (settings.live === "off") {
     ui.setStatus(LIVE_STATUS_KEY, undefined);
     return;

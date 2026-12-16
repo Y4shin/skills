@@ -20,14 +20,21 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import taskWorkflow from "../src/pi.js";
 
 import { composeLiveLine } from "../src/core/status-line.js";
 import { readStatusSettings } from "../src/core/repo-gate.js";
 import { skillEntry } from "../src/disclosure.js";
-import { LIVE_STATUS_KEY, liveStateFor, refreshLiveLine, registerLiveLine, type LiveStatusSurface } from "../src/live-line.js";
+import {
+  LIVE_STATUS_KEY,
+  liveStateFor,
+  refreshLiveLine,
+  registerLiveLine,
+  resetStatusDiagnosticMemory,
+  type LiveStatusSurface,
+} from "../src/live-line.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -451,6 +458,34 @@ describe("the footer honours the settings level", () => {
     const ui = surface();
     refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
     expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
+    expect(ui.notifies).toHaveLength(1);
+    expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
+  });
+});
+
+// ─── The unknown-value diagnostic, reported once per session ─────────────────
+
+describe("the unknown-value diagnostic", () => {
+  /** One repo with an unknown `status.live` in its project settings. */
+  function unknownValueRepo(value: string): { root: string; settings: string } {
+    const root = fixtureRoot("live-diag");
+    seedEffort(root);
+    const settings = join(root, ".pi", "settings.json");
+    write(settings, JSON.stringify({ taskWorkflow: { status: { live: value } } }));
+    return { root, settings };
+  }
+
+  const OPEN = (): string[] => skillEntry("implement-ticket")!.toolset;
+
+  // A fresh session, so a report left in the module by an earlier test does not
+  // suppress this one's.
+  beforeEach(() => resetStatusDiagnosticMemory());
+
+  test("two refreshes with the same unknown value report it once", () => {
+    const { root } = unknownValueRepo("verbose");
+    const ui = surface();
+    refreshLiveLine(root, OPEN(), ui);
+    refreshLiveLine(root, OPEN(), ui);
     expect(ui.notifies).toHaveLength(1);
     expect(ui.notifies[0]).toContain("taskWorkflow.status.live");
   });
