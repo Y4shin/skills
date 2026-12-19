@@ -132,6 +132,9 @@ describe.skipIf(!HAS_GIT)("the release finisher", () => {
     expect(git(repo, "tag").trim()).toBe("");
   });
 
+  // The script shells out to `npm pack --dry-run`, and npm's first run in a
+  // fresh temp directory can outlast the 5s default on a cold cache, so this
+  // case gets room rather than a flaky red.
   test("finishes the applied bump: commit, tag, push, and the migration target", async () => {
     const repo = fixture();
     const applied = await applyRelease(repo);
@@ -169,5 +172,5 @@ describe.skipIf(!HAS_GIT)("the release finisher", () => {
     const again = runScript(repo);
     expect(again.status).toBe(1);
     expect(again.output).toContain("no release bump is applied");
-  });
+  }, 30_000);
 });
