@@ -35,7 +35,6 @@
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.test.json",
     "changeset": "changeset",
-    "version": "changeset version",
     "evals:corpus": "node evals/corpus.ts",
     "evals:score": "node evals/score.ts",
     "evals:report": "node evals/report.ts",

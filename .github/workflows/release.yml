@@ -44,14 +44,12 @@ name: Release
 # detection, not a boundary; the file it checks lives in the repository it
 # releases.
 #
-# Local flow (./scripts/release.sh does steps 2 to 5, and refuses any branch
-# but main):
+# Local flow (there is one order, and ./scripts/release.sh is its second half;
+# it refuses any branch but main, and a worktree with no applied bump):
 #   1. accumulate `.changeset/*.md` entries in normal commits
-#   2. `npm run version`        # bumps package.json, writes CHANGELOG.md
-#   3. commit the bump and CHANGELOG.md
-#   4. tag `vX.Y.Z`
-#   5. push the commit and the tag; this workflow verifies and stages
-#   6. approve the staged version with 2FA (npmjs.com, or npm stage approve)
+#   2. `/skill:release`        # bumps package.json, writes CHANGELOG.md, consumes the entries
+#   3. `./scripts/release.sh`  # lockfile, migration target, checks, commit, tag, push
+#   4. approve the staged version with 2FA (npmjs.com, or npm stage approve)
 
 on:
   push:

@@ -3,24 +3,23 @@
 A `vX.Y.Z` tag starts a release. A merge to `main` releases nothing: the tag is
 the consent.
 
-Authoring a changeset is not a release step. The effort close writes it, where
-the work lands: `/skill:finalize-effort` proposes one entry per change a user can
-observe and writes the entries once you confirm, so the pending files are under
-`.changeset/` before a release starts. A change that did not come through an
-effort gets its entry by hand, in the format below.
+A release is two halves in one order, and there is no other way to finish one.
+`/skill:release` prepares it: it reports the pending changesets, then applies
+the version bump and the root `CHANGELOG.md` section, consuming the entries it
+released. `./scripts/release.sh` finishes it: it brings the lockfile and the
+migration target up to the new version, re-checks what a release needs, commits
+the bump, tags `vX.Y.Z`, and pushes.
 
 ```bash
-# the changesets for this work are already staged; nothing to author here
-git commit … && git push # land the work on main
-./scripts/release.sh     # version, commit, tag, push
+git commit … && git push   # land the work on main
+/skill:release             # plan, then bump + CHANGELOG, consuming the entries
+./scripts/release.sh       # lockfile, migration target, checks, commit, tag, push
 ```
 
-`/skill:release` is the workflow's route over those pending entries: it reports
-them, the versions they produce, and the changelog section, then applies the
-version bump and the root `CHANGELOG.md` on your confirmation. The commit, the
-tag, and the push still come after that, and `scripts/release.sh` performs all
-three, but it runs the version step itself as well, so it wants a tree that has
-not been bumped already: run the script or the skill, not both in one release.
+Neither half stands in for the other. The skill writes no commit, tag, or push,
+and performs no branch operation. The script versions nothing: it refuses a
+worktree with no applied bump, because a release prepared by hand is exactly the
+drift this order exists to prevent.
 
 Then approve the staged version with 2FA. Nothing reaches the registry before
 that approval.
@@ -31,7 +30,7 @@ This page explains the shape. Three files carry the exact steps, and each is
 the source of truth for its own half when this page disagrees:
 
 - [`scripts/release.sh`](../scripts/release.sh) runs the local half. Its header
-  states every precondition and every check it performs.
+  states every precondition, every check it performs, and what it refuses.
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs the
   remote half. Its header documents the two jobs, the auth model, and the
   integrity check.
@@ -51,40 +50,79 @@ Add `tw_feedback`, the single labelled route from a workflow phase to the teleme
 ```
 
 The level is `patch`, `minor`, or `major`, and the body is the changelog entry.
-`changeset version` consumes the pending files, bumps `package.json`, and writes
-the released section to the root `CHANGELOG.md` (the file npm consumers read;
+The release consumes the pending files, bumps `package.json`, and writes the
+released section to the root `CHANGELOG.md` (the file npm consumers read;
 `docs/tasks/CHANGELOG.md` is the older in-repo history and stays untouched).
+`.changeset/config.json` names `@changesets/cli/changelog`, so the section is
+written in changesets' own format.
 
 Several pending changesets release together, and the highest level wins: a
 pending minor plus a pending patch releases a minor. Keep the entries separate
 anyway, one per change, so the changelog reads as a list of changes rather than
 one paragraph.
 
-## The local half: `./scripts/release.sh`
+Authoring an entry is not a release step. The effort close writes it, where the
+work lands: `/skill:finalize-effort` proposes one entry per change a user can
+observe and writes the entries once you confirm, so the pending files are under
+`.changeset/` before a release starts. A change that did not come through an
+effort gets its entry by hand, in the format above.
+
+## The first half: `/skill:release`
+
+The skill is typed, never model-invoked: a release is a deliberate human act.
+It calls `tw_release_plan`, which writes nothing, and reports the pending
+entries, the versions they produce, and each changelog section. Only after you
+confirm that plan does it call `tw_release_apply`, which bumps the manifest,
+inserts the section into the root `CHANGELOG.md`, and removes the entries it
+consumed.
+
+It computes the plan again at the moment it writes, so an entry staged after
+the preview belongs to the same release. It refuses, writing nothing, when the
+repository has no `package.json` carrying a version, and when it has no
+`.changeset/config.json`. An empty plan is reported as nothing to release, and
+it is never forced by staging an entry.
+
+## The second half: `./scripts/release.sh`
+
+`/skill:release` reaches this half through its own last step, which reads this
+document and follows it. The order is the same either way: the skill never
+runs this script itself as a replacement for its own defaults, and this script
+never runs the version step the skill already ran.
 
 The script refuses rather than guesses, and every refusal names what to fix:
 
 | Refusal | Reason |
 | --- | --- |
-| Not on `main` | The tag is cut from the checked-out commit, so releasing from a feature branch tags a commit `main` does not have. |
+| Not on `main` | The tag is cut from the checked-out commit, so finishing from a feature branch tags a commit `main` does not have. |
 | Behind `origin/main` | The tag would miss commits origin already has. |
-| Pending or staged changes | The release commit must contain the bump and nothing else. |
-| `@changesets/cli` missing | Run `npm install`. |
-| No pending changeset | There is nothing to release; the script exits without a bump. |
+| No applied bump | `package.json` still names the version `HEAD` names, so the skill has not prepared this release. |
+| An unconsumed changeset entry | A release consumes every entry it staged, so a leftover entry was staged after the bump and belongs to a later release. |
+| A change outside the release | The release commit contains the bump and nothing else; `package.json`, `package-lock.json`, `CHANGELOG.md`, `docs/migration-target.yaml`, and paths under `.changeset/` are the release's own. |
 
-When it proceeds it runs `changeset version`, refreshes the lockfile's root
-version with `npm install --package-lock-only`, and then checks four things that
-each turn a release red if skipped:
+When it proceeds it refreshes the lockfile's root version with
+`npm install --package-lock-only`, so the version in `package-lock.json` and the
+one in `package.json` land in the same commit.
 
-- `docs/migration-target.yaml` names the new version in `package_version`, which
-  a test pins to `package.json`.
+It then writes the migration target, which is the one step that keeps the tag
+green: `docs/migration-target.yaml` declares the package version that ships
+schema 5, a test pins its `package_version` to `package.json`, and the build job
+runs that suite at the tag. A release that skipped it would go red instead of
+publishing.
+
+Three checks follow, and each turns the release red rather than publishing
+something wrong:
+
 - The tarball includes `README.md`, which is the npm page.
 - `CHANGELOG.md` carries a section for the new version.
 - The tag `vX.Y.Z` does not exist yet.
 
-It then commits `chore(release): releasing vX.Y.Z`, tags, and pushes both. A
-failure at this point leaves the bump in the worktree; reset it and fix the
-cause rather than re-tagging by hand.
+It commits `chore(release): releasing vX.Y.Z` with the release's own paths and
+nothing else, tags, and pushes the commit and the tag.
+
+A refusal after the lockfile and the migration target moved is safe to retry:
+fix the cause and run the script again without reverting. The bump stays in the
+worktree until the commit lands, so a run that aborts leaves the release
+prepared, not applied.
 
 ## The remote half: two jobs, split by privilege
 

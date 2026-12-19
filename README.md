@@ -220,16 +220,20 @@ npm run typecheck:tests
 
 Push a `vX.Y.Z` tag to start a release. A merge to `main` releases nothing.
 [`docs/releasing.md`](docs/releasing.md) explains the flow in full: what a
-changeset is, what the script refuses, the two-job workflow, and the 2FA
+changeset is, what each half refuses, the two-job workflow, and the 2FA
 approval that is what puts a version live.
 
 ```bash
-./scripts/release.sh     # version, commit, tag, push
+/skill:release           # version bump, CHANGELOG.md, consumes the entries
+./scripts/release.sh     # checks, commit, tag, push
 ```
 
-The changeset is not something a release writes: the effort close authors it
-(`/skill:finalize-effort`), and `/skill:release` reports the pending entries and
-applies the version bump and the root `CHANGELOG.md` from them.
+Those two steps in that order are the release, and there is no other way to
+finish one. The changeset is not something a release writes: the effort close
+authors it (`/skill:finalize-effort`), and `/skill:release` reports the pending
+entries and applies the version bump and the root `CHANGELOG.md` from them. The
+script finishes that release and refuses a worktree with no applied bump, so
+the skill is the only thing that versions.
 
 Cut the release from `main`. The script refuses any other branch, so merge
 your work first, and it refuses a `main` that is behind `origin/main`.
