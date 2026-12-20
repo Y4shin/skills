@@ -23,7 +23,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import { runEndOfEffortPass } from "../src/loop/effort-pass.js";
+import { runEndOfEffortPass, suiteFailureVerdict } from "../src/loop/effort-pass.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -487,5 +487,183 @@ describe("the advisory review", () => {
     // The tree is ready for review, never accepted for archival.
     expect(report.state).toBe("ready-for-review");
     expect(report.stateHolds).toContain("no-review");
+  });
+});
+
+// ─── Criterion 3: the red-suite recovery path ────────────────────────────────
+
+describe("a red suite gate", () => {
+  test("adds the failing tests to the inconsistency list and re-runs coherence and the suite with the review steps off", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: (attempt) =>
+          attempt === 1
+            ? structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] })
+            : structured({ verdict: "green" }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    expect(report.effortPass!.outcome).toBe("passed");
+    // The advisory review and the reconcile ran once; the relaunch ran only
+    // coherence and the suite gate.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+    expect(report.effortPass!.steps).toEqual([
+      "advisory-review",
+      "reconcile",
+      "coherence",
+      "suite-gate",
+      "coherence-2",
+      "suite-gate-2",
+    ]);
+    expect(report.effortPass!.coherence.attempts).toBe(2);
+    expect(report.effortPass!.suite.attempts).toBe(2);
+    // The failing test joined the inconsistency list on the relaunch.
+    const relaunch = bus.requests[4]!;
+    expect(relaunch.agent).toBe("loop-coherence-refactorer");
+    expect(relaunch.task).toContain("tests/a.test.ts");
+    expect(relaunch.task).toContain("private copy of the helper");
+    expect(report.effortPass!.coherence.inconsistencies).toContain("tests/a.test.ts");
+    // The reviews were not re-dispatched: counts stay at one each.
+    expect(bus.requests.filter((r) => r.agent === "loop-advisory-reviewer")).toHaveLength(1);
+    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+  });
+
+  test("a second red suite goes to the operator", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: () => structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("suite-stopped");
+    expect(report.effortPass!.suite.attempts).toBe(2);
+    expect(report.effortPass!.coherence.attempts).toBe(2);
+    expect(report.effortPass!.reason).toContain("still red");
+    expect(report.effortPass!.reason).toContain("tests/a.test.ts");
+    // No third suite or coherence dispatch.
+    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(2);
+    expect(bus.requests.filter((r) => r.agent === "loop-coherence-refactorer")).toHaveLength(2);
+  });
+
+  test("a large suite failure goes to the operator without a relaunch", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const failing = [
+      "tests/a.test.ts",
+      "tests/b.test.ts",
+      "tests/c.test.ts",
+      "tests/d.test.ts",
+      "tests/e.test.ts",
+      "tests/f.test.ts",
+    ];
+    const bus = stubBus(
+      passResponder({ suite: () => structured({ verdict: "red", failing_tests: failing }) }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("suite-stopped");
+    expect(report.effortPass!.reason).toContain("large");
+    expect(report.effortPass!.suite.attempts).toBe(1);
+    expect(report.effortPass!.coherence.attempts).toBe(1);
+    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
+    expect(bus.requests.filter((r) => r.agent === "loop-coherence-refactorer")).toHaveLength(1);
+  });
+
+  test("an ambiguous suite failure goes to the operator without a relaunch", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: () => structured({ verdict: "red", failing_tests: ["npm test exited 1"] }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("suite-stopped");
+    expect(report.effortPass!.reason).toContain("ambiguous");
+    expect(report.effortPass!.suite.attempts).toBe(1);
+    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
+  });
+
+  test("an API-surface suite failure goes to the operator without a relaunch", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: () =>
+          structured({ verdict: "red", failing_tests: ["src/loop/steps.ts(3,5): error TS2322"] }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("suite-stopped");
+    expect(report.effortPass!.reason).toContain("API-surface");
+    expect(report.effortPass!.suite.attempts).toBe(1);
+    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
+  });
+
+  test("the failure classifier separates relaunchable failures from operator stops", () => {
+    expect(suiteFailureVerdict(["tests/a.test.ts"]).relaunch).toBe(true);
+    expect(suiteFailureVerdict(["tests/a.test.ts > suite > case"]).relaunch).toBe(true);
+    expect(suiteFailureVerdict([])).toMatchObject({ relaunch: false });
+    expect(suiteFailureVerdict([]).reason).toContain("ambiguous");
+    expect(suiteFailureVerdict(["npm test exited 1"]).relaunch).toBe(false);
+    expect(suiteFailureVerdict(["tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts", "tests/d.test.ts", "tests/e.test.ts", "tests/f.test.ts"]).relaunch).toBe(false);
+    expect(suiteFailureVerdict(["src/a.ts(1,1): error TS2322"]).relaunch).toBe(false);
   });
 });

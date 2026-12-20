@@ -181,6 +181,50 @@ function unique(items: readonly string[]): string[] {
   return out;
 }
 
+// ─── The suite failure classifier ─────────────────────────────────────────────
+
+/** Whether a red suite is relaunched with coherence, or stops to the operator. */
+export interface SuiteFailureVerdict {
+  relaunch: boolean;
+  reason: string;
+}
+
+const TYPE_ERROR = /\berror TS\d+\b|\btypecheck\b/i;
+
+/**
+ * Classify a red suite from its failing tests. A failure is relaunchable when
+ * its entries name test paths and there are not too many of them; a large,
+ * ambiguous, or typecheck/API-surface failure goes to the operator instead of
+ * a relaunch.
+ */
+export function suiteFailureVerdict(failingTests: readonly string[]): SuiteFailureVerdict {
+  const cleaned = failingTests.map((t) => oneLine(t)).filter((t) => t !== "");
+  if (cleaned.length === 0) {
+    return { relaunch: false, reason: "the suite failure is ambiguous: no failing test was named" };
+  }
+  const api = cleaned.find((t) => TYPE_ERROR.test(t));
+  if (api !== undefined) {
+    return {
+      relaunch: false,
+      reason: `the suite failure names an API-surface or typecheck error: '${api}'`,
+    };
+  }
+  if (cleaned.length > SUITE_RELAUNCH_MAX_FAILURES) {
+    return {
+      relaunch: false,
+      reason: `the suite failure is large: ${cleaned.length} failing tests, above ${SUITE_RELAUNCH_MAX_FAILURES}`,
+    };
+  }
+  const ambiguous = cleaned.find((t) => /\s/.test(t) && !/[\\/.]|::/.test(t));
+  if (ambiguous !== undefined) {
+    return {
+      relaunch: false,
+      reason: `the suite failure is ambiguous: '${ambiguous}' names no test path`,
+    };
+  }
+  return { relaunch: true, reason: "" };
+}
+
 // ─── The inconsistency list ───────────────────────────────────────────────────
 
 const DIVERGENCE_SECTIONS = [
@@ -518,31 +562,79 @@ export async function runEndOfEffortPass(
       testing_guide: "docs/testing.md",
     },
   });
-  const suite = await dispatchStep<SuiteFields>(
-    deps,
-    suiteComposed,
-    SUITE_GATE_FIELDS_SCHEMA,
-    timeoutMs,
-  );
-  result.steps.push(suite.nodeId);
-  result.suite.attempts += 1;
+  const runSuite = async (): Promise<Dispatched<SuiteFields>> => {
+    result.suite.attempts += 1;
+    const dispatched = await dispatchStep<SuiteFields>(
+      deps,
+      suiteComposed,
+      SUITE_GATE_FIELDS_SCHEMA,
+      timeoutMs,
+    );
+    result.steps.push(dispatched.nodeId);
+    return dispatched;
+  };
+
+  const finish = (): EffortPassResult => {
+    result.suite.outcome = "green";
+    result.step = "done";
+    result.outcome = "passed";
+    result.ok = true;
+    result.reason = "";
+    return result;
+  };
+
+  const suite = await runSuite();
   if (!suite.ok) {
     result.suite.outcome = "failed";
     result.suite.reason = suite.reason;
     return stop("suite-stopped", "suite-gate", suite.reason);
   }
-  if (suite.fields.verdict === "red") {
-    const failing = suite.fields.failing_tests ?? [];
-    result.suite.outcome = "red";
-    result.suite.failingTests = failing;
-    result.suite.reason = `the suite gate is red: ${failing.join(", ")}`;
-    return stop("suite-stopped", "suite-gate", result.suite.reason);
+  if (suite.fields.verdict === "green") {
+    return finish();
+  }
+  const failing = suite.fields.failing_tests ?? [];
+  result.suite.outcome = "red";
+  result.suite.failingTests = failing;
+  result.suite.reason = `the suite gate is red: ${failing.join(", ")}`;
+  const verdict = suiteFailureVerdict(failing);
+  if (!verdict.relaunch) {
+    result.suite.reason = verdict.reason;
+    return stop("suite-stopped", "suite-gate", verdict.reason);
   }
 
-  result.suite.outcome = "green";
-  result.step = "done";
-  result.outcome = "passed";
-  result.ok = true;
-  result.reason = "";
-  return result;
+  // A red suite is emergent cross-ticket breakage: add its failures to the
+  // inconsistency list and re-run coherence and the suite gate, with the
+  // review steps off. A second red suite goes to the operator.
+  inconsistencies = unique([...inconsistencies, ...failing]);
+  result.coherence.inconsistencies = inconsistencies;
+  const relaunch = await runCoherence();
+  if (!relaunch.ok) {
+    result.coherence.outcome = "failed";
+    result.coherence.reason = relaunch.reason;
+    return stop("coherence-stopped", "coherence", relaunch.reason);
+  }
+  if (relaunch.fields.verdict === "scope-stop") {
+    const reason = relaunch.fields.reason ?? "the coherence refactor stopped on a scope boundary";
+    result.coherence.outcome = "scope-stop";
+    result.coherence.reason = reason;
+    return stop("coherence-stopped", "coherence", reason);
+  }
+  result.coherence.outcome = "refactored";
+  result.coherence.reason = "";
+
+  const second = await runSuite();
+  if (!second.ok) {
+    result.suite.outcome = "failed";
+    result.suite.reason = second.reason;
+    return stop("suite-stopped", "suite-gate", second.reason);
+  }
+  if (second.fields.verdict === "red") {
+    result.suite.outcome = "red";
+    result.suite.failingTests = second.fields.failing_tests ?? [];
+    result.suite.reason =
+      `the suite gate is still red after one coherence relaunch: ` +
+      `${result.suite.failingTests.join(", ")}`;
+    return stop("suite-stopped", "suite-gate", result.suite.reason);
+  }
+  return finish();
 }
