@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Mechanical close-out, local tags, and the level-close reconcile
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-ticket-chain
 size: m
