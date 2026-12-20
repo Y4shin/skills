@@ -661,3 +661,30 @@ describe("when nothing above a nitpick remains", () => {
     expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
   });
 });
+
+// ─── Criterion 6: the archive gate still accepts the effort ──────────────────
+
+describe("the archive gate", () => {
+  test("accepts the effort the review loop accepted: every finding is dispositioned and the reconcile record is present", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+    const bus = stubBus(nitpickOnlyResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+    expect(result.outcome).toBe("accepted");
+    const review = reviewOf(repo);
+    expect(review.data.dispositioned).toBe(true);
+    expect(typeof review.data.reconcile).toBe("string");
+
+    // The archive move runs and its gate raises nothing.
+    const archived = await effortTools().tw_archive_effort.execute(
+      { selector: "demo" },
+      { directory: repo },
+    );
+    expect(String(archived)).toContain("demo");
+    expect(existsSync(join(repo, "docs", "tasks", "archive", "demo", "review.md"))).toBe(true);
+    expect(existsSync(join(repo, "docs", "tasks", "demo"))).toBe(false);
+  });
+});
