@@ -74,6 +74,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Structured delegation client, envelope, and stop rule (loop-structured-dispatch)
+
+Added the loop's dispatch layer: a structured delegation client that sends one foreground leaf sub-agent a request and reads a validated structured answer back with no model turn in between.
+
+`src/loop/delegation.ts` owns the node-id builder (attempt suffix on the step segment so the spawn guard still reads the ticket slug), the status-plus-fields envelope check, the cancel event, and the stop rule that maps a missing, malformed, or failed result to a named failure. `src/loop/steps.ts` holds one fields schema and one request composer per agent step, each carrying identity and allowlisted pointers only.
+
 ## 2026-12-20, Review writer: per-finding severity and the accepted-for-archival marker (review-writer-severity-and-marker)
 
 The review writer now accepts an optional `severity` of `major`, `minor`, or `nitpick` on every finding and renders it as a suffix on the disposition line; an unknown value is refused before any write and absent severity stays legal for existing callers.
