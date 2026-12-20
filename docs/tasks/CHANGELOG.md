@@ -88,6 +88,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, The uncertainty stop asks, records the resolution, and resumes (loop-uncertainty-ask-and-resume)
+
+An uncertainty stop now asks before it stops. `runTicketChain` reads the ticket's `.work/uncertainty.md` and hands the effort, ticket, path, and contents to a new injected `operatorResolution` seam; `registerLoopCommand` wires it only in a live session, showing the contents through `ctx.ui.confirm` and collecting the resolution through `ctx.ui.input`. Without a live session the chain stops and `report.ts` renders an `uncertainty contents (<path>):` block.
+
+A non-blank answer is recorded through `tw_resolve_uncertainty` and the TDD step is re-dispatched inside the chain with the resolution path in its `context` pointer, then the chain continues to verification, deviation, and landing. A declined, blank, or absent answer leaves `.work/` untouched and reports the stop with no partial state.
+
+Report wording now reads `chain: uncertainty stop <ticket> (<step>): <reason>` and `chain: landed <ticket> (resumed with resolution <path>)`, and `README.md` describes the ask-and-resume.
+
 ## 2026-12-20, Stop and point at Wayfinder when implementation discovers planning work (loop-stops-planning-work)
 
 The chain stops when the TDD step discovers planning work and points the operator at Wayfinder. `TDD_FIELDS_SCHEMA` gains a required `planning_work: string` (empty when the ticket needs none), and `agents/loop-tdd-worker.md` was re-synced from the schema with prose telling the worker to report it there and stop.
