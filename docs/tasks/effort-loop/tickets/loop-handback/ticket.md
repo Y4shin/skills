@@ -40,3 +40,17 @@ yes can carry the last three acts.
 ## Blocked by
 
 - `loop-review-triage-loopback`
+
+## Implementation notes
+
+Landed the hand-back in `src/loop/command.ts` (tool activation, timeline entry, triggered summary, print-mode guard, operator stop) with `HAND_BACK_CLOSE_TOOLS` declared once in `src/disclosure.ts` and 6 tests in `tests/loop-handback.test.ts`; `src/pi.ts`'s stale read-only comment was corrected.
+
+Contracts later work must honour:
+
+- `HAND_BACK_CLOSE_TOOLS` is `tw_write_changesets`, `tw_archive_effort`, `tw_release_plan`, `tw_release_apply`. The release pair is already `activeByDefault`, so the effective activation is the changeset writer and the archive tool. `activateCloseTools` reads `getActiveTools()` and unions onto it with a Set, so nothing already active is dropped; `registerLoopCommand` wires the active-tool seams only when both `getActiveTools` and `setActiveTools` are functions.
+- The entry and the triggered message happen on the accepted live hand-back only: `appendEntry("task-workflow.effort-loop", { effort, state, ran, worked, created, needsOperator, accepted })` and `sendMessage({ customType: "task-workflow.effort-loop-summary", content, display: true }, { triggerTurn: true })`. A stop reports through `report.stopped`, `report.refusal`, and notify, with no timeline entry.
+- Print mode (`hasUI` false or absent) returns the summary on `LoopReport.summary` and in the report text, and activates, appends, and sends nothing.
+- `LoopCommandDeps` carries `getActiveTools`, `setActiveTools`, `appendEntry`, `sendMessage`, `hasUI`, `stop`; `LoopReport` carries `stopped` and `summary`.
+- The operator stop is `LoopCommandDeps.stop?: AbortSignal`, falling back to `ctx.signal`, threaded into `chain`, `closeout`, `effort-pass`, `review-loop`, and `delegate` deps; `delegate` emits `prompt-template:subagent:cancel` itself and settles `cancelled`, so `cancelDelegation` has no production caller. Production wiring is inert while the session is not streaming, since `ctx.signal` is undefined then.
+- The four loop module deps interfaces gained an optional `signal?` solely to plumb the stop; no behaviour changes when it is absent.
+- Re-invoking `/effort-loop` on an already accepted effort hands back again, appending another entry and sending another triggered turn.
