@@ -525,7 +525,7 @@ describe("the uncertainty ask", () => {
   const CONTENTS = "# Uncertain\n\nShould the schema live in one file or two?\n";
 
   /** A bus whose first tdd answer leaves the uncertainty file and then lands. */
-  function uncertainBus(repo: string) {
+  function uncertainBus(repo: string, onResumed?: () => void) {
     let tddCalls = 0;
     return stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
@@ -539,6 +539,7 @@ describe("the uncertainty ask", () => {
             planning_work: "",
           });
         }
+        onResumed?.();
         write(join(repo, "ticket-one.txt"), "one\n");
         runGit(repo, ["add", "ticket-one.txt"]);
         runGit(repo, ["commit", "-q", "-m", "wip: one"]);
@@ -618,6 +619,54 @@ describe("the uncertainty ask", () => {
     expect(existsSync(join(repo, RESOLUTION))).toBe(false);
     expect(existsSync(join(repo, UNCERTAINTY))).toBe(true);
     expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+  });
+
+  test("records the resolution through tw_resolve_uncertainty and re-dispatches the worker with its path as extra context", async () => {
+    const repo = makeRepo();
+    let workerSawResolution: string | null = null;
+    let workerSawUncertainty = true;
+    const bus = uncertainBus(repo, () => {
+      workerSawResolution = readFileSync(join(repo, RESOLUTION), "utf-8");
+      workerSawUncertainty = existsSync(join(repo, UNCERTAINTY));
+    });
+    const RESOLUTION_TEXT = "Keep one schema file; split it later if it grows.";
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => RESOLUTION_TEXT,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(report.chain?.resolution_path).toBe(RESOLUTION);
+    // The writer recorded the resolution and removed the uncertainty file
+    // before the worker was re-dispatched, so the worker reads what was decided.
+    expect(workerSawResolution).toBe(`${RESOLUTION_TEXT}\n`);
+    expect(workerSawUncertainty).toBe(false);
+    expect(readFileSync(join(repo, RESOLUTION), "utf-8")).toBe(`${RESOLUTION_TEXT}\n`);
+    expect(existsSync(join(repo, UNCERTAINTY))).toBe(false);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    // The re-dispatch is a fresh node id, and its task carries the recorded path.
+    expect(bus.requests.map((r) => r.nodeId)).toEqual([
+      "tdd.one",
+      "tdd-2.one",
+      "verify.one",
+      "deviation.one",
+      "land.one",
+    ]);
+    expect(bus.requests[0]!.task).not.toContain(RESOLUTION);
+    expect(bus.requests[1]!.task).toContain(`context: ${RESOLUTION}`);
+    expect(report.text).toContain(RESOLUTION);
   });
 
   test("the registered command puts the contents to the operator through the session confirmation seam", async () => {

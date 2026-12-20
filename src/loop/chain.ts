@@ -385,6 +385,8 @@ export async function runTicketChain(
   const uncertaintyRel = `docs/tasks/${effort}/tickets/${ticket}/.work/uncertainty.md`;
   const uncertaintyAbs = join(root, "docs", "tasks", effort, "tickets", ticket, ".work", "uncertainty.md");
 
+  let resolutionPath: string | undefined;
+
   const position = (step: ChainStepName): void => {
     deps.onPosition?.({ step, refs: { ...refs } });
   };
@@ -401,6 +403,7 @@ export async function runTicketChain(
     step,
     refs: { ...refs },
     reason,
+    ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
     ...extra,
   });
 
@@ -471,6 +474,7 @@ export async function runTicketChain(
     compose: (extra: readonly string[]) => StepRequest,
     fieldsSchema: JsonSchema,
     timeoutMs: number,
+    baseContext: readonly string[] = initialContext,
   ): Promise<StepOutcome<T>> => {
     let diff = "";
     try {
@@ -515,7 +519,7 @@ export async function runTicketChain(
 
     // Retry once with the timeout raised by 50 percent and the failed output pointer.
     const retryTimeoutMs = Math.round(timeoutMs * RETRY_TIMEOUT_FACTOR);
-    const retryContext = [...initialContext, `failed step ${first.nodeId}: ${first.detail}`];
+    const retryContext = [...baseContext, `failed step ${first.nodeId}: ${first.detail}`];
     const second = await dispatchStep<T>(deps, compose(retryContext), fieldsSchema, retryTimeoutMs);
     if (second.ok) return second;
     if (second.reason === "blocked" || second.reason === "cancelled") {
@@ -548,16 +552,20 @@ export async function runTicketChain(
    * them for the report channel when it is not), and stop when nothing came
    * back. Nothing is written until a resolution is given.
    */
-  const uncertaintyStop = async (): Promise<ChainResult> => {
+  type UncertaintyAnswer =
+    | { ok: true; resolutionPath: string }
+    | { ok: false; stop: ChainResult };
+
+  const uncertaintyStop = async (): Promise<UncertaintyAnswer> => {
     const hasFile = existsSync(uncertaintyAbs);
     const contents = hasFile ? readFileSync(uncertaintyAbs, "utf-8") : "";
     const fields = {
       uncertainty_path: uncertaintyRel,
       ...(hasFile ? { uncertainty_contents: contents } : {}),
     };
-    const decline = (why: string): ChainResult => {
+    const decline = (why: string): UncertaintyAnswer => {
       position("uncertainty");
-      return stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields);
+      return { ok: false, stop: stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields) };
     };
     if (!hasFile) {
       return decline(
@@ -579,23 +587,42 @@ export async function runTicketChain(
     if (resolution === "") {
       return decline("the operator declined to resolve it, so no resolution was recorded and the stop stands");
     }
-    position("uncertainty");
-    return stop("uncertainty", "tdd", `${uncertaintyRel}; the resolution was not recorded`, fields);
+    let recorded: string;
+    try {
+      const written = await ticketTools().tw_resolve_uncertainty.execute(
+        { selector: ticket, resolution },
+        { directory: root },
+      );
+      recorded = typeof written === "string" ? written.trim() : "";
+    } catch (error) {
+      position("uncertainty");
+      return {
+        ok: false,
+        stop: stop("failed", "uncertainty", `uncertainty resolution refused: ${messageOf(error)}`, fields),
+      };
+    }
+    if (recorded === "") {
+      position("uncertainty");
+      return {
+        ok: false,
+        stop: stop("failed", "uncertainty", "uncertainty resolution returned no path", fields),
+      };
+    }
+    resolutionPath = recorded;
+    return { ok: true, resolutionPath: recorded };
   };
 
-  // ── 4. The tdd step, under the size-derived budget ────────────────────────
+  // ── 4. The tdd step, under the size-derived budget. An uncertainty stop
+  //      asks the operator, records the resolution through the named writer,
+  //      and re-dispatches the tdd worker with the resolution path as extra
+  //      context, so the worker reads what was decided rather than guessing. ──
+  let tddContext: string[] = [...initialContext];
   const composeTdd = (extra: readonly string[]): StepRequest =>
     tddRequest({
       effort,
       ticket,
       pointers: withContext({ ...basePointers, budget: input.budgetMs }, extra),
     });
-  const tddFirst = await dispatchStep<TddFields>(
-    deps,
-    composeTdd(initialContext),
-    TDD_FIELDS_SCHEMA,
-    input.budgetMs,
-  );
   const uncertaintyNow = (fields: TddFields | null): boolean =>
     existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
   const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
@@ -603,21 +630,44 @@ export async function runTicketChain(
     position("planning-work");
     return stop("planning-work", "tdd", planningWorkReason(ticket, detail));
   };
-  if (tddFirst.ok) {
-    const planning = planningNow(tddFirst.fields);
+  let tdd: StepOutcome<TddFields> | null = null;
+  while (tdd === null) {
+    const first = await dispatchStep<TddFields>(
+      deps,
+      composeTdd(tddContext),
+      TDD_FIELDS_SCHEMA,
+      input.budgetMs,
+    );
+    if (first.ok) {
+      const planning = planningNow(first.fields);
+      if (planning !== "") return planningStop(planning);
+    }
+    if (uncertaintyNow(first.ok ? first.fields : null)) {
+      const asked = await uncertaintyStop();
+      if (!asked.ok) return asked.stop;
+      tddContext = [...tddContext, asked.resolutionPath];
+      continue;
+    }
+    const recovered = first.ok
+      ? first
+      : await recover<TddFields>(
+          "tdd",
+          first,
+          composeTdd,
+          TDD_FIELDS_SCHEMA,
+          input.budgetMs,
+          tddContext,
+        );
+    if (!recovered.ok) return recovered.stop;
+    const planning = planningNow(recovered.fields);
     if (planning !== "") return planningStop(planning);
-  }
-  if (uncertaintyNow(tddFirst.ok ? tddFirst.fields : null)) {
-    return await uncertaintyStop();
-  }
-  const tdd = tddFirst.ok
-    ? tddFirst
-    : await recover<TddFields>("tdd", tddFirst, composeTdd, TDD_FIELDS_SCHEMA, input.budgetMs);
-  if (!tdd.ok) return tdd.stop;
-  const planning = planningNow(tdd.fields);
-  if (planning !== "") return planningStop(planning);
-  if (uncertaintyNow(tdd.fields)) {
-    return await uncertaintyStop();
+    if (uncertaintyNow(recovered.fields)) {
+      const asked = await uncertaintyStop();
+      if (!asked.ok) return asked.stop;
+      tddContext = [...tddContext, asked.resolutionPath];
+      continue;
+    }
+    tdd = recovered;
   }
   refs.tdd = tdd.nodeId;
   position("tdd");
@@ -745,6 +795,7 @@ export async function runTicketChain(
     step: "land",
     refs: { ...refs },
     reason: "",
+    ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
     ...(deviation !== undefined ? { deviation } : {}),
     merged: landStep.fields.merged === true,
     branch_deleted: landStep.fields.branch_deleted === true,

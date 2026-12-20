@@ -174,7 +174,11 @@ function chainLines(chain: ChainResult): string[] {
   const lines: string[] = [];
   switch (chain.outcome) {
     case "landed":
-      lines.push(`  chain: landed ${chain.ticket}`);
+      lines.push(
+        chain.resolution_path !== undefined
+          ? `  chain: landed ${chain.ticket} (uncertainty resolved at ${chain.resolution_path})`
+          : `  chain: landed ${chain.ticket}`,
+      );
       break;
     case "uncertainty":
       lines.push(`  chain: uncertainty stop ${chain.ticket} (${chain.step}): ${chain.reason}`);
