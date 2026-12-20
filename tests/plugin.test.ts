@@ -2922,6 +2922,23 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("a finding without a severity still writes, as the deprecated finalize path expects", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. No rank.",
+        findings: [{ finding: "No rank", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(true);
+    const doc = readReview(t);
+    expect(doc.body).toContain("- No rank: informational (accepted)");
+    expect(doc.body).not.toContain("severity");
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(
