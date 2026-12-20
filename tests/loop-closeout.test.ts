@@ -25,7 +25,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import type { CommandRun } from "../src/loop/closeout.js";
+import { closeOutTicket, type CommandRun } from "../src/loop/closeout.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -78,6 +78,8 @@ interface TicketSeed {
   subtype?: "feature" | "bug";
   blocked_by?: string[];
   body?: string;
+  /** The ticket's workflow_state; ready unless a test seeds another. */
+  workflow_state?: string;
 }
 
 interface RepoOptions {
@@ -108,7 +110,8 @@ function makeRepo(options: RepoOptions = {}): { repo: string; origin: string } {
     write(
       join(dir, "tickets", ticket.slug, "ticket.md"),
       `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
-        `status: stable\nworkflow_state: ready\nblocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
+        `status: stable\nworkflow_state: ${ticket.workflow_state ?? "ready"}\n` +
+        `blocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
         `${ticket.body ?? "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n"}`,
     );
   }
@@ -404,5 +407,67 @@ describe("the inlined close-out", () => {
 
     // No ticket branch survives the landings.
     expect(branches(repo)).toEqual(["effort/demo"]);
+  });
+});
+
+// ─── Criterion 2: the changelog lands before the done-marking ────────────────
+
+describe("the changelog lands before the done-marking", () => {
+  const BRIEF = { effortBranch: "effort/demo", pushPolicy: "always" };
+
+  test("a changelog refusal stops the close-out at the changelog step, before the done writer runs", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    // The changelog already holds an entry for the slug, so its writer refuses.
+    write(
+      join(repo, "docs", "tasks", "CHANGELOG.md"),
+      "---\ntype: changelog\ntitle: Task Changelog\n---\n\n# Task Changelog\n\n## 2026-01-01, One (one)\n\nAlready here.\n",
+    );
+    runGit(repo, ["add", "-A"]);
+    runGit(repo, ["commit", "-q", "-m", "fixture: changelog entry"]);
+    const bus = stubBus(happyResponder(repo));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("changelog");
+    expect(result.reason).toContain("already has an entry for 'one'");
+    // The done writer never ran: the ticket is not done, nothing is tagged or
+    // pushed, and the pointer was left alone.
+    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    expect(doc).toContain("workflow_state: ready");
+    expect(doc).not.toContain("## Implementation notes");
+    expect(localTags(repo)).toEqual([]);
+    expect(result.tag).toBeNull();
+    expect(result.pushed).toBe(false);
+  });
+
+  test("the done writer's own refusal stops the close-out at the done step", async () => {
+    // A ticket already done with no changelog entry: the changelog writer
+    // accepts the write, and the done writer refuses it as already done.
+    const { repo } = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+    const bus = stubBus(happyResponder(repo));
+    const gitCalls: string[][] = [];
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.step).toBe("done");
+    expect(result.reason).toContain("already done");
+    // The changelog entry landed before the refusal, which is the order the
+    // done writer's check demands.
+    expect(read(join(repo, "docs", "tasks", "CHANGELOG.md"))).toContain("(one)");
+    // Nothing after the done step ran: no note, no commit, no push, no tag.
+    expect(result.commits).toEqual([]);
+    expect(result.pushed).toBe(false);
+    expect(result.tag).toBeNull();
+    expect(localTags(repo)).toEqual([]);
+    expect(gitCalls.some((args) => args[0] === "push" || args[0] === "commit")).toBe(false);
   });
 });
