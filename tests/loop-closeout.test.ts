@@ -25,7 +25,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import { closeOutTicket, reconcileLevel, type CommandRun } from "../src/loop/closeout.js";
+import { closeOutTicket, detectCiCommand, reconcileLevel, type CommandRun } from "../src/loop/closeout.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -951,5 +951,155 @@ describe("the level-close reconcile", () => {
     expect(report.text).toContain("reconcile: level 0 failed");
     // No ticket was created after the stop: the tree still has its two tickets.
     expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain("task: null");
+  });
+});
+
+// ─── Criterion 8: the close-out order, the writer calls, and the detection ───
+
+describe("the close-out order", () => {
+  test("runs the CI gate, the harvest, the note commit, the push, and the completion tag in that order", async () => {
+    const { repo, origin } = makeRepo({ tickets: [{ slug: "one" }] });
+    const timeline: string[] = [];
+    const bus = stubBus((request) => {
+      timeline.push(`agent:${request.agent}`);
+      return happyResponder(repo)(request);
+    });
+    const run: CommandRun = async (command) => {
+      timeline.push(`ci:${command}`);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const git = async (args: string[]): Promise<string> => {
+      const target = args.at(-1) ?? "";
+      if (["push", "tag", "commit"].includes(args[0] ?? "")) {
+        timeline.push(`git:${args[0]}:${args[0] === "commit" ? args[args.length - 1] : target}`);
+      }
+      return runGit(repo, args);
+    };
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git, run },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+    );
+
+    expect(result.ok).toBe(true);
+    const steps = timeline.filter((entry) =>
+      [
+        "ci:npm test",
+        "agent:loop-harvest-worker",
+        "git:commit:docs(ticket): note one",
+        "git:push:effort/demo",
+        "git:tag:loop/ticket-complete/one",
+      ].includes(entry),
+    );
+    expect(steps).toEqual([
+      "ci:npm test",
+      "agent:loop-harvest-worker",
+      "git:commit:docs(ticket): note one",
+      "git:push:effort/demo",
+      "git:tag:loop/ticket-complete/one",
+    ]);
+    // The push ran no tag refspec and the remote stayed tag-free.
+    expect(remoteTags(origin)).toEqual([]);
+  });
+
+  test("surfaces the effort graph's anomalies from the finalizable check in the report", async () => {
+    // A blocked_by edge that dangles is a graph anomaly the check reports.
+    const { repo } = makeRepo({ tickets: [{ slug: "one", blocked_by: ["ghost"] }] });
+    const bus = stubBus(happyResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    const closeout = report.closeouts[0]!;
+    expect(closeout.anomalies).toHaveLength(1);
+    expect(closeout.anomalies[0]).toContain("missing-blocked-by-target");
+    expect(report.text).toContain(`anomaly: ${closeout.anomalies[0]}`);
+    // An anomaly is surfaced, never a reason to stop the loop.
+    expect(report.worked).toEqual(["one"]);
+  });
+});
+
+describe("the CI command detection", () => {
+  function fixture(files: Record<string, string>): string {
+    const root = tempDir("loop-ci-detect");
+    for (const [rel, body] of Object.entries(files)) write(join(root, rel), body);
+    return root;
+  }
+
+  test("reads a package script first, preferring the dedicated ci script", () => {
+    expect(
+      detectCiCommand(
+        fixture({ "package.json": JSON.stringify({ scripts: { test: "vitest run" } }), Makefile: "test:\n\techo hi\n" }),
+      ),
+    ).toEqual({ command: "npm test", source: "package-scripts" });
+    expect(
+      detectCiCommand(
+        fixture({ "package.json": JSON.stringify({ scripts: { ci: "make all", test: "vitest run" } }) }),
+      ),
+    ).toEqual({ command: "npm run ci", source: "package-scripts" });
+  });
+
+  test("falls back to a Makefile target", () => {
+    expect(detectCiCommand(fixture({ Makefile: "test:\n\tgo test ./...\n" }))).toEqual({
+      command: "make test",
+      source: "makefile",
+    });
+    expect(detectCiCommand(fixture({ Makefile: "ci: test\n" }))).toEqual({
+      command: "make ci",
+      source: "makefile",
+    });
+  });
+
+  test("falls back to the CI workflow's test step", () => {
+    const root = fixture({
+      ".github/workflows/ci.yml":
+        "jobs:\n  test:\n    steps:\n      - run: npm ci\n      - run: npm run typecheck:tests\n      - run: npm test\n",
+    });
+    expect(detectCiCommand(root)).toEqual({ command: "npm test", source: "ci-config" });
+  });
+
+  test("falls back to the testing guide's run-these-always protocol", () => {
+    const root = fixture({
+      "docs/testing.md":
+        "# Testing\n\n## Test protocol\n\nRun these always:\n\n- `npm test` -- the full test suite\n- `npm run typecheck` -- types\n",
+    });
+    expect(detectCiCommand(root)).toEqual({ command: "npm test", source: "testing-guide" });
+  });
+
+  test("names no command when no tooling declares one", () => {
+    expect(detectCiCommand(fixture({ "README.md": "# nothing\n" }))).toEqual({
+      command: null,
+      source: "none",
+    });
+  });
+
+  test("a close-out with no detectable CI command stops to the operator before any write", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    rmSync(join(repo, "package.json"));
+    runGit(repo, ["add", "-A"]);
+    runGit(repo, ["commit", "-q", "-m", "fixture: no package script"]);
+    const bus = stubBus(happyResponder(repo));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("ci");
+    expect(result.reason).toContain("no CI command could be detected");
+    expect(result.ciCommand).toBeNull();
+    expect(bus.requests).toEqual([]);
+    expect(read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"))).toContain(
+      "workflow_state: ready",
+    );
   });
 });
