@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Derive the deprecation guard's skill list from the manifest
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
