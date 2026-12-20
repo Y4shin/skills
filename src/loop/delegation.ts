@@ -543,3 +543,31 @@ export function delegate<T = unknown>(
     }
   });
 }
+
+/**
+ * Build the wire schema for one step: the shared `{ status, fields }` envelope
+ * whose `fields` is either the step's own fields schema or a stop reason for a
+ * blocked or failed step. A request carries this schema so the peer validates
+ * the structured output before the response reaches the loop's code.
+ */
+export function envelopeSchema(fieldsSchema: JsonSchema): JsonSchema {
+  const stopFields: JsonSchema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["reason"],
+    properties: { reason: { type: "string", minLength: 1 } },
+  };
+  const branch = (status: "ok" | "blocked" | "failed", fields: JsonSchema): JsonSchema => ({
+    type: "object",
+    additionalProperties: false,
+    required: ["status", "fields"],
+    properties: { status: { const: status }, fields },
+  });
+  return {
+    anyOf: [
+      branch("ok", fieldsSchema),
+      branch("blocked", stopFields),
+      branch("failed", stopFields),
+    ],
+  };
+}
