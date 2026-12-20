@@ -667,3 +667,77 @@ describe("a red suite gate", () => {
     expect(suiteFailureVerdict(["src/a.ts(1,1): error TS2322"]).relaunch).toBe(false);
   });
 });
+
+// ─── Criterion 4: a coherence scope stop goes to the operator ────────────────
+
+describe("a coherence scope stop", () => {
+  test("stops to the operator with no relaunch and never runs the suite gate", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        coherence: () =>
+          structured({ verdict: "scope-stop", reason: "the fix would change the public API" }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("coherence-stopped");
+    expect(report.effortPass!.step).toBe("coherence");
+    expect(report.effortPass!.reason).toContain("the fix would change the public API");
+    expect(report.effortPass!.coherence.outcome).toBe("scope-stop");
+    expect(report.effortPass!.coherence.attempts).toBe(1);
+    expect(report.effortPass!.suite.attempts).toBe(0);
+    // No relaunch and no suite dispatch followed the scope stop.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+    ]);
+    expect(report.text).toContain("effort-pass: coherence-stopped (coherence)");
+  });
+
+  test("a scope stop on the red-suite relaunch goes to the operator with no second suite dispatch", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: () => structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
+        coherence: (attempt) =>
+          attempt === 1
+            ? structured({ verdict: "refactored" })
+            : structured({ verdict: "scope-stop", reason: "the fix crosses the API surface" }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("coherence-stopped");
+    expect(report.effortPass!.reason).toContain("crosses the API surface");
+    expect(report.effortPass!.suite.attempts).toBe(1);
+    expect(report.effortPass!.coherence.attempts).toBe(2);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+      "loop-coherence-refactorer",
+    ]);
+  });
+});
