@@ -707,12 +707,13 @@ It runs:
    command when the profile names no branch. The branch step runs before the
    gate and is not idempotent, so a resumed in-progress ticket stops at `branch`
    when the refs already exist;
-2. the preconditions gate in code (no child): `preflightHolds` over a fresh scan
-   and fresh state read, at most twice, recording `attempts`. A persistent
-   refusal stops as `gate-refusal` with the holds and never enters the toolbelt.
-   There is no request to rebuild; on the command path the command's own
-   preflight refuses first, so the gate is exercised by direct `runTicketChain`
-   calls;
+2. the preconditions gate in code (no child): it composes a preflight request
+   from a fresh scan and a fresh state read, and on the first refusal
+   re-resolves the ticket and the tree and rebuilds that request once, at most
+   twice, recording `attempts`. A persistent refusal stops as `gate-refusal`
+   with the holds and never enters the toolbelt. On the command path the
+   command's own preflight refuses first, so the gate is exercised by direct
+   `runTicketChain` calls;
 3. sets the state pointer to the ticket through `tw_state_set`;
 4. dispatches `loop-tdd-worker` with the size budget and a node id keyed on the
    ticket, then checks for the uncertainty file (`docs/tasks/<effort>/tickets/
