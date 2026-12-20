@@ -92,6 +92,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Restore the four-section shape of the finalize-effort docs page (docs-finalize-effort-page-shape)
+
+`docs/engineering/finalize-effort.md` carried a fifth H2, `## Landing the effort branch`; its paragraph is now folded into the end of `## What it does`, so the page holds the four required sections in order, with the deprecation note and the `/effort-loop` wording unchanged. The docs-page structure pin in `tests/skills.test.ts` now compares the full ordered H2 list against `DOC_PAGE_SECTIONS` for every promoted skill's page, so an extra heading fails the suite. Suite green at 2163 tests, type checks clean.
+
 ## 2026-12-20, Derive the deprecation guard's skill list from the manifest (deprecation-guard-from-manifest)
 
 `tests/deprecation-docs.test.ts` stops pinning the deprecated skills with a hand-written literal. The guard now derives the promoted skill set from `package.json` `pi.skills`, selects the entries whose `SKILL.md` description carries the `Deprecated` prefix, and asserts that derived set equals the settled two-skill pin (`implement-ticket`, `finalize-effort`), so a third deprecated skill or a stale entry fails loudly. Every per-skill assertion (description prefix, first body paragraph, docs-page top, shipped and reachable, router ordering after `/effort-loop`) iterates the derived set. No skill prose, docs page, or manifest entry changed; the suite is green at 2163 tests.
