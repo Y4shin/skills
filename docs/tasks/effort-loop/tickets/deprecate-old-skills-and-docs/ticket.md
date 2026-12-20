@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Mark the two old skills deprecated and document the loop command
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-command-and-state
 size: s
