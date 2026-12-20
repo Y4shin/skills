@@ -324,6 +324,22 @@ suite normally; do not exclude this file.
   the expected complement. A renamed or added skill then fails the test
   instead of silently changing the strip. See the `gated skill manifest` block
   in `tests/skills.test.ts`.
+- **Generated agent files:** part of every agent definition is generated, so
+  a hand edit there either gets overwritten or fails a test. The frontmatter
+  `outputSchema` block of the twelve `agents/loop-*.md` files is rendered from
+  the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
+  (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
+  shares with its `loop-*` counterpart lives once under
+  `src/agents/procedures/<id>.md`, rendering into both files between
+  `<!-- shared:<id>:start -->` and `<!-- shared:<id>:end -->` markers. Edit the
+  source and run `npm run agents:sync`. `tests/loop-agents.test.ts` pins each
+  agent file against `renderAgentFile`, so drift fails naming that command. A
+  loop agent that differs from its role states the difference under
+  `## Loop differences` rather than repeating the procedure. The sync script
+  (`scripts/sync-loop-agents.mjs`) loads its TypeScript source through
+  `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
+  resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
+  for any script that imports `src/` modules.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
