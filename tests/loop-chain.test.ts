@@ -676,6 +676,26 @@ describe("the planning-work stop", () => {
     expect(report.worked).toEqual([]);
     expect(report.closeouts).toEqual([]);
   });
+
+  test("the command reports the stop with the Wayfinder pointer so the operator opens the planning phase", async () => {
+    const repo = makeRepo();
+    const bus = planningBus(repo);
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.text).toContain("chain: planning work one (tdd):");
+    expect(report.text).toContain(PLANNING);
+    expect(report.text).toContain("/skill:wayfinder");
+    expect(report.refusal).toContain(PLANNING);
+    expect(report.refusal).toContain("/skill:wayfinder");
+    expect(report.state).toBe("open-tickets");
+  });
 });
 
 // ─── Criterion 5: a gate refusal has its own refusal path ────────────────────

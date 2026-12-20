@@ -205,6 +205,34 @@ describe("the scope stops in the report", () => {
   });
 });
 
+// ─── The planning-work stop names Wayfinder ─────────────────────────────────
+
+describe("the planning-work stop in the report", () => {
+  test("renders the stop with the reason that points the operator at Wayfinder", () => {
+    const reason =
+      "ticket one needs planning work: the config schema needs a research spike; " +
+      "open the planning phase with /skill:wayfinder";
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "planning-work",
+      ticket: "one",
+      step: "tdd",
+      refs: {},
+      reason,
+    };
+
+    const line = renderReport(report)
+      .split("\n")
+      .find((rendered) => rendered.trimStart().startsWith("chain: planning work"));
+    expect(line).toBe(`  chain: planning work one (tdd): ${reason}`);
+    expect(line).toContain("/skill:wayfinder");
+  });
+});
+
 // ─── The preflight refusal prose ─────────────────────────────────────────────
 
 describe("the preflight refusal prose", () => {

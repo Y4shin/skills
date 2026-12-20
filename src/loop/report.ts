@@ -179,6 +179,9 @@ function chainLines(chain: ChainResult): string[] {
     case "uncertainty":
       lines.push(`  chain: uncertainty ${chain.ticket}; uncertainty file: ${chain.uncertainty_path ?? ""}`);
       break;
+    case "planning-work":
+      lines.push(`  chain: planning work ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      break;
     case "gate-refusal":
       lines.push(
         `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
