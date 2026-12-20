@@ -2875,6 +2875,28 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("a finding with each valid severity writes and reads back with the severity beside it", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. Major one.\n2. Minor two.\n3. Nitpick three.",
+        findings: [
+          { finding: "Major one", severity: "major", disposition: "ticket", target: "landed" },
+          { finding: "Minor two", severity: "minor", disposition: "informational" },
+          { finding: "Nitpick three", severity: "nitpick", disposition: "informational" },
+        ],
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(true);
+    const doc = readReview(t);
+    expect(doc.body).toContain("- Major one: ticket `landed` (severity: major)");
+    expect(doc.body).toContain("- Minor two: informational (accepted) (severity: minor)");
+    expect(doc.body).toContain("- Nitpick three: informational (accepted) (severity: nitpick)");
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(
