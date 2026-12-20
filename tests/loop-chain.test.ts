@@ -514,6 +514,88 @@ describe("the uncertainty stop", () => {
   });
 });
 
+// ─── The scope stop: an out-of-scope or API-surface deviation stops the chain ─
+
+describe("the scope stop", () => {
+  const DIVERGENCE = "added src/extra.ts, which the architecture does not name";
+
+  function scopeBus(repo: string, fields: Record<string, unknown>) {
+    return stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      if (request.agent === "loop-deviation-reporter") return structured(fields);
+      return happyResponder(repo)(request);
+    });
+  }
+
+  test("an out-of-scope deviation stops before landing as a named scope stop with the finding's detail", async () => {
+    const repo = makeRepo();
+    const bus = scopeBus(repo, {
+      divergences: [DIVERGENCE],
+      out_of_scope: true,
+      api_surface_changed: false,
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("scope-stop");
+    expect(report.chain?.step).toBe("deviation");
+    expect(report.chain?.deviation).toEqual({
+      divergences: [DIVERGENCE],
+      out_of_scope: true,
+      api_surface_changed: false,
+    });
+    // The land step never ran: no merge, the ticket branch is still checked out.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+    ]);
+    expect(branches(repo)).toContain("ticket/one");
+    expect(currentBranch(repo)).toBe("ticket/one");
+    expect(report.worked).toEqual([]);
+    expect(report.closeouts).toEqual([]);
+  });
+
+  test("an API-surface change alone stops the chain with the boundary named", async () => {
+    const repo = makeRepo();
+    const bus = scopeBus(repo, {
+      divergences: [DIVERGENCE],
+      out_of_scope: false,
+      api_surface_changed: true,
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("scope-stop");
+    expect(report.chain?.step).toBe("deviation");
+    expect(report.chain?.reason).toContain("API surface");
+    expect(report.chain?.reason).toContain(DIVERGENCE);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+    ]);
+  });
+});
+
 // ─── Criterion 5: a gate refusal has its own refusal path ────────────────────
 
 describe("a gate refusal", () => {

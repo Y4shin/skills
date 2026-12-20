@@ -97,6 +97,7 @@ export type ChainStepName =
 export type ChainOutcomeKind =
   | "landed"
   | "uncertainty"
+  | "scope-stop"
   | "gate-refusal"
   | "refused"
   | "split"
@@ -208,6 +209,18 @@ function withContext(pointers: StepPointers, extra: readonly string[]): StepPoin
 /** The fixed escalation question the failure toolbelt asks when retries are spent. */
 export function escalationQuestion(ticket: string): string {
   return `Two retries for ticket ${ticket} failed. Should I increase budgets further, relax constraints, or skip this ticket?`;
+}
+
+/** The scope stop's reason: the boundary the deviation report crossed and its divergence detail. */
+function scopeStopReason(fields: DeviationFields): string {
+  const boundaries: string[] = [];
+  if (fields.out_of_scope) boundaries.push("out-of-scope code");
+  if (fields.api_surface_changed) boundaries.push("an API surface the architecture did not name");
+  const detail =
+    fields.divergences.length === 0
+      ? "the deviation reporter named no divergence"
+      : fields.divergences.join("; ");
+  return `the deviation report named ${boundaries.join(" and ")}: ${detail}`;
 }
 
 // ─── Split planning ───────────────────────────────────────────────────────────
@@ -588,6 +601,9 @@ export async function runTicketChain(
       api_surface_changed: deviationStep.fields.api_surface_changed,
     };
     position("deviation");
+    if (deviationStep.fields.out_of_scope || deviationStep.fields.api_surface_changed) {
+      return stop("scope-stop", "deviation", scopeStopReason(deviationStep.fields), { deviation });
+    }
   }
 
   // ── 7. The land step merges the ticket branch and deletes it ──────────────
