@@ -142,6 +142,69 @@ describe("refusing a report", () => {
   });
 });
 
+// ─── The scope stops read alike ──────────────────────────────────────────────
+
+describe("the scope stops in the report", () => {
+  test("the chain's scope stop and the coherence scope stop read alike", () => {
+    const reason =
+      "ticket one on branch ticket/one changed out-of-scope code: added src/extra.ts " +
+      "(deviation report: docs/tasks/demo/tickets/one/deviation-reports/one.md)";
+    const chainReport = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    chainReport.effort = "demo";
+    chainReport.state = "open-tickets";
+    chainReport.stateHolds = ["tickets-unfinished"];
+    chainReport.chain = {
+      ok: false,
+      outcome: "scope-stop",
+      ticket: "one",
+      step: "deviation",
+      refs: {},
+      reason,
+    };
+    const chainLine = renderReport(chainReport)
+      .split("\n")
+      .find((line) => line.trimStart().startsWith("chain: scope stop"));
+    expect(chainLine).toBe(`  chain: scope stop one (deviation): ${reason}`);
+
+    const passReport = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    passReport.effort = "demo";
+    passReport.state = "ready-for-review";
+    passReport.stateHolds = ["no-review"];
+    passReport.effortPass = {
+      ok: false,
+      outcome: "coherence-stopped",
+      effort: "demo",
+      step: "coherence",
+      reason: "the fix would change the public API",
+      reviewOk: true,
+      reviewReason: "",
+      reviewPath: null,
+      findings: [],
+      reconcile: { outcome: "skipped", sections: [], wholeBody: false, attempts: 0, reason: "" },
+      coherence: {
+        outcome: "scope-stop",
+        attempts: 1,
+        reason: "the fix would change the public API",
+        inconsistencies: ["api surface"],
+      },
+      suite: { outcome: "failed", attempts: 0, failingTests: [], reason: "" },
+      steps: ["coherence"],
+      commits: [],
+    };
+    const passLine = renderReport(passReport)
+      .split("\n")
+      .find((line) => line.trimStart().startsWith("effort-pass: coherence-stopped"));
+    expect(passLine).toBe(
+      "  effort-pass: coherence-stopped (coherence): the fix would change the public API",
+    );
+
+    // Both stop lines end in the same `(<step>): <reason>` shape.
+    const shape = /\(([a-z-]+)\): (.+)$/;
+    expect(shape.exec(chainLine ?? "")?.[1]).toBe("deviation");
+    expect(shape.exec(passLine ?? "")?.[1]).toBe("coherence");
+  });
+});
+
 // ─── The preflight refusal prose ─────────────────────────────────────────────
 
 describe("the preflight refusal prose", () => {
