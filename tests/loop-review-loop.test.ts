@@ -601,6 +601,43 @@ describe("the ticket budget", () => {
     expect(result.budgetCount).toBe(1);
     expect(result.ticketBudget).toBe(5);
   });
+
+  test("an effort with pre-review tickets counts only the tickets the first round creates", async () => {
+    const originals = ["one", "two", "three", "four", "five"].map((slug) => ({
+      slug,
+      workflow_state: "done",
+    }));
+    const repo = makeRepo({ tickets: originals, review: null, budget: 1 });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.budgetCount).toBe(1);
+    expect(result.reason).toContain("1 ticket(s) created after the first review");
+    expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
+  });
+
+  test("pre-review tickets do not spend the default budget on the first round", async () => {
+    const originals = ["one", "two", "three", "four", "five"].map((slug) => ({
+      slug,
+      workflow_state: "done",
+    }));
+    const repo = makeRepo({ tickets: originals, review: null });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("loopback");
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(5);
+  });
 });
 
 // ─── Criterion 5: the accepted marker and the deleted loop tags ──────────────

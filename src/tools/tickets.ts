@@ -74,6 +74,8 @@ interface TicketSeed {
   mode?: string;
   blocked_by: string[];
   content?: string;
+  /** True when the effort review loop created this ticket, not the original plan. */
+  review_created?: boolean;
 }
 
 function ticketDocument(seed: TicketSeed): Document {
@@ -87,6 +89,7 @@ function ticketDocument(seed: TicketSeed): Document {
   };
   if (seed.size !== undefined) data.size = seed.size;
   if (seed.mode !== undefined) data.mode = seed.mode;
+  if (seed.review_created === true) data.review_created = true;
   return { data, body: seed.content !== undefined ? normalizedBody(seed.content) : "\n" };
 }
 
@@ -137,6 +140,12 @@ export function ticketTools(): Record<string, Tool> {
         mode: OptStr("'human' when the human must implement it; omit otherwise"),
         blocked_by: { type: "array" as const, items: { type: "string" as const }, optional: true, description: "Ticket slugs in the same effort that must be done first" },
         content: OptStr("The ticket body (what to build)"),
+        review_created: {
+          type: "boolean" as const,
+          optional: true,
+          description:
+            "true when the effort review loop creates this ticket; the ticket budget counts these, not the effort's pre-review tickets",
+        },
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
@@ -148,6 +157,7 @@ export function ticketTools(): Record<string, Tool> {
           mode: typeof p.mode === "string" ? p.mode : undefined,
           blocked_by: Array.isArray(p.blocked_by) ? p.blocked_by.map(String) : [],
           content: typeof p.content === "string" ? p.content : undefined,
+          review_created: p.review_created === true,
         };
         validateTicketSeed(seed);
 

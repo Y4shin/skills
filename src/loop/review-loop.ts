@@ -665,6 +665,7 @@ export async function runReviewLoop(
           subtype: proposal.subtype,
           size: proposal.size,
           content: proposal.body,
+          review_created: true,
         },
         { directory: root },
       );

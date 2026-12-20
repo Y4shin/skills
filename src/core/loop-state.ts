@@ -333,14 +333,18 @@ function reviewTicketTargets(review: LoopReview): Set<string> {
 }
 
 /**
- * The count the ticket budget compares against: tickets whose slug does not
- * appear in the first finalize review's disposition record's ticket targets.
- * Zero before any review exists.
+ * The count the ticket budget compares against: the tickets the review loop
+ * created, not the effort's original pre-review tickets. A ticket the loop
+ * created carries `review_created: true`, which counts it from the round it is
+ * created, before any review artifact exists. For trees from before that mark,
+ * the first finalize review's disposition targets name the tickets the review
+ * created, so those count too.
  */
 export function ticketsCreatedAfterFirstReview(facts: EffortFacts): number {
-  const reviews = gatingReviews(facts);
-  const first = reviews[0];
-  if (first === undefined) return 0;
-  const targets = reviewTicketTargets(first as LoopReview);
-  return allTickets(facts).filter((t) => !targets.has(t.slug)).length;
+  const first = gatingReviews(facts)[0];
+  const targets =
+    first === undefined ? new Set<string>() : reviewTicketTargets(first as LoopReview);
+  return allTickets(facts).filter(
+    (t) => t.data.review_created === true || targets.has(t.slug),
+  ).length;
 }

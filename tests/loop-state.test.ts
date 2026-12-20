@@ -221,7 +221,8 @@ beforeAll(() => {
     "tickets/beta/ticket.md": ticket("beta", "in-progress"),
   });
 
-  // Budget count: the first review dispositioned findings into one and two.
+  // Budget count: the first review created one and two; three, four, and five
+  // are the effort's original pre-review tickets.
   writeEffort("budget-count", {
     "map.md": map(),
     "spec.md": spec(),
@@ -242,6 +243,17 @@ beforeAll(() => {
     "tickets/two/ticket.md": ticket("two", "done"),
     "tickets/three/ticket.md": ticket("three", "ready"),
     "tickets/four/ticket.md": ticket("four", "ready"),
+    "tickets/five/ticket.md": ticket("five", "done"),
+  });
+
+  // First round of the review loop: no review artifact exists yet, and the
+  // ticket the review created is marked as such.
+  writeEffort("budget-first-round", {
+    "map.md": map(),
+    "spec.md": spec(),
+    "architecture.md": architecture(),
+    "tickets/original/ticket.md": ticket("original", "done"),
+    "tickets/created/ticket.md": ticket("created", "ready", { review_created: true }),
   });
 });
 
@@ -387,8 +399,12 @@ describe("nextTicket selects in dependency-level order behind the barrier", () =
 // ─── Budget counting ──────────────────────────────────────────────────────────
 
 describe("tickets created after the first review", () => {
-  test("counts the tickets whose slug is absent from the first review's disposition record", () => {
+  test("counts the tickets the review created, not the effort's pre-review tickets", () => {
     expect(ticketsCreatedAfterFirstReview(factsOf("budget-count"))).toBe(2);
+  });
+
+  test("counts the first review's own created tickets before any review artifact exists", () => {
+    expect(ticketsCreatedAfterFirstReview(factsOf("budget-first-round"))).toBe(1);
   });
 
   test("there is no count before any review exists", () => {
