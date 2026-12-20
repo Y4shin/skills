@@ -696,6 +696,41 @@ describe("the planning-work stop", () => {
     expect(report.refusal).toContain("/skill:wayfinder");
     expect(report.state).toBe("open-tickets");
   });
+
+  test("nothing is improvised: no ticket is created and no plan is written", async () => {
+    // A non-atomic ticket, so the failure toolbelt's split path is available
+    // and must not be taken: the report is the worker's answer, not a failure.
+    const repo = makeRepo({
+      ticketBody:
+        "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n" +
+        "- [ ] The one change works.\n- [ ] The second change works.\n",
+    });
+    const ticketsDir = join(repo, "docs", "tasks", "demo", "tickets");
+    const before = snapshot(ticketsDir);
+    const bus = planningBus(repo);
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.chain?.outcome).toBe("planning-work");
+    expect(report.chain?.created).toBeUndefined();
+    // No sub-ticket and no plan artifact: the ticket tree is byte-identical.
+    expect(snapshot(ticketsDir)).toEqual(before);
+    expect(readdirSync(ticketsDir)).toEqual(["one"]);
+    expect(readdirSync(join(repo, "docs", "tasks", "demo")).sort()).toEqual([
+      "architecture.md",
+      "map.md",
+      "spec.md",
+      "tickets",
+    ]);
+    const ticketDoc = readFileSync(join(ticketsDir, "one", "ticket.md"), "utf-8");
+    expect(ticketDoc).toContain("workflow_state: ready");
+  });
 });
 
 // ─── Criterion 5: a gate refusal has its own refusal path ────────────────────
