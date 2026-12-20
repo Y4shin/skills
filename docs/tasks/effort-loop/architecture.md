@@ -294,14 +294,34 @@ New modules, all under `src/loop/` except the pure state module in `src/core/`:
   the accepted-for-archival marker write, and the tag deletion.
   `ReviewLoopResult` is a discriminated union on `outcome` (`loopback`,
   `accepted`, `stop`) over a shared base.
+- `src/loop/report.ts` (pure over its inputs): the loop's report shape and its
+  text: `LoopReport`, `emptyReport` (the one place the report literal is built),
+  `refuseReport` (marks a report refused with its reason and re-renders its
+  text), `markStopped` with `OPERATOR_STOP_REASON`, `preflightLine`, and
+  `renderReport` beside its five renderers (the chain outcome, the close-out,
+  the level-close reconcile, the end-of-effort pass, and the review-loop
+  round). The command, the drive, and the hand-back all read the same report
+  object, so its shape and wording live here rather than beside any one caller.
+- `src/loop/handback.ts`: the hand-back on the accepted outcome:
+  `EFFORT_LOOP_ENTRY`, `EFFORT_LOOP_SUMMARY_MESSAGE`, `EffortLoopEntryData`,
+  `HandBackMessage`, `HandBackMessageOptions`, the `HandBackDeps` seam type,
+  `activateCloseTools`, and `handBack(deps, report, live)`.
+- `src/loop/drive.ts` (impure, injected deps): `driveEffort(deps, report)` and
+  its helpers (`workTickets`, `chainBriefFor`, `stopRequested`), the in-memory
+  chain position (`ChainPosition`, `currentChainPosition`), and the `DriveDeps`
+  seam type: the ticket state re-derived from a fresh scan each round, ticket
+  driving through `chain` and `closeout`, the level-close reconcile, the
+  end-of-effort pass, the review loop, the loopback, the accept stop, the
+  operator stop, and the refusals.
 - `src/loop/command.ts`: the `/effort-loop` command registration and handler:
-  `LOOP_COMMAND`, `runLoopCommand`, `createLoopCommandHandler`,
-  `registerLoopCommand`, `chainBriefFor`, `currentChainPosition`,
-  `OPERATOR_STOP_REASON`, `EFFORT_LOOP_ENTRY`, `EFFORT_LOOP_SUMMARY_MESSAGE`,
-  the deps and report types, and `driveEffort`, which owns the whole loop: the
-  ticket state, the end-of-effort pass, the review loop, the loopback, the
-  accept stop, the operator stop, the report shapes, the in-memory chain
-  position, and the hand-back.
+  `LOOP_COMMAND`, `runLoopCommand` (the read-only derivation, which builds the
+  report once and refuses it through `refuseReport`),
+  `createLoopCommandHandler`, `registerLoopCommand`, `LoopCommandDeps` (the
+  `DriveDeps` seams, the `HandBackDeps` seams, and the session UI),
+  `LoopCommandApi`, and the re-exports of the moved names the command's callers
+  and tests reach for (`LoopReport`, `OPERATOR_STOP_REASON`, `EFFORT_LOOP_ENTRY`,
+  `EFFORT_LOOP_SUMMARY_MESSAGE`, `currentChainPosition`, `chainBriefFor`, and
+  the report and hand-back types).
 
 New agent definitions (`agents/loop-*.md`), each with an `outputSchema` equal
 to `envelopeSchema(<fields schema>)` key for key with `src/loop/steps.ts`,
@@ -370,7 +390,7 @@ Reuse, as required:
   prototype proved. The loop never reimplements a write the named writers own.
 - The git profile resolver: `ticketBrief` and `phaseBrief` give the ticket
   branch, the effort branch, the merge flag, the push policy, the trunk, and
-  the trunk-merge mode. `chainBriefFor` in `src/loop/command.ts` is the one
+  the trunk-merge mode. `chainBriefFor` in `src/loop/drive.ts` is the one
   place that maps them into `ChainBrief`; the effort branch is
   `phaseBrief("implement-ticket").branch`, falling back to `ticketBrief.base`
   unless it is the literal sentinel `"the effort branch"`. The loop never
@@ -728,7 +748,7 @@ The four chain agents are `agents/loop-tdd-worker.md`,
 `agents/loop-land-worker.md`. Each has structured output matching its schema in
 `src/loop/steps.ts`, built-in tools only (`read`, `write`, `edit`, `bash`), and
 no `tw_*` tool. The chain position is a module-level object in
-`src/loop/command.ts`, read through `currentChainPosition()`, which returns a
+`src/loop/drive.ts`, read through `currentChainPosition()`, which returns a
 defensive copy of `{ run, ticket, step, refs } | null`; `run` increments per
 handler run, and `onPosition` fires only on success paths, so a branch-step
 failure leaves `step: "start"`. The command runs the chain only when `report.ok`,
@@ -931,7 +951,7 @@ The review loop pushes nothing: its commits stay local. New agents:
 `agents/loop-effort-reviewer.md` and `agents/loop-triage.md`, each with
 `tools: read, bash` and no `tw_*` tool.
 
-`src/loop/command.ts` owns the drive: `driveEffort` repeats the rounds (work
+`src/loop/drive.ts` owns the drive: `driveEffort` repeats the rounds (work
 open tickets, end-of-effort pass, review loop, loop back, accept, stop),
 re-deriving the state from a fresh scan each round. `LoopReport.reviewLoops`
 holds one result per round. The review loop runs only when `deps.run` is
@@ -941,7 +961,7 @@ present, matching ticket 6's seam rule.
 
 Blocked by: 7.
 
-`src/loop/command.ts` and `src/disclosure.ts` carry the hand-back on the
+`src/loop/handback.ts` and `src/disclosure.ts` carry the hand-back on the
 accepted outcome. `HAND_BACK_CLOSE_TOOLS = ["tw_write_changesets",
 "tw_archive_effort", "tw_release_plan", "tw_release_apply"]` lives once in
 `src/disclosure.ts`; `activateCloseTools` unions it onto `getActiveTools()` and
@@ -965,7 +985,7 @@ effective activation is the changeset writer and the archive tool.
 
 `handBack(deps, report, live)` returns the summary text in both modes; the
 handler stores it in `LoopReport.summary` and appends it to `report.text`
-through `describe`. In print mode nothing is activated, no entry is appended,
+through `renderReport`. In print mode nothing is activated, no entry is appended,
 and no message is sent. The host discards the command handler's return value,
 so the visible channel of the returned summary is `ctx.ui.notify(report.text)`,
 which a print-mode run does not wire.
