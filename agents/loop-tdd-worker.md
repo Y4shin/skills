@@ -113,10 +113,12 @@ git profile the loop resolved; never create, rename, or switch a branch yourself
 1. Read the ticket doc the task names (`ticket_doc`), the effort's architecture
    document when the task names one (`architecture`), and every pointer the task
    lists under `context` before starting.
-2. Follow the `/skill:tdd` discipline. For each acceptance criterion: write a
-   failing test (RED), run it to watch it fail, write the minimal code to pass
-   (GREEN), commit with `wip: <ticket-slug> <criterion> passing`, and run the
-   tests again.
+2. Read the ticket doc's `subtype`. A feature ticket follows the strict TDD
+   discipline of the `tdd` skill; a bug ticket follows the six-phase
+   `diagnosing-bugs` discipline. For each acceptance criterion: write a failing
+   test (RED), run it to watch it fail, write the minimal code to pass (GREEN),
+   commit with `wip: <ticket-slug> <criterion> passing`, and run the tests
+   again.
 3. After every criterion, run the full test suite. When a test outside the
    ticket fails because of this ticket's code, fix the code, never the foreign
    test. An interface change the architecture calls for is recorded in the
