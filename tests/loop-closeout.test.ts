@@ -563,3 +563,74 @@ describe("a red CI gate", () => {
     expect(result.pushed).toBe(false);
   });
 });
+
+// ─── Criterion 4: the knowledge harvest lands its docs and its note ──────────
+
+describe("the knowledge harvest step", () => {
+  const BRIEF = { effortBranch: "effort/demo", pushPolicy: "always" };
+  const NOTE = "The close-out lesson: the harvest worker edits docs, the loop's code commits them.";
+
+  test("commits the documentation updates and hands its note to the ticket note writer", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus(
+      happyResponder(repo, {
+        harvest: () => {
+          // The child folds its durable knowledge into the project docs and
+          // reports the paths; the loop's code commits them.
+          write(join(repo, "docs", "testing.md"), "# Testing\n\n## Test protocol\n\nRun these always:\n\n- `npm test`\n\nHarvested pattern.\n");
+          return { documentation_updates: ["docs/testing.md"], ticket_note: NOTE };
+        },
+      }),
+    );
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.documentationUpdates).toEqual(["docs/testing.md"]);
+
+    // The harvest dispatch carried identity and pointers only.
+    const harvest = bus.requests.filter((r) => r.agent === "loop-harvest-worker");
+    expect(harvest).toHaveLength(1);
+    expect(harvest[0]!.nodeId).toBe("harvest.one");
+    expect(harvest[0]!.task).toContain("ticket_doc: docs/tasks/demo/tickets/one/ticket.md");
+    expect(harvest[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(harvest[0]!.task).toContain("branch: effort/demo");
+
+    // The documentation updates were committed on the effort branch, before
+    // the changelog and note commit.
+    const harvestCommit = commitsTitled(repo, "docs(ticket): harvest knowledge for one");
+    expect(harvestCommit).toHaveLength(1);
+    expect(harvestCommit[0]!.files).toEqual(["docs/testing.md"]);
+    expect(runGit(repo, ["show", `${harvestCommit[0]!.sha}:docs/testing.md`])).toContain(
+      "Harvested pattern.",
+    );
+    expect(commits(repo).indexOf(harvestCommit[0]!)).toBeLessThan(
+      commits(repo).findIndex((c) => c.subject === "docs(ticket): note one"),
+    );
+
+    // The note reached the ticket note writer and the changelog entry.
+    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    expect(doc).toContain("## Implementation notes");
+    expect(doc).toContain(NOTE);
+    expect(read(join(repo, "docs", "tasks", "CHANGELOG.md"))).toContain(NOTE);
+    // The tree is clean: nothing the harvest left is uncommitted.
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  test("a harvest with no documentation update makes no harvest commit", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus(happyResponder(repo));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.documentationUpdates).toEqual([]);
+    expect(commitsTitled(repo, "docs(ticket): harvest knowledge for one")).toEqual([]);
+  });
+});
