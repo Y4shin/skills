@@ -91,6 +91,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Derive the deprecation guard's skill list from the manifest (deprecation-guard-from-manifest)
+
+`tests/deprecation-docs.test.ts` stops pinning the deprecated skills with a hand-written literal. The guard now derives the promoted skill set from `package.json` `pi.skills`, selects the entries whose `SKILL.md` description carries the `Deprecated` prefix, and asserts that derived set equals the settled two-skill pin (`implement-ticket`, `finalize-effort`), so a third deprecated skill or a stale entry fails loudly. Every per-skill assertion (description prefix, first body paragraph, docs-page top, shipped and reachable, router ordering after `/effort-loop`) iterates the derived set. No skill prose, docs page, or manifest entry changed; the suite is green at 2163 tests.
+
 ## 2026-12-20, Let a resumed in-progress ticket pass its branch step (loop-resume-branch-step)
 
 An interrupted run whose in-progress ticket is picked up by `nextTicket` no longer stops at the branch step. `src/loop/chain.ts` now treats an already-existing ref as the resumed state: an existing `ticket/<slug>` branch is checked out instead of re-created, and an existing `loop/ticket-started/<slug>` tag is accepted. Any other git failure still stops the chain as `failed` at `branch`, and a fresh ticket still creates both refs off the effort branch.
