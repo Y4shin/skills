@@ -38,3 +38,18 @@ name.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Landed the review writer's two new fields in `src/tools/effort.ts` with six new tests in `tests/plugin.test.ts`; `dispositioned` and the archive gate are unchanged.
+
+Contracts later tickets must honour:
+
+- Findings accept an optional `severity: "major" | "minor" | "nitpick"` (`REVIEW_SEVERITIES` beside `REVIEW_DISPOSITIONS`), validated in `parseReviewFindings` before target checks and before any write. Absent severity stays legal and renders byte-identically to before.
+- An unknown severity is refused with `invalid severity '<value>' for '<finding>': use major, minor, nitpick, or omit it`, and the artifact is left untouched.
+- Severity renders as a trailing suffix on the disposition line: ``- <finding>: ticket `<slug>` (severity: major)``, `- <finding>: informational (accepted) (severity: nitpick)`, `- <finding>: not yet triaged (severity: minor)`. The loop-state budget parser's ``ticket `<slug>` `` substring match is preserved because the suffix follows the target.
+- The `end-of-effort` advisory pass shares `reviewDispositionLine`, so it renders severities the same way.
+- `tw_write_review` accepts `accepted_for_archival: boolean` on the finalize pass only and writes it to the review frontmatter as `accepted_for_archival`. Supplying it, even `false`, on the `end-of-effort` pass is refused with `the accepted_for_archival marker belongs to the finalize review, not the advisory pass`.
+- The marker persists across a later finalize rewrite that omits the argument; an explicit `false` clears it. `loopStateOf` reads it with `=== true`.
+- Ticket 7 supplies `severity` for every finding and writes the marker with `accepted_for_archival: true` on a triage finalize write; the marker does not bypass `dispositioned` or the undispositioned archive refusal (pinned by test).
+- Minor text change: the non-list `findings` refusal now names severity too (`findings must be a list of { finding, severity, disposition, target } entries`).
