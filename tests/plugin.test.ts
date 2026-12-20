@@ -2993,6 +2993,25 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("the advisory pass renders severity beside its finding too", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        pass: "end-of-effort",
+        content: "## Findings\n\n1. Advisory nit.",
+        findings: [{ finding: "Advisory nit", severity: "nitpick", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    const advisory = parse(
+      readFileSync(join(t, "docs/tasks/review-effort/end-of-effort-review.md"), "utf-8"),
+    );
+    expect(advisory.body).toContain("- Advisory nit: informational (accepted) (severity: nitpick)");
+    expect(advisory.data).not.toHaveProperty("accepted_for_archival");
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(
