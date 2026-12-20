@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Split the loop command module and drop the repeated report literal
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -20,3 +20,9 @@ size: m
 ## Evidence
 
 Finding 11 of `docs/tasks/effort-loop/review.md`; `src/loop/command.ts` at 950 lines.
+
+## Implementation notes
+
+`src/loop/command.ts` was split into four modules: `command.ts` (265 lines), `report.ts` (275), `handback.ts` (127), `drive.ts` (361). All moved public names are re-exported from `command.ts`, so caller and test import paths are unchanged; `chainBriefFor` and `currentChainPosition` sit in `drive.ts` to avoid an import cycle between the two modules.
+`emptyReport` is the one `LoopReport` literal and `refuseReport` the one refusal helper; `markStopped` is `stopped = true` plus `refuseReport(report, OPERATOR_STOP_REASON)`. `renderReport` is the renamed module-private `describe`.
+The architecture document's `Module layout`, `What to reuse, and not build twice`, and `Per-ticket contracts` sections were updated by the parent through `tw_write_architecture` after the chain landed, because a chain worker has no `tw_write_architecture` and the docs/tasks write lockdown refuses its edit.
