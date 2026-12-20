@@ -36,3 +36,14 @@ skills stay reachable as the fallback.
 ## Blocked by
 
 - `loop-command-and-state`
+
+## Implementation notes
+
+Landed the deprecation in both skills' descriptions, first body paragraphs, docs pages, and the overview router; `README.md` gained the `## The effort loop` section; `package.json` and `src/` are untouched.
+
+Contracts later tickets must honour:
+
+- Two files beyond the architecture's section 9 file list changed because `AGENTS.md` requires them whenever a promoted skill's description or routing changes: `skills/engineering/README.md` and `docs/engineering/task-workflow-overview.md`.
+- `tests/deprecation-docs.test.ts` (19 tests) pins exact phrases in the README, the router, the two skill descriptions, the docs pages, the manifest membership, the em-dash ban, and vocabulary. Rewording any of that prose requires updating the pins.
+- The README and router prose describe the hand-back, the stop list, and the close tools that tickets 5 through 8 land. Until then the prose leads the code.
+- The documented command name `/effort-loop` matches `LOOP_COMMAND = "effort-loop"`; the documented budget setting `taskWorkflow.loop.ticketBudget` with default 5 matches `readLoopSettings`.
