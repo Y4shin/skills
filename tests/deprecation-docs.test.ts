@@ -40,18 +40,51 @@ function pageTop(content: string): string {
   return at === -1 ? content : content.slice(0, at);
 }
 
-const OLD_SKILLS = [
-  { skill: "implement-ticket", page: "docs/engineering/implement-ticket.md" },
-  { skill: "finalize-effort", page: "docs/engineering/finalize-effort.md" },
-];
+interface PromotedSkill {
+  /** The skill's directory name, its basename in the manifest. */
+  skill: string;
+  /** The repo-relative manifest directory, for example `skills/engineering/implement-ticket`. */
+  dir: string;
+  /** The human-facing docs page, derived from the promoted bucket layout. */
+  page: string;
+}
 
-// ─── Criterion 1: both skills carry the deprecation note and name the loop ──
+/** The promoted skill set, derived from `package.json` `pi.skills`. */
+function promotedSkills(): PromotedSkill[] {
+  const pkg = JSON.parse(readFile("package.json"));
+  return (pkg.pi.skills as string[]).map((entry) => {
+    const dir = entry.replace(/^\.\//, "");
+    const skill = dir.split("/").pop() ?? dir;
+    return { skill, dir, page: `docs/${dir.replace(/^skills\//, "")}.md` };
+  });
+}
 
-describe("criterion 1: both skills' descriptions and docs pages carry the deprecation note", () => {
-  test.each(OLD_SKILLS)(
+// The settled literal pin: only these two promoted skills may mark themselves
+// deprecated. The manifest-derived set must equal it, so a third deprecated
+// skill or a stale removed entry fails loudly.
+const EXPECTED_DEPRECATED_SKILLS = ["implement-ticket", "finalize-effort"];
+
+const PROMOTED_SKILLS = promotedSkills();
+
+function marksDeprecated(entry: PromotedSkill): boolean {
+  const content = readFile(`${entry.dir}/SKILL.md`);
+  return /^description:\s*"Deprecated\b/.test(descriptionLine(content));
+}
+
+const DEPRECATED_SKILLS = PROMOTED_SKILLS.filter(marksDeprecated);
+
+// ─── Criterion 1: every deprecated skill carries the deprecation note ──────
+
+describe("criterion 1: manifest-deprecated skills' descriptions and docs pages carry the deprecation note", () => {
+  test("the manifest-derived deprecated set equals the settled two-skill pin", () => {
+    const derived = DEPRECATED_SKILLS.map(({ skill }) => skill).sort();
+    expect(derived).toEqual([...EXPECTED_DEPRECATED_SKILLS].sort());
+  });
+
+  test.each(DEPRECATED_SKILLS)(
     "$skill description prefix marks it deprecated and names /effort-loop as preferred",
-    ({ skill }) => {
-      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+    ({ dir }) => {
+      const content = readFile(`${dir}/SKILL.md`);
       const description = descriptionLine(content);
       expect(description).toMatch(/^description:\s*"Deprecated\b/);
       expect(description).toContain("/effort-loop");
@@ -60,10 +93,10 @@ describe("criterion 1: both skills' descriptions and docs pages carry the deprec
     },
   );
 
-  test.each(OLD_SKILLS)(
+  test.each(DEPRECATED_SKILLS)(
     "$skill first body paragraph marks it deprecated and names /effort-loop as preferred",
-    ({ skill }) => {
-      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+    ({ dir }) => {
+      const content = readFile(`${dir}/SKILL.md`);
       const paragraph = firstBodyParagraph(content);
       expect(paragraph).toMatch(/deprecat/i);
       expect(paragraph).toContain("/effort-loop");
@@ -72,7 +105,7 @@ describe("criterion 1: both skills' descriptions and docs pages carry the deprec
     },
   );
 
-  test.each(OLD_SKILLS)(
+  test.each(DEPRECATED_SKILLS)(
     "$page opens with a deprecation note naming /effort-loop as preferred",
     ({ page }) => {
       const content = readFile(page);
@@ -90,19 +123,20 @@ describe("criterion 1: both skills' descriptions and docs pages carry the deprec
 describe("criterion 2: both skills remain in the package manifest and keep their structure", () => {
   test("both skills stay registered in package.json pi.skills", () => {
     const pkg = JSON.parse(readFile("package.json"));
-    expect(pkg.pi.skills).toContain("./skills/engineering/implement-ticket");
-    expect(pkg.pi.skills).toContain("./skills/engineering/finalize-effort");
+    for (const skill of EXPECTED_DEPRECATED_SKILLS) {
+      expect(pkg.pi.skills).toContain(`./skills/engineering/${skill}`);
+    }
     expect(pkg.pi.skills.length).toBe(34);
   });
 
-  test.each(["implement-ticket", "finalize-effort"])(
-    "%s stays model-invoked and reachable as a shipped skill",
-    (skill) => {
-      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+  test.each(DEPRECATED_SKILLS)(
+    "$skill stays model-invoked and reachable as a shipped skill",
+    ({ skill, dir, page }) => {
+      const content = readFile(`${dir}/SKILL.md`);
       const frontmatter = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
       expect(frontmatter).toContain(`name: ${skill}`);
       expect(frontmatter).not.toContain("disable-model-invocation");
-      expect(existsSync(join(PROJECT, `docs/engineering/${skill}.md`))).toBe(true);
+      expect(existsSync(join(PROJECT, page))).toBe(true);
     },
   );
 });
@@ -205,6 +239,15 @@ describe("criterion 4: the overview router points at /effort-loop first and the 
     expect(overview.indexOf("/effort-loop")).toBeLessThan(overview.indexOf("deprecated fallback"));
   });
 
+  test.each(DEPRECATED_SKILLS)(
+    "$skill is named in the overview only after /effort-loop",
+    ({ skill }) => {
+      const mention = overview.indexOf(`/skill:${skill}`);
+      expect(mention, `overview is missing /skill:${skill}`).toBeGreaterThan(-1);
+      expect(overview.indexOf("/effort-loop")).toBeLessThan(mention);
+    },
+  );
+
   test("the docs page carries the same preferred loop path", () => {
     const page = readFile("docs/engineering/task-workflow-overview.md");
     expect(page).toContain("/effort-loop");
@@ -278,8 +321,8 @@ describe("criterion 5: the prose checks pass", () => {
     }
     expect(flatLoop).not.toMatch(/\bissues?\b/i);
 
-    for (const { skill, page } of OLD_SKILLS) {
-      const note = `${firstBodyParagraph(readFile(`skills/engineering/${skill}/SKILL.md`))}\n${pageTop(
+    for (const { skill, dir, page } of DEPRECATED_SKILLS) {
+      const note = `${firstBodyParagraph(readFile(`${dir}/SKILL.md`))}\n${pageTop(
         readFile(page),
       )}`;
       for (const [label, pattern] of AVOID_WORDS) {
