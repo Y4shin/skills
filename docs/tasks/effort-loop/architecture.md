@@ -224,9 +224,10 @@ repo.
 
 ## Module layout
 
-New modules, all under `src/loop/` except the two pure `src/core/` modules
-(`loop-state.ts`, `review-severity.ts`), the generated-agent sources under
-`src/agents/`, and the sync script under `scripts/`:
+New modules, all under `src/loop/` except the three pure `src/core/` modules
+(`loop-state.ts`, `review-severity.ts`, `deviation-report.ts`), the
+generated-agent sources under `src/agents/`, and the sync script under
+`scripts/`:
 
 - `src/core/loop-state.ts` (pure): the loop's three states derived from an
   effort's facts, the preflight holds, the next eligible ticket behind the
@@ -242,6 +243,14 @@ New modules, all under `src/loop/` except the two pure `src/core/` modules
   `REVIEW_SEVERITIES = ["major", "minor", "nitpick"]` and `ReviewSeverity`;
   `src/tools/effort.ts` re-exports both, `src/loop/review-loop.ts` re-exports
   the type, and `src/loop/steps.ts` imports the list.
+- `src/core/deviation-report.ts` (pure): the one home of the deviation
+  report's prose shape, `DEVIATION_SECTIONS` (`API surface changes`,
+  `Abstraction usage`, `Out-of-scope changes`), `DEVIATION_SECTION_HEADINGS`,
+  and `DEVIATION_PLANNED_MARKER` (`**Planned:**`). `deviationLines` in
+  `src/loop/effort-pass.ts` reads a report through them, and
+  `src/agents/loop-agent-sources.ts` fills them into the shared
+  `deviation-procedure` template, so the parser and the reporting template
+  cannot drift apart.
 - `src/loop/git.ts` (impure, injected git runner): `createLoopGit(run)` over
   the `LoopGit` interface (`createBranch`, `checkout`, `push`, `add`, `commit`,
   `createTag`, `listTags`, `deleteTags`, `diff`), beside `tagName`,
@@ -364,9 +373,11 @@ of the agents shadow a role agent (`tdd-worker`, `slice-verifier`,
 `deviation-reporter`, `land-worker`, `coherence-refactorer`, `test-runner`) and
 render one shared procedure fragment under `src/agents/procedures/` between
 `<!-- shared:<id>:start -->` and `<!-- shared:<id>:end -->` markers into both
-files, each loop agent carrying a `## Loop differences` section. A hand edit
-fails `tests/loop-agents.test.ts`: edit the fragment or the step schema and run
-`npm run agents:sync`.
+files, each loop agent carrying a `## Loop differences` section. The
+`deviation-procedure` fragment carries `{{DEVIATION_SECTION_*}}` and
+`{{DEVIATION_PLANNED_MARKER}}` tokens that `readSharedProcedure` fills from
+`src/core/deviation-report.ts`. A hand edit fails `tests/loop-agents.test.ts`:
+edit the fragment or the step schema and run `npm run agents:sync`.
 
 The deviation reporter writes
 `docs/tasks/<effort>/tickets/<slug>/deviation-reports/<slug>.md` itself through
@@ -387,6 +398,10 @@ Modified files:
   `src/core/review-severity.ts`.
 - `src/tools/tickets.ts`: `tw_add_ticket` accepts an optional `review_created`
   boolean and writes it to the ticket frontmatter only when true.
+- `src/tools/support.ts`: `ticketWorkDirOf` and `uncertaintyPathOf` are the one
+  builder of a ticket's `.work` directory and its `uncertainty.md` path; both
+  `src/loop/chain.ts` and `tw_resolve_uncertainty` in `src/tools/tickets.ts`
+  build the path through `uncertaintyPathOf`.
 - `src/pi.ts`: registers `/effort-loop` unconditionally; the seams are built in
   `registerLoopCommand` (`events`, the git runner and `run` over `pi.exec`,
   `getActiveTools`/`setActiveTools`, `appendEntry`, `sendMessage`, `hasUI`,
@@ -401,7 +416,8 @@ Modified files:
   the archive tool.
 - `src/core/shape.ts`: the `oneLine` docstring's consumer list names the loop
   modules, and the `shape-docstring-truth` pin in `tests/skills.test.ts` covers
-  them.
+  them; `cutTo` and `ELLIPSIS` are what `closeout.ts`'s CI excerpt and
+  `chain.ts`'s split sub-ticket titles cut through.
 - `src/core/graph.ts` and `src/core/phase-state.ts` export the shared primitives
   once (`levelsOf`, `itemDone`, `allTickets`, `gatingReviews`, `bugOnly`,
   `isStable`).
@@ -1241,11 +1257,9 @@ Blocked by: 1.
   (`report.ok === false`).
 - The note commit stages all of `docs/tasks/`, so unrelated uncommitted work
   under `docs/tasks/` rides it; `LoopGit.commit` commits whatever is staged.
-- The end-of-effort pass couples to the deviation report's prose headings and
-  the hardcoded `docs/testing.md` path; a heading rewrite silently yields fewer
-  inconsistency entries, and an effort whose guide lives elsewhere is not
-  covered. `chain.ts` likewise couples to `git-profile.ts`'s literal sentinel
-  `"the effort branch"`.
+- The end-of-effort pass hardcodes `docs/testing.md` as the testing guide, so
+  an effort whose guide lives elsewhere is not covered; `chain.ts` likewise
+  couples to `git-profile.ts`'s literal sentinel `"the effort branch"`.
 - The loop's mechanical close-out and the deprecated skill's close-out both call
   the same writers in process. A change to a writer's refusal conditions binds
   both; the writer's own tests are the guard.
