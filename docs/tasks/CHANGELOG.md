@@ -87,6 +87,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Stop and point at Wayfinder when implementation discovers planning work (loop-stops-planning-work)
+
+The chain stops when the TDD step discovers planning work and points the operator at Wayfinder. `TDD_FIELDS_SCHEMA` gains a required `planning_work: string` (empty when the ticket needs none), and `agents/loop-tdd-worker.md` was re-synced from the schema with prose telling the worker to report it there and stop.
+
+`ChainStepName` and `ChainOutcomeKind` each gain `planning-work`. `runTicketChain` checks the field on the first TDD answer and after a recovered one, before the uncertainty check, and stops at `tdd` with a reason naming the ticket, the detail, and `/skill:wayfinder`. `report.ts` renders `chain: planning work <ticket> (<step>): <reason>` and the drive's non-ok chain path puts the same reason in `report.refusal`.
+
+The stop fires before verification, deviation, landing, and the failure toolbelt, so no ticket is created, no plan is written, and the ticket stays ready. `README.md`'s stop list names the stop and its Wayfinder pointer.
+
 ## 2026-12-20, Stop and ask when a worker changes scope or an API surface (loop-stops-out-of-scope-change)
 
 The chain now stops before landing when the deviation step reports a change outside the architecture. `ChainOutcomeKind` gains `scope-stop`: after the feature-only deviation step succeeds, `runTicketChain` checks `out_of_scope` and `api_surface_changed` and, when either is true, stops at step `deviation` carrying the deviation fields instead of dispatching the land worker.
