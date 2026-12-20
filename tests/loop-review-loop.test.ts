@@ -638,6 +638,59 @@ describe("the ticket budget", () => {
     expect(result.budgetCount).toBe(1);
     expect(result.ticketBudget).toBe(5);
   });
+
+  test("tickets created in an earlier round stay counted after the review is rewritten", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "original", workflow_state: "done" }], review: null });
+    let round = 0;
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-effort-reviewer": {
+          round += 1;
+          return structured({
+            findings: [
+              { finding: `Round ${round} finding`, severity: "minor", evidence: `src/x.ts:${round}` },
+            ],
+            effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          });
+        }
+        case "loop-triage": {
+          const finding = `Round ${round} finding`;
+          return structured({
+            ticket_proposals: [
+              {
+                title: `Round ${round} fix`,
+                subtype: "feature",
+                size: "s",
+                body: "Fix it.",
+                findings: [finding],
+              },
+            ],
+            dispositions: [{ finding, disposition: "ticket" }],
+          });
+        }
+        default:
+          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      }
+    });
+
+    const deps = {
+      cwd: repo,
+      events: bus,
+      git: gitRunner(repo),
+      settingsDeps: isolatedSettings(repo),
+    };
+    const input = { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } };
+    const first = await runReviewLoop(deps, input);
+    expect(first.outcome).toBe("loopback");
+    expect(first.budgetCount).toBe(1);
+
+    const second = await runReviewLoop(deps, input);
+    expect(second.outcome).toBe("loopback");
+    expect(second.ticketsCreated).toEqual(["round-2-fix"]);
+    expect(second.budgetCount).toBe(2);
+  });
 });
 
 // ─── Criterion 5: the accepted marker and the deleted loop tags ──────────────
