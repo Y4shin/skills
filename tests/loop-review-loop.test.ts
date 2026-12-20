@@ -531,3 +531,74 @@ describe("a follow-up candidate", () => {
     );
   });
 });
+
+// ─── Criterion 4: the ticket budget ──────────────────────────────────────────
+
+function oneTicketResponder(): (request: DelegationRequest) => FakeAnswer {
+  return (request) => {
+    switch (request.agent) {
+      case "loop-architecture-reconciler":
+        return structured({ sections: [] });
+      case "loop-effort-reviewer":
+        return structured({
+          findings: [MINOR_ONE],
+          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        });
+      case "loop-triage":
+        return structured({
+          ticket_proposals: [
+            {
+              title: "Fix the gate",
+              subtype: "feature",
+              size: "s",
+              body: "Fix it.",
+              findings: [MINOR_ONE.finding],
+            },
+          ],
+          dispositions: [{ finding: MINOR_ONE.finding, disposition: "ticket" }],
+        });
+      default:
+        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    }
+  };
+}
+
+const EXISTING_REVIEW = {
+  frontmatter: "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
+  body: "## Dispositions\n\n(no findings)\n",
+};
+
+describe("the ticket budget", () => {
+  test("reaching the budget stops the loop and reports the count against the setting", async () => {
+    const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW, budget: 1 });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(1);
+    expect(result.reason).toContain("budget");
+    expect(result.reason).toContain("1 ticket(s) created after the first review");
+    expect(result.reason).toContain("budget 1");
+    // The ticket was created; the loop stopped instead of continuing.
+    expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
+  });
+
+  test("below the budget the loop returns to the ticket state", async () => {
+    const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("loopback");
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(5);
+  });
+});
