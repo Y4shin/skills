@@ -471,7 +471,10 @@ What the loop does not do:
 - A second severity list. `src/core/review-severity.ts` owns the values; the
   tool module and `review-loop.ts` re-export them and `steps.ts` imports them,
   with only the two loop review agents' generated `outputSchema` enums and the
-  prose mirroring the literals.
+  prose mirroring the literals. `EffortPassFinding.severity` in
+  `src/loop/effort-pass.ts` is typed `string` rather than `ReviewSeverity`, so
+  the end-of-effort pass's own result type is not checked against the
+  vocabulary; `ReviewFinding` in `review-loop.ts` is typed `ReviewSeverity`.
 - A second settings reader or an environment override for the budget.
 - A second archive, changeset, or landing path. The close tools the hand-back
   enables are the existing ones on the main thread.
@@ -529,7 +532,9 @@ tooling files directly. Both are read-only.
   tests pass a fake runner and assert the argument lists. `push` is
   `git push origin <branch>` with no tags; every `git tag` call, create, list,
   or delete, carries `--no-sign`. `createBranch` and `createTag` are not
-  idempotent: both fail when the ref already exists.
+  idempotent: both fail when the ref already exists, and the chain reads that
+  `already exists` failure as the resumed state (checking the existing branch
+  out and accepting the existing start tag) rather than as a git failure.
 - **The command runner.** `LoopCommandDeps.run` (`(command, cwd) => { code,
   stdout, stderr }`), injected from `pi.exec` through `shellRunner` (`sh -lc`,
   or `cmd /c` on Windows). It carries the CI gate's detection and run. With
@@ -759,9 +764,14 @@ It runs:
 
 1. the branch step from the profile: create and check out the ticket branch off
    the effort branch and create the start tag, or, when the profile names no
-   branch, skips branch creation and checkout and still creates the start tag.
-   The branch step runs before the gate and is not idempotent, so a resumed
-   in-progress ticket stops at `branch` when the refs already exist;
+   branch, skips branch creation and checkout and still creates the start tag. A
+   ref that already exists is the resumed state, not a failure: an existing
+   ticket branch is checked out instead of re-created and an existing start tag
+   is accepted, both through the module-private `isExistingRef` matching git's
+   `already exists` diagnostic, so a resumed in-progress ticket proceeds into
+   the gate and the rest of its chain. A profile naming a ticket branch without
+   an effort branch to create it off, and any other git failure, still stops as
+   `failed` at `branch`. The branch step runs before the gate;
 2. the preconditions gate in code (no child): it composes a preflight request
    from a fresh scan and a fresh state read, and on the first refusal
    re-resolves the ticket and the tree and rebuilds that request once, at most
@@ -1145,9 +1155,10 @@ Blocked by: 1.
   `deviation` or `land` failure deprecates an already-implemented ticket and
   replaces it with fresh sub-tickets that drop its `## What to build` prose and
   implementation notes.
-- The branch step is not idempotent, so a resumed in-progress ticket, which
-  `nextTicket` prefers, stops at `branch` rather than continuing; `createBranch`
-  and the start tag both fail when the ref already exists.
+- The resumed-ref detection in the chain's branch step matches git's English
+  `already exists` diagnostic, so a localized git message would still stop a
+  resumed in-progress ticket at `branch`; `LoopGit` keeps its non-idempotent
+  surface and the tolerance lives in the chain.
 - The spawn guard does not run on the loop's dispatch path; the chain's branch
   step is the only branch enforcement, and land's merge is trusted from the
   child's `merged` and `branch_deleted` booleans.
@@ -1166,8 +1177,9 @@ Blocked by: 1.
   stop-after-threshold check; a sub-ticket split from a review-created ticket is
   not marked, though the superseded original stays marked and counted.
 - The planning-work, scope, and declined-uncertainty stops leave the ticket
-  branch checked out and the start tag in place, so a re-run stops at the
-  non-idempotent branch step.
+  branch checked out and the start tag in place; a re-run re-uses both and
+  re-dispatches the tdd step over whatever the interrupted run left in the
+  tree.
 - The uncertainty ask has no round cap: a worker that keeps leaving
   `uncertainty.md` while the operator keeps answering re-dispatches tdd under
   fresh node ids (`tdd`, `tdd-2`, ...) until a decline or the budget; a

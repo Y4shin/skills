@@ -6,67 +6,63 @@ pass: end-of-effort
 
 # Two-axis review: effort "effort-loop"
 
-Advisory whole-effort review run at the end-of-effort pass, fixed point `main`
-(`2284612`), diff `git diff main...HEAD`: 129 files, +23075/-164. Spec source:
-`spec.md`, `architecture.md`, `map.md`, `review.md`, the ticket docs and the
-planning task docs. Advisory only: it gates nothing and dispositions nothing.
+Advisory whole-effort review run at the end-of-effort pass after
+`loop-resume-branch-step` landed. Fixed point `main` (`2284612`), diff
+`git diff main...HEAD`: 130 files, +23402/-168. Suite at HEAD is green (53 files,
+2160 tests) and both typechecks are clean. Advisory only: it gates nothing and
+dispositions nothing.
 
 ## Standards
 
-No documented-standard breach found. AGENTS.md sync rules hold (both
-deprecated skills keep their four required H2s, the overview router points at
-`/effort-loop`, no new skill so `pi.skills` is unchanged), the em-dash ban
-holds across added lines (0 hits), `CONTEXT.md` carries the loop glossary, and
-`docs/testing.md` documents the generated-agent pattern (`npm run agents:sync`).
+Verified clean: zero em dashes in added lines, README, bucket README, `pi.skills`
+manifest and the three touched `docs/engineering` pages in sync, no write into
+the installed package trees, new ticket frontmatter pairs schema-legal.
 
-Baseline smells, judgement calls rather than violations:
+Documented-standard breaches:
 
-- The step timeout `15 * 60 * 1000` is declared three times, unnamed and
-  unlinked: `src/loop/closeout.ts:55`, `src/loop/effort-pass.ts:51`,
-  `src/loop/review-loop.ts:59`.
-- Artifact paths are rebuilt by string interpolation in every loop module
-  instead of through the tree helpers in `src/tools/support.ts`: ticket doc at
-  `src/loop/chain.ts:385` and `src/loop/closeout.ts:351`, architecture at
-  `chain.ts:387`, `closeout.ts:350`, `closeout.ts:630`, `effort-pass.ts:310`,
-  spec at `closeout.ts:631`, `effort-pass.ts:313`. `src/core/loop-state.ts:126`
-  hardcodes `DOCS_TASKS = "docs/tasks/"`.
-- Ticket eligibility is written twice in `src/core/loop-state.ts`:
-  `preflightHolds` and `nextTicket` each rebuild the done/known sets and the
-  blocked/ready-or-in-progress predicate, so drift could let a ticket pass
-  preflight and be unselectable.
-- Each step schema in `src/loop/steps.ts` is mirrored by a hand-written
-  interface (`TddFields`, `VerifyFields`, `DeviationFields`, `LandFields` in
-  `src/loop/chain.ts:196-220`, `ReconcileFields` in `src/loop/closeout.ts:288`,
-  `AdvisoryFields` in `src/loop/effort-pass.ts:150`, `EffortReviewFields` and
-  `TriageFields` in `src/loop/review-loop.ts:79-102`); `dispatchStep<T>` casts,
-  so schema and declared type can drift with no test pin.
-- `EffortPassFinding.severity` is `string` at `src/loop/effort-pass.ts:102`
-  instead of `ReviewSeverity` from `src/core/review-severity.ts`.
-- `tests/loop-agents.test.ts:37-50` repeats the twelve-entry agent-to-schema map
-  already exported as `LOOP_AGENTS` in `src/agents/loop-agent-sources.ts:39-51`.
+1. `docs/engineering/finalize-effort.md:95` carries a fifth H2 (`## Landing the
+   effort branch`) between the required four sections. The page was re-synced in
+   this diff without fixing the shape.
+2. `tests/deprecation-docs.test.ts:45` pins deprecation with a hand-written
+   skill list instead of deriving it from `package.json` `pi.skills`, so a third
+   deprecated skill fails no test.
+3. `src/loop/handback.ts` keeps the one-word `handback` variant that `CONTEXT.md`
+   and the prose pins removed from prose; the pin covers prose only.
+
+Baseline smells: the reconcile dispatch/write/commit block is written three
+times (`closeout.ts`, `effort-pass.ts`, `review-loop.ts`); artifact paths are
+recomposed per function instead of one `effortPaths(effort)`; `runEndOfEffortPass`
+and `runReviewLoop` each inline a numbered-stage pipeline with near-identical
+local `stop` closures; `EffortPassFinding.severity` is `string` while
+`ReviewFinding.severity` is `ReviewSeverity`; an unused `StepPointerValue` export
+in `steps.ts`; `base` in `runReviewLoop` sits beside `baseRev`. `vitest.config.ts`
+raises the timeout suite-wide.
 
 ## Spec
 
-- Satisfied: `planning-work` stop, uncertainty ask/record/resume through
-  `tw_resolve_uncertainty`, `scope-stop`, the rebuild-once gate request, the
-  `review_created` budget count, the hand-back, and the unsigned unpushed
-  locally tagged lifecycle.
-- Implemented wrongly (resume): story 22 says invoking the command again
-  resumes from the tree, but after any mid-chain interruption the resumed
-  in-progress ticket re-runs the non-idempotent branch step and stops as
-  `failed` at `branch` when the refs already exist.
-- Partial: the "documentary finding whose subject is already true in code and
-  tests" class stays agent judgment; `mapTriage` enforces only the nitpick and
-  `docs/tasks/` rules.
-- Missing, living contract: `architecture.md` was stale for the tickets landed
-  after it was written (module layout, contract outcome unions, budget semantics,
-  `package.json`'s `agents:sync` script). The end-of-effort reconcile supplies
-  the corrected sections, recorded through `tw_write_architecture`.
-- Scope creep already dispositioned informational in `review.md`: the
-  `tests/release-script.test.ts` portability fix and the `vitest.config.ts`
-  timeout.
+1. Implemented wrongly: the living architecture document still says the branch
+   step is not idempotent and a resumed ticket stops at `branch`, which the
+   `loop-resume-branch-step` diff fixed. The reconcile supplies the corrected
+   sections.
+2. Implemented wrongly: `mapTriage` accepts an `informational` disposition with a
+   reason for any non-nitpick finding, so an above-nitpick finding can be waived
+   and the effort marked accepted for archival with nothing ticketed, where the
+   specification says findings above a nitpick become implementation tickets and
+   only the two by-construction classes are informational.
+3. Partial: the budget stop does not stick. It fires only when the round created
+   a ticket and only after creating it, so one round can overshoot the budget and
+   a re-invocation already at the budget continues to acceptance.
+4. Partial: the local loop tags are never read on resume; `listTags` runs only to
+   delete them at acceptance.
+5. Partial: there is no docs page for `/effort-loop`; only the README and the
+   overview page mention it, though the specification lists the docs page.
+6. Planning-owned prose is stale: `spec.md` says "eight places" the loop stops
+   and omits the story 17 out-of-scope stop.
+7. Scope creep already dispositioned informational in `review.md`:
+   `tests/release-script.test.ts`, the root `vitest.config.ts` timeout, and the
+   `docs/testing.md` Vite-SSR-loader note.
 
-Worst standards issue: the duplicated step timeout and hand-rolled `docs/tasks`
-path strings across the loop modules. Worst spec issue: a resumed in-progress
-ticket stops at the non-idempotent branch step, and the architecture document
-had drifted from the shipped tree.
+Worst standards issue: the finalize-effort docs page breaks the four-section
+shape and the deprecation guard pins a hardcoded list. Worst spec issue:
+`mapTriage` lets an above-nitpick finding be waived to informational, and the
+architecture document contradicted the shipped branch step.
