@@ -14,7 +14,6 @@ title: docs/tasks
 - build-eval-creator-skill
 - coding-taste
 - conventions-and-writer-cleanups
-- effort-loop
 - eval-scorer-feedback
 - migration-surface-polish
 
@@ -40,6 +39,7 @@ title: docs/tasks
 - code-quality-cleanup
 - compare-to-mp-skills
 - configurable-git-workflow
+- effort-loop
 - enforced-workflow-v5
 - fix-integration-harness-auth-storage
 - fold-bundle-templates-into-refs
