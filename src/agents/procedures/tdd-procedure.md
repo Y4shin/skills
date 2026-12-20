@@ -1,9 +1,8 @@
 ## The TDD procedure
 
 1. Read the ticket doc and its acceptance criteria (its test plan). Read the
-   effort's architecture document at `docs/tasks/<effort>/architecture.md`
-   (the legacy `arch-spec.md` names the same document until the migration
-   renames it) for this ticket's interface contract and abstraction notes.
+   effort's architecture document at `docs/tasks/<effort>/architecture.md` for
+   this ticket's interface contract and abstraction notes.
 2. **Your branch is already checked out.** The branch step created the ticket
    branch and checked it out before you started. Do not create, rename, or
    switch branches: branch creation is that step's job, not yours. All your

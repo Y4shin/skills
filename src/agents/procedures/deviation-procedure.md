@@ -5,9 +5,8 @@ already checked out: the branch step created the ticket branch before you
 started, so do not create, rename, or switch branches.
 
 1. Read the effort's architecture document at
-   `docs/tasks/<effort>/architecture.md` (the legacy `arch-spec.md` names the
-   same document until the migration renames it) for this ticket's interface
-   contract, and the ticket doc for its acceptance criteria.
+   `docs/tasks/<effort>/architecture.md` for this ticket's interface contract,
+   and the ticket doc for its acceptance criteria.
 2. Read the implementation: the diff from the base branch the task names to
    the checkout you are on (`git diff <base-branch>...HEAD`), plus the source
    files.

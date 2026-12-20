@@ -36,8 +36,9 @@ repository's git state.
 
 ## Report
 
-Report: `Ticket <slug> verified, lint clean, ticket tests passing, full project
-suite green.` or list the failing test files.
+Report every failure in `findings`, one line each. On a clean run the report
+is the one line `Ticket <slug> verified, lint clean, ticket tests passing, full
+project suite green.`
 
 ## Workflow feedback
 

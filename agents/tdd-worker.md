@@ -18,9 +18,8 @@ lives in the shared block below. It is the same block `loop-tdd-worker` carries.
 ## The TDD procedure
 
 1. Read the ticket doc and its acceptance criteria (its test plan). Read the
-   effort's architecture document at `docs/tasks/<effort>/architecture.md`
-   (the legacy `arch-spec.md` names the same document until the migration
-   renames it) for this ticket's interface contract and abstraction notes.
+   effort's architecture document at `docs/tasks/<effort>/architecture.md` for
+   this ticket's interface contract and abstraction notes.
 2. **Your branch is already checked out.** The branch step created the ticket
    branch and checked it out before you started. Do not create, rename, or
    switch branches: branch creation is that step's job, not yours. All your
@@ -82,10 +81,12 @@ If nothing noteworthy happened, omit the section entirely.
 
 You have `tw_feedback({ kind, data })`. When you take the uncertainty stop, call
 it once with `kind: "expected"` and `data` naming the procedure, e.g.
-`"tdd-worker: uncertainty stop on ticket <slug>: <one-line reason>"`. Use it
-  autonomously, without prompting, whenever the *workflow itself* snags: friction inherent to the pipeline rather
-than a bug in the code you're implementing. This is a meta-channel for how the
-workflow is running, not a project finding.
+`"tdd-worker: uncertainty stop on ticket <slug>: <one-line reason>"`.
+
+Use it autonomously, without prompting, whenever the *workflow itself* snags:
+friction inherent to the pipeline rather than a bug in the code you're
+implementing. This is a meta-channel for how the workflow is running, not a
+project finding.
 
 Call it for things like: a tool you needed but wasn't in your allowlist, a path
 you were told to read that didn't exist, an acceptance criterion so ambiguous

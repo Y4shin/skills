@@ -1038,7 +1038,7 @@ describe("the planning-work stop", () => {
 
     const report = await handler("demo", {});
 
-    expect(report.text).toContain("chain: planning work one (tdd):");
+    expect(report.text).toContain("chain: planning work one:");
     expect(report.text).toContain(PLANNING);
     expect(report.text).toContain("/skill:wayfinder");
     expect(report.refusal).toContain(PLANNING);

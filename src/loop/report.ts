@@ -49,7 +49,8 @@ export interface LoopReport {
   text: string;
 }
 
-/** Turn one preflight reason code into the prose the report names. */export function preflightLine(code: PreflightHold): string {
+/** Turn one preflight reason code into the prose the report names. */
+export function preflightLine(code: PreflightHold): string {
   switch (code) {
     case "tree-not-schema-5":
       return "the tree is not schema_version 5 (run the schema-5 migration first)";
@@ -169,7 +170,12 @@ export function renderReport(
   return lines.join("\n");
 }
 
-/** The report lines for a chain outcome: what happened and what the operator needs. */
+/**
+ * The report lines for a chain outcome: what happened and what the operator
+ * needs. Every line has the one shape `chain: <label> <ticket>: <detail>`: the
+ * label names the outcome and the reason names what failed, so no line carries
+ * a separate step segment.
+ */
 function chainLines(chain: ChainResult): string[] {
   const lines: string[] = [];
   switch (chain.outcome) {
@@ -181,7 +187,7 @@ function chainLines(chain: ChainResult): string[] {
       );
       break;
     case "uncertainty":
-      lines.push(`  chain: uncertainty stop ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      lines.push(`  chain: uncertainty stop ${chain.ticket}: ${chain.reason}`);
       if (chain.uncertainty_contents !== undefined && chain.uncertainty_contents.trim() !== "") {
         lines.push(`  uncertainty contents (${chain.uncertainty_path ?? "the uncertainty file"}):`);
         for (const line of chain.uncertainty_contents.replace(/\r\n/g, "\n").split("\n")) {
@@ -190,7 +196,7 @@ function chainLines(chain: ChainResult): string[] {
       }
       break;
     case "planning-work":
-      lines.push(`  chain: planning work ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      lines.push(`  chain: planning work ${chain.ticket}: ${chain.reason}`);
       break;
     case "gate-refusal":
       lines.push(
@@ -198,7 +204,7 @@ function chainLines(chain: ChainResult): string[] {
       );
       break;
     case "scope-stop":
-      lines.push(`  chain: scope stop ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
       break;
     case "split":
       lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
@@ -207,7 +213,7 @@ function chainLines(chain: ChainResult): string[] {
       lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
       break;
     default:
-      lines.push(`  chain: ${chain.outcome} ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      lines.push(`  chain: ${chain.outcome} ${chain.ticket}: ${chain.reason}`);
       break;
   }
   return lines;

@@ -164,7 +164,7 @@ describe("the scope stops in the report", () => {
     const chainLine = renderReport(chainReport)
       .split("\n")
       .find((line) => line.trimStart().startsWith("chain: scope stop"));
-    expect(chainLine).toBe(`  chain: scope stop one (deviation): ${reason}`);
+    expect(chainLine).toBe(`  chain: scope stop one: ${reason}`);
 
     const passReport = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     passReport.effort = "demo";
@@ -198,10 +198,10 @@ describe("the scope stops in the report", () => {
       "  effort-pass: coherence-stopped (coherence): the fix would change the public API",
     );
 
-    // Both stop lines end in the same `(<step>): <reason>` shape.
-    const shape = /\(([a-z-]+)\): (.+)$/;
-    expect(shape.exec(chainLine ?? "")?.[1]).toBe("deviation");
-    expect(shape.exec(passLine ?? "")?.[1]).toBe("coherence");
+    // Both stop lines read alike: the stop label, then the reason after a colon.
+    const stopLine = /^ {2}(?:chain|effort-pass): [^:]+: /;
+    expect(chainLine ?? "").toMatch(stopLine);
+    expect(passLine ?? "").toMatch(stopLine);
   });
 });
 
@@ -228,7 +228,7 @@ describe("the planning-work stop in the report", () => {
     const line = renderReport(report)
       .split("\n")
       .find((rendered) => rendered.trimStart().startsWith("chain: planning work"));
-    expect(line).toBe(`  chain: planning work one (tdd): ${reason}`);
+    expect(line).toBe(`  chain: planning work one: ${reason}`);
     expect(line).toContain("/skill:wayfinder");
   });
 });
@@ -257,7 +257,7 @@ describe("the uncertainty stop in the report", () => {
     const text = renderReport(report);
 
     expect(text).toContain(
-      "  chain: uncertainty stop one (tdd): docs/tasks/demo/tickets/one/.work/uncertainty.md; " +
+      "  chain: uncertainty stop one: docs/tasks/demo/tickets/one/.work/uncertainty.md; " +
         "the operator declined to resolve it, so no resolution was recorded and the chain stopped without resuming",
     );
     expect(text).toContain("  uncertainty contents (docs/tasks/demo/tickets/one/.work/uncertainty.md):");
