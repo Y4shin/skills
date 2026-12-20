@@ -1,0 +1,644 @@
+/**
+ * The per-ticket chain the loop's code owns.
+ *
+ * One call works one ticket through its own chain, dispatching one leaf agent
+ * per step over the structured delegation bus and reading each step's validated
+ * envelope before composing the next. The code, not a child, performs the
+ * branch step, the mechanical preconditions gate, the state pointer, the
+ * uncertainty stop, and the failure toolbelt (diagnose, split a non-atomic
+ * ticket through the named splitter, retry once with the timeout raised by 50
+ * percent and the failed step's output as context, then escalate with the
+ * fixed question).
+ *
+ * The chain never implements and never authors worker prose: every child task
+ * is composed from identity and pointers through `src/loop/steps.ts`.
+ */
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import type { GitRun } from "../core/git-profile.js";
+import {
+  loopRoot,
+  preflightHolds,
+  type PreflightHold,
+} from "../core/loop-state.js";
+import { isInside, findRoot, liveEffortDir, loadState, scanMemo } from "../tools/support.js";
+import { ticketTools } from "../tools/tickets.js";
+import {
+  checkEnvelope,
+  delegate,
+  delegationNodeId,
+  type DelegationEventBus,
+  type JsonSchema,
+} from "./delegation.js";
+import { createLoopGit, type LoopGit } from "./git.js";
+import {
+  DEVIATION_FIELDS_SCHEMA,
+  LAND_FIELDS_SCHEMA,
+  TDD_FIELDS_SCHEMA,
+  VERIFY_FIELDS_SCHEMA,
+  deviationRequest,
+  landRequest,
+  tddRequest,
+  verifyRequest,
+  type StepPointers,
+  type StepRequest,
+} from "./steps.js";
+
+// ─── Budgets ──────────────────────────────────────────────────────────────────
+
+/** The per-ticket budget in minutes by size; an absent or unknown size is m. */
+export const TICKET_BUDGET_MINUTES = { s: 15, m: 30, l: 45, xl: 60 } as const;
+
+/** The size-derived budget in milliseconds. */
+export function ticketBudgetMs(size: string | null | undefined): number {
+  const key = typeof size === "string" ? size.trim() : "";
+  const minutes =
+    (TICKET_BUDGET_MINUTES as Record<string, number>)[key] ?? TICKET_BUDGET_MINUTES.m;
+  return minutes * 60 * 1000;
+}
+
+/** The timeout multiplier for one recovery retry: raised by 50 percent. */
+export const RETRY_TIMEOUT_FACTOR = 1.5;
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+/** The resolved git brief for one ticket: names come from the git profile only. */
+export interface ChainBrief {
+  ticketBranch: string | null;
+  effortBranch: string | null;
+  mergeFlag: string | null;
+  pushPolicy: string | null;
+}
+
+/** The durable output references of the steps that ran. */
+export interface ChainRefs {
+  tdd?: string;
+  verify?: string;
+  deviation?: string;
+  land?: string;
+}
+
+/** The chain steps, named in the position the command keeps in memory. */
+export type ChainStepName =
+  | "branch"
+  | "gate"
+  | "state"
+  | "tdd"
+  | "uncertainty"
+  | "verify"
+  | "deviation"
+  | "split"
+  | "land";
+
+/** What the chain returns: a landed ticket or a named stop. */
+export type ChainOutcomeKind =
+  | "landed"
+  | "uncertainty"
+  | "gate-refusal"
+  | "refused"
+  | "split"
+  | "escalated"
+  | "failed";
+
+export interface ChainResult {
+  ok: boolean;
+  outcome: ChainOutcomeKind;
+  ticket: string;
+  /** The last step the chain reached. */
+  step: string;
+  refs: ChainRefs;
+  reason: string;
+  /** Present on an uncertainty stop: the uncertainty file the worker left behind. */
+  uncertainty_path?: string;
+  /** Present on a gate refusal: the preflight holds and how many times the gate ran. */
+  holds?: PreflightHold[];
+  attempts?: number;
+  /** Present on a verification refusal: the verifier's findings. */
+  findings?: string[];
+  /** Present on a split: the sub-ticket paths the splitter created. */
+  created?: string[];
+  /** Present on an escalation: the fixed question and the diagnosis behind it. */
+  question?: string;
+  diagnosis?: string;
+  /** Present on a landed ticket: what the land step reported. */
+  merged?: boolean;
+  branch_deleted?: boolean;
+  /** Present on a feature ticket whose deviation report ran. */
+  deviation?: {
+    divergences: string[];
+    out_of_scope: boolean;
+    api_surface_changed: boolean;
+  };
+}
+
+export interface TicketChainInput {
+  effort: string;
+  ticket: string;
+  subtype: "feature" | "bug";
+  size: string | null;
+  brief: ChainBrief;
+  /** The size-derived budget in milliseconds. */
+  budgetMs: number;
+  /** Optional extra context pointers handed to the tdd step and carried into retries. */
+  extraContext?: string | readonly string[];
+}
+
+export interface TicketChainDeps {
+  cwd: string;
+  events: DelegationEventBus;
+  git: GitRun;
+  ownerRunId?: string;
+  /** Called at every step boundary; the command keeps the position in memory. */
+  onPosition?: (position: { step: ChainStepName; refs: ChainRefs }) => void;
+}
+
+interface TddFields {
+  changed_paths: string[];
+  test_files: string[];
+  uncertainty_stop: boolean;
+}
+
+interface VerifyFields {
+  verdict: "pass" | "refuse";
+  findings: string[];
+}
+
+interface DeviationFields {
+  divergences: string[];
+  out_of_scope: boolean;
+  api_surface_changed: boolean;
+}
+
+interface LandFields {
+  merged: boolean;
+  branch_deleted: boolean;
+}
+
+type Attempt<T> =
+  | { ok: true; nodeId: string; fields: T }
+  | { ok: false; nodeId: string; reason: string; detail: string };
+
+type StepOutcome<T> =
+  | { ok: true; nodeId: string; fields: T }
+  | { ok: false; stop: ChainResult };
+
+// ─── Small helpers ────────────────────────────────────────────────────────────
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function contextList(extra: string | readonly string[] | undefined): string[] {
+  if (extra === undefined) return [];
+  return (typeof extra === "string" ? [extra] : [...extra]).filter((item) => item.trim() !== "");
+}
+
+/** Merge the extra pointers onto a step's pointers without dropping existing context. */
+function withContext(pointers: StepPointers, extra: readonly string[]): StepPointers {
+  if (extra.length === 0) return pointers;
+  const existing = pointers.context;
+  const merged =
+    existing === undefined
+      ? [...extra]
+      : typeof existing === "string"
+        ? [existing, ...extra]
+        : [...existing, ...extra];
+  return { ...pointers, context: merged };
+}
+
+/** The fixed escalation question the failure toolbelt asks when retries are spent. */
+export function escalationQuestion(ticket: string): string {
+  return `Two retries for ticket ${ticket} failed. Should I increase budgets further, relax constraints, or skip this ticket?`;
+}
+
+// ─── Split planning ───────────────────────────────────────────────────────────
+
+interface SplitSeed {
+  slug: string;
+  title: string;
+  size: string;
+  blocked_by: string[];
+  content: string;
+}
+
+/** The acceptance criteria of a ticket body, one entry per list item of the section. */
+export function acceptanceCriteriaOf(body: string): string[] {
+  const items: string[] = [];
+  let inSection = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^#{1,6}\s+/.test(line)) {
+      inSection = /^#{1,6}\s+acceptance criteria\b/i.test(line.trim());
+      continue;
+    }
+    if (!inSection) continue;
+    const match = /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+)$/.exec(line);
+    const text = match?.[1]?.trim() ?? "";
+    if (text !== "") items.push(text);
+  }
+  return items;
+}
+
+/** The size of one split part: one step smaller than the ticket, never below s. */
+function partSize(size: string | null): string {
+  switch (size) {
+    case "xl":
+      return "l";
+    case "l":
+      return "m";
+    case "m":
+      return "s";
+    default:
+      return "s";
+  }
+}
+
+/**
+ * The sub-ticket seeds a non-atomic ticket splits into: one sub-ticket per
+ * acceptance criterion, chained so the sub-tickets run in order. A ticket with
+ * zero or one acceptance criterion is atomic and splits into nothing.
+ */
+export function splitSeedsFor(slug: string, size: string | null, body: string): SplitSeed[] {
+  const criteria = acceptanceCriteriaOf(body);
+  if (criteria.length < 2) return [];
+  return criteria.map((criterion, index) => {
+    const subSlug = `${slug}-${index + 1}`;
+    return {
+      slug: subSlug,
+      title: criterion.length > 120 ? `${criterion.slice(0, 117)}...` : criterion,
+      size: partSize(size),
+      blocked_by: index === 0 ? [] : [`${slug}-${index}`],
+      content: `## What to build\n\n${criterion}\n`,
+    };
+  });
+}
+
+function ticketBodyAt(root: string, effort: string, ticket: string): string {
+  const dir = liveEffortDir(root, effort);
+  if (dir === null) return "";
+  const index = scanMemo(root)();
+  const hit = index.hits.find(
+    (h) => h.art.type === "ticket" && h.art.slug === ticket && isInside(dir, h.path),
+  );
+  return (hit?.doc?.body ?? "").trim();
+}
+
+function preflightAt(root: string, effort: string, ticket: string): PreflightHold[] {
+  const state = loadState(root);
+  const schemaVersion =
+    typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
+  const index = scanMemo(root)();
+  return preflightHolds(loopRoot(index, schemaVersion), effort, ticket);
+}
+
+// ─── The chain ────────────────────────────────────────────────────────────────
+
+/**
+ * Run one ticket's chain to landed or to a named stop. Never throws: a git
+ * failure, a writer refusal, a malformed step, and every stop resolve to a
+ * `ChainResult` the command reports.
+ */
+export async function runTicketChain(
+  deps: TicketChainDeps,
+  input: TicketChainInput,
+): Promise<ChainResult> {
+  const root = findRoot(deps.cwd);
+  const git: LoopGit = createLoopGit(deps.git);
+  const refs: ChainRefs = {};
+  const brief = input.brief;
+  const { effort, ticket, subtype } = input;
+  const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
+  const architectureRel = `docs/tasks/${effort}/architecture.md`;
+  const uncertaintyRel = `docs/tasks/${effort}/tickets/${ticket}/.work/uncertainty.md`;
+  const uncertaintyAbs = join(root, "docs", "tasks", effort, "tickets", ticket, ".work", "uncertainty.md");
+
+  const position = (step: ChainStepName): void => {
+    deps.onPosition?.({ step, refs: { ...refs } });
+  };
+
+  const stop = (
+    outcome: ChainOutcomeKind,
+    step: string,
+    reason: string,
+    extra: Partial<ChainResult> = {},
+  ): ChainResult => ({
+    ok: false,
+    outcome,
+    ticket,
+    step,
+    refs: { ...refs },
+    reason,
+    ...extra,
+  });
+
+  // ── 1. The branch step ────────────────────────────────────────────────────
+  try {
+    if (brief.ticketBranch !== null) {
+      if (brief.effortBranch === null) {
+        return stop(
+          "failed",
+          "branch",
+          "the git profile names a ticket branch without an effort branch to create it off",
+        );
+      }
+      await git.createBranch(brief.ticketBranch, brief.effortBranch);
+      await git.checkout(brief.ticketBranch);
+    }
+    await git.createTag("started", ticket);
+  } catch (error) {
+    return stop("failed", "branch", messageOf(error));
+  }
+  position("branch");
+
+  // ── 2. The mechanical preconditions gate, rebuilt once on refusal ─────────
+  let holds: PreflightHold[] = [];
+  let attempts = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    attempts += 1;
+    holds = preflightAt(root, effort, ticket);
+    if (holds.length === 0) break;
+  }
+  if (holds.length > 0) {
+    position("gate");
+    return stop("gate-refusal", "gate", holds.join(", "), { holds, attempts });
+  }
+  position("gate");
+
+  // ── 3. The state pointer names the ticket before the chain runs ───────────
+  try {
+    await ticketTools().tw_state_set.execute(
+      { field: "task", value: ticket },
+      { directory: root },
+    );
+  } catch (error) {
+    return stop("failed", "state", `state pointer refused: ${messageOf(error)}`);
+  }
+  position("state");
+
+  // ── Step dispatch over the structured delegation bus ──────────────────────
+  const dispatch = async <T>(
+    composed: StepRequest,
+    fieldsSchema: JsonSchema,
+    timeoutMs: number,
+  ): Promise<Attempt<T>> => {
+    const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
+    const delegated = await delegate(deps, {
+      nodeId,
+      agent: composed.agent,
+      task: composed.task,
+      schema: composed.schema,
+      timeoutMs,
+    });
+    if (!delegated.ok) {
+      return { ok: false, nodeId, reason: delegated.reason, detail: delegated.detail };
+    }
+    const checked = checkEnvelope<T>(delegated.value, fieldsSchema);
+    if (!checked.ok) {
+      return { ok: false, nodeId, reason: checked.status, detail: checked.reason };
+    }
+    return { ok: true, nodeId, fields: checked.fields };
+  };
+
+  const basePointers: StepPointers = {
+    ticket_doc: ticketDocRel,
+    ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
+    ...(brief.ticketBranch !== null ? { branch: brief.ticketBranch } : {}),
+  };
+  const initialContext = contextList(input.extraContext);
+
+  /**
+   * The failure toolbelt after one failed step: diagnose from the step's
+   * output and the partial diff, split a non-atomic ticket through the named
+   * splitter, otherwise retry once with the timeout raised by 50 percent and
+   * the failed output as context, then escalate with the fixed question.
+   */
+  const recover = async <T>(
+    stepName: ChainStepName,
+    first: Extract<Attempt<T>, { ok: false }>,
+    compose: (extra: readonly string[]) => StepRequest,
+    fieldsSchema: JsonSchema,
+    timeoutMs: number,
+  ): Promise<StepOutcome<T>> => {
+    let diff = "";
+    try {
+      diff = (await git.diff()).trim();
+    } catch {
+      // A diff that cannot be read never hides the failure it was diagnosing.
+    }
+    const diagnosis =
+      `step ${first.nodeId} failed (${first.reason}): ${first.detail}` +
+      (diff === "" ? "" : `; partial diff: ${diff}`);
+
+    // A stated stop is the worker's answer, never a failure to retry.
+    if (first.reason === "blocked" || first.reason === "cancelled") {
+      return { ok: false, stop: stop("refused", stepName, first.detail) };
+    }
+
+    // Split a non-atomic ticket through the named splitter.
+    const seeds = splitSeedsFor(ticket, input.size, ticketBodyAt(root, effort, ticket));
+    if (seeds.length >= 2) {
+      try {
+        const out = await ticketTools().tw_split_ticket.execute(
+          { selector: ticket, subtickets: seeds },
+          { directory: root },
+        );
+        const details = typeof out === "string" ? {} : (out.details as Record<string, unknown>);
+        const created = Array.isArray(details.created) ? (details.created as string[]) : [];
+        position("split");
+        return {
+          ok: false,
+          stop: stop("split", stepName, `ticket ${ticket} split into ${created.join(", ")}`, {
+            created,
+            diagnosis,
+          }),
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          stop: stop("failed", stepName, `ticket split refused: ${messageOf(error)}`, { diagnosis }),
+        };
+      }
+    }
+
+    // Retry once with the timeout raised by 50 percent and the failed output pointer.
+    const retryTimeoutMs = Math.round(timeoutMs * RETRY_TIMEOUT_FACTOR);
+    const retryContext = [...initialContext, `failed step ${first.nodeId}: ${first.detail}`];
+    const second = await dispatch<T>(compose(retryContext), fieldsSchema, retryTimeoutMs);
+    if (second.ok) return second;
+    if (second.reason === "blocked" || second.reason === "cancelled") {
+      return { ok: false, stop: stop("refused", stepName, second.detail) };
+    }
+    const question = escalationQuestion(ticket);
+    return {
+      ok: false,
+      stop: stop("escalated", stepName, question, {
+        question,
+        diagnosis: `${diagnosis}; retry step ${second.nodeId} failed (${second.reason}): ${second.detail}`,
+      }),
+    };
+  };
+
+  const runStep = async <T>(
+    stepName: ChainStepName,
+    compose: (extra: readonly string[]) => StepRequest,
+    fieldsSchema: JsonSchema,
+    timeoutMs: number,
+  ): Promise<StepOutcome<T>> => {
+    const first = await dispatch<T>(compose(initialContext), fieldsSchema, timeoutMs);
+    if (first.ok) return first;
+    return await recover<T>(stepName, first, compose, fieldsSchema, timeoutMs);
+  };
+
+  // ── 4. The tdd step, under the size-derived budget ────────────────────────
+  const composeTdd = (extra: readonly string[]): StepRequest =>
+    tddRequest({
+      effort,
+      ticket,
+      pointers: withContext({ ...basePointers, budget: input.budgetMs }, extra),
+    });
+  const tddFirst = await dispatch<TddFields>(
+    composeTdd(initialContext),
+    TDD_FIELDS_SCHEMA,
+    input.budgetMs,
+  );
+  const uncertaintyNow = (fields: TddFields | null): boolean =>
+    existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
+  if (uncertaintyNow(tddFirst.ok ? tddFirst.fields : null)) {
+    position("uncertainty");
+    return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {
+      uncertainty_path: uncertaintyRel,
+    });
+  }
+  const tdd = tddFirst.ok
+    ? tddFirst
+    : await recover<TddFields>("tdd", tddFirst, composeTdd, TDD_FIELDS_SCHEMA, input.budgetMs);
+  if (!tdd.ok) return tdd.stop;
+  if (uncertaintyNow(tdd.fields)) {
+    position("uncertainty");
+    return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {
+      uncertainty_path: uncertaintyRel,
+    });
+  }
+  refs.tdd = tdd.nodeId;
+  position("tdd");
+
+  // ── 5. Verification (every ticket), verdict-gated fail-closed ─────────────
+  const composeVerify = (extra: readonly string[]): StepRequest =>
+    verifyRequest({ effort, ticket, pointers: withContext(basePointers, extra) });
+  let verified: StepOutcome<VerifyFields> | null = null;
+  let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await dispatch<VerifyFields>(
+      composeVerify(initialContext),
+      VERIFY_FIELDS_SCHEMA,
+      input.budgetMs,
+    );
+    if (result.ok) {
+      if (result.fields.verdict === "pass") {
+        verified = result;
+        break;
+      }
+      // A stated refusal is never retried.
+      position("verify");
+      return stop("refused", "verify", "verification refused", {
+        findings: result.fields.findings,
+      });
+    }
+    lastVerify = result;
+    if (result.reason === "blocked" || result.reason === "cancelled") {
+      position("verify");
+      return stop("refused", "verify", result.detail);
+    }
+    // A missing verdict marker gets one retry; the loop runs at most twice.
+  }
+  if (verified === null) {
+    position("verify");
+    return stop(
+      "failed",
+      "verify",
+      `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
+    );
+  }
+  refs.verify = verified.nodeId;
+  position("verify");
+
+  // ── 6. The feature-only deviation report ──────────────────────────────────
+  let deviation: ChainResult["deviation"];
+  if (subtype === "feature") {
+    const deviationStep = await runStep<DeviationFields>(
+      "deviation",
+      (extra) =>
+        deviationRequest({
+          effort,
+          ticket,
+          pointers: withContext(
+            {
+              ...basePointers,
+              ...(brief.effortBranch !== null ? { base: brief.effortBranch } : {}),
+            },
+            extra,
+          ),
+        }),
+      DEVIATION_FIELDS_SCHEMA,
+      input.budgetMs,
+    );
+    if (!deviationStep.ok) return deviationStep.stop;
+    refs.deviation = deviationStep.nodeId;
+    deviation = {
+      divergences: deviationStep.fields.divergences,
+      out_of_scope: deviationStep.fields.out_of_scope,
+      api_surface_changed: deviationStep.fields.api_surface_changed,
+    };
+    position("deviation");
+  }
+
+  // ── 7. The land step merges the ticket branch and deletes it ──────────────
+  const landStep = await runStep<LandFields>(
+    "land",
+    (extra) =>
+      landRequest({
+        effort,
+        ticket,
+        pointers: withContext(
+          {
+            ...basePointers,
+            ...(brief.effortBranch !== null ? { effort_branch: brief.effortBranch } : {}),
+            ...(brief.mergeFlag !== null ? { merge_flag: brief.mergeFlag } : {}),
+          },
+          extra,
+        ),
+      }),
+    LAND_FIELDS_SCHEMA,
+    input.budgetMs,
+  );
+  if (!landStep.ok) return landStep.stop;
+
+  const branchRequired = brief.ticketBranch !== null && brief.effortBranch !== null;
+  if (
+    branchRequired &&
+    !(landStep.fields.merged === true && landStep.fields.branch_deleted === true)
+  ) {
+    position("land");
+    return stop(
+      "failed",
+      "land",
+      `the land step did not land the ticket: merged=${String(landStep.fields.merged)}, ` +
+        `branch_deleted=${String(landStep.fields.branch_deleted)}`,
+    );
+  }
+  refs.land = landStep.nodeId;
+  position("land");
+
+  return {
+    ok: true,
+    outcome: "landed",
+    ticket,
+    step: "land",
+    refs: { ...refs },
+    reason: "",
+    ...(deviation !== undefined ? { deviation } : {}),
+    merged: landStep.fields.merged === true,
+    branch_deleted: landStep.fields.branch_deleted === true,
+  };
+}
