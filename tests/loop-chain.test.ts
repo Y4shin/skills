@@ -23,6 +23,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { currentChainPosition, createLoopCommandHandler } from "../src/loop/command.js";
+import { runTicketChain, ticketBudgetMs } from "../src/loop/chain.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -439,5 +440,131 @@ describe("the branch step follows the git profile brief", () => {
     expect(landTask).not.toContain("merge_flag:");
     // The start tag still records the ticket's beginning.
     expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+});
+
+// ─── Criterion 4: the uncertainty stop ───────────────────────────────────────
+
+describe("the uncertainty stop", () => {
+  const UNCERTAINTY = "docs/tasks/demo/tickets/one/.work/uncertainty.md";
+
+  test("aborts before verification and hands the effort back with the uncertainty file named", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, UNCERTAINTY), "# Uncertain\n\nTwo options.\n");
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: true,
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
+    expect(report.text).toContain(UNCERTAINTY);
+    // Nothing ran after the tdd step: verification is aborted.
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+    // The file is left behind for the host check.
+    expect(existsSync(join(repo, UNCERTAINTY))).toBe(true);
+  });
+
+  test("the uncertainty file alone triggers the stop even when the step reports no flag", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, UNCERTAINTY), "# Uncertain\n");
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+  });
+});
+
+// ─── Criterion 5: a gate refusal has its own refusal path ────────────────────
+
+describe("a gate refusal", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+
+  test("rebuilds once, then goes to the operator without the failure toolbelt", async () => {
+    const repo = makeRepo();
+    // A feature effort with no architecture document fails the preflight.
+    rmSync(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const bus = stubBus((request) => happyResponder(repo)(request));
+    const snapshotBefore = snapshot(join(repo, "docs", "tasks", "demo", "tickets"));
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      {
+        effort: "demo",
+        ticket: "one",
+        subtype: "feature",
+        size: "m",
+        brief: BRIEF,
+        budgetMs: ticketBudgetMs("m"),
+      },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("gate-refusal");
+    expect(result.holds).toContain("no-architecture");
+    // One rebuild: the gate ran, re-resolved the ticket, and ran once more.
+    expect(result.attempts).toBe(2);
+    // The failure toolbelt never applies: no dispatch, no split, no question.
+    expect(bus.requests).toEqual([]);
+    expect(result.question).toBeUndefined();
+    expect(result.created).toBeUndefined();
+    expect(snapshot(join(repo, "docs", "tasks", "demo", "tickets"))).toEqual(snapshotBefore);
+  });
+
+  test("the command refuses a refused ticket before any chain runs", async () => {
+    const repo = makeRepo({ ticketExtra: { mode: "human" } });
+    const bus = stubBus((request) => happyResponder(repo)(request));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain).toBeNull();
+    expect(report.preflightHolds).toContain("ticket-human-owned");
+    expect(report.text).toContain("human-owned");
+    expect(bus.requests).toEqual([]);
   });
 });
