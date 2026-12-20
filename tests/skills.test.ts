@@ -4633,11 +4633,13 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/git-profile.ts",
       "src/core/spawn-guard.ts",
       "src/core/status-line.ts",
+      "src/loop/delegation.ts",
+      "src/loop/steps.ts",
       "src/status-note.ts",
       "src/subagent-client.ts",
       "src/tools/effort.ts",
     ]);
-    // The one-line and bounded-line helpers' consumers are pinned above; a ninth
+    // The one-line and bounded-line helpers' consumers are pinned above; a new
     // importer has to be a deliberate choice, so the docstring's account of its
     // consumers gets written again rather than drifting.
   });
