@@ -261,18 +261,20 @@ generated-agent sources under `src/agents/`, and the sync script under
 - `src/loop/delegation.ts` (impure, injected event bus): one structured
   delegation over the pi-subagents delegation events: `delegate`,
   `dispatchStep`, `delegationNodeId`, `resetDelegationNodeIds`, `checkEnvelope`,
-  `envelopeSchema`, the three event-name constants, `DEFAULT_OWNER_RUN_ID`, and
-  `DEFAULT_DELEGATION_TIMEOUT_MS`. Degrades to a named failure (`timeout`,
-  `cancelled`, `error`) when the peer does not answer; every peer status other
-  than `completed`, `timed_out`, and `cancelled` collapses into `error` with the
-  peer's status in `detail`. `delegate` takes an optional `AbortSignal` and
-  emits the cancel event itself when it aborts (the one cancel path).
-  `dispatchStep` is the one node-id plus `delegate` plus `checkEnvelope`
-  wrapper the chain, close-out, end-of-effort pass, and review loop share, and
-  `messageOf` lives once in `src/core/err.ts`.
+  `envelopeSchema`, the three event-name constants (`DELEGATION_REQUEST_EVENT`,
+  `DELEGATION_RESPONSE_EVENT`, `DELEGATION_CANCEL_EVENT`),
+  `DEFAULT_OWNER_RUN_ID`, and `DEFAULT_DELEGATION_TIMEOUT_MS`. Degrades to a
+  named failure (`timeout`, `cancelled`, `error`) when the peer does not answer;
+  every peer status other than `completed`, `timed_out`, and `cancelled`
+  collapses into `error` with the peer's status in `detail`. `delegate` takes an
+  optional `AbortSignal` and emits the cancel event itself when it aborts (the
+  one cancel path). `dispatchStep` is the one node-id plus `delegate` plus
+  `checkEnvelope` wrapper the chain, close-out, end-of-effort pass, and review
+  loop share, and `messageOf` lives once in `src/core/err.ts`.
 - `src/loop/steps.ts` (pure over its inputs): 12 fields schemas
   (`*_FIELDS_SCHEMA`) and 12 request composers, beside `StepPointers`,
-  `StepRequestInput`, and `StepRequest`. Request composers carry identity and
+  `StepPointerKey`, `StepPointerValue`, `StepRequestInput`, and
+  `StepRequest`. Request composers carry identity and
   pointers only, from a closed 15-key pointer set with a per-step allowlist;
   every fields schema is `additionalProperties: false`; a composer returns
   `{ step, agent, ticketSlug?, task, schema }` already wrapped in
@@ -320,10 +322,11 @@ generated-agent sources under `src/agents/`, and the sync script under
   text: `LoopReport`, `emptyReport` (the one place the report literal is built),
   `refuseReport` (marks a report refused with its reason and re-renders its
   text), `markStopped` with `OPERATOR_STOP_REASON`, `preflightLine`, and
-  `renderReport` beside its five renderers (the chain outcome, the close-out,
-  the level-close reconcile, the end-of-effort pass, and the review-loop
-  round). The command, the drive, and the hand-back all read the same report
-  object, so its shape and wording live here rather than beside any one caller.
+  `renderReport` with its five module-private renderers (the chain outcome, the
+  close-out, the level-close reconcile, the end-of-effort pass, and the
+  review-loop round). The command, the drive, and the hand-back all read the
+  same report object, so its shape and wording live here rather than beside any
+  one caller.
 - `src/loop/handback.ts`: the hand-back on the accepted outcome:
   `EFFORT_LOOP_ENTRY`, `EFFORT_LOOP_SUMMARY_MESSAGE`, `EffortLoopEntryData`,
   `HandBackMessage`, `HandBackMessageOptions`, the `HandBackDeps` seam type,
@@ -343,8 +346,9 @@ generated-agent sources under `src/agents/`, and the sync script under
   `DriveDeps` seams, the `HandBackDeps` seams, and the session UI),
   `LoopCommandApi`, and the re-exports of the moved names the command's callers
   and tests reach for (`LoopReport`, `OPERATOR_STOP_REASON`, `EFFORT_LOOP_ENTRY`,
-  `EFFORT_LOOP_SUMMARY_MESSAGE`, `currentChainPosition`, `chainBriefFor`, and
-  the report and hand-back types). The module-private `shellRunner` wraps
+  `EFFORT_LOOP_SUMMARY_MESSAGE`, `EffortLoopEntryData`, `HandBackMessage`,
+  `HandBackMessageOptions`, `chainBriefFor`, `currentChainPosition`, and
+  `ChainPosition`). The module-private `shellRunner` wraps
   `pi.exec` (`sh -lc`, or `cmd /c` on Windows) into the command runner, and
   `registerLoopCommand` builds the `LoopCommandDeps` seams from the extension
   API and the command context.
@@ -428,16 +432,22 @@ Modified files:
 - Documentation: `README.md` (a `## The effort loop` section with the stop list
   naming planning work with `/skill:wayfinder`, the uncertainty ask-and-resume
   with its report-channel fallback, and the out-of-scope or API-surface stop,
-  plus a pointer in `## How a request moves`), `CONTEXT.md` (the loop glossary),
+  plus a pointer in `## How a request moves`, whose steps 5 and 6 name
+  `/effort-loop` as the implementation and close path with the two skills marked
+  the deprecated fallback), `CONTEXT.md` (the loop glossary),
   `skills/engineering/README.md`,
-  `skills/engineering/task-workflow-overview/SKILL.md`,
+  `skills/engineering/task-workflow-overview/SKILL.md` (with the
+  context-hygiene paragraph and the read-only query rows naming `/effort-loop`
+  and marking the deprecated phases),
   `docs/engineering/task-workflow-overview.md`,
   `docs/engineering/implement-ticket.md`,
   `docs/engineering/finalize-effort.md`, and the two skills' `SKILL.md`
-  descriptions. `package.json` gains the `agents:sync` script while `pi.skills`
-  is unchanged. There is no separate docs page for `/effort-loop`: the command
-  is documented in `README.md` and `docs/engineering/task-workflow-overview.md`,
-  and the effort review dispositioned the absent page as informational.
+  descriptions; `agents/loop-tdd-worker.md` describes `changed_paths` and
+  `test_files` as the change it reports. `package.json` gains the `agents:sync`
+  script while `pi.skills` is unchanged. There is no separate docs page for
+  `/effort-loop`: the command is documented in `README.md` and
+  `docs/engineering/task-workflow-overview.md`, and the effort review
+  dispositioned the absent page as informational.
 
 ## What to reuse, and not build twice
 
@@ -882,10 +892,11 @@ Blocked by: 4.
 
 `CloseoutInput` is `{ effort, ticket, title, brief: Pick<ChainBrief,
 "effortBranch" | "pushPolicy"> }`; `LevelReconcileInput` is `{ effort, level,
-tickets: Array<{ slug, subtype }>, brief: { effortBranch } }`.
-`LevelReconcileResult` is `{ ok, outcome, sections, wholeBody, attempts,
-nodeIds, commits }`. Both deps objects carry the injected seams and an optional
-`signal`.
+tickets: Array<{ slug, subtype: string | null }>, brief: { effortBranch } }`.
+`LevelReconcileResult` is `{ ok, outcome, level, tickets, reason, sections,
+wholeBody, attempts, nodeIds, commits }`. Both deps objects carry the injected
+seams, an optional `timeoutMs`, and an optional `signal`; `CloseoutDeps` also
+requires the `run` command runner.
 
 `closeOutTicket` runs, in order, from code unless noted:
 
@@ -930,8 +941,9 @@ delegation, and a refusal from `tw_write_architecture` are not retried.
 
 The three close-out agents are `agents/loop-ci-fixer.md`,
 `agents/loop-harvest-worker.md`, and `agents/loop-architecture-reconciler.md`.
-The loop needs `run`, `events`, and `git` for the close-out; with only two seams
-the command works one chain and stops.
+The loop needs `run`, `events`, and `git` for the close-out; with only `events`
+and `git` the command works one chain or one end-of-effort pass, whichever state
+the tree is in, then stops.
 
 ### 6. `loop-end-of-effort-pass`
 
@@ -1181,8 +1193,15 @@ Blocked by: 1.
   registered, and model-invoked).
 - `tests/deprecation-docs.test.ts` pins the prose: descriptions, first
   paragraphs, docs-page tops, manifest membership and reachability, README
-  command docs and deprecation entries, router ordering, the em-dash ban, and
-  vocabulary.
+  command docs and deprecation entries, the README steps 5 and 6 and the
+  context-hygiene sentence naming `/effort-loop`, the overview router's
+  context-hygiene paragraph and read-only query rows, the docs-page mirrors, the
+  em-dash ban, and vocabulary. The deprecated set is derived from `package.json`
+  `pi.skills` (the entries whose `SKILL.md` description carries the `Deprecated`
+  prefix) and asserted equal to the settled two-skill pin rather than to a
+  hand-written list. `tests/loop-agents.test.ts` pins that
+  `agents/loop-tdd-worker.md` describes `changed_paths` and `test_files` as the
+  change it reports rather than a divergence output.
 
 ## Risks
 
