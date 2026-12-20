@@ -90,6 +90,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Let a resumed in-progress ticket pass its branch step (loop-resume-branch-step)
+
+An interrupted run whose in-progress ticket is picked up by `nextTicket` no longer stops at the branch step. `src/loop/chain.ts` now treats an already-existing ref as the resumed state: an existing `ticket/<slug>` branch is checked out instead of re-created, and an existing `loop/ticket-started/<slug>` tag is accepted. Any other git failure still stops the chain as `failed` at `branch`, and a fresh ticket still creates both refs off the effort branch.
+
+Detection matches git's `already exists` diagnostic, the same English-message pattern the git module already uses for "nothing to commit". No exported API changes: `LoopGit` keeps its non-idempotent surface and the new helper is module-private.
+
+Four tests in `tests/loop-chain.test.ts` cover the resumed ticket landing through tdd, verification, deviation, and landing, the fresh ticket creating both refs, and both non-already-exists failures.
+
 ## 2026-12-20, Add the loop's vocabulary to CONTEXT.md (loop-vocabulary-in-context)
 
 `CONTEXT.md` gains five glossary entries in its existing voice, each with an `_Avoid_` line: `Effort loop`, `Loop state` (naming `open tickets`, `ready for review`, and `accepted for archival` and their derivation from the artifact tree alone), `Ticket budget`, `Hand-back`, and `Accepted for archival` (`accepted_for_archival: true`, separate from `dispositioned`). Two `## Relationships` bullets tie the loop terms to the existing graph, review, archive, and operator-yes vocabulary.
