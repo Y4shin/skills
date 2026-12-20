@@ -90,9 +90,10 @@ detail behind this flow: the artifact tree and its types, the gates, the
 
 Keep the planning phases (intake through to-tickets) in **one unbroken
 context window** so the grilling, specification, and tickets build on the
-same thinking. Each `/effort-loop` ticket then starts fresh from the ticket. Read [PHASE-BOUNDARIES.md](PHASE-BOUNDARIES.md) for the ordered tree
-of context-management decisions at each phase boundary; that reference is
-the deep layer behind this section.
+same thinking. Each `/effort-loop` ticket then starts fresh from the ticket.
+Read [PHASE-BOUNDARIES.md](PHASE-BOUNDARIES.md) for the ordered tree of
+context-management decisions at each phase boundary; that reference is the
+deep layer behind this section.
 
 ## On-ramps
 
