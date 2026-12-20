@@ -44,3 +44,19 @@ composers; the step families themselves arrive in later tickets.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Landed `src/loop/delegation.ts` (structured delegation client, envelope check, node ids, cancel) and `src/loop/steps.ts` (per-step field schemas and request composers), with 83 tests in `tests/loop-delegation.test.ts` and `tests/loop-steps.test.ts`. `src/core/shape.ts`'s docstring and the shape-consumer pin in `tests/skills.test.ts` were updated because the new modules import `isObject` and `oneLine`.
+
+Contracts later tickets must honour:
+
+- Node ids are `<step>.<slug>` with the attempt suffix on the step segment (`tdd.one`, `tdd-2.one`); effort-level steps are `<step>` and `<step>-2`. `ticketFromKey` reads the slug from every form. Call `resetDelegationNodeIds()` at the top of each `/effort-loop` handler run.
+- Build every node id through `delegationNodeId`, never by hand.
+- Composers return `{ step, agent, ticketSlug?, task, schema }`; pair them with `delegationNodeId(step, ticketSlug)` before calling `delegate`.
+- Per-step field names and pointer allowlists are fixed in `src/loop/steps.ts` (`changed_paths`, `test_files`, `uncertainty_stop`, `verdict`, `findings`, `divergences`, `out_of_scope`, `api_surface_changed`, `merged`, `branch_deleted`, `fixed`, `documentation_updates`, `ticket_note`, `sections`, `whole_body`, `effort_claim`, `ticket_proposals`, `dispositions`). Every step schema is `additionalProperties: false`, so the loop agent definitions must match key for key; widening a composer requires updating the pins in `tests/loop-steps.test.ts`.
+- `cancelDelegation` returns true only when a matching in-flight delegation was settled; a payload without `requestId` is ignored by pi-subagents, so cancel while the delegation is awaited.
+- `delegate` maps every non-`completed` peer status except `timed_out` and `cancelled` to `error`, with the peer's status in `detail`.
+- `envelopeSchema(fieldsSchema)` is the wire schema a request carries; a composer already returns it, so callers never wrap a schema twice.
+- Extra exports beyond the contract list: `envelopeSchema`, `resetDelegationNodeIds`, `DEFAULT_OWNER_RUN_ID`, `DEFAULT_DELEGATION_TIMEOUT_MS`, `DELEGATION_CANCEL_EVENT`.
+- The architecture's observed caps (64 KiB schema, 1 MiB value) are not enforced in code; an oversized schema returns `invalid_request` and surfaces as the named `error` failure.
