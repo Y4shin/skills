@@ -81,6 +81,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, One source for the loop agents' output schemas and their shared prose (loop-agent-schema-dedupe)
+
+The loop agents' `outputSchema` blocks and the procedure text each loop agent shares with its role counterpart now come from one source each. `src/agents/loop-agent-sources.ts` maps the twelve `agents/loop-*.md` files to their step fields schemas in `src/loop/steps.ts` and renders the frontmatter block through `envelopeSchema()`; the six shared procedures live once under `src/agents/procedures/` and render into both members of each pair between `shared:<id>` markers.
+
+`npm run agents:sync` (`scripts/sync-loop-agents.mjs`) writes both, and `tests/loop-agents.test.ts` pins every agent file against the renderer so drift fails naming that command. Each of the six loop agents states its differences under `## Loop differences` instead of repeating the role's prose, and the rendered schemas are byte-identical to the previous inline literals, so nothing in the loop runtime changed.
+
 ## 2026-12-20, Hand back to the main-thread agent with the close tools enabled (loop-handback)
 
 When the loop accepts the effort for archival it now hands back: it activates the close tools on the session without dropping what was already active, appends a `task-workflow.effort-loop` timeline entry, and sends a triggered summary naming the state reached, what ran, what the loop created, and what needs the operator. Archival, changesets, and landing stay with the operator's yes.
