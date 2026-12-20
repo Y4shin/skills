@@ -18,6 +18,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { HAND_BACK_CLOSE_TOOLS } from "../disclosure.js";
 import {
   phaseBrief,
   ticketBrief as resolveTicketBrief,
@@ -84,6 +85,11 @@ export interface LoopCommandDeps {
    * false stops the loop with the proposal and creates nothing.
    */
   operatorYes?: (proposal: FollowUpProposal) => boolean | Promise<boolean>;
+  /** The session's active tool set: the hand-back adds the close tools to it. */
+  getActiveTools?: () => string[];
+  setActiveTools?: (names: string[]) => void;
+  /** Whether the session is live (dialog-capable UI); absent or false is print mode. */
+  hasUI?: boolean;
 }
 
 /** The in-memory position inside one ticket's chain; never written to the tree. */
@@ -401,6 +407,14 @@ function reviewLoopLines(loop: ReviewLoopResult): string[] {
   return [`  review-loop: stop: ${loop.reason}`];
 }
 
+/** Add the close tools to the session's active set without dropping what is already active. */
+function activateCloseTools(deps: LoopCommandDeps): string[] {
+  const before = deps.getActiveTools?.() ?? [];
+  const after = [...new Set([...before, ...HAND_BACK_CLOSE_TOOLS])];
+  deps.setActiveTools?.(after);
+  return after;
+}
+
 /** The resolved git brief for one ticket chain, from the profile alone. */
 export function chainBriefFor(
   root: string,
@@ -438,6 +452,12 @@ export function createLoopCommandHandler(
       deps.git !== undefined
     ) {
       await driveEffort(deps, report);
+    }
+    if (!report.ok) {
+      // A stopped or failed run still notifies with the report it carries.
+    } else if (report.state === "accepted-for-archival" && report.effort !== null) {
+      const live = deps.hasUI ?? (ctx as { hasUI?: unknown } | undefined)?.hasUI === true;
+      if (live) activateCloseTools(deps);
     }
     const notify =
       deps.notify ??

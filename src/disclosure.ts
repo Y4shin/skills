@@ -71,6 +71,21 @@ export const STATUS_NOTE_TOOL = "tw_status_note";
  */
 export const PHASE_GRANTED_TOOLS: readonly string[] = [STATUS_NOTE_TOOL];
 
+/**
+ * The close tools `/effort-loop` activates at its hand-back: the changeset
+ * writer, the archive tool, and the release helpers the landing needs. The
+ * command adds them to the active set without dropping what is already there,
+ * so the main-thread agent can carry out the operator's yes (changesets,
+ * archive, landing) after a live-session hand-back. Named here once: the
+ * command reads this list rather than keeping its own copy.
+ */
+export const HAND_BACK_CLOSE_TOOLS: readonly string[] = [
+  "tw_write_changesets",
+  "tw_archive_effort",
+  "tw_release_plan",
+  "tw_release_apply",
+];
+
 /** Every tool the open/close engine itself manages. */
 export const OPEN_CLOSE_TOOLS = [...ALWAYS_DECLARED, CLOSER] as const;
 
