@@ -368,6 +368,45 @@ export function checkEnvelope<T = Record<string, unknown>>(
   return { ok: true, fields: fields as T };
 }
 
+// ─── The in-flight registry ───────────────────────────────────────────────────
+
+interface InFlightDelegation {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  cancel: () => void;
+}
+
+/** The delegations awaiting a response, keyed by (owner run, node id). */
+const inFlight = new Map<string, InFlightDelegation>();
+
+function inFlightKey(ownerRunId: string, nodeId: string): string {
+  return `${ownerRunId}\u0000${nodeId}`;
+}
+
+/**
+ * Emit the delegation cancel event for `nodeId`. When that node is in flight,
+ * the event carries the matching request and owner identity so the peer aborts
+ * the right attempt, and the awaiting delegation settles as cancelled. A node
+ * with nothing in flight still gets the event, without a request id. Returns
+ * true when an in-flight delegation was cancelled.
+ */
+export function cancelDelegation(deps: DelegateDeps, nodeId: string): boolean {
+  const ownerRunId = deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID;
+  const entry = inFlight.get(inFlightKey(ownerRunId, nodeId));
+  const payload = entry
+    ? { requestId: entry.requestId, ownerRunId, nodeId }
+    : { ownerRunId, nodeId };
+  try {
+    deps.events.emit(DELEGATION_CANCEL_EVENT, payload);
+  } catch {
+    // A cancel that cannot reach the bus must still not throw out of a stop path.
+  }
+  if (entry === undefined) return false;
+  entry.cancel();
+  return true;
+}
+
 // ─── One structured delegation ────────────────────────────────────────────────
 
 function failure<T>(
@@ -435,6 +474,8 @@ export function delegate<T = unknown>(
   const requestId = randomUUID();
   const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
 
+  const key = inFlightKey(ownerRunId, request.nodeId);
+
   return new Promise((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -445,6 +486,8 @@ export function delegate<T = unknown>(
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
       if (typeof off === "function") off();
+      const entry = inFlight.get(key);
+      if (entry?.requestId === requestId) inFlight.delete(key);
       resolve(result);
     };
 
@@ -454,6 +497,15 @@ export function delegate<T = unknown>(
     };
 
     off = deps.events.on(DELEGATION_RESPONSE_EVENT, onResponse);
+    inFlight.set(key, {
+      requestId,
+      ownerRunId,
+      nodeId: request.nodeId,
+      cancel: () =>
+        settle(
+          failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+        ),
+    });
     timer = setTimeout(() => {
       settle(
         failure<T>(

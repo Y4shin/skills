@@ -10,8 +10,10 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  DELEGATION_CANCEL_EVENT,
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
+  cancelDelegation,
   checkEnvelope,
   delegate,
   delegationNodeId,
@@ -67,6 +69,7 @@ describe("the structured delegation channel constants", () => {
   test("mirror the peer's literal event names", () => {
     expect(DELEGATION_REQUEST_EVENT).toBe("prompt-template:subagent:request");
     expect(DELEGATION_RESPONSE_EVENT).toBe("prompt-template:subagent:response");
+    expect(DELEGATION_CANCEL_EVENT).toBe("prompt-template:subagent:cancel");
   });
 });
 
@@ -502,5 +505,76 @@ describe("the node-id builder", () => {
     }
     expect(ids[0]).toBe("tdd-worker.one");
     expect(ids[1]).toBe("tdd-worker-2.one");
+  });
+});
+
+
+// ─── Cancellation ────────────────────────────────────────────────────────────
+
+describe("cancellation through the delegation cancel event", () => {
+  test("emits the cancel event for the in-flight node id and settles the delegation cancelled", async () => {
+    const bus = stubBus();
+    const deps = depsOf(bus);
+    const pending = delegate<{ answer: string }>(deps, {
+      nodeId: "tdd.demo-ticket",
+      agent: "loop-tdd-worker",
+      task: "effort: demo",
+      schema: ANSWER_SCHEMA,
+      timeoutMs: 1000,
+    });
+
+    const request = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+    expect(cancelDelegation(deps, "tdd.demo-ticket")).toBe(true);
+
+    const cancels = bus.emitted.filter((event) => event.event === DELEGATION_CANCEL_EVENT);
+    expect(cancels).toHaveLength(1);
+    expect(cancels[0]!.data).toEqual({
+      requestId: request.requestId,
+      ownerRunId: "run-1",
+      nodeId: "tdd.demo-ticket",
+    });
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("cancelled");
+    expect(result.nodeId).toBe("tdd.demo-ticket");
+  });
+
+  test("cancelling a node id with nothing in flight still emits the cancel event for that node id", () => {
+    const bus = stubBus();
+    const deps = depsOf(bus);
+    expect(cancelDelegation(deps, "tdd.not-running")).toBe(false);
+    const cancels = bus.emitted.filter((event) => event.event === DELEGATION_CANCEL_EVENT);
+    expect(cancels).toHaveLength(1);
+    expect(cancels[0]!.data).toEqual({ ownerRunId: "run-1", nodeId: "tdd.not-running" });
+  });
+
+  test("a settled delegation is no longer in flight, so a later cancel does not target it", async () => {
+    const bus = stubBus();
+    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+      const request = payload as Record<string, unknown>;
+      bus.emit(DELEGATION_RESPONSE_EVENT, {
+        requestId: request.requestId,
+        nodeId: request.nodeId,
+        status: "completed",
+        result: { kind: "structured", value: { answer: "done" } },
+      });
+    });
+    const deps = depsOf(bus);
+    const result = await delegate<{ answer: string }>(deps, {
+      nodeId: "tdd.demo-ticket",
+      agent: "loop-tdd-worker",
+      task: "effort: demo",
+      schema: ANSWER_SCHEMA,
+      timeoutMs: 1000,
+    });
+    expect(result.ok).toBe(true);
+    expect(cancelDelegation(deps, "tdd.demo-ticket")).toBe(false);
+    const cancel = bus.emitted.find((event) => event.event === DELEGATION_CANCEL_EVENT)!
+      .data as Record<string, unknown>;
+    expect(cancel.nodeId).toBe("tdd.demo-ticket");
+    expect("requestId" in cancel).toBe(false);
   });
 });
