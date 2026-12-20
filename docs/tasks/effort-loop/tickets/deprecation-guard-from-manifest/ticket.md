@@ -27,3 +27,7 @@ size: s
 ## Evidence
 
 Finding 6 of `docs/tasks/effort-loop/review.md`; `AGENTS.md` manifest-derived pin rule; `tests/deprecation-docs.test.ts:45`.
+
+## Implementation notes
+
+`tests/deprecation-docs.test.ts` no longer pins the deprecated skills with the hand-written `OLD_SKILLS` literal. A `promotedSkills()` helper reads `package.json` `pi.skills` into `{ skill, dir, page }` entries (dir from the manifest entry, skill from its basename, docs page from the promoted bucket layout), `marksDeprecated()` filters those whose `SKILL.md` `description:` starts with a quoted `Deprecated`, and one test asserts that derived set equals the settled two-skill pin (`implement-ticket`, `finalize-effort`), so a third deprecated skill or a removed stale entry fails loudly. Every per-skill assertion now iterates the derived set: description prefix, first body paragraph, shipped-and-reachable, docs-page top, the avoid-word prose scan, and the router-ordering check that `/skill:<name>` appears in the overview only after `/effort-loop`. No skill prose, docs page, or manifest entry changed.
