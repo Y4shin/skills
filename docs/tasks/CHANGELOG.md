@@ -80,6 +80,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Hand back to the main-thread agent with the close tools enabled (loop-handback)
+
+When the loop accepts the effort for archival it now hands back: it activates the close tools on the session without dropping what was already active, appends a `task-workflow.effort-loop` timeline entry, and sends a triggered summary naming the state reached, what ran, what the loop created, and what needs the operator. Archival, changesets, and landing stay with the operator's yes.
+
+In print mode the summary comes back in the command report with no tool activation, entry, or triggered turn. An operator stop cancels the in-flight delegation, halts at the next step boundary, reports `report.stopped`, and leaves the tree re-derivable.
+
 ## 2026-12-20, Effort review, triage, ticket creation, budget, and loopback (loop-review-triage-loopback)
 
 The loop now closes the circle: when no ticket remains, `runReviewLoop` runs the close reconcile into the review record, dispatches the effort reviewer and the triage agent, dispositions every finding through the review writer, creates the approved tickets, compares the count against `taskWorkflow.loop.ticketBudget`, and loops back to work them or accepts the effort for archival.
