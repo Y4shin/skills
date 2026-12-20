@@ -156,7 +156,7 @@ review, the archive, and the landing of the effort branch into the trunk are
   through `tw_write_changelog`, done through `tw_mark_done`, the effort branch
   pushed exactly as the brief's push step renders it, and nothing pushed at all
   under a `never` policy.
-- A `mode: human` ticket produces a refusal and a handback, never an
+- A `mode: human` ticket produces a refusal and a hand-back, never an
   autonomous chain.
 - Feature chains verify through read-only agents before anything lands, and
   landing is a separate land-worker step.

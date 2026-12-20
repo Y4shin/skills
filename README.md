@@ -109,7 +109,7 @@ the discipline.
 ## The effort loop
 
 The `/effort-loop` command is the preferred path from the ticket graph to an
-effort ready for archival. Use it instead of the deprecated
+effort accepted for archival. Use it instead of the deprecated
 `/skill:implement-ticket` and `/skill:finalize-effort` skills, which stay
 reachable as the fallback.
 

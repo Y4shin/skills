@@ -4189,6 +4189,30 @@ describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () 
     expect(flat).toContain("tw_write_review");
     expect(flat).toContain("dispositioned");
   });
+
+  test("the loop prose uses the glossary terms rather than variants", () => {
+    const prose = [
+      "README.md",
+      "skills/engineering/README.md",
+      "skills/engineering/task-workflow-overview/SKILL.md",
+      ...readdirSync(join(PROJECT, "docs", "engineering"))
+        .filter((name) => name.endsWith(".md"))
+        .map((name) => `docs/engineering/${name}`),
+      ...readdirSync(join(PROJECT, "agents"))
+        .filter((name) => name.startsWith("loop-") && name.endsWith(".md"))
+        .map((name) => `agents/${name}`),
+    ];
+    const variants: Array<[string, RegExp]> = [
+      ["the one-word 'handback'", /\bhandback\b/i],
+      ["the ambiguous 'ready for archival'", /\bready for archival\b/i],
+    ];
+    for (const rel of prose) {
+      const content = readFile(rel);
+      for (const [label, pattern] of variants) {
+        expect(content, `${rel} says ${label}; use the glossary term`).not.toMatch(pattern);
+      }
+    }
+  });
 });
 
 // ─── End-of-effort reconciliation (end-of-effort-reconciliation) ─────────────

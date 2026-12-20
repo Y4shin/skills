@@ -202,7 +202,7 @@ and the call.
 | Plan an idea or grow a planning-task graph (mandatory initial grilling) | `/skill:wayfinder` |
 | Turn a conversation/map into a spec | `/skill:to-spec` |
 | Break a spec into tracer-bullet feature/bug tickets | `/skill:to-tickets` |
-| Work an effort from open tickets to ready for archival (preferred) | `/effort-loop` |
+| Work an effort from open tickets to accepted for archival (preferred) | `/effort-loop` |
 | Implement the ready frontier (deprecated fallback) | `/skill:implement-ticket` |
 | Finalize / archive an effort (deprecated fallback) | `/skill:finalize-effort` |
 | Initialize or migrate a repo | `/skill:setup-workflow` |
