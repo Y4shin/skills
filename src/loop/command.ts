@@ -424,7 +424,16 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
-    const chain = await runChainForTicket(deps, effort, ticket.slug, subtype, size, brief);
+    const chain = await runChainForTicket(
+      deps,
+      events,
+      git,
+      effort,
+      ticket.slug,
+      subtype,
+      size,
+      brief,
+    );
     report.chain = chain;
     if (!chain.ok) {
       report.ok = false;
@@ -471,14 +480,14 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
 /** Run one ticket's chain and keep the in-memory position current. */
 async function runChainForTicket(
   deps: LoopCommandDeps,
+  events: DelegationEventBus,
+  git: GitRun,
   effort: string,
   ticket: string,
   subtype: "feature" | "bug",
   size: string | null,
   brief: ChainBrief,
 ): Promise<ChainResult> {
-  const events = deps.events!;
-  const git = deps.git!;
   const root = findRoot(deps.cwd);
   const budgetMs = ticketBudgetMs(size);
   chainRunCount += 1;
