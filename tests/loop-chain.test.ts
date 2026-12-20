@@ -77,6 +77,8 @@ interface RepoOptions {
   profile?: "default" | "flat";
   subtype?: "feature" | "bug";
   size?: string | null;
+  /** The ticket's workflow state; default is ready. */
+  workflowState?: string;
   /** The ticket body; a short generic body when omitted. */
   ticketBody?: string;
   /** Extra ticket frontmatter fields. */
@@ -91,6 +93,7 @@ function makeRepo(options: RepoOptions = {}): string {
   const profile = options.profile ?? "default";
   const subtype = options.subtype ?? "feature";
   const size = options.size === undefined ? "m" : options.size;
+  const workflowState = options.workflowState ?? "ready";
   const ticketExtra = options.ticketExtra ?? {};
 
   write(
@@ -116,7 +119,7 @@ function makeRepo(options: RepoOptions = {}): string {
     .join("");
   write(
     join(dir, "tickets", "one", "ticket.md"),
-    `---\ntype: ticket\nsubtype: ${subtype}\ntitle: One\nstatus: stable\nworkflow_state: ready\nblocked_by: []\n${sizeLine}${extra}---\n\n${
+    `---\ntype: ticket\nsubtype: ${subtype}\ntitle: One\nstatus: stable\nworkflow_state: ${workflowState}\nblocked_by: []\n${sizeLine}${extra}---\n\n${
       options.ticketBody ?? "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n"
     }`,
   );
@@ -447,6 +450,135 @@ describe("the branch step follows the git profile brief", () => {
     expect(landTask).not.toContain("merge_flag:");
     // The start tag still records the ticket's beginning.
     expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+});
+
+// ─── Resuming an interrupted ticket passes the branch step ───────────────────
+
+describe("resuming an interrupted ticket passes the branch step", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+  const INPUT = {
+    effort: "demo",
+    ticket: "one",
+    subtype: "feature" as const,
+    size: "m",
+    brief: BRIEF,
+    budgetMs: ticketBudgetMs("m"),
+  };
+
+  test("an in-progress ticket whose branch and start tag already exist checks the branch out and lands", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    // The interrupted run left the ticket branch checked out with the start
+    // tag in place and one commit of work on the branch.
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    write(join(repo, "partial.txt"), "partial\n");
+    runGit(repo, ["add", "partial.txt"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: partial work from the interrupted run"]);
+
+    const branchesAtTdd: string[] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        branchesAtTdd.push(currentBranch(repo));
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    // The chain passed the branch step, checked out the existing branch, and
+    // ran every step through landing.
+    expect(branchesAtTdd).toEqual(["ticket/one"]);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    expect(currentBranch(repo)).toBe("effort/demo");
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    // The interrupted run's work and this run's work both landed.
+    expect(existsSync(join(repo, "partial.txt"))).toBe(true);
+    expect(existsSync(join(repo, "ticket-one.txt"))).toBe(true);
+    expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+
+  test("a fresh ticket still creates its branch off the effort branch and its start tag", async () => {
+    const repo = makeRepo();
+    const gitCalls: string[][] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(gitCalls).toContainEqual(["branch", "ticket/one", "effort/demo"]);
+    expect(gitCalls).toContainEqual(["checkout", "ticket/one"]);
+    expect(gitCalls).toContainEqual(["tag", "--no-sign", "loop/ticket-started/one"]);
+    expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+
+  test("a git failure other than an already-existing branch still stops the chain as failed at branch", async () => {
+    const repo = makeRepo();
+    const baseGit = gitRunner(repo);
+    const git = async (args: string[]): Promise<string> => {
+      if (args[0] === "branch") throw new Error("fatal: could not create branch");
+      return baseGit(args);
+    };
+    const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await runTicketChain({ cwd: repo, events: bus, git }, INPUT);
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("branch");
+    expect(result.reason).toContain("could not create branch");
+    expect(bus.requests).toEqual([]);
+  });
+
+  test("a git failure other than an already-existing start tag still stops the chain as failed at branch", async () => {
+    const repo = makeRepo();
+    const baseGit = gitRunner(repo);
+    const git = async (args: string[]): Promise<string> => {
+      if (args[0] === "tag") throw new Error("fatal: could not create tag");
+      return baseGit(args);
+    };
+    const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await runTicketChain({ cwd: repo, events: bus, git }, INPUT);
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("branch");
+    expect(result.reason).toContain("could not create tag");
+    expect(bus.requests).toEqual([]);
   });
 });
 

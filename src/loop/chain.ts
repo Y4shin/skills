@@ -241,6 +241,11 @@ function withContext(pointers: StepPointers, extra: readonly string[]): StepPoin
   return { ...pointers, context: merged };
 }
 
+/** Whether a git failure is an already-existing ref left by an interrupted run. */
+function isExistingRef(error: unknown): boolean {
+  return /already exists/i.test(messageOf(error));
+}
+
 /** The fixed escalation question the failure toolbelt asks when retries are spent. */
 export function escalationQuestion(ticket: string): string {
   return `Two retries for ticket ${ticket} failed. Should I increase budgets further, relax constraints, or skip this ticket?`;
@@ -420,10 +425,21 @@ export async function runTicketChain(
           "the git profile names a ticket branch without an effort branch to create it off",
         );
       }
-      await git.createBranch(brief.ticketBranch, brief.effortBranch);
+      try {
+        await git.createBranch(brief.ticketBranch, brief.effortBranch);
+      } catch (error) {
+        // A resumed ticket's branch already exists: check the existing branch
+        // out instead of re-creating it. Any other git failure still stops.
+        if (!isExistingRef(error)) throw error;
+      }
       await git.checkout(brief.ticketBranch);
     }
-    await git.createTag("started", ticket);
+    try {
+      await git.createTag("started", ticket);
+    } catch (error) {
+      // A resumed ticket's start tag already exists: accept it as is.
+      if (!isExistingRef(error)) throw error;
+    }
   } catch (error) {
     return stop("failed", "branch", messageOf(error));
   }
