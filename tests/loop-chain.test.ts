@@ -74,6 +74,8 @@ interface RepoOptions {
   ticketBody?: string;
   /** Extra ticket frontmatter fields. */
   ticketExtra?: Record<string, string>;
+  /** Omit the architecture document (a bug-only effort needs none). */
+  bugOnly?: boolean;
 }
 
 /** A scratch git repository holding one schema-5 effort with one ready ticket. */
@@ -95,10 +97,12 @@ function makeRepo(options: RepoOptions = {}): string {
   const dir = join(repo, "docs", "tasks", "demo");
   write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
   write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  write(
-    join(dir, "architecture.md"),
-    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n",
-  );
+  if (options.bugOnly !== true) {
+    write(
+      join(dir, "architecture.md"),
+      "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n",
+    );
+  }
   const sizeLine = size === null ? "" : `size: ${size}\n`;
   const extra = Object.entries(ticketExtra)
     .map(([key, value]) => `${key}: ${value}\n`)
@@ -315,5 +319,43 @@ describe("the command runs one ready feature ticket through its chain", () => {
     // The report names the landed outcome.
     expect(report.text).toContain("landed");
     expect(report.text).toContain("one");
+  });
+});
+
+// ─── Criterion 2: a bug ticket runs the lean chain ───────────────────────────
+
+describe("a bug ticket runs the lean chain", () => {
+  test("verification runs and no deviation report is dispatched", async () => {
+    const repo = makeRepo({ subtype: "bug", bugOnly: true });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "fixed\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: fix one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-land-worker",
+    ]);
+    expect(bus.requests.map((r) => r.nodeId)).toEqual(["tdd.one", "verify.one", "land.one"]);
+    expect(report.chain?.refs.deviation).toBeUndefined();
+    expect(report.chain?.deviation).toBeUndefined();
+    // The tdd step for a bug effort is not handed an architecture document pointer.
+    const tddTask = bus.requests[0]!.task;
+    expect(tddTask).not.toContain("architecture:");
   });
 });
