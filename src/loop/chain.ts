@@ -22,6 +22,7 @@ import { messageOf } from "../core/err.js";
 import {
   loopRoot,
   preflightHolds,
+  type LoopRoot,
   type PreflightHold,
 } from "../core/loop-state.js";
 import { isInside, findRoot, liveEffortDir, loadState, scanMemo } from "../tools/support.js";
@@ -280,12 +281,30 @@ function ticketBodyAt(root: string, effort: string, ticket: string): string {
   return (hit?.doc?.body ?? "").trim();
 }
 
-function preflightAt(root: string, effort: string, ticket: string): PreflightHold[] {
+/**
+ * One preflight request: the ticket to check against a fresh scan of the tree
+ * and a fresh read of the state file. The gate composes one for its first
+ * attempt and composes it again on the first refusal, so a stale read is
+ * repaired rather than repeated.
+ */
+interface PreflightRequest {
+  effort: string;
+  ticket: string;
+  root: LoopRoot;
+}
+
+/** Read the ticket and the tree fresh and compose the gate's preflight request. */
+function buildPreflightRequest(root: string, effort: string, ticket: string): PreflightRequest {
   const state = loadState(root);
   const schemaVersion =
     typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
   const index = scanMemo(root)();
-  return preflightHolds(loopRoot(index, schemaVersion), effort, ticket);
+  return { effort, ticket, root: loopRoot(index, schemaVersion) };
+}
+
+/** Resolve one preflight request to its holds; empty means every precondition held. */
+function resolvePreflight(request: PreflightRequest): PreflightHold[] {
+  return preflightHolds(request.root, request.effort, request.ticket);
 }
 
 // ─── The chain ────────────────────────────────────────────────────────────────
@@ -347,13 +366,17 @@ export async function runTicketChain(
   }
   position("branch");
 
-  // ── 2. The mechanical preconditions gate, rebuilt once on refusal ─────────
-  let holds: PreflightHold[] = [];
-  let attempts = 0;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    attempts += 1;
-    holds = preflightAt(root, effort, ticket);
-    if (holds.length === 0) break;
+  // ── 2. The mechanical preconditions gate: build the preflight request, and
+  //      rebuild it once on the first refusal ────────────────────────────────
+  let request = buildPreflightRequest(root, effort, ticket);
+  let holds = resolvePreflight(request);
+  let attempts = 1;
+  if (holds.length > 0) {
+    // Re-read the ticket and the tree and compose the request again, so a
+    // stale read is repaired rather than repeated.
+    request = buildPreflightRequest(root, effort, ticket);
+    holds = resolvePreflight(request);
+    attempts = 2;
   }
   if (holds.length > 0) {
     position("gate");

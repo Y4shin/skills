@@ -575,6 +575,65 @@ describe("a gate refusal", () => {
   });
 });
 
+// ─── The gate resolves the tree as it stands when the gate runs ──────────────
+
+describe("the preconditions gate", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+
+  test("a tree repaired before the gate lets the chain continue", async () => {
+    const repo = makeRepo();
+    const architecture = join(repo, "docs", "tasks", "demo", "architecture.md");
+    const preserved = readFileSync(architecture, "utf-8");
+    rmSync(architecture);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    let repaired = false;
+    const baseGit = gitRunner(repo);
+    const git = async (args: string[]): Promise<string> => {
+      const out = await baseGit(args);
+      // Repair the tree at the end of the branch step, before the gate resolves it.
+      if (!repaired && args[0] === "tag") {
+        repaired = true;
+        write(architecture, preserved);
+      }
+      return out;
+    };
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git },
+      {
+        effort: "demo",
+        ticket: "one",
+        subtype: "feature",
+        size: "m",
+        brief: BRIEF,
+        budgetMs: ticketBudgetMs("m"),
+      },
+    );
+
+    expect(repaired).toBe(true);
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+  });
+});
+
 // ─── Criterion 6: the failure toolbelt ───────────────────────────────────────
 
 describe("the failure toolbelt", () => {
