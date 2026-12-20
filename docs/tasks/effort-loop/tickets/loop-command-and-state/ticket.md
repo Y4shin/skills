@@ -55,3 +55,18 @@ contracts this ticket must deliver.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Landed `src/core/loop-state.ts` (state derivation, preflight, `nextTicket`, `ticketsCreatedAfterFirstReview`), `readLoopSettings` in `src/core/repo-gate.ts`, and `src/loop/command.ts` registered unconditionally from `src/pi.ts`.
+
+Contracts later tickets must honour:
+
+- `preflightHolds(root, effort, ticket?)` takes a pure `LoopRoot = { index, schemaVersion }` snapshot built with `loopRoot(scanMemo(root)(), schemaVersion)`, not a repo path; the caller supplies `schema_version` from the state file.
+- `loopFacts(index, dir, archived?)` attaches review bodies to `effortFacts`, which `ticketsCreatedAfterFirstReview` needs; read the budget count through `loopFacts`, not plain `effortFacts`.
+- `loopStateHolds` returns `["tickets-unfinished"]` while tickets remain, `["no-review"]` for a done-ticket effort with no finalize review, `["not-accepted-for-archival"]` when a finalize review lacks the `accepted_for_archival` marker, and `[]` when accepted.
+- `nextTicket` computes levels over every ticket (done included) so the level barrier holds, prefers an in-progress ticket over a ready one in the lowest unfinished level, and returns `null` when that level has no runnable member.
+- Tickets 4 and 7 must select work through `nextTicket`, not `effortLevels`, or they lose the barrier.
+- `readLoopSettings` accepts integer budgets `>= 0`; a non-object `taskWorkflow.loop` or a malformed value falls back to 5 with one diagnostic.
+- The command parses `<effort> [ticket]`; with no second token the ticket preflight uses is the `nextTicket` result.
+- Command deps are `{ cwd, settingsDeps?, notify? }`; the git runner, event bus, active-tool setter, message sender, and live-session seams arrive with tickets 4 and 8.
