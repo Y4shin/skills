@@ -149,6 +149,11 @@ const REVIEW_DISPOSITIONS = ["ticket", "follow-up", "informational"] as const;
 
 type ReviewDisposition = (typeof REVIEW_DISPOSITIONS)[number];
 
+/** The three severities a finding may carry; absent stays legal for older callers. */
+const REVIEW_SEVERITIES = ["major", "minor", "nitpick"] as const;
+
+type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
+
 /**
  * The close reconcile record's legal shapes. The reconcile step is prose
  * discipline; this makes it a tool-owned statement the archive can refuse
@@ -175,6 +180,7 @@ function normalizeReconcile(raw: unknown): string | undefined {
 
 interface ReviewFinding {
   finding: string;
+  severity?: ReviewSeverity;
   disposition?: ReviewDisposition;
   target?: string;
 }
@@ -187,13 +193,20 @@ interface ReviewFinding {
 function parseReviewFindings(raw: unknown): ReviewFinding[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) {
-    throw new Error("findings must be a list of { finding, disposition, target } entries");
+    throw new Error("findings must be a list of { finding, severity, disposition, target } entries");
   }
   return raw.map((entry, i) => {
     const e = (entry ?? {}) as Record<string, unknown>;
     const finding = typeof e.finding === "string" ? e.finding.trim() : "";
     if (finding === "") {
       throw new Error(`finding ${i + 1} is empty: every finding needs a one-line description`);
+    }
+    const severity = e.severity === undefined ? undefined : String(e.severity);
+    if (severity !== undefined && !(REVIEW_SEVERITIES as readonly string[]).includes(severity)) {
+      throw new Error(
+        `invalid severity '${severity}' for '${finding}': use ${REVIEW_SEVERITIES.join(", ")}, ` +
+          `or omit it`,
+      );
     }
     const disposition = e.disposition === undefined ? undefined : String(e.disposition);
     if (disposition !== undefined && !(REVIEW_DISPOSITIONS as readonly string[]).includes(disposition)) {
@@ -206,7 +219,12 @@ function parseReviewFindings(raw: unknown): ReviewFinding[] | undefined {
     if ((disposition === "ticket" || disposition === "follow-up") && target === undefined) {
       throw new Error(`disposition '${disposition}' for '${finding}' needs a target slug`);
     }
-    return { finding, disposition: disposition as ReviewDisposition | undefined, target };
+    return {
+      finding,
+      severity: severity as ReviewSeverity | undefined,
+      disposition: disposition as ReviewDisposition | undefined,
+      target,
+    };
   });
 }
 
@@ -251,16 +269,21 @@ function validateReviewTargets(
 
 /** One finding's line in the tool-owned `## Dispositions` record. */
 function reviewDispositionLine(finding: ReviewFinding): string {
+  let line: string;
   switch (finding.disposition) {
     case "ticket":
-      return `- ${finding.finding}: ticket \`${finding.target}\``;
+      line = `- ${finding.finding}: ticket \`${finding.target}\``;
+      break;
     case "follow-up":
-      return `- ${finding.finding}: follow-up effort \`${finding.target}\``;
+      line = `- ${finding.finding}: follow-up effort \`${finding.target}\``;
+      break;
     case "informational":
-      return `- ${finding.finding}: informational (accepted)`;
+      line = `- ${finding.finding}: informational (accepted)`;
+      break;
     default:
-      return `- ${finding.finding}: not yet triaged`;
+      line = `- ${finding.finding}: not yet triaged`;
   }
+  return finding.severity === undefined ? line : `${line} (severity: ${finding.severity})`;
 }
 
 /**
@@ -618,12 +641,16 @@ export function effortTools(): Record<string, Tool> {
         "the archive gate reads: true when the findings list is supplied and every finding carries a " +
         "disposition (in-scope: an implementation ticket already in the effort; out-of-scope: a follow-up " +
         "effort after a human yes; informational: explicitly accepted), false while any finding is untriaged. " +
+        "Each finding may carry a severity (major, minor, or nitpick), rendered beside it in the dispositions " +
+        "record; an unknown severity is refused. The finalize pass accepts accepted_for_archival: true when " +
+        "the loop deems the effort ready to archive, written to the review frontmatter; the advisory pass " +
+        "refuses it. " +
         "With follow_up, the accepted follow-up receives the findings body in its own review.md (one copy, " +
         "moved, not copied) and the origin keeps the disposition record naming the follow-up slug, so the " +
         "trail reads in both directions. Refuses an empty body, a selector naming no live effort, an unknown " +
-        "disposition, a ticket target that is not an existing ticket in the effort, a follow-up target that " +
-        "is not a live effort stamped origin_effort, a move while a finding is untriaged, and a review that " +
-        "names more than one follow-up effort.",
+        "severity or disposition, a ticket target that is not an existing ticket in the effort, a follow-up " +
+        "target that is not a live effort stamped origin_effort, a move while a finding is untriaged, and a " +
+        "review that names more than one follow-up effort.",
       Type.Object({
         selector: Type.String({ description: "Effort slug, or the effort's review or map path" }),
         content: Type.String({ description: "The review body: the holistic review findings (markdown)" }),
@@ -634,6 +661,15 @@ export function effortTools(): Record<string, Tool> {
           Type.Array(
             Type.Object({
               finding: Type.String({ description: "One finding, in one line" }),
+              severity: Type.Optional(
+                Type.Union(
+                  [Type.Literal("major"), Type.Literal("minor"), Type.Literal("nitpick")],
+                  {
+                    description:
+                      "The finding's severity: major, minor, or nitpick; omit only for an older caller",
+                  },
+                ),
+              ),
               disposition: Type.Optional(
                 Type.Union(
                   [Type.Literal("ticket"), Type.Literal("follow-up"), Type.Literal("informational")],
@@ -655,6 +691,13 @@ export function effortTools(): Record<string, Tool> {
               "The close reconcile record, finalize pass only: 'done: <what changed>', " +
               "'none: <why nothing needed reconciling>', or 'unavailable: <reason>'. The archive " +
               "refuses a finalize review without it.",
+          }),
+        ),
+        accepted_for_archival: Type.Optional(
+          Type.Boolean({
+            description:
+              "Finalize pass only: true when the loop deems the effort ready to archive (no finding " +
+              "above a nitpick remains); written to the review frontmatter. Refused on the advisory pass.",
           }),
         ),
         pass: Type.Optional(
@@ -688,6 +731,11 @@ export function effortTools(): Record<string, Tool> {
           // review owns that.
           if (p.reconcile !== undefined) {
             throw new Error("the reconcile record belongs to the finalize review, not the advisory pass");
+          }
+          if (p.accepted_for_archival !== undefined) {
+            throw new Error(
+              "the accepted_for_archival marker belongs to the finalize review, not the advisory pass",
+            );
           }
           if (p.follow_up !== undefined) {
             throw new Error(
@@ -727,6 +775,12 @@ export function effortTools(): Record<string, Tool> {
         }
         {
         const effortName = basename(effortDir);
+        const acceptedForArchival = p.accepted_for_archival;
+        if (acceptedForArchival !== undefined && typeof acceptedForArchival !== "boolean") {
+          throw new Error(
+            `accepted_for_archival must be a boolean, got '${String(acceptedForArchival)}'`,
+          );
+        }
         const findings = parseReviewFindings(p.findings);
         const followUp =
           typeof p.follow_up === "string" && p.follow_up.trim() !== "" ? p.follow_up.trim() : undefined;
@@ -813,6 +867,7 @@ export function effortTools(): Record<string, Tool> {
           dispositioned,
         };
         if (reconcile !== undefined) docData.reconcile = reconcile;
+        if (acceptedForArchival !== undefined) docData.accepted_for_archival = acceptedForArchival;
         const doc: Document = { data: docData, body: originBody };
         writeFileSync(reviewPath, dump(doc), "utf-8");
         const movedNote = followUp !== undefined ? `; findings moved to ${followUp}` : "";
