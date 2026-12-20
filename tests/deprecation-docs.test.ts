@@ -106,3 +106,55 @@ describe("criterion 2: both skills remain in the package manifest and keep their
     },
   );
 });
+
+// ─── Criterion 3: the README documents the loop and marks the old skills ───
+
+/** The body of the README's loop section, or the whole file when absent. */
+function readmeLoopSection(readme: string): string {
+  const at = readme.indexOf("## The effort loop");
+  if (at === -1) return "";
+  const rest = readme.slice(at + "## The effort loop".length);
+  const next = rest.search(/\n## /);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe("criterion 3: the README documents /effort-loop and marks the two skills deprecated", () => {
+  const readme = readFile("README.md");
+
+  test("documents the /effort-loop command: what it does and when to run it", () => {
+    const section = readmeLoopSection(readme);
+    expect(section, "README is missing the '## The effort loop' section").not.toBe("");
+    expect(section).toContain("/effort-loop");
+    // What it does: works the tickets, runs the review and triage, loops back.
+    expect(section).toMatch(/implementation ticket/i);
+    expect(section).toMatch(/review/i);
+    expect(section).toMatch(/triage/i);
+    expect(section).toMatch(/loops? back|repeats?/i);
+    // When to run it: a live session once to-tickets wrote the ticket graph.
+    expect(section).toMatch(/Run `?\/effort-loop`?/i);
+    expect(section).toMatch(/live session/i);
+    expect(section).toContain("/skill:to-tickets");
+  });
+
+  test("states that archive, changesets, and landing stay with the operator's yes after hand-back", () => {
+    const section = readmeLoopSection(readme);
+    expect(section).toMatch(/hands? (the effort )?back/i);
+    expect(section).toMatch(/archive/i);
+    expect(section).toMatch(/changesets?/i);
+    expect(section).toMatch(/landing|lands? the effort branch/i);
+    expect(section).toMatch(/operator'?s? yes|your yes/i);
+  });
+
+  test.each(["implement-ticket", "finalize-effort"])(
+    "marks %s deprecated in its README entry, naming the loop as preferred",
+    (skill) => {
+      const entry = readme
+        .split("\n")
+        .find((line) => line.includes(`[${skill}](./skills/engineering/${skill}/SKILL.md)`));
+      expect(entry, `${skill} is missing from the README skill list`).toBeDefined();
+      expect(entry).toMatch(/deprecat/i);
+      expect(entry).toMatch(/fallback/i);
+      expect(entry).toContain("/effort-loop");
+    },
+  );
+});

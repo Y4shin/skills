@@ -34,11 +34,13 @@ Model- or user-reachable.
 - **[task-workflow-overview](./task-workflow-overview/SKILL.md)**: Entry
   point. A layered explainer of the v5 workflow with a fast track to
   `tw_next`.
-- **[implement-ticket](./implement-ticket/SKILL.md)**: The implementation
-  phase: works the ticket frontier in dependency levels, dispatches the
+- **[implement-ticket](./implement-ticket/SKILL.md)**: Deprecated; prefer
+  `/effort-loop`. The implementation phase as the non-preferred fallback:
+  works the ticket frontier in dependency levels, dispatches the
   per-ticket chain per ticket, and closes each landed ticket out inline
   (CI gate, knowledge harvest, changelog, done-marking, merge).
-- **[finalize-effort](./finalize-effort/SKILL.md)**: The effort close: one
+- **[finalize-effort](./finalize-effort/SKILL.md)**: Deprecated; prefer
+  `/effort-loop`. The effort close as the non-preferred fallback: one
   holistic review, finding triage into a ticket or an accepted follow-up,
   and the archive move.
 - **[task-workflow-doctor](./task-workflow-doctor/SKILL.md)**: Diagnose what

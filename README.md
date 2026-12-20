@@ -43,7 +43,10 @@ tree.
 
 ## How a request moves
 
-Seven skills move a request to a closed effort, in this order.
+Seven skills move a request to a closed effort, in this order. From the
+ticket graph onward, the preferred path is the `/effort-loop` command
+([below](#the-effort-loop)); `implement-ticket` and `finalize-effort` stay as
+the deprecated fallback.
 
 1. `/skill:intake` makes the effort. It records the request, writes the map,
    and adds one grilling task about the non-negotiables.
@@ -102,6 +105,47 @@ agents in one directory cannot collide over it. The tool is not declared to
 the model: `tw_open` grants it to every phase, and the `status-notes` skill
 teaches when and how to write one. That skill is the shipped skill page for
 the discipline.
+
+## The effort loop
+
+The `/effort-loop` command is the preferred path from the ticket graph to an
+effort ready for archival. Use it instead of the deprecated
+`/skill:implement-ticket` and `/skill:finalize-effort` skills, which stay
+reachable as the fallback.
+
+Run `/effort-loop` in a live session once `/skill:to-tickets` has produced the
+architecture document and the ticket graph:
+
+```text
+/effort-loop
+```
+
+It reads the artifact tree and derives which of the loop's three states the
+effort is in: open implementation tickets remain, ready for review, or
+reviewed and accepted for archival. Nothing about the three states is stored
+in `docs/tasks/state.yaml`, so a later invocation reads the tree again and
+continues from the state it finds.
+
+While implementation tickets remain, the loop works each ready ticket through
+its own chain and inlined close-out, one ticket at a time in dependency level
+order, with no operator turn between tickets. When no ticket remains, it runs
+the end-of-effort pass, the holistic effort review, and the triage: findings
+above a nitpick become implementation tickets the loop then works, nitpicks
+are recorded and never ticketed, and the loop repeats until nothing above a
+nitpick remains. The ticket budget, `taskWorkflow.loop.ticketBudget` in the
+project settings (default 5), stops the loop when the tickets created after
+the first review reach that count.
+
+The loop stops and hands the effort back to you at a ready human-owned ticket,
+planning work discovered mid-implementation, an uncertainty stop, a red CI
+gate, an out-of-scope or large coherence refactor, a candidate follow-up
+effort, a spent ticket budget, or a failed or malformed step.
+
+The loop never archives the effort, writes the changesets, or lands the effort
+branch. When the review leaves nothing above a nitpick, it marks the review
+artifact accepted for archival, enables the close tools, and hands back with a
+timeline entry and a compact summary: the archive, the changesets, and the
+landing stay with your yes on the main thread.
 
 ## What the repo holds
 
@@ -177,9 +221,9 @@ the phases a request walks.
 - [diagnosing-bugs](./skills/engineering/diagnosing-bugs/SKILL.md)
 - [domain-modeling](./skills/engineering/domain-modeling/SKILL.md)
 - [eval-review](./skills/engineering/eval-review/SKILL.md)
-- [finalize-effort](./skills/engineering/finalize-effort/SKILL.md)
+- [finalize-effort](./skills/engineering/finalize-effort/SKILL.md): deprecated, the non-preferred fallback; prefer `/effort-loop`.
 - [grilling](./skills/engineering/grilling/SKILL.md)
-- [implement-ticket](./skills/engineering/implement-ticket/SKILL.md)
+- [implement-ticket](./skills/engineering/implement-ticket/SKILL.md): deprecated, the non-preferred fallback; prefer `/effort-loop`.
 - [pr](./skills/engineering/pr/SKILL.md)
 - [prototype](./skills/engineering/prototype/SKILL.md)
 - [research](./skills/engineering/research/SKILL.md)
