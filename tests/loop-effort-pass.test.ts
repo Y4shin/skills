@@ -81,6 +81,8 @@ interface TicketSeed {
 interface RepoOptions {
   profile?: "default" | "flat";
   tickets?: TicketSeed[];
+  /** False omits architecture.md, the bug-only effort shape. */
+  architecture?: boolean;
 }
 
 const DEFAULT_TICKET: TicketSeed = { slug: "one", workflow_state: "done" };
@@ -96,10 +98,12 @@ function makeRepo(options: RepoOptions = {}): string {
   const dir = join(repo, "docs", "tasks", "demo");
   write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
   write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  write(
-    join(dir, "architecture.md"),
-    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n\n## Contracts\n\nUntouched contract.\n",
-  );
+  if (options.architecture !== false) {
+    write(
+      join(dir, "architecture.md"),
+      "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n\n## Contracts\n\nUntouched contract.\n",
+    );
+  }
   for (const ticket of tickets) {
     const blocked = ticket.blocked_by ?? [];
     const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
@@ -852,5 +856,143 @@ describe("a reconcile failure", () => {
     expect(report.effortPass!.reconcile.attempts).toBe(1);
     expect(report.effortPass!.reason).toContain("no settled design");
     expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+  });
+});
+
+// ─── Criterion 6: the remaining recorded-artifact and stop paths ─────────────
+
+describe("the pass's remaining recorded shapes and stops", () => {
+  test("a whole-body reconcile answer rewrites the whole architecture document", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        reconcile: () =>
+          structured({
+            sections: [],
+            whole_body: "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
+          }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.reconcile.outcome).toBe("reconciled");
+    expect(report.effortPass!.reconcile.wholeBody).toBe(true);
+    expect(report.effortPass!.reconcile.sections).toEqual([]);
+    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(architecture).toContain("The design changed throughout.");
+    expect(architecture).not.toContain("Untouched contract.");
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  test("a coherence delegation failure stops to the operator before the suite gate", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        coherence: () => ({ transport: { status: "failed", error: "refactorer crashed" } }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("coherence-stopped");
+    expect(report.effortPass!.coherence.outcome).toBe("failed");
+    expect(report.effortPass!.reason).toContain("refactorer crashed");
+    expect(report.effortPass!.suite.attempts).toBe(0);
+    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(0);
+  });
+
+  test("a suite gate delegation failure stops to the operator", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        suite: () => ({ transport: { status: "failed", error: "test runner crashed" } }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("suite-stopped");
+    expect(report.effortPass!.suite.outcome).toBe("failed");
+    expect(report.effortPass!.reason).toContain("test runner crashed");
+    expect(report.effortPass!.suite.attempts).toBe(1);
+  });
+
+  test("a bug-only effort with no architecture skips the reconcile and records the review", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", subtype: "bug", workflow_state: "done" }],
+      architecture: false,
+    });
+    writeDeviationReport(repo);
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.reconcile.outcome).toBe("skipped");
+    expect(report.effortPass!.reconcile.attempts).toBe(0);
+    expect(report.effortPass!.steps).toEqual(["advisory-review", "coherence", "suite-gate"]);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+    expect(bus.requests[0]!.task).not.toContain("architecture:");
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
+  });
+
+  test("an effort already accepted for archival is left alone by a re-invocation", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    write(
+      join(repo, "docs", "tasks", "demo", "review.md"),
+      "---\ntype: review\ntitle: Review of demo\ndispositioned: true\nreconcile: \"none: nothing to reconcile\"\naccepted_for_archival: true\n---\n\n## Dispositions\n\n(no findings)\n",
+    );
+    runGit(repo, ["add", "-A"]);
+    runGit(repo, ["commit", "-q", "-m", "fixture: accepted review"]);
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(report.effortPass).toBeNull();
+    expect(bus.requests).toEqual([]);
   });
 });
