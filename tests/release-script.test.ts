@@ -14,11 +14,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { applyRelease } from "../src/core/changesets.js";
 
-const SCRIPT = new URL("../scripts/release.sh", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../scripts/release.sh", import.meta.url));
 const HAS_GIT = spawnSync("git", ["--version"], { encoding: "utf-8" }).status === 0;
 
 const roots: string[] = [];
