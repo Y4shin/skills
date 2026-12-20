@@ -84,7 +84,7 @@ export interface EffortLoopEntryData {
 export interface HandBackMessage {
   customType: string;
   content: string;
-  display?: boolean;
+  display: boolean;
   details?: unknown;
 }
 
@@ -578,6 +578,7 @@ export function createLoopCommandHandler(
     ) {
       await driveEffort(effectiveDeps, report);
     }
+    if (stopRequested(effectiveDeps) && !report.stopped) markStopped(report);
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
       const live = effectiveDeps.hasUI ?? context?.hasUI === true;
       report.summary = await handBack(effectiveDeps, report, live);
@@ -893,28 +894,33 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
       const setActive = pi.setActiveTools;
       const appendEntry = pi.appendEntry;
       const sendMessage = pi.sendMessage;
+      const activeSeams =
+        typeof getActive === "function" && typeof setActive === "function"
+          ? {
+              getActiveTools: () => getActive(),
+              setActiveTools: (names: string[]) => setActive(names),
+            }
+          : {};
+      const entrySeam =
+        typeof appendEntry === "function"
+          ? {
+              appendEntry: (customType: string, data?: unknown) => appendEntry(customType, data),
+            }
+          : {};
+      const messageSeam =
+        typeof sendMessage === "function"
+          ? {
+              sendMessage: (message: HandBackMessage, options?: HandBackMessageOptions) =>
+                sendMessage(message, options),
+            }
+          : {};
       const handler = createLoopCommandHandler({
         cwd: ctx.cwd,
         hasUI: ctx.hasUI,
         ...(ctx.signal !== undefined ? { stop: ctx.signal } : {}),
-        ...(typeof getActive === "function" && typeof setActive === "function"
-          ? {
-              getActiveTools: () => pi.getActiveTools(),
-              setActiveTools: (names: string[]) => pi.setActiveTools(names),
-            }
-          : {}),
-        ...(typeof appendEntry === "function"
-          ? {
-              appendEntry: (customType: string, data?: unknown) =>
-                pi.appendEntry(customType, data),
-            }
-          : {}),
-        ...(typeof sendMessage === "function"
-          ? {
-              sendMessage: (message: HandBackMessage, options?: HandBackMessageOptions) =>
-                pi.sendMessage(message, options),
-            }
-          : {}),
+        ...activeSeams,
+        ...entrySeam,
+        ...messageSeam,
         ...(pi.events !== undefined ? { events: pi.events } : {}),
         ...(typeof exec === "function"
           ? {

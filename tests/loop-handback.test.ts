@@ -394,7 +394,9 @@ describe("the print-mode hand-back", () => {
         setCalls += 1;
       },
       appendEntry: (_customType, data) => entries.push(data),
-      sendMessage: (message) => messages.push(message),
+      sendMessage: (message) => {
+        messages.push(message);
+      },
     });
 
     const report = await handler("demo", { hasUI: false });
@@ -524,7 +526,9 @@ describe("the hand-back after a review loopback", () => {
       getActiveTools: () => ["read"],
       setActiveTools: () => {},
       appendEntry: (_customType, data) => entries.push(data as Record<string, unknown>),
-      sendMessage: (message) => messages.push(message),
+      sendMessage: (message) => {
+        messages.push(message);
+      },
     });
 
     const report = await handler("demo", {});
@@ -562,7 +566,9 @@ describe("the registered command's hand-back wiring", () => {
       getActiveTools: () => [...active],
       setActiveTools: (names: string[]) => active.splice(0, active.length, ...names),
       appendEntry: (_customType: string, data?: unknown) => entries.push(data),
-      sendMessage: (message: unknown) => messages.push(message),
+      sendMessage: (message: unknown) => {
+        messages.push(message);
+      },
     } as unknown as Parameters<typeof registerLoopCommand>[0]);
 
     await commands.get("effort-loop")!.handler("demo", {
