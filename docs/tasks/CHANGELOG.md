@@ -83,6 +83,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Define the severity values once (loop-shared-severity-values)
+
+The review severity vocabulary now lives in one module, `src/core/review-severity.ts`, exporting `REVIEW_SEVERITIES` and the derived `ReviewSeverity` type. `src/tools/effort.ts` re-exports both, so its public `REVIEW_SEVERITIES` stays, and builds the `Type.Union` schema, the tool and schema descriptions, and the writer's refusal message from the shared array; `src/loop/review-loop.ts` imports and re-exports the type instead of re-deriving it, and `src/loop/steps.ts` reads the list for both review finding schemas.
+
+Adding or removing a severity is now one edit, and the refusal message still names the legal values because it interpolates them. The two loop review agents' `outputSchema` enums and the prose in `agents/loop-*.md` and the docs still name `major, minor, nitpick` by design: the architecture requires each agent's schema to mirror the step schema key for key. New pins in `tests/skills.test.ts`, `tests/loop-steps.test.ts`, and `tests/plugin.test.ts` hold the single owner and the derived prose.
+
 ## 2026-12-20, Split the loop command module and drop the repeated report literal (loop-command-module-split)
 
 `src/loop/command.ts` went from 950 lines to 265, as a move: the report shape and text live in `src/loop/report.ts`, the hand-back in `src/loop/handback.ts`, and the drive loop with the chain position and `chainBriefFor` in `src/loop/drive.ts`. Every name the command exported before is re-exported from `command.ts`, so no caller or test import path changed.
