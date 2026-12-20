@@ -1,5 +1,10 @@
 # implement-ticket
 
+> **Deprecated.** The preferred path is `/effort-loop`: it works the ticket
+> frontier, closes each landed ticket out, and runs the effort review and
+> triage. This page documents the skill that stays shipped and reachable as
+> the non-preferred fallback.
+
 ## What it does
 
 `implement-ticket` is the implementation phase. It replaces the ticket half

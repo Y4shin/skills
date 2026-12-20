@@ -1,9 +1,14 @@
 ---
 name: finalize-effort
-description: "The effort close: one holistic whole-effort review, a triage of every finding into an implementation ticket, an accepted follow-up effort, or an explicit informational acceptance, and the archive through the named archive tool. Read-only toward the code it reviews; a follow-up exists only after a human yes."
+description: "Deprecated: the preferred path is the /effort-loop command, and this skill stays the non-preferred fallback. The effort close: one holistic whole-effort review, a triage of every finding into an implementation ticket, an accepted follow-up effort, or an explicit informational acceptance, and the archive through the named archive tool. Read-only toward the code it reviews; a follow-up exists only after a human yes."
 ---
 
 # Finalize Effort
+
+**Deprecated.** The preferred path is the `/effort-loop` command: it runs the
+end-of-effort pass, the effort review, and the triage, then hands the effort
+back for the operator's yes. This skill stays shipped and reachable as the
+non-preferred fallback, and its behaviour and tools are unchanged.
 
 Every message to the operator follows the `operator-communication`
 skill: load it before your first message.

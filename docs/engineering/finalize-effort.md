@@ -1,5 +1,10 @@
 # finalize-effort
 
+> **Deprecated.** The preferred path is `/effort-loop`: it runs the
+> end-of-effort pass, the effort review, and the triage, then hands the effort
+> back for the operator's yes. This page documents the skill that stays
+> shipped and reachable as the non-preferred fallback.
+
 ## What it does
 
 `finalize-effort` closes an effort: one holistic review of the whole effort,
