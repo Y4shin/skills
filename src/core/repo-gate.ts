@@ -547,6 +547,64 @@ export function readStatusSettings(
   return { live, diagnostics };
 }
 
+/** The loop's settings block, read through the same seam as the git block. */
+export interface LoopSettings {
+  ticketBudget: number;
+  diagnostics: string[];
+}
+
+/** The built-in loop settings: five extra tickets beyond the first review. */
+export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics"> = {
+  ticketBudget: 5,
+};
+
+/**
+ * The `loop` block of one settings file, or an empty block. A `loop` key that
+ * is not an object is a diagnostic, not a crash: the block reads as absent.
+ */
+function loopBlockOf(
+  settings: Record<string, unknown> | null,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  const taskWorkflow = getTaskWorkflow(settings);
+  if (!taskWorkflow || !("loop" in taskWorkflow)) return {};
+  const loop = taskWorkflow.loop;
+  if (loop && typeof loop === "object" && !Array.isArray(loop)) return loop as Record<string, unknown>;
+  diagnostics.push(`taskWorkflow.loop is not an object in ${scope} settings, using defaults`);
+  return {};
+}
+
+/**
+ * Read the `taskWorkflow.loop` block from the global and project settings.
+ * The project file overrides the global file, the built-in default comes last,
+ * and a malformed value is one diagnostic that falls back to the default,
+ * exactly as the git block treats a malformed key. Never throws.
+ */
+export function readLoopSettings(
+  cwd: string,
+  deps: ReadGateConfigDeps = {},
+): LoopSettings {
+  const diagnostics: string[] = [];
+  const readFile = deps.readFileSync ?? readFileSync;
+  const exists = deps.existsSync ?? existsSync;
+  const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
+  const globalLoop = loopBlockOf(readSettingsJson(globalPath, readFile, diagnostics), "global", diagnostics);
+  const projectLoop = loopBlockOf(readSettingsJson(projectPath, readFile, diagnostics), "project", diagnostics);
+  const ticketBudget = pickSetting({
+    key: "ticketBudget",
+    path: "ticketBudget",
+    label: "taskWorkflow.loop.ticketBudget",
+    project: projectLoop,
+    global: globalLoop,
+    fallback: LOOP_SETTINGS_DEFAULTS.ticketBudget,
+    valid: (value) =>
+      typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null,
+    diagnostics,
+  });
+  return { ticketBudget, diagnostics };
+}
+
 function readSettingsJson(
   path: string,
   readFile: (p: string, encoding: "utf-8") => string,
