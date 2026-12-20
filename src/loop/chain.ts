@@ -88,6 +88,7 @@ export type ChainStepName =
   | "state"
   | "tdd"
   | "uncertainty"
+  | "planning-work"
   | "verify"
   | "deviation"
   | "split"
@@ -97,6 +98,7 @@ export type ChainStepName =
 export type ChainOutcomeKind =
   | "landed"
   | "uncertainty"
+  | "planning-work"
   | "scope-stop"
   | "gate-refusal"
   | "refused"
@@ -162,6 +164,7 @@ interface TddFields {
   changed_paths: string[];
   test_files: string[];
   uncertainty_stop: boolean;
+  planning_work: string;
 }
 
 interface VerifyFields {
@@ -209,6 +212,11 @@ function withContext(pointers: StepPointers, extra: readonly string[]): StepPoin
 /** The fixed escalation question the failure toolbelt asks when retries are spent. */
 export function escalationQuestion(ticket: string): string {
   return `Two retries for ticket ${ticket} failed. Should I increase budgets further, relax constraints, or skip this ticket?`;
+}
+
+/** The planning-work stop's reason: what the worker found and the place that settles it. */
+function planningWorkReason(ticket: string, detail: string): string {
+  return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /skill:wayfinder`;
 }
 
 /** The scope stop's reason: what changed, where it changed, and the boundary it crossed. */
@@ -520,6 +528,15 @@ export async function runTicketChain(
   );
   const uncertaintyNow = (fields: TddFields | null): boolean =>
     existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
+  const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
+  const planningStop = (detail: string): ChainResult => {
+    position("planning-work");
+    return stop("planning-work", "tdd", planningWorkReason(ticket, detail));
+  };
+  if (tddFirst.ok) {
+    const planning = planningNow(tddFirst.fields);
+    if (planning !== "") return planningStop(planning);
+  }
   if (uncertaintyNow(tddFirst.ok ? tddFirst.fields : null)) {
     position("uncertainty");
     return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {
@@ -530,6 +547,8 @@ export async function runTicketChain(
     ? tddFirst
     : await recover<TddFields>("tdd", tddFirst, composeTdd, TDD_FIELDS_SCHEMA, input.budgetMs);
   if (!tdd.ok) return tdd.stop;
+  const planning = planningNow(tdd.fields);
+  if (planning !== "") return planningStop(planning);
   if (uncertaintyNow(tdd.fields)) {
     position("uncertainty");
     return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {

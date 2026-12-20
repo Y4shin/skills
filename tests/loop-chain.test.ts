@@ -633,6 +633,51 @@ describe("the scope stop", () => {
   });
 });
 
+// ─── The planning-work stop: a discovery mid-implementation hands back ───────
+
+describe("the planning-work stop", () => {
+  const PLANNING = "the config schema needs a research spike before this ticket can be implemented";
+
+  function planningBus(repo: string) {
+    return stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: PLANNING,
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+  }
+
+  test("a tdd worker reporting planning work stops the chain before verification and landing", async () => {
+    const repo = makeRepo();
+    const bus = planningBus(repo);
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("planning-work");
+    expect(report.chain?.step).toBe("tdd");
+    // Distinct from the uncertainty stop: no uncertainty file is named.
+    expect(report.chain?.uncertainty_path).toBeUndefined();
+    // No step past the one that discovered the planning work ran.
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+    expect(branches(repo)).toContain("ticket/one");
+    expect(currentBranch(repo)).toBe("ticket/one");
+    expect(report.worked).toEqual([]);
+    expect(report.closeouts).toEqual([]);
+  });
+});
+
 // ─── Criterion 5: a gate refusal has its own refusal path ────────────────────
 
 describe("a gate refusal", () => {
