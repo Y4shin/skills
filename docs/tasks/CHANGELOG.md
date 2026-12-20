@@ -85,6 +85,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Re-resolve the ticket and rebuild the request once on a gate refusal (loop-gate-refusal-rebuild)
+
+The preconditions gate in `src/loop/chain.ts` now composes an explicit preflight request and rebuilds it once on the first refusal, as `spec.md:249-251` describes. `preflightAt` is replaced by a module-private `PreflightRequest` (`{ effort, ticket, root: LoopRoot }`), `buildPreflightRequest` (one `loadState` read, one fresh `scanMemo(root)` scan, `loopRoot`), and `resolvePreflight` (runs `preflightHolds` over that request).
+
+`runTicketChain` builds one request, and on any hold builds a second one, so a tree repaired before the gate resolves lets the chain continue. A persistent refusal still stops as `gate-refusal` with the holds and `attempts: 2`, dispatches nothing, and never enters the failure toolbelt. The gate keeps no child and no model turn, the overclaiming comment now matches the code, and the architecture's ticket 4 contract no longer says there is no request to rebuild.
+
+The change is behaviour-preserving, so it ships with the existing gate tests plus one new test pinning that a repaired tree lets the chain continue.
+
 ## 2026-12-20, Count only the tickets created after the first review against the budget (loop-ticket-budget-count)
 
 `ticketsCreatedAfterFirstReview` counted every ticket whose slug was absent from the first finalize review's disposition targets, so an effort's original tickets counted against the budget and a ticket the first review created did not. It now counts the tickets the review loop created: those carrying `review_created: true` in ticket frontmatter, with the first review's disposition targets kept as the fallback for trees written before the mark.
