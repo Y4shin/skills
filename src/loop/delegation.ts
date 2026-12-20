@@ -11,6 +11,7 @@
 
 import { randomUUID } from "node:crypto";
 import { isObject } from "../core/shape.js";
+import { KEY_SEPARATOR } from "../core/spawn-guard.js";
 
 // ─── The peer's event channels ────────────────────────────────────────────────
 
@@ -23,6 +24,46 @@ export const DEFAULT_OWNER_RUN_ID = "effort-loop";
 
 /** The leaf timeout when a request names none. */
 export const DEFAULT_DELEGATION_TIMEOUT_MS = 300_000;
+
+// ─── The node-id builder ──────────────────────────────────────────────────────
+
+/** Dispatches seen per base id in this handler run, for the attempt suffix. */
+const nodeAttempts = new Map<string, number>();
+
+/** Start a fresh handler run's node-id sequences. */
+export function resetDelegationNodeIds(): void {
+  nodeAttempts.clear();
+}
+
+/** One readable step or slug segment: letters, digits, underscore, and hyphen. */
+function normalizeNodePart(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "");
+}
+
+/**
+ * Build the node id for one dispatch. A ticket step is
+ * `<step>.<ticketSlug>` and an effort-level step is `<step>`. Repeating a step
+ * in one handler run appends an attempt suffix to the step segment (`-2`,
+ * `-3`) so the peer never refuses a duplicate node and the ticket slug stays
+ * the last dot segment the spawn guard's `ticketFromKey` reads. Every id uses
+ * only letters, digits, dot, underscore, and hyphen.
+ */
+export function delegationNodeId(step: string, ticketSlug?: string): string {
+  const baseStep = normalizeNodePart(step) || "step";
+  const rawSlug = typeof ticketSlug === "string" ? ticketSlug.trim() : "";
+  const slug = rawSlug === "" ? "" : normalizeNodePart(rawSlug) || "ticket";
+  const base = slug === "" ? baseStep : `${baseStep}${KEY_SEPARATOR}${slug}`;
+  const attempt = (nodeAttempts.get(base) ?? 0) + 1;
+  nodeAttempts.set(base, attempt);
+  if (attempt === 1) return base;
+  return slug === ""
+    ? `${baseStep}-${attempt}`
+    : `${baseStep}-${attempt}${KEY_SEPARATOR}${slug}`;
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

@@ -14,9 +14,12 @@ import {
   DELEGATION_RESPONSE_EVENT,
   checkEnvelope,
   delegate,
+  delegationNodeId,
+  resetDelegationNodeIds,
   type DelegateDeps,
   type JsonSchema,
 } from "../src/loop/delegation.js";
+import { ticketFromKey } from "../src/core/spawn-guard.js";
 
 // ─── A stubbed event bus ─────────────────────────────────────────────────────
 
@@ -438,5 +441,66 @@ describe("the shared envelope check", () => {
     expect(checked.ok).toBe(false);
     if (checked.ok) return;
     expect(checked.field).toBe("extra");
+  });
+});
+
+
+// ─── The node-id builder ─────────────────────────────────────────────────────
+
+describe("the node-id builder", () => {
+  test("an effort-level step is the step name and repeats get an attempt suffix", () => {
+    resetDelegationNodeIds();
+    expect(delegationNodeId("reconcile")).toBe("reconcile");
+    expect(delegationNodeId("reconcile")).toBe("reconcile-2");
+    expect(delegationNodeId("reconcile")).toBe("reconcile-3");
+  });
+
+  test("a ticket step carries the ticket slug as its last dot segment", () => {
+    resetDelegationNodeIds();
+    const first = delegationNodeId("tdd", "one");
+    expect(first).toBe("tdd.one");
+    expect(ticketFromKey(first)).toBe("one");
+  });
+
+  test("repeated dispatches of one step for one ticket are unique and keep the slug readable", () => {
+    resetDelegationNodeIds();
+    const ids = [
+      delegationNodeId("tdd", "one"),
+      delegationNodeId("tdd", "one"),
+      delegationNodeId("tdd", "one"),
+    ];
+    expect(ids).toEqual(["tdd.one", "tdd-2.one", "tdd-3.one"]);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(ticketFromKey(id)).toBe("one");
+  });
+
+  test("different tickets and different steps have independent sequences", () => {
+    resetDelegationNodeIds();
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+    expect(delegationNodeId("verify", "one")).toBe("verify.one");
+    expect(delegationNodeId("tdd", "two")).toBe("tdd.two");
+    expect(delegationNodeId("tdd", "one")).toBe("tdd-2.one");
+  });
+
+  test("a new run resets the attempt sequence", () => {
+    resetDelegationNodeIds();
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+    resetDelegationNodeIds();
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+  });
+
+  test("every node id uses only letters, digits, dot, underscore, and hyphen", () => {
+    resetDelegationNodeIds();
+    const ids = [
+      delegationNodeId("tdd:worker", "one"),
+      delegationNodeId("tdd:worker", "one"),
+      delegationNodeId("verify slice", "two"),
+      delegationNodeId("reconcile/level", "three"),
+    ];
+    for (const id of ids) {
+      expect(id).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+    }
+    expect(ids[0]).toBe("tdd-worker.one");
+    expect(ids[1]).toBe("tdd-worker-2.one");
   });
 });
