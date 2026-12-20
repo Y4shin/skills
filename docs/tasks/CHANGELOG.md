@@ -73,6 +73,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Review writer: per-finding severity and the accepted-for-archival marker (review-writer-severity-and-marker)
+
+The review writer now accepts an optional `severity` of `major`, `minor`, or `nitpick` on every finding and renders it as a suffix on the disposition line; an unknown value is refused before any write and absent severity stays legal for existing callers.
+
+The finalize pass accepts `accepted_for_archival` and writes it as a review frontmatter field that the loop state reads. The advisory end-of-effort pass refuses that flag by name. The `dispositioned` flag and the archive gate keep their current meaning.
+
 ## 2026-12-20, The /effort-loop command and the three-state derivation (loop-command-and-state)
 
 Added the `/effort-loop` slash command, registered in every gate state, which derives the effort's loop state from the artifact tree and reports it with its reason codes, the eligible ticket, and the ticket budget.
