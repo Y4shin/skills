@@ -305,6 +305,7 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
           changed_paths: [`ticket-${ticket}.txt`],
           test_files: [`tests/${ticket}.test.ts`],
           uncertainty_stop: false,
+          planning_work: "",
         });
       }
       case "loop-slice-verifier":

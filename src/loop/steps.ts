@@ -36,15 +36,19 @@ const REVIEW_FINDING_SCHEMA: JsonSchema = {
 
 // ─── Per-step fields schemas ──────────────────────────────────────────────────
 
-/** TDD worker: changed paths, test files, and whether the uncertainty stop fired. */
+/**
+ * TDD worker: changed paths, test files, whether the uncertainty stop fired,
+ * and the planning work the ticket turned out to need (empty when none).
+ */
 export const TDD_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["changed_paths", "test_files", "uncertainty_stop"],
+  required: ["changed_paths", "test_files", "uncertainty_stop", "planning_work"],
   properties: {
     changed_paths: stringArray(),
     test_files: stringArray(),
     uncertainty_stop: { type: "boolean" },
+    planning_work: { type: "string" },
   },
 };
 

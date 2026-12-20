@@ -24,7 +24,8 @@ outputSchema: |
             "required": [
               "changed_paths",
               "test_files",
-              "uncertainty_stop"
+              "uncertainty_stop",
+              "planning_work"
             ],
             "properties": {
               "changed_paths": {
@@ -41,6 +42,9 @@ outputSchema: |
               },
               "uncertainty_stop": {
                 "type": "boolean"
+              },
+              "planning_work": {
+                "type": "string"
               }
             }
           }
@@ -153,6 +157,13 @@ The TDD procedure lives in the shared block below. It is the same block
   task's schema names; the loop's code reads it. Your divergence output is the
   envelope's `changed_paths` and `test_files` fields, and its `uncertainty_stop`
   field is true only when you wrote the uncertainty file.
+- The envelope's `planning_work` field carries the planning work the ticket
+  turned out to need, and is empty when it needs none: a research spike, a
+  prototype, or a decision the planning phase owns, which implementation is not
+  the place to settle. Report it there and stop: write no plan, create no
+  ticket, and do not improvise the answer inside the implementation run. The
+  loop stops with the effort handed back, and the operator opens the planning
+  phase with `/skill:wayfinder`.
 - You hold no `tw_*` tool. The loop's code performs every artifact write and
   records workflow feedback; do not call `tw_feedback`.
 - Read the ticket doc's `subtype`. A feature ticket follows the strict TDD
@@ -166,10 +177,11 @@ The TDD procedure lives in the shared block below. It is the same block
 Finish by calling the `structured_output` tool with the envelope the task's
 schema names:
 
-- `{ "status": "ok", "fields": { "changed_paths": [...], "test_files": [...], "uncertainty_stop": <bool> } }`
+- `{ "status": "ok", "fields": { "changed_paths": [...], "test_files": [...], "uncertainty_stop": <bool>, "planning_work": "..." } }`
   where `changed_paths` lists the files this ticket changed, `test_files` the
-  test files added or changed, and `uncertainty_stop` is true only when the
-  uncertainty file was written.
+  test files added or changed, `uncertainty_stop` is true only when the
+  uncertainty file was written, and `planning_work` is the planning work the
+  ticket needs (empty when it needs none).
 - `{ "status": "blocked", "fields": { "reason": "..." } }` when the work needs
   a human decision other than the uncertainty file.
 - `{ "status": "failed", "fields": { "reason": "..." } }` only when the step

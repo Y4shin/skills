@@ -233,6 +233,7 @@ function workedTicketResponder(repo: string) {
           changed_paths: [`ticket-${ticket}.txt`],
           test_files: [`tests/${ticket}.test.ts`],
           uncertainty_stop: false,
+          planning_work: "",
         });
       }
       case "loop-slice-verifier":
@@ -426,7 +427,7 @@ describe("the operator stop", () => {
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         controller.abort();
-        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false });
+        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false, planning_work: "" });
       }
       return acceptedResponder(request);
     });

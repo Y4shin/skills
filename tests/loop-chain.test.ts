@@ -234,6 +234,7 @@ function happyResponder(repo: string, options: { merge?: boolean; deviates?: boo
           changed_paths: ["ticket-one.txt"],
           test_files: ["tests/one.test.ts"],
           uncertainty_stop: false,
+          planning_work: "",
         });
       case "loop-slice-verifier":
         return structured({ verdict: "pass", findings: [] });
@@ -463,6 +464,7 @@ describe("the uncertainty stop", () => {
           changed_paths: [],
           test_files: [],
           uncertainty_stop: true,
+          planning_work: "",
         });
       }
       return happyResponder(repo)(request);
@@ -495,6 +497,7 @@ describe("the uncertainty stop", () => {
           changed_paths: [],
           test_files: [],
           uncertainty_stop: false,
+          planning_work: "",
         });
       }
       return happyResponder(repo)(request);

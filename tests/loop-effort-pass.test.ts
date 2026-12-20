@@ -363,6 +363,7 @@ describe("the end-of-effort pass", () => {
           changed_paths: ["ticket-one.txt"],
           test_files: ["tests/one.test.ts"],
           uncertainty_stop: false,
+          planning_work: "",
         });
       }
       if (request.agent === "loop-slice-verifier") return structured({ verdict: "pass", findings: [] });
