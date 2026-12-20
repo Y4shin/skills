@@ -366,6 +366,42 @@ describe("the severity-to-disposition mapping", () => {
     });
   });
 
+  test("an above-nitpick finding dispositioned informational is marked waived, while a nitpick and a docs/tasks fix are not", () => {
+    const docFinding: ReviewFinding = {
+      finding: "Refresh the ticket note under docs/tasks/demo/tickets/one/ticket.md",
+      severity: "minor",
+      evidence: "docs/tasks/demo/tickets/one/ticket.md:4",
+    };
+    const waived = mapTriage([MINOR_ONE], {
+      ticket_proposals: [],
+      dispositions: [
+        {
+          finding: MINOR_ONE.finding,
+          disposition: "informational",
+          reason: "looks minor for now",
+        },
+      ],
+    });
+    expect(waived.dispositions[0]).toMatchObject({
+      disposition: "informational",
+      severity: "minor",
+      reason: "looks minor for now",
+      waived: true,
+    });
+
+    const byConstruction = mapTriage([NITPICK, docFinding], {
+      ticket_proposals: [],
+      dispositions: [
+        { finding: NITPICK.finding, disposition: "informational" },
+        { finding: docFinding.finding, disposition: "informational" },
+      ],
+    });
+    for (const disposition of byConstruction.dispositions) {
+      expect(disposition).toMatchObject({ disposition: "informational" });
+      expect(disposition.waived).not.toBe(true);
+    }
+  });
+
   test("derives a safe, unique ticket slug from a proposal title", () => {
     expect(ticketSlugForTitle("Close the gate hole", new Set())).toBe("close-the-gate-hole");
     expect(ticketSlugForTitle("Close the gate hole", new Set(["close-the-gate-hole"]))).toBe(
@@ -872,6 +908,97 @@ describe("when nothing above a nitpick remains", () => {
       "loop/ticket-started/one",
     ]);
     expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+});
+
+// ─── Criterion 1: a waived above-nitpick finding stops the round ─────────────
+
+describe("a waived above-nitpick finding", () => {
+  for (const finding of [MAJOR, MINOR_ONE]) {
+    test(`a ${finding.severity} finding dispositioned informational stops the round without accepting`, async () => {
+      const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+      const reason = "the reviewer judged this too small to ticket";
+      const bus = stubBus((request) => {
+        switch (request.agent) {
+          case "loop-architecture-reconciler":
+            return structured({ sections: [] });
+          case "loop-effort-reviewer":
+            return structured({
+              findings: [finding],
+              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+            });
+          case "loop-triage":
+            return structured({
+              ticket_proposals: [],
+              dispositions: [{ finding: finding.finding, disposition: "informational", reason }],
+            });
+          default:
+            return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        }
+      });
+
+      const result = await runReviewLoop(
+        { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+        { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+      );
+
+      expect(result.outcome).toBe("stop");
+      expect(result.ok).toBe(false);
+      expect(result.ticketsCreated).toEqual([]);
+      expect(result.reason).toContain(finding.finding);
+      expect(result.reason).toContain(reason);
+      // The review artifact is written with the disposition, and the effort is
+      // not marked accepted for archival.
+      const review = reviewOf(repo);
+      expect(review.data.dispositioned).toBe(true);
+      expect(review.data.accepted_for_archival).not.toBe(true);
+      expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
+        `- ${finding.finding}: informational (accepted) (severity: ${finding.severity})`,
+      );
+      expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+    });
+  }
+
+  test("a docs/tasks finding stays informational by construction and still allows acceptance", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+    const docFinding: ReviewFinding = {
+      finding: "Refresh the ticket note under docs/tasks/demo/tickets/one/ticket.md",
+      severity: "minor",
+      evidence: "docs/tasks/demo/tickets/one/ticket.md:4",
+    };
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-effort-reviewer":
+          return structured({
+            findings: [docFinding],
+            effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          });
+        case "loop-triage":
+          return structured({
+            ticket_proposals: [],
+            dispositions: [
+              {
+                finding: docFinding.finding,
+                disposition: "informational",
+                reason: "the fix lives under docs/tasks/",
+              },
+            ],
+          });
+        default:
+          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      }
+    });
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    expect(result.ok).toBe(true);
+    expect(reviewOf(repo).data.accepted_for_archival).toBe(true);
   });
 });
 
