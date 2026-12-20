@@ -588,6 +588,84 @@ describe("the ticket budget", () => {
     expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
   });
 
+  test("a round with more proposals than the remaining budget creates no more than the budget allows", async () => {
+    const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW, budget: 1 });
+    const findings: ReviewFinding[] = Array.from({ length: 5 }, (_, index) => ({
+      finding: `Finding ${index + 1}`,
+      severity: "minor",
+      evidence: `src/file-${index + 1}.ts:1`,
+    }));
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-effort-reviewer":
+          return structured({
+            findings,
+            effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          });
+        case "loop-triage":
+          return structured({
+            ticket_proposals: findings.map((finding, index) => ({
+              title: `Fix ${index + 1}`,
+              subtype: "feature",
+              size: "s",
+              body: "Fix it.",
+              findings: [finding.finding],
+            })),
+            dispositions: findings.map((finding) => ({
+              finding: finding.finding,
+              disposition: "ticket",
+            })),
+          });
+        default:
+          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      }
+    });
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.ticketsCreated).toEqual(["fix-1"]);
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(1);
+    expect(result.reason).toContain("1 ticket(s) created after the first review");
+    expect(result.reason).toContain("budget 1");
+    const ticketsDir = join(repo, "docs", "tasks", "demo", "tickets");
+    expect(existsSync(join(ticketsDir, "fix-1", "ticket.md"))).toBe(true);
+    expect(existsSync(join(ticketsDir, "fix-2", "ticket.md"))).toBe(false);
+  });
+
+  test("an invocation that starts at the budget stops without accepting the effort", async () => {
+    const spentReview = {
+      frontmatter:
+        "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
+      body: "## Dispositions\n\n- Earlier finding: ticket `one` (severity: minor)\n",
+    };
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      review: spentReview,
+      budget: 1,
+    });
+    const bus = stubBus(nitpickOnlyResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.ticketsCreated).toEqual([]);
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(1);
+    expect(result.reason).toContain("1 ticket(s) created after the first review");
+    expect(result.reason).toContain("budget 1");
+    expect(reviewOf(repo).data.accepted_for_archival).not.toBe(true);
+  });
+
   test("below the budget the loop returns to the ticket state", async () => {
     const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW });
     const bus = stubBus(oneTicketResponder());
@@ -690,6 +768,51 @@ describe("the ticket budget", () => {
     expect(second.outcome).toBe("loopback");
     expect(second.ticketsCreated).toEqual(["round-2-fix"]);
     expect(second.budgetCount).toBe(2);
+  });
+});
+
+describe("the budget stop reaches the operator", () => {
+  test("a command run whose tree is already at the budget reports the stop as a refusal", async () => {
+    const spentReview = {
+      frontmatter:
+        "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
+      body: "## Dispositions\n\n- Earlier finding: ticket `one` (severity: minor)\n",
+    };
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      review: spentReview,
+      budget: 1,
+    });
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-advisory-reviewer":
+          return structured({ findings: [] });
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-coherence-refactorer":
+          return structured({ verdict: "refactored" });
+        case "loop-test-runner":
+          return structured({ verdict: "green" });
+        default:
+          return nitpickOnlyResponder()(request);
+      }
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.ticketBudget).toBe(1);
+    expect(report.refusal).toContain("1 ticket(s) created after the first review");
+    expect(report.refusal).toContain("budget 1");
+    expect(report.reviewLoops.at(-1)?.outcome).toBe("stop");
+    expect(reviewOf(repo).data.accepted_for_archival).not.toBe(true);
   });
 });
 
