@@ -72,6 +72,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, The /effort-loop command and the three-state derivation (loop-command-and-state)
+
+Added the `/effort-loop` slash command, registered in every gate state, which derives the effort's loop state from the artifact tree and reports it with its reason codes, the eligible ticket, and the ticket budget.
+
+`src/core/loop-state.ts` holds the pure derivation and the mechanical preflight, including the level barrier and the review-marker test. `readLoopSettings` adds the `taskWorkflow.loop.ticketBudget` setting, default 5. The command writes nothing and dispatches no sub-agent; later tickets extend its deps with the git runner, event bus, tool setter, message sender, and live-session seams.
+
 ## 2026-12-16, Truncate the rendered lines to the width they are given (live-line-width-truncation)
 
 `renderEffortBlock` now takes an optional width and fits each produced line to it, cutting with one ellipsis when the line is longer; with no width the lines are returned unchanged, so `/effort-status` output is byte-identical.
