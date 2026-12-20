@@ -417,3 +417,75 @@ describe("the end-of-effort pass", () => {
     expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
   });
 });
+
+// ─── Criterion 2: the advisory review never gates and never dispositions ─────
+
+describe("the advisory review", () => {
+  test("records findings through the advisory pass with no dispositions and never sets the archive marker", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("ready-for-review");
+    const advisory = read(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"));
+    // Every finding is carried with its severity, untriaged: the advisory
+    // review never dispositions its own findings.
+    expect(advisory).toContain("Two tickets carry a duplicated helper");
+    expect(advisory).toContain("not yet triaged (severity: minor)");
+    expect(advisory).toContain("dispositioned: false");
+    expect(advisory).not.toContain("dispositioned: true");
+    expect(advisory).not.toContain(": ticket `");
+    expect(advisory).not.toContain(": informational");
+    expect(advisory).not.toContain("accepted_for_archival");
+    // The artifact is the advisory review artifact; the finalize review.md is untouched.
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+    expect(report.effortPass!.reviewOk).toBe(true);
+    expect(report.effortPass!.reviewPath).toBe("docs/tasks/demo/end-of-effort-review.md");
+  });
+
+  test("a failed advisory review does not gate the pass: the remaining steps still run", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        advisory: () => ({ transport: { status: "failed", error: "reviewer crashed" } }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    expect(report.effortPass!.outcome).toBe("passed");
+    expect(report.effortPass!.reviewOk).toBe(false);
+    expect(report.effortPass!.reviewReason).toContain("reviewer crashed");
+    expect(report.effortPass!.reviewPath).toBeNull();
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(false);
+    // The reconcile, coherence, and suite steps still ran in order after the failure.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+    expect(report.text).toContain("effort-pass: advisory review: ");
+    // The tree is ready for review, never accepted for archival.
+    expect(report.state).toBe("ready-for-review");
+    expect(report.stateHolds).toContain("no-review");
+  });
+});
