@@ -84,3 +84,25 @@ describe("criterion 1: both skills' descriptions and docs pages carry the deprec
     },
   );
 });
+
+// ─── Criterion 2: both skills stay shipped and reachable ───────────────────
+
+describe("criterion 2: both skills remain in the package manifest and keep their structure", () => {
+  test("both skills stay registered in package.json pi.skills", () => {
+    const pkg = JSON.parse(readFile("package.json"));
+    expect(pkg.pi.skills).toContain("./skills/engineering/implement-ticket");
+    expect(pkg.pi.skills).toContain("./skills/engineering/finalize-effort");
+    expect(pkg.pi.skills.length).toBe(34);
+  });
+
+  test.each(["implement-ticket", "finalize-effort"])(
+    "%s stays model-invoked and reachable as a shipped skill",
+    (skill) => {
+      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+      const frontmatter = content.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+      expect(frontmatter).toContain(`name: ${skill}`);
+      expect(frontmatter).not.toContain("disable-model-invocation");
+      expect(existsSync(join(PROJECT, `docs/engineering/${skill}.md`))).toBe(true);
+    },
+  );
+});
