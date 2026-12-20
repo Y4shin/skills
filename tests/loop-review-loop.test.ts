@@ -1,0 +1,444 @@
+/**
+ * The loop's effort review, triage, ticket creation, budget count, loopback,
+ * follow-up stop, accepted-for-archival marker, and tag deletion.
+ *
+ * Every fixture is a schema-5 effort tree in a scratch git repository. The
+ * delegation peer is replaced by a stub event bus whose responder answers each
+ * request with a structured envelope.
+ */
+
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test } from "vitest";
+
+import { parse } from "../src/core/frontmatter.js";
+import {
+  DELEGATION_REQUEST_EVENT,
+  DELEGATION_RESPONSE_EVENT,
+  resetDelegationNodeIds,
+  type DelegationEventBus,
+} from "../src/loop/delegation.js";
+import { createLoopCommandHandler } from "../src/loop/command.js";
+import {
+  mapTriage,
+  runReviewLoop,
+  ticketSlugForTitle,
+  type ReviewFinding,
+} from "../src/loop/review-loop.js";
+import { effortTools } from "../src/tools/effort.js";
+
+// ─── Scratch repositories ────────────────────────────────────────────────────
+
+const roots: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
+  roots.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  resetDelegationNodeIds();
+});
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
+
+function runGit(cwd: string, args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Loop Test",
+      GIT_AUTHOR_EMAIL: "loop@example.com",
+      GIT_COMMITTER_NAME: "Loop Test",
+      GIT_COMMITTER_EMAIL: "loop@example.com",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  });
+}
+
+function gitRunner(cwd: string, calls?: string[][]) {
+  return async (args: string[]): Promise<string> => {
+    calls?.push([...args]);
+    return runGit(cwd, args);
+  };
+}
+
+interface TicketSeed {
+  slug: string;
+  title?: string;
+  subtype?: "feature" | "bug";
+  blocked_by?: string[];
+  workflow_state?: string;
+}
+
+interface RepoOptions {
+  profile?: "default" | "flat";
+  tickets?: TicketSeed[];
+  /** False omits architecture.md, the bug-only effort shape. */
+  architecture?: boolean;
+  /** An existing review artifact written before the loop runs. */
+  review?: { frontmatter: string; body: string } | null;
+  /** The project ticket budget setting, when named. */
+  budget?: number;
+  /** Create a bare origin and push the effort branch to it. */
+  origin?: boolean;
+}
+
+const DEFAULT_TICKET: TicketSeed = { slug: "one", workflow_state: "done" };
+
+/** A scratch git repository holding one schema-5 effort. */
+function makeRepo(options: RepoOptions = {}): string {
+  const repo = tempDir("loop-review-loop-repo");
+  const profile = options.profile ?? "default";
+  const tickets = options.tickets ?? [DEFAULT_TICKET];
+
+  write(
+    join(repo, ".pi", "settings.json"),
+    JSON.stringify({
+      taskWorkflow: {
+        git: { profile },
+        ...(options.budget !== undefined ? { loop: { ticketBudget: options.budget } } : {}),
+      },
+    }),
+  );
+  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  const dir = join(repo, "docs", "tasks", "demo");
+  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
+  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  if (options.architecture !== false) {
+    write(
+      join(dir, "architecture.md"),
+      "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n",
+    );
+  }
+  for (const ticket of tickets) {
+    const blocked = ticket.blocked_by ?? [];
+    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
+    write(
+      join(dir, "tickets", ticket.slug, "ticket.md"),
+      `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
+        `status: stable\nworkflow_state: ${ticket.workflow_state ?? "done"}\n` +
+        `blocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
+        "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n",
+    );
+  }
+  if (options.review !== null && options.review !== undefined) {
+    write(
+      join(dir, "review.md"),
+      `---\n${options.review.frontmatter}\n---\n\n${options.review.body}`,
+    );
+  }
+  write(
+    join(repo, "package.json"),
+    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
+  );
+  write(join(repo, "README.md"), "# fixture\n");
+
+  runGit(repo, ["init", "-q"]);
+  runGit(repo, ["config", "user.email", "loop@example.com"]);
+  runGit(repo, ["config", "user.name", "Loop Test"]);
+  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
+  runGit(repo, ["add", "-A"]);
+  runGit(repo, ["commit", "-q", "-m", "fixture"]);
+  if (options.origin === true) {
+    const origin = tempDir("loop-review-loop-origin");
+    runGit(origin, ["init", "--bare", "-q"]);
+    runGit(repo, ["remote", "add", "origin", origin]);
+    runGit(repo, ["push", "-q", "origin", "effort/demo"]);
+  }
+  return repo;
+}
+
+/** A settings deps object whose global file is absent, so the repo's own settings answer. */
+function isolatedSettings(repo: string) {
+  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+}
+
+function read(path: string): string {
+  return readFileSync(path, "utf-8");
+}
+
+function reviewOf(repo: string) {
+  return parse(read(join(repo, "docs", "tasks", "demo", "review.md")));
+}
+
+function localTags(repo: string): string[] {
+  const out = runGit(repo, ["tag", "--no-sign", "--list"]).trim();
+  return out === "" ? [] : out.split(/\r?\n/);
+}
+
+// ─── The stubbed delegation bus ──────────────────────────────────────────────
+
+type BusHandler = (data: unknown) => void;
+
+interface DelegationRequest {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  agent: string;
+  task: string;
+  cwd: string;
+  timeoutMs: number;
+  result: { kind: string; schema: Record<string, unknown> };
+}
+
+type FakeAnswer = { value: unknown } | { transport: Record<string, unknown> };
+
+function structured(fields: unknown): FakeAnswer {
+  return { value: { status: "ok", fields } };
+}
+
+interface StubBus extends DelegationEventBus {
+  requests: DelegationRequest[];
+}
+
+function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+  const handlers = new Map<string, Set<BusHandler>>();
+  const requests: DelegationRequest[] = [];
+  const deliver = (event: string, data: unknown): void => {
+    for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
+  };
+  return {
+    requests,
+    on(event: string, handler: BusHandler): () => void {
+      const set = handlers.get(event) ?? new Set<BusHandler>();
+      set.add(handler);
+      handlers.set(event, set);
+      return () => {
+        set.delete(handler);
+      };
+    },
+    emit(event: string, data: unknown): void {
+      if (event !== DELEGATION_REQUEST_EVENT) {
+        deliver(event, data);
+        return;
+      }
+      const request = data as DelegationRequest;
+      requests.push(request);
+      void Promise.resolve(responder(request)).then((answer) => {
+        const base = {
+          requestId: request.requestId,
+          ownerRunId: request.ownerRunId,
+          nodeId: request.nodeId,
+        };
+        const response =
+          "transport" in answer
+            ? { ...base, ...answer.transport }
+            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+        queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
+      });
+    },
+  };
+}
+
+// ─── Criterion 2: severity-to-disposition mapping ────────────────────────────
+
+const MAJOR: ReviewFinding = {
+  finding: "The gate accepts a broken tree",
+  severity: "major",
+  evidence: "src/gate.ts:12",
+};
+const MINOR_ONE: ReviewFinding = {
+  finding: "Two helpers duplicate a name",
+  severity: "minor",
+  evidence: "src/a.ts:3",
+};
+const MINOR_TWO: ReviewFinding = {
+  finding: "Tests repeat the same setup",
+  severity: "minor",
+  evidence: "tests/a.test.ts:4",
+};
+const NITPICK: ReviewFinding = {
+  finding: "Wording could be shorter",
+  severity: "nitpick",
+  evidence: "README.md:2",
+};
+
+describe("the severity-to-disposition mapping", () => {
+  test("a major finding gets its own ticket, related minors combine, and a nitpick is informational and never ticketed", () => {
+    const mapped = mapTriage([MAJOR, MINOR_ONE, MINOR_TWO, NITPICK], {
+      ticket_proposals: [
+        {
+          title: "Close the gate hole",
+          subtype: "feature",
+          size: "s",
+          body: "Fix the gap.",
+          findings: [MAJOR.finding],
+        },
+        {
+          title: "Tidy the helpers and tests",
+          subtype: "feature",
+          size: "s",
+          body: "Tidy both.",
+          findings: [MINOR_ONE.finding, MINOR_TWO.finding],
+        },
+      ],
+      // The triage agent marks the nitpick as a ticket by mistake; the
+      // mapping overrides it: a nitpick is informational and never ticketed.
+      dispositions: [
+        { finding: MAJOR.finding, disposition: "ticket" },
+        { finding: MINOR_ONE.finding, disposition: "ticket" },
+        { finding: MINOR_TWO.finding, disposition: "ticket" },
+        { finding: NITPICK.finding, disposition: "ticket" },
+      ],
+    });
+
+    expect(mapped.proposals).toHaveLength(2);
+    expect(mapped.proposals[0]!.findings).toEqual([MAJOR.finding]);
+    expect(mapped.proposals[1]!.findings).toEqual([MINOR_ONE.finding, MINOR_TWO.finding]);
+    const byFinding = new Map(mapped.dispositions.map((d) => [d.finding, d]));
+    expect(byFinding.get(MAJOR.finding)).toMatchObject({ disposition: "ticket", proposalIndex: 0 });
+    expect(byFinding.get(MINOR_ONE.finding)).toMatchObject({ disposition: "ticket", proposalIndex: 1 });
+    expect(byFinding.get(MINOR_TWO.finding)).toMatchObject({ disposition: "ticket", proposalIndex: 1 });
+    expect(byFinding.get(NITPICK.finding)).toMatchObject({
+      disposition: "informational",
+      severity: "nitpick",
+    });
+    // The nitpick appears in no proposal.
+    expect(mapped.proposals.some((p) => p.findings.includes(NITPICK.finding))).toBe(false);
+  });
+
+  test("refuses a proposal that groups a major finding with another finding", () => {
+    expect(() =>
+      mapTriage([MAJOR, MINOR_ONE], {
+        ticket_proposals: [
+          {
+            title: "Bundle the major with a minor",
+            subtype: "feature",
+            size: "m",
+            body: "Fix both.",
+            findings: [MAJOR.finding, MINOR_ONE.finding],
+          },
+        ],
+        dispositions: [
+          { finding: MAJOR.finding, disposition: "ticket" },
+          { finding: MINOR_ONE.finding, disposition: "ticket" },
+        ],
+      }),
+    ).toThrow(/ticket of its own/i);
+  });
+
+  test("refuses a finding with no disposition and a disposition for an unknown finding", () => {
+    expect(() =>
+      mapTriage([MINOR_ONE], { ticket_proposals: [], dispositions: [] }),
+    ).toThrow(/no triage disposition/i);
+    expect(() =>
+      mapTriage([MINOR_ONE], {
+        ticket_proposals: [],
+        dispositions: [{ finding: "Something else", disposition: "informational" }],
+      }),
+    ).toThrow(/not a finding/i);
+  });
+
+  test("a fix that would live under docs/tasks/ is informational by construction and never ticketed", () => {
+    const docFinding: ReviewFinding = {
+      finding: "Refresh the ticket note under docs/tasks/demo/tickets/one/ticket.md",
+      severity: "minor",
+      evidence: "docs/tasks/demo/tickets/one/ticket.md:4",
+    };
+    const mapped = mapTriage([docFinding], {
+      ticket_proposals: [
+        {
+          title: "Refresh the document",
+          subtype: "feature",
+          size: "s",
+          body: "Edit the doc.",
+          findings: [docFinding.finding],
+        },
+      ],
+      dispositions: [{ finding: docFinding.finding, disposition: "ticket" }],
+    });
+    expect(mapped.proposals).toEqual([]);
+    expect(mapped.dispositions[0]).toMatchObject({
+      disposition: "informational",
+      severity: "minor",
+    });
+  });
+
+  test("derives a safe, unique ticket slug from a proposal title", () => {
+    expect(ticketSlugForTitle("Close the gate hole", new Set())).toBe("close-the-gate-hole");
+    expect(ticketSlugForTitle("Close the gate hole", new Set(["close-the-gate-hole"]))).toBe(
+      "close-the-gate-hole-2",
+    );
+    expect(ticketSlugForTitle("con", new Set())).toBe("review-fix");
+  });
+
+  test("creates one ticket for the major finding, one combined ticket for the minors, and none for the nitpick", async () => {
+    const repo = makeRepo({ tickets: [] });
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-effort-reviewer":
+          return structured({
+            findings: [MAJOR, MINOR_ONE, MINOR_TWO, NITPICK],
+            effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          });
+        case "loop-triage":
+          return structured({
+            ticket_proposals: [
+              {
+                title: "Close the gate hole",
+                subtype: "feature",
+                size: "s",
+                body: "Fix the gap.",
+                findings: [MAJOR.finding],
+              },
+              {
+                title: "Tidy the helpers and tests",
+                subtype: "feature",
+                size: "s",
+                body: "Tidy both.",
+                findings: [MINOR_ONE.finding, MINOR_TWO.finding],
+              },
+            ],
+            dispositions: [
+              { finding: MAJOR.finding, disposition: "ticket" },
+              { finding: MINOR_ONE.finding, disposition: "ticket" },
+              { finding: MINOR_TWO.finding, disposition: "ticket" },
+              { finding: NITPICK.finding, disposition: "ticket" },
+            ],
+          });
+        default:
+          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      }
+    });
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("loopback");
+    expect(result.ticketsCreated).toEqual(["close-the-gate-hole", "tidy-the-helpers-and-tests"]);
+    const ticketsDir = join(repo, "docs", "tasks", "demo", "tickets");
+    expect(existsSync(join(ticketsDir, "close-the-gate-hole", "ticket.md"))).toBe(true);
+    expect(existsSync(join(ticketsDir, "tidy-the-helpers-and-tests", "ticket.md"))).toBe(true);
+    // No ticket was created for the nitpick.
+    const created = read(join(ticketsDir, "tidy-the-helpers-and-tests", "ticket.md"));
+    expect(created).toContain("title: Tidy the helpers and tests");
+    expect(created).toContain("workflow_state: ready");
+    expect(existsSync(join(ticketsDir, "wording-could-be-shorter"))).toBe(false);
+
+    const review = read(join(repo, "docs", "tasks", "demo", "review.md"));
+    expect(review).toContain(`- ${MAJOR.finding}: ticket \`close-the-gate-hole\` (severity: major)`);
+    expect(review).toContain(`- ${MINOR_ONE.finding}: ticket \`tidy-the-helpers-and-tests\` (severity: minor)`);
+    expect(review).toContain(`- ${MINOR_TWO.finding}: ticket \`tidy-the-helpers-and-tests\` (severity: minor)`);
+    expect(review).toContain(`- ${NITPICK.finding}: informational (accepted) (severity: nitpick)`);
+    expect(reviewOf(repo).data.dispositioned).toBe(true);
+    expect(String(reviewOf(repo).data.reconcile)).toMatch(/^(done|none|unavailable): /);
+    // The tickets and the review write were committed; the tree is clean.
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+});
