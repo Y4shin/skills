@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Effort review, triage, ticket creation, budget, and loopback
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-end-of-effort-pass
 - review-writer-severity-and-marker
