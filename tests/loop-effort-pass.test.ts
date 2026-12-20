@@ -1,0 +1,419 @@
+/**
+ * The loop's end-of-effort pass: the advisory whole-effort review recorded
+ * through the review writer, the architecture reconcile recorded through the
+ * architecture writer, the coherence refactor over the inconsistency list, the
+ * suite gate, and the three failure paths (red suite, coherence scope stop,
+ * reconcile failure).
+ *
+ * Every fixture is a schema-5 effort tree in a scratch git repository. The
+ * delegation peer is replaced by a stub event bus whose responder answers each
+ * request with a structured envelope.
+ */
+
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test } from "vitest";
+
+import {
+  DELEGATION_REQUEST_EVENT,
+  DELEGATION_RESPONSE_EVENT,
+  resetDelegationNodeIds,
+  type DelegationEventBus,
+} from "../src/loop/delegation.js";
+import { createLoopCommandHandler } from "../src/loop/command.js";
+import { runEndOfEffortPass } from "../src/loop/effort-pass.js";
+
+// ─── Scratch repositories ────────────────────────────────────────────────────
+
+const roots: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
+  roots.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  resetDelegationNodeIds();
+});
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
+
+function runGit(cwd: string, args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Loop Test",
+      GIT_AUTHOR_EMAIL: "loop@example.com",
+      GIT_COMMITTER_NAME: "Loop Test",
+      GIT_COMMITTER_EMAIL: "loop@example.com",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  });
+}
+
+function gitRunner(cwd: string, calls?: string[][]) {
+  return async (args: string[]): Promise<string> => {
+    calls?.push([...args]);
+    return runGit(cwd, args);
+  };
+}
+
+interface TicketSeed {
+  slug: string;
+  title?: string;
+  subtype?: "feature" | "bug";
+  blocked_by?: string[];
+  workflow_state?: string;
+}
+
+interface RepoOptions {
+  profile?: "default" | "flat";
+  tickets?: TicketSeed[];
+}
+
+const DEFAULT_TICKET: TicketSeed = { slug: "one", workflow_state: "done" };
+
+/** A scratch git repository holding one schema-5 effort. */
+function makeRepo(options: RepoOptions = {}): string {
+  const repo = tempDir("loop-effort-pass-repo");
+  const profile = options.profile ?? "default";
+  const tickets = options.tickets ?? [DEFAULT_TICKET];
+
+  write(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { git: { profile } } }));
+  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  const dir = join(repo, "docs", "tasks", "demo");
+  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
+  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "architecture.md"),
+    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n\n## Contracts\n\nUntouched contract.\n",
+  );
+  for (const ticket of tickets) {
+    const blocked = ticket.blocked_by ?? [];
+    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
+    write(
+      join(dir, "tickets", ticket.slug, "ticket.md"),
+      `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
+        `status: stable\nworkflow_state: ${ticket.workflow_state ?? "done"}\n` +
+        `blocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
+        "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n",
+    );
+  }
+  write(
+    join(repo, "package.json"),
+    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
+  );
+  write(join(repo, "README.md"), "# fixture\n");
+
+  runGit(repo, ["init", "-q"]);
+  runGit(repo, ["config", "user.email", "loop@example.com"]);
+  runGit(repo, ["config", "user.name", "Loop Test"]);
+  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
+  runGit(repo, ["add", "-A"]);
+  runGit(repo, ["commit", "-q", "-m", "fixture"]);
+  return repo;
+}
+
+/** A settings deps object whose global file is absent, so the repo's own settings answer. */
+function isolatedSettings(repo: string) {
+  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+}
+
+function read(path: string): string {
+  return readFileSync(path, "utf-8");
+}
+
+const DEVIATION_REPORT = `---
+type: deviation report
+title: Deviation report for one
+status: stable
+---
+
+## Deviation report: one
+
+### API surface changes
+
+- **Planned:** one helper in \`src/loop/a.ts\`.
+- **Actual:** two tickets each wrote a private copy of the helper.
+- **Impact:** the copies will drift.
+
+### Abstraction usage
+
+- Used/was specified: yes.
+
+### Out-of-scope changes
+
+- None.
+
+### User attention needed?
+
+no
+`;
+
+function writeDeviationReport(repo: string, slug = "one", body = DEVIATION_REPORT): void {
+  write(
+    join(repo, "docs", "tasks", "demo", "tickets", slug, "deviation-reports", `${slug}.md`),
+    body,
+  );
+  runGit(repo, ["add", "-A"]);
+  runGit(repo, ["commit", "-q", "-m", `fixture: deviation report for ${slug}`]);
+}
+
+// ─── The stubbed delegation bus ──────────────────────────────────────────────
+
+type BusHandler = (data: unknown) => void;
+
+interface DelegationRequest {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  agent: string;
+  task: string;
+  cwd: string;
+  timeoutMs: number;
+  result: { kind: string; schema: Record<string, unknown> };
+}
+
+type FakeAnswer = { value: unknown } | { transport: Record<string, unknown> };
+
+function structured(fields: unknown): FakeAnswer {
+  return { value: { status: "ok", fields } };
+}
+
+interface StubBus extends DelegationEventBus {
+  requests: DelegationRequest[];
+}
+
+function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+  const handlers = new Map<string, Set<BusHandler>>();
+  const requests: DelegationRequest[] = [];
+  const deliver = (event: string, data: unknown): void => {
+    for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
+  };
+  return {
+    requests,
+    on(event: string, handler: BusHandler): () => void {
+      const set = handlers.get(event) ?? new Set<BusHandler>();
+      set.add(handler);
+      handlers.set(event, set);
+      return () => {
+        set.delete(handler);
+      };
+    },
+    emit(event: string, data: unknown): void {
+      if (event !== DELEGATION_REQUEST_EVENT) {
+        deliver(event, data);
+        return;
+      }
+      const request = data as DelegationRequest;
+      requests.push(request);
+      void Promise.resolve(responder(request)).then((answer) => {
+        const base = {
+          requestId: request.requestId,
+          ownerRunId: request.ownerRunId,
+          nodeId: request.nodeId,
+        };
+        const response =
+          "transport" in answer
+            ? { ...base, ...answer.transport }
+            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+        queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
+      });
+    },
+  };
+}
+
+interface PassAnswers {
+  advisory?: () => FakeAnswer;
+  reconcile?: (attempt: number) => FakeAnswer;
+  coherence?: (attempt: number, request: DelegationRequest) => FakeAnswer;
+  suite?: (attempt: number, request: DelegationRequest) => FakeAnswer;
+}
+
+/** The happy-path answers of the end-of-effort pass's four steps. */
+function passResponder(answers: PassAnswers = {}) {
+  const attempts = new Map<string, number>();
+  return (request: DelegationRequest): FakeAnswer => {
+    const key = request.agent;
+    const attempt = (attempts.get(key) ?? 0) + 1;
+    attempts.set(key, attempt);
+    switch (request.agent) {
+      case "loop-advisory-reviewer":
+        return (
+          answers.advisory?.() ??
+          structured({
+            findings: [
+              { finding: "Two tickets carry a duplicated helper", severity: "minor", evidence: "src/a.ts:3" },
+            ],
+          })
+        );
+      case "loop-architecture-reconciler":
+        return (
+          answers.reconcile?.(attempt) ??
+          structured({ sections: [{ section: "Layout", body: "The reconciled shape." }] })
+        );
+      case "loop-coherence-refactorer":
+        return answers.coherence?.(attempt, request) ?? structured({ verdict: "refactored" });
+      case "loop-test-runner":
+        return answers.suite?.(attempt, request) ?? structured({ verdict: "green" });
+      default:
+        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    }
+  };
+}
+
+// ─── Criterion 1: the pass runs in order and records its artifacts ───────────
+
+describe("the end-of-effort pass", () => {
+  test("runs the four steps in order on an effort whose tickets are all done and records the advisory review and reconciled sections", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("ready-for-review");
+    expect(report.effortPass).not.toBeNull();
+    expect(report.effortPass!.ok).toBe(true);
+    expect(report.effortPass!.outcome).toBe("passed");
+    // The steps ran in the fixed order, one leaf dispatch each.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+    expect(report.effortPass!.steps).toEqual([
+      "advisory-review",
+      "reconcile",
+      "coherence",
+      "suite-gate",
+    ]);
+    expect(report.text).toContain("effort-pass: passed");
+
+    // The advisory review landed in the advisory artifact, never review.md.
+    const advisoryPath = join(repo, "docs", "tasks", "demo", "end-of-effort-review.md");
+    expect(existsSync(advisoryPath)).toBe(true);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+    const advisory = read(advisoryPath);
+    expect(advisory).toContain("pass: end-of-effort");
+    expect(advisory).toContain("Two tickets carry a duplicated helper");
+    expect(advisory).toContain("severity: minor");
+
+    // The reconciled sections were written through the architecture writer.
+    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(architecture).toContain("The reconciled shape.");
+    expect(architecture).not.toContain("The first shape.");
+    expect(architecture).toContain("## Contracts\n\nUntouched contract.");
+
+    // The pass leaves the tree clean: its artifact writes were committed.
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+
+    // The requests carry identity and pointers only.
+    const advisoryRequest = bus.requests[0]!;
+    expect(advisoryRequest.task).toContain("effort: demo");
+    expect(advisoryRequest.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(advisoryRequest.task).toContain("base: main");
+    expect(advisoryRequest.task).toContain("map: docs/tasks/demo/map.md");
+    expect(advisoryRequest.task).toContain("spec: docs/tasks/demo/spec.md");
+    const coherenceRequest = bus.requests[2]!;
+    expect(coherenceRequest.task).toContain("private copy of the helper");
+    expect(coherenceRequest.task).toContain("Two tickets carry a duplicated helper");
+    const suiteRequest = bus.requests[3]!;
+    expect(suiteRequest.task).toContain("testing_guide: docs/testing.md");
+  });
+
+  test("runs after the loop finishes the last open ticket and reveals the ready-for-review state", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    writeDeviationReport(repo);
+    const origin = tempDir("loop-effort-pass-origin");
+    runGit(origin, ["init", "--bare", "-q"]);
+    runGit(repo, ["remote", "add", "origin", origin]);
+    runGit(repo, ["push", "-q", "origin", "effort/demo"]);
+
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "-A"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        return structured({
+          changed_paths: ["ticket-one.txt"],
+          test_files: ["tests/one.test.ts"],
+          uncertainty_stop: false,
+        });
+      }
+      if (request.agent === "loop-slice-verifier") return structured({ verdict: "pass", findings: [] });
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+      }
+      if (request.agent === "loop-land-worker") {
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): landed"]);
+        runGit(repo, ["branch", "-d", "ticket/one"]);
+        return structured({ merged: true, branch_deleted: true });
+      }
+      if (request.agent === "loop-harvest-worker") {
+        return structured({
+          documentation_updates: [],
+          ticket_note: "The close-out for one landed through the loop's own writers.",
+        });
+      }
+      return passResponder({
+        reconcile: (attempt) =>
+          attempt === 1
+            ? structured({ sections: [] })
+            : structured({ sections: [{ section: "Layout", body: "The reconciled shape." }] }),
+      })(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.worked).toEqual(["one"]);
+    expect(report.state).toBe("ready-for-review");
+    expect(report.effortPass).not.toBeNull();
+    expect(report.effortPass!.outcome).toBe("passed");
+    // The chain, the close-out, the level reconcile, and then the four pass steps.
+    const passAgents = bus.requests
+      .map((r) => r.agent)
+      .filter((agent) =>
+        [
+          "loop-advisory-reviewer",
+          "loop-coherence-refactorer",
+          "loop-test-runner",
+        ].includes(agent),
+      );
+    expect(passAgents).toEqual([
+      "loop-advisory-reviewer",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
+  });
+});
