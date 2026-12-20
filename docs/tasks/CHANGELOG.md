@@ -89,6 +89,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Add the loop's vocabulary to CONTEXT.md (loop-vocabulary-in-context)
+
+`CONTEXT.md` gains five glossary entries in its existing voice, each with an `_Avoid_` line: `Effort loop`, `Loop state` (naming `open tickets`, `ready for review`, and `accepted for archival` and their derivation from the artifact tree alone), `Ticket budget`, `Hand-back`, and `Accepted for archival` (`accepted_for_archival: true`, separate from `dispositioned`). Two `## Relationships` bullets tie the loop terms to the existing graph, review, archive, and operator-yes vocabulary.
+
+Loop prose is aligned to the entries: `ready for archival` became `accepted for archival` in `README.md` and the overview skill, `handback` became `hand-back` in the implement-ticket docs page. Seven pins in `tests/skills.test.ts` hold the entries and the absence of both variants from the live loop prose.
+
+No source or behaviour changed.
+
 ## 2026-12-20, The uncertainty stop asks, records the resolution, and resumes (loop-uncertainty-ask-and-resume)
 
 An uncertainty stop now asks before it stops. `runTicketChain` reads the ticket's `.work/uncertainty.md` and hands the effort, ticket, path, and contents to a new injected `operatorResolution` seam; `registerLoopCommand` wires it only in a live session, showing the contents through `ctx.ui.confirm` and collecting the resolution through `ctx.ui.input`. Without a live session the chain stops and `report.ts` renders an `uncertainty contents (<path>):` block.
