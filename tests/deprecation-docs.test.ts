@@ -1,0 +1,86 @@
+/**
+ * Structural prose pins for deprecate-old-skills-and-docs.
+ *
+ * The two old phase skills, `implement-ticket` and `finalize-effort`, stay
+ * shipped and reachable as the non-preferred fallback, marked deprecated in
+ * their descriptions, their opening paragraphs, and their docs pages, with
+ * `/effort-loop` named as the preferred path. The README documents the
+ * command and the overview router points at it first.
+ *
+ * The seam is the prose itself, the same one the rest of the suite pins.
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+
+const PROJECT = process.cwd();
+
+function readFile(relativePath: string): string {
+  return readFileSync(join(PROJECT, relativePath), "utf-8");
+}
+
+/** The raw `description:` line from a SKILL.md's frontmatter. */
+function descriptionLine(content: string): string {
+  const match = content.match(/^---\n([\s\S]*?)\n---/);
+  if (!match) return "";
+  return match[1].split("\n").find((line) => line.startsWith("description:")) ?? "";
+}
+
+/** The first paragraph after the H1 title, frontmatter stripped. */
+function firstBodyParagraph(content: string): string {
+  const body = content.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*# .*\n+/, "");
+  const match = body.match(/^\s*([\s\S]*?)(?:\n\s*\n|$)/);
+  return match ? match[1].trim() : "";
+}
+
+/** The text before `## What it does`, where a docs page's note sits at the top. */
+function pageTop(content: string): string {
+  const at = content.indexOf("## What it does");
+  return at === -1 ? content : content.slice(0, at);
+}
+
+const OLD_SKILLS = [
+  { skill: "implement-ticket", page: "docs/engineering/implement-ticket.md" },
+  { skill: "finalize-effort", page: "docs/engineering/finalize-effort.md" },
+];
+
+// ─── Criterion 1: both skills carry the deprecation note and name the loop ──
+
+describe("criterion 1: both skills' descriptions and docs pages carry the deprecation note", () => {
+  test.each(OLD_SKILLS)(
+    "$skill description prefix marks it deprecated and names /effort-loop as preferred",
+    ({ skill }) => {
+      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+      const description = descriptionLine(content);
+      expect(description).toMatch(/^description:\s*"Deprecated\b/);
+      expect(description).toContain("/effort-loop");
+      expect(description).toMatch(/preferred/i);
+      expect(description).toMatch(/fallback/i);
+    },
+  );
+
+  test.each(OLD_SKILLS)(
+    "$skill first body paragraph marks it deprecated and names /effort-loop as preferred",
+    ({ skill }) => {
+      const content = readFile(`skills/engineering/${skill}/SKILL.md`);
+      const paragraph = firstBodyParagraph(content);
+      expect(paragraph).toMatch(/deprecat/i);
+      expect(paragraph).toContain("/effort-loop");
+      expect(paragraph).toMatch(/preferred/i);
+      expect(paragraph).toMatch(/fallback/i);
+    },
+  );
+
+  test.each(OLD_SKILLS)(
+    "$page opens with a deprecation note naming /effort-loop as preferred",
+    ({ page }) => {
+      const content = readFile(page);
+      const top = pageTop(content);
+      expect(top).toMatch(/deprecat/i);
+      expect(top).toContain("/effort-loop");
+      expect(top).toMatch(/preferred/i);
+      expect(top).toMatch(/fallback/i);
+    },
+  );
+});

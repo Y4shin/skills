@@ -1,9 +1,14 @@
 ---
 name: implement-ticket
-description: "Autonomous. Owns the implementation phase: reads the effort's architecture document, works the ticket frontier in dependency levels, dispatches the per-ticket chain per ticket, and closes each landed ticket out inline (CI gate, knowledge harvest, changelog, done-marking, push of the effort branch). The successor to the ticket half of the retired implementation router and the retired close-out skill."
+description: "Deprecated: the preferred path is the /effort-loop command, and this skill stays the non-preferred fallback. Autonomous. Owns the implementation phase: reads the effort's architecture document, works the ticket frontier in dependency levels, dispatches the per-ticket chain per ticket, and closes each landed ticket out inline (CI gate, knowledge harvest, changelog, done-marking, push of the effort branch). The successor to the ticket half of the retired implementation router and the retired close-out skill."
 ---
 
 # Implement Ticket
+
+**Deprecated.** The preferred path is the `/effort-loop` command: it works the
+ticket frontier, closes each landed ticket out, and runs the effort review and
+triage. This skill stays shipped and reachable as the non-preferred fallback,
+and its behaviour and tools are unchanged.
 
 Every message to the operator follows the `operator-communication`
 skill: load it before your first message.
