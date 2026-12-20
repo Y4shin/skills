@@ -33,9 +33,7 @@ import {
   loopStateOf,
   nextTicket,
   preflightHolds,
-  type LoopHold,
   type LoopState,
-  type PreflightHold,
 } from "../core/loop-state.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
 import {
@@ -47,17 +45,22 @@ import {
 import {
   closeOutTicket,
   reconcileLevel,
-  type CloseoutResult,
   type CommandRun,
-  type LevelReconcileResult,
 } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
-import { runEndOfEffortPass, type EffortPassResult } from "./effort-pass.js";
+import { runEndOfEffortPass } from "./effort-pass.js";
 import {
   runReviewLoop,
   type FollowUpProposal,
-  type ReviewLoopResult,
 } from "./review-loop.js";
+import {
+  emptyReport,
+  preflightLine,
+  renderReport,
+  type LoopReport,
+} from "./report.js";
+
+export type { LoopReport } from "./report.js";
 
 export const LOOP_COMMAND = "effort-loop";
 
@@ -154,93 +157,6 @@ export function currentChainPosition(): ChainPosition | null {
     : { ...chainPosition, refs: { ...chainPosition.refs } };
 }
 
-/** The whole answer the command produces, including the chain outcome when one ran. */
-export interface LoopReport {
-  ok: boolean;
-  effort: string | null;
-  state: LoopState | null;
-  stateHolds: LoopHold[];
-  preflightHolds: PreflightHold[];
-  eligible: string | null;
-  ticketBudget: number;
-  budgetDiagnostics: string[];
-  refusal: string | null;
-  /** The chain outcome when the command ran a ticket's chain; null otherwise. */
-  chain: ChainResult | null;
-  /** The tickets this run worked through, in the order it worked them. */
-  worked: string[];
-  /** One close-out result per landed ticket, in the order they ran. */
-  closeouts: CloseoutResult[];
-  /** One reconcile result per dependency level that closed, in the order they ran. */
-  reconciles: LevelReconcileResult[];
-  /** The end-of-effort pass outcome when the command ran it; null otherwise. */
-  effortPass: EffortPassResult | null;
-  /** One review-loop result per review round that ran, in the order they ran. */
-  reviewLoops: ReviewLoopResult[];
-  /** True when an operator stop ended the run. */
-  stopped: boolean;
-  /** The hand-back summary when the loop reached the accepted hand-back. */
-  summary: string;
-  text: string;
-}
-
-/** Turn one preflight reason code into the prose the report names. */
-function preflightLine(code: PreflightHold): string {
-  switch (code) {
-    case "tree-not-schema-5":
-      return "the tree is not schema_version 5 (run the schema-5 migration first)";
-    case "effort-not-live":
-      return "the effort is not a live effort";
-    case "no-architecture":
-      return "the architecture document (architecture.md) is missing";
-    case "architecture-unstable":
-      return "the architecture document is not stable";
-    case "ticket-missing":
-      return "the named ticket does not exist in the effort";
-    case "ticket-done":
-      return "the named ticket is already done";
-    case "ticket-blocked":
-      return "the named ticket is blocked";
-    case "ticket-not-ready":
-      return "the named ticket is neither ready nor in-progress";
-    case "ticket-human-owned":
-      return "the named ticket is human-owned (mode: human)";
-    case "subtype-mismatch":
-      return "the named ticket's subtype is not feature or bug";
-  }
-}
-
-/**
- * The report skeleton for the read-only derivation: the derivation's refusal,
- * budget, and defaults for everything a run has not done.
- */
-function emptyReport(base: {
-  ticketBudget: number;
-  budgetDiagnostics: string[];
-  refusal: string | null;
-}): LoopReport {
-  return {
-    ok: false,
-    effort: null,
-    state: null,
-    stateHolds: [],
-    preflightHolds: [],
-    eligible: null,
-    ticketBudget: base.ticketBudget,
-    budgetDiagnostics: base.budgetDiagnostics,
-    refusal: base.refusal,
-    chain: null,
-    worked: [],
-    closeouts: [],
-    reconciles: [],
-    effortPass: null,
-    reviewLoops: [],
-    stopped: false,
-    summary: "",
-    text: "",
-  };
-}
-
 /**
  * Run the command's read-only derivation and build the report. Nothing is
  * written and nothing is dispatched; the handler runs the chain afterwards
@@ -264,7 +180,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       budgetDiagnostics: budget.diagnostics,
       refusal: resolution.reason,
     });
-    report.text = describe(report);
+    report.text = renderReport(report);
     return report;
   }
 
@@ -290,171 +206,8 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   report.stateHolds = holds;
   report.preflightHolds = preflight;
   report.eligible = eligible;
-  report.text = describe(report);
+  report.text = renderReport(report);
   return report;
-}
-
-/** The report's text: state, reason codes, eligible ticket, budget, and refusal. */
-function describe(report: {
-  effort: string | null;
-  state: LoopState | null;
-  stateHolds: LoopHold[];
-  preflightHolds: PreflightHold[];
-  eligible: string | null;
-  ticketBudget: number;
-  budgetDiagnostics: string[];
-  refusal: string | null;
-  chain: ChainResult | null;
-  worked: string[];
-  closeouts: CloseoutResult[];
-  reconciles: LevelReconcileResult[];
-  effortPass: EffortPassResult | null;
-  reviewLoops: ReviewLoopResult[];
-  stopped: boolean;
-  summary: string;
-}): string {
-  const lines: string[] = [];
-  if (report.effort === null || report.state === null) {
-    lines.push(`effort-loop: refused: ${report.refusal ?? "no effort resolved"}`);
-  } else {
-    lines.push(`effort-loop: effort ${report.effort}`);
-    const holds = report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
-    lines.push(`  state: ${report.state} (holds: ${holds})`);
-    lines.push(`  next: ${report.eligible ?? "none"}`);
-    lines.push(`  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`);
-    if (report.refusal !== null) lines.push(`  refusal: ${report.refusal}`);
-  }
-  if (report.chain !== null) {
-    lines.push(...chainLines(report.chain));
-  }
-  for (const closeout of report.closeouts) {
-    lines.push(...closeoutLines(closeout));
-  }
-  for (const reconcile of report.reconciles) {
-    lines.push(...reconcileLines(reconcile));
-  }
-  if (report.effortPass !== null) {
-    lines.push(...effortPassLines(report.effortPass));
-  }
-  for (const loop of report.reviewLoops) {
-    lines.push(...reviewLoopLines(loop));
-  }
-  if (report.worked.length > 0) {
-    lines.push(`  worked: ${report.worked.join(", ")}`);
-  }
-  lines.push(`  budget: ${report.ticketBudget}`);
-  for (const diagnostic of report.budgetDiagnostics) {
-    lines.push(`  diagnostic: ${diagnostic}`);
-  }
-  if (report.summary !== "") {
-    lines.push(report.summary);
-  }
-  return lines.join("\n");
-}
-
-/** The report lines for a chain outcome: what happened and what the operator needs. */
-function chainLines(chain: ChainResult): string[] {
-  const lines: string[] = [];
-  switch (chain.outcome) {
-    case "landed":
-      lines.push(`  chain: landed ${chain.ticket}`);
-      break;
-    case "uncertainty":
-      lines.push(`  chain: uncertainty ${chain.ticket}; uncertainty file: ${chain.uncertainty_path ?? ""}`);
-      break;
-    case "gate-refusal":
-      lines.push(
-        `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
-      );
-      break;
-    case "split":
-      lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
-      break;
-    case "escalated":
-      lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
-      break;
-    default:
-      lines.push(`  chain: ${chain.outcome} ${chain.ticket} (${chain.step}): ${chain.reason}`);
-      break;
-  }
-  return lines;
-}
-
-/** The report lines for one close-out: what closed, and what the operator needs. */
-function closeoutLines(closeout: CloseoutResult): string[] {
-  const lines: string[] = [];
-  if (closeout.ok) {
-    lines.push(
-      `  closeout: closed ${closeout.ticket} (ci: ${closeout.ciCommand ?? "none"}, ` +
-        `${closeout.ciAttempts} run(s), pushed: ${closeout.pushed ? "yes" : "no"}, tag: ${closeout.tag ?? "none"})`,
-    );
-    if (closeout.fixForward) {
-      lines.push(`  closeout: fix-forward repaired the CI gate for ${closeout.ticket}`);
-    }
-  } else {
-    lines.push(`  closeout: ${closeout.outcome} ${closeout.ticket} (${closeout.step}): ${closeout.reason}`);
-  }
-  for (const anomaly of closeout.anomalies) {
-    lines.push(`  anomaly: ${anomaly}`);
-  }
-  return lines;
-}
-
-/** The report lines for one level-close reconcile. */
-function reconcileLines(reconcile: LevelReconcileResult): string[] {
-  if (reconcile.outcome === "reconciled") {
-    const sections = reconcile.wholeBody
-      ? "whole body"
-      : reconcile.sections.length === 0
-        ? "no section corrected"
-        : reconcile.sections.join(", ");
-    return [
-      `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
-    ];
-  }
-  if (reconcile.outcome === "skipped") {
-    return [`  reconcile: level ${reconcile.level} skipped: ${reconcile.reason}`];
-  }
-  return [`  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`];
-}
-
-/** The report lines for one end-of-effort pass. */
-function effortPassLines(pass: EffortPassResult): string[] {
-  const lines: string[] = [];
-  if (pass.ok) {
-    const reconcile = pass.reconcile.wholeBody
-      ? "whole body"
-      : pass.reconcile.sections.length === 0
-        ? pass.reconcile.outcome
-        : `${pass.reconcile.outcome} (${pass.reconcile.sections.join(", ")})`;
-    lines.push(
-      `  effort-pass: passed (review: ${pass.reviewOk ? "recorded" : "failed"}, ` +
-        `reconcile: ${reconcile}, coherence: ${pass.coherence.outcome}, suite: ${pass.suite.outcome})`,
-    );
-  } else {
-    lines.push(`  effort-pass: ${pass.outcome} (${pass.step}): ${pass.reason}`);
-  }
-  if (!pass.reviewOk && pass.reviewReason !== "") {
-    lines.push(`  effort-pass: advisory review: ${pass.reviewReason}`);
-  }
-  return lines;
-}
-
-/** The report lines for one review-loop round. */
-function reviewLoopLines(loop: ReviewLoopResult): string[] {
-  if (loop.outcome === "loopback") {
-    return [
-      `  review-loop: loopback (created: ${loop.ticketsCreated.join(", ")}; ` +
-        `budget: ${loop.budgetCount}/${loop.ticketBudget}; reconcile: ${loop.reconcile})`,
-    ];
-  }
-  if (loop.outcome === "accepted") {
-    return [
-      `  review-loop: accepted for archival (budget: ${loop.budgetCount}/${loop.ticketBudget}; ` +
-        `reconcile: ${loop.reconcile})`,
-    ];
-  }
-  return [`  review-loop: stop: ${loop.reason}`];
 }
 
 /** Add the close tools to the session's active set without dropping what is already active. */
@@ -573,7 +326,7 @@ export function createLoopCommandHandler(
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
       const live = effectiveDeps.hasUI ?? context?.hasUI === true;
       report.summary = await handBack(effectiveDeps, report, live);
-      report.text = describe(report);
+      report.text = renderReport(report);
     }
     const notify = effectiveDeps.notify ?? context?.ui?.notify;
     if (typeof notify === "function") {
@@ -593,7 +346,7 @@ function markStopped(report: LoopReport): void {
   report.stopped = true;
   report.ok = false;
   report.refusal = OPERATOR_STOP_REASON;
-  report.text = describe(report);
+  report.text = renderReport(report);
 }
 
 /**
@@ -626,12 +379,12 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
     const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
     report.state = loopStateOf(facts);
     report.stateHolds = loopStateHolds(facts);
-    report.text = describe(report);
+    report.text = renderReport(report);
     if (report.state === "accepted-for-archival") return;
 
     if (report.state === "open-tickets") {
       await workTickets(deps, report);
-      report.text = describe(report);
+      report.text = renderReport(report);
       if (!report.ok) return;
       if (deps.run === undefined) return;
       const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
@@ -646,7 +399,7 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
       { effort, brief },
     );
     report.effortPass = pass;
-    report.text = describe(report);
+    report.text = renderReport(report);
     if (!pass.ok) {
       if (stopRequested(deps)) {
         markStopped(report);
@@ -654,7 +407,7 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
       }
       report.ok = false;
       report.refusal = pass.reason;
-      report.text = describe(report);
+      report.text = renderReport(report);
       return;
     }
     if (deps.run === undefined) return;
@@ -671,12 +424,12 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
       { effort, brief, advisoryReviewPath: pass.reviewPath },
     );
     report.reviewLoops.push(loop);
-    report.text = describe(report);
+    report.text = renderReport(report);
     if (loop.outcome === "accepted") {
       const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
       report.state = loopStateOf(after);
       report.stateHolds = loopStateHolds(after);
-      report.text = describe(report);
+      report.text = renderReport(report);
       return;
     }
     if (stopRequested(deps)) {
@@ -687,14 +440,14 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
       if (loop.ticketsCreated.length === 0) {
         report.ok = false;
         report.refusal = "the review loop returned loopback with no ticket created";
-        report.text = describe(report);
+        report.text = renderReport(report);
         return;
       }
       continue;
     }
     report.ok = false;
     report.refusal = loop.reason;
-    report.text = describe(report);
+    report.text = renderReport(report);
     return;
   }
 }
@@ -815,7 +568,7 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
       break;
     }
   }
-  report.text = describe(report);
+  report.text = renderReport(report);
 }
 
 /** Run one ticket's chain and keep the in-memory position current. */

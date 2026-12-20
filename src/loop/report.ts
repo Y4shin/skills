@@ -1,0 +1,268 @@
+/**
+ * The loop's report: the one place the `LoopReport` literal is built, the
+ * refusal helper every stop path goes through, the preflight refusal prose, and
+ * the report text with its five renderers (the chain outcome, the close-out,
+ * the level-close reconcile, the end-of-effort pass, and the review loop).
+ *
+ * The command, the drive loop, and the hand-back all read the same report
+ * object, so the shape and the wording live here rather than beside any one
+ * caller.
+ */
+
+import type {
+  LoopHold,
+  LoopState,
+  PreflightHold,
+} from "../core/loop-state.js";
+import type { ChainResult } from "./chain.js";
+import type { CloseoutResult, LevelReconcileResult } from "./closeout.js";
+import type { EffortPassResult } from "./effort-pass.js";
+import type { ReviewLoopResult } from "./review-loop.js";
+
+/** The whole answer the command produces, including the chain outcome when one ran. */
+export interface LoopReport {
+  ok: boolean;
+  effort: string | null;
+  state: LoopState | null;
+  stateHolds: LoopHold[];
+  preflightHolds: PreflightHold[];
+  eligible: string | null;
+  ticketBudget: number;
+  budgetDiagnostics: string[];
+  refusal: string | null;
+  /** The chain outcome when the command ran a ticket's chain; null otherwise. */
+  chain: ChainResult | null;
+  /** The tickets this run worked through, in the order it worked them. */
+  worked: string[];
+  /** One close-out result per landed ticket, in the order they ran. */
+  closeouts: CloseoutResult[];
+  /** One reconcile result per dependency level that closed, in the order they ran. */
+  reconciles: LevelReconcileResult[];
+  /** The end-of-effort pass outcome when the command ran it; null otherwise. */
+  effortPass: EffortPassResult | null;
+  /** One review-loop result per review round that ran, in the order they ran. */
+  reviewLoops: ReviewLoopResult[];
+  /** True when an operator stop ended the run. */
+  stopped: boolean;
+  /** The hand-back summary when the loop reached the accepted hand-back. */
+  summary: string;
+  text: string;
+}
+
+/** Turn one preflight reason code into the prose the report names. */
+export function preflightLine(code: PreflightHold): string {
+  switch (code) {
+    case "tree-not-schema-5":
+      return "the tree is not schema_version 5 (run the schema-5 migration first)";
+    case "effort-not-live":
+      return "the effort is not a live effort";
+    case "no-architecture":
+      return "the architecture document (architecture.md) is missing";
+    case "architecture-unstable":
+      return "the architecture document is not stable";
+    case "ticket-missing":
+      return "the named ticket does not exist in the effort";
+    case "ticket-done":
+      return "the named ticket is already done";
+    case "ticket-blocked":
+      return "the named ticket is blocked";
+    case "ticket-not-ready":
+      return "the named ticket is neither ready nor in-progress";
+    case "ticket-human-owned":
+      return "the named ticket is human-owned (mode: human)";
+    case "subtype-mismatch":
+      return "the named ticket's subtype is not feature or bug";
+  }
+}
+
+/**
+ * The report skeleton for the read-only derivation: the derivation's refusal,
+ * budget, and defaults for everything a run has not done. This is the one place
+ * the report literal is built; every path fills the skeleton in rather than
+ * repeating the shape.
+ */
+export function emptyReport(base: {
+  ticketBudget: number;
+  budgetDiagnostics: string[];
+  refusal: string | null;
+}): LoopReport {
+  return {
+    ok: false,
+    effort: null,
+    state: null,
+    stateHolds: [],
+    preflightHolds: [],
+    eligible: null,
+    ticketBudget: base.ticketBudget,
+    budgetDiagnostics: base.budgetDiagnostics,
+    refusal: base.refusal,
+    chain: null,
+    worked: [],
+    closeouts: [],
+    reconciles: [],
+    effortPass: null,
+    reviewLoops: [],
+    stopped: false,
+    summary: "",
+    text: "",
+  };
+}
+
+/**
+ * Refuse a report: mark it not ok with the reason, re-render its text, and
+ * return the same object, so every stop path refuses the report the one way.
+ */
+export function refuseReport(report: LoopReport, reason: string): LoopReport {
+  report.ok = false;
+  report.refusal = reason;
+  report.text = renderReport(report);
+  return report;
+}
+
+/** The report's text: state, reason codes, eligible ticket, budget, and refusal. */
+export function renderReport(
+  report: Omit<LoopReport, "text">,
+): string {
+  const lines: string[] = [];
+  if (report.effort === null || report.state === null) {
+    lines.push(`effort-loop: refused: ${report.refusal ?? "no effort resolved"}`);
+  } else {
+    lines.push(`effort-loop: effort ${report.effort}`);
+    const holds = report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
+    lines.push(`  state: ${report.state} (holds: ${holds})`);
+    lines.push(`  next: ${report.eligible ?? "none"}`);
+    lines.push(`  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`);
+    if (report.refusal !== null) lines.push(`  refusal: ${report.refusal}`);
+  }
+  if (report.chain !== null) {
+    lines.push(...chainLines(report.chain));
+  }
+  for (const closeout of report.closeouts) {
+    lines.push(...closeoutLines(closeout));
+  }
+  for (const reconcile of report.reconciles) {
+    lines.push(...reconcileLines(reconcile));
+  }
+  if (report.effortPass !== null) {
+    lines.push(...effortPassLines(report.effortPass));
+  }
+  for (const loop of report.reviewLoops) {
+    lines.push(...reviewLoopLines(loop));
+  }
+  if (report.worked.length > 0) {
+    lines.push(`  worked: ${report.worked.join(", ")}`);
+  }
+  lines.push(`  budget: ${report.ticketBudget}`);
+  for (const diagnostic of report.budgetDiagnostics) {
+    lines.push(`  diagnostic: ${diagnostic}`);
+  }
+  if (report.summary !== "") {
+    lines.push(report.summary);
+  }
+  return lines.join("\n");
+}
+
+/** The report lines for a chain outcome: what happened and what the operator needs. */
+function chainLines(chain: ChainResult): string[] {
+  const lines: string[] = [];
+  switch (chain.outcome) {
+    case "landed":
+      lines.push(`  chain: landed ${chain.ticket}`);
+      break;
+    case "uncertainty":
+      lines.push(`  chain: uncertainty ${chain.ticket}; uncertainty file: ${chain.uncertainty_path ?? ""}`);
+      break;
+    case "gate-refusal":
+      lines.push(
+        `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
+      );
+      break;
+    case "split":
+      lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
+      break;
+    case "escalated":
+      lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
+      break;
+    default:
+      lines.push(`  chain: ${chain.outcome} ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      break;
+  }
+  return lines;
+}
+
+/** The report lines for one close-out: what closed, and what the operator needs. */
+function closeoutLines(closeout: CloseoutResult): string[] {
+  const lines: string[] = [];
+  if (closeout.ok) {
+    lines.push(
+      `  closeout: closed ${closeout.ticket} (ci: ${closeout.ciCommand ?? "none"}, ` +
+        `${closeout.ciAttempts} run(s), pushed: ${closeout.pushed ? "yes" : "no"}, tag: ${closeout.tag ?? "none"})`,
+    );
+    if (closeout.fixForward) {
+      lines.push(`  closeout: fix-forward repaired the CI gate for ${closeout.ticket}`);
+    }
+  } else {
+    lines.push(`  closeout: ${closeout.outcome} ${closeout.ticket} (${closeout.step}): ${closeout.reason}`);
+  }
+  for (const anomaly of closeout.anomalies) {
+    lines.push(`  anomaly: ${anomaly}`);
+  }
+  return lines;
+}
+
+/** The report lines for one level-close reconcile. */
+function reconcileLines(reconcile: LevelReconcileResult): string[] {
+  if (reconcile.outcome === "reconciled") {
+    const sections = reconcile.wholeBody
+      ? "whole body"
+      : reconcile.sections.length === 0
+        ? "no section corrected"
+        : reconcile.sections.join(", ");
+    return [
+      `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
+    ];
+  }
+  if (reconcile.outcome === "skipped") {
+    return [`  reconcile: level ${reconcile.level} skipped: ${reconcile.reason}`];
+  }
+  return [`  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`];
+}
+
+/** The report lines for one end-of-effort pass. */
+function effortPassLines(pass: EffortPassResult): string[] {
+  const lines: string[] = [];
+  if (pass.ok) {
+    const reconcile = pass.reconcile.wholeBody
+      ? "whole body"
+      : pass.reconcile.sections.length === 0
+        ? pass.reconcile.outcome
+        : `${pass.reconcile.outcome} (${pass.reconcile.sections.join(", ")})`;
+    lines.push(
+      `  effort-pass: passed (review: ${pass.reviewOk ? "recorded" : "failed"}, ` +
+        `reconcile: ${reconcile}, coherence: ${pass.coherence.outcome}, suite: ${pass.suite.outcome})`,
+    );
+  } else {
+    lines.push(`  effort-pass: ${pass.outcome} (${pass.step}): ${pass.reason}`);
+  }
+  if (!pass.reviewOk && pass.reviewReason !== "") {
+    lines.push(`  effort-pass: advisory review: ${pass.reviewReason}`);
+  }
+  return lines;
+}
+
+/** The report lines for one review-loop round. */
+function reviewLoopLines(loop: ReviewLoopResult): string[] {
+  if (loop.outcome === "loopback") {
+    return [
+      `  review-loop: loopback (created: ${loop.ticketsCreated.join(", ")}; ` +
+        `budget: ${loop.budgetCount}/${loop.ticketBudget}; reconcile: ${loop.reconcile})`,
+    ];
+  }
+  if (loop.outcome === "accepted") {
+    return [
+      `  review-loop: accepted for archival (budget: ${loop.budgetCount}/${loop.ticketBudget}; ` +
+        `reconcile: ${loop.reconcile})`,
+    ];
+  }
+  return [`  review-loop: stop: ${loop.reason}`];
+}
