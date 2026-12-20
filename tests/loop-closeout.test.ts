@@ -634,3 +634,73 @@ describe("the knowledge harvest step", () => {
     expect(commitsTitled(repo, "docs(ticket): harvest knowledge for one")).toEqual([]);
   });
 });
+
+// ─── Criterion 5: the push step follows the profile's push policy ────────────
+
+describe("the push step", () => {
+  test("with the profile's always policy the effort branch is pushed and no loop tag reaches the remote", async () => {
+    const { repo, origin } = makeRepo({ tickets: [{ slug: "one" }] });
+    const gitCalls: string[][] = [];
+    const bus = stubBus(happyResponder(repo));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.pushed).toBe(true);
+    // The push names the effort branch alone: no tag refspec, no --tags.
+    expect(gitCalls.filter((args) => args[0] === "push")).toEqual([["push", "origin", "effort/demo"]]);
+    // The remote holds the closed-out branch and none of the loop's tags.
+    const remoteHead = runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0];
+    expect(remoteHead).toBe(runGit(repo, ["rev-parse", "HEAD"]).trim());
+    expect(runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`])).toContain("(one)");
+    expect(remoteTags(origin)).toEqual([]);
+    // The loop's tags stayed local.
+    expect(localTags(repo)).toEqual(["loop/ticket-complete/one"]);
+  });
+
+  test("a profile whose push policy renders no step pushes nothing and leaves the remote at the last push", async () => {
+    const { repo, origin } = makeRepo({ profile: "flat", tickets: [{ slug: "one" }] });
+    const before = runGit(repo, ["rev-parse", "HEAD"]).trim();
+    const gitCalls: string[][] = [];
+    const bus = stubBus(happyResponder(repo));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: null, pushPolicy: null } },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.pushed).toBe(false);
+    expect(gitCalls.some((args) => args[0] === "push")).toBe(false);
+    // The close-out committed locally, and the remote still holds the old tip.
+    expect(runGit(repo, ["rev-parse", "HEAD"]).trim()).not.toBe(before);
+    expect(runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0]).toBe(before);
+    expect(remoteTags(origin)).toEqual([]);
+    // The completion tag is local either way.
+    expect(localTags(repo)).toEqual(["loop/ticket-complete/one"]);
+  });
+
+  test("the command's flat profile resolves no push policy, so nothing is pushed", async () => {
+    const { repo, origin } = makeRepo({ profile: "flat", tickets: [{ slug: "one" }] });
+    const gitCalls: string[][] = [];
+    const bus = stubBus(happyResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.closeouts).toHaveLength(1);
+    expect(report.closeouts[0]!.pushed).toBe(false);
+    expect(gitCalls.some((args) => args[0] === "push")).toBe(false);
+    expect(remoteTags(origin)).toEqual([]);
+  });
+});
