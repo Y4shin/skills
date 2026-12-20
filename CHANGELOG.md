@@ -1,5 +1,23 @@
 # task-workflow
 
+## 5.6.0
+
+### Minor Changes
+
+- 072d3ef: A live footer line names the current phase, the position inside it, the artifact in flight and any running pi-subagents children, with detail set by taskWorkflow.status.live.
+- 072d3ef: tw_status_note writes a short in-memory note onto the live line, and the new status-notes skill teaches when to use it.
+- 410f114: `tw_add_ticket` accepts an optional `review_created` boolean and writes it to the ticket frontmatter only when true, so the ticket budget counts the tickets a review round created.
+- 410f114: The review writer accepts an `accepted_for_archival` marker on the finalize pass only and writes it to the review artifact's frontmatter, where it persists across a rewrite that omits it and is cleared by `false`; supplying it on the advisory end-of-effort pass is refused.
+- 410f114: The review writer accepts an optional per-finding severity (major, minor, or nitpick), rendered as a suffix beside the finding's disposition line on both review passes; a value outside that set is refused before any write, and an absent severity leaves the artifact byte-identical.
+- 072d3ef: tw_effort_state returns one line of model context and draws the same timeline block through its result renderer, from the same resolver and renderer as /effort-status.
+- 410f114: `implement-ticket` and `finalize-effort` stay shipped, registered, and reachable, marked deprecated in their descriptions, docs pages, and README entries, with `/effort-loop` named as the preferred path in the README, the overview router, and its docs page.
+- 072d3ef: /effort-status <effort> renders an effort's timeline into the transcript as a custom entry, so it costs no model context and starts no turn.
+- 7d93ecd: `/effort-loop <effort>` is a new typed command registered by the package extension. Its code reads the artifact tree, works ready tickets through dispatched sub-agents one step at a time, closes each ticket mechanically, runs the whole-effort review and triage, and creates the tickets the review finds above a nitpick; it stops only before a follow-up effort, an archive, or a spent ticket budget (`taskWorkflow.loop.ticketBudget`, default 5). When the effort is accepted for archival it hands control back to the main-thread agent with a summary, a timeline entry, and the closing tools enabled.
+
+### Patch Changes
+
+- 2284612: A release is two halves in one order: /skill:release bumps the version and writes the changelog, and the repository's release script finishes it, refusing a worktree the skill did not prepare.
+
 ## 5.5.0
 
 ### Minor Changes
