@@ -233,6 +233,64 @@ describe("the planning-work stop in the report", () => {
   });
 });
 
+// ─── The uncertainty stop describes the ask-and-resume ───────────────────────
+
+describe("the uncertainty stop in the report", () => {
+  test("describes the ask-and-resume and expands the contents rather than a bare file path", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "uncertainty",
+      ticket: "one",
+      step: "tdd",
+      refs: {},
+      reason:
+        "docs/tasks/demo/tickets/one/.work/uncertainty.md; the operator declined to resolve it, " +
+        "so no resolution was recorded and the chain stopped without resuming",
+      uncertainty_path: "docs/tasks/demo/tickets/one/.work/uncertainty.md",
+      uncertainty_contents: "# Uncertain\n\nTwo options.\n",
+    };
+
+    const text = renderReport(report);
+
+    expect(text).toContain(
+      "  chain: uncertainty stop one (tdd): docs/tasks/demo/tickets/one/.work/uncertainty.md; " +
+        "the operator declined to resolve it, so no resolution was recorded and the chain stopped without resuming",
+    );
+    expect(text).toContain("  uncertainty contents (docs/tasks/demo/tickets/one/.work/uncertainty.md):");
+    expect(text).toContain("    # Uncertain");
+    expect(text).toContain("    Two options.");
+    // Not the bare file path line the old stop reported.
+    expect(text).not.toContain("uncertainty file: ");
+  });
+
+  test("a chain resumed with a recorded resolution names the resolution on the landed line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: true,
+      outcome: "landed",
+      ticket: "one",
+      step: "land",
+      refs: { tdd: "tdd-2.one", verify: "verify.one", deviation: "deviation.one", land: "land.one" },
+      reason: "",
+      resolution_path: "docs/tasks/demo/tickets/one/.work/resolution.md",
+    };
+
+    const line = renderReport(report)
+      .split("\n")
+      .find((rendered) => rendered.trimStart().startsWith("chain: landed"));
+    expect(line).toBe(
+      "  chain: landed one (resumed with resolution docs/tasks/demo/tickets/one/.work/resolution.md)",
+    );
+  });
+});
+
 // ─── The preflight refusal prose ─────────────────────────────────────────────
 
 describe("the preflight refusal prose", () => {

@@ -176,7 +176,7 @@ function chainLines(chain: ChainResult): string[] {
     case "landed":
       lines.push(
         chain.resolution_path !== undefined
-          ? `  chain: landed ${chain.ticket} (uncertainty resolved at ${chain.resolution_path})`
+          ? `  chain: landed ${chain.ticket} (resumed with resolution ${chain.resolution_path})`
           : `  chain: landed ${chain.ticket}`,
       );
       break;

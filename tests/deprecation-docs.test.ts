@@ -153,6 +153,17 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     expect(stopList).toContain("/skill:wayfinder");
   });
 
+  test("describes the uncertainty stop as an ask-and-resume rather than a bare file path", () => {
+    const flat = readmeLoopSection(readme).replace(/\s+/g, " ");
+    expect(flat).toContain("tw_resolve_uncertainty");
+    expect(flat).toMatch(/uncertainty file/i);
+    expect(flat).toMatch(/contents/i);
+    expect(flat).toMatch(/resumes? the chain/i);
+    expect(flat).toMatch(/extra context/i);
+    // The report channel carries the contents when no live session can answer.
+    expect(flat).toMatch(/report carries the contents/i);
+  });
+
   test("states that archive, changesets, and landing stay with the operator's yes after hand-back", () => {
     const section = readmeLoopSection(readme);
     expect(section).toMatch(/hands? (the effort )?back/i);

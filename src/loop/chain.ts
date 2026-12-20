@@ -5,10 +5,13 @@
  * per step over the structured delegation bus and reading each step's validated
  * envelope before composing the next. The code, not a child, performs the
  * branch step, the mechanical preconditions gate, the state pointer, the
- * planning-work and uncertainty stops, and the failure toolbelt (diagnose,
- * split a non-atomic ticket through the named splitter, retry once with the
- * timeout raised by 50 percent and the failed step's output as context, then
- * escalate with the fixed question).
+ * planning-work stop, the uncertainty ask-and-resume (put the uncertainty
+ * file's contents to the operator, record the resolution through the named
+ * writer, and re-dispatch the tdd worker with the recorded resolution path as
+ * extra context), and the failure toolbelt (diagnose, split a non-atomic
+ * ticket through the named splitter, retry once with the timeout raised by 50
+ * percent and the failed step's output as context, then escalate with the
+ * fixed question).
  *
  * The chain never implements and never authors worker prose: every child task
  * is composed from identity and pointers through `src/loop/steps.ts`.
@@ -546,16 +549,17 @@ export async function runTicketChain(
     return await recover<T>(stepName, first, compose, fieldsSchema, timeoutMs);
   };
 
-  /**
-   * One uncertainty stop: read the file the worker left, put its contents to the
-   * operator through the resolution seam when the session is live (or leave
-   * them for the report channel when it is not), and stop when nothing came
-   * back. Nothing is written until a resolution is given.
-   */
   type UncertaintyAnswer =
     | { ok: true; resolutionPath: string }
     | { ok: false; stop: ChainResult };
 
+  /**
+   * One uncertainty stop: read the file the worker left, put its contents to the
+   * operator through the resolution seam when the session is live (or leave
+   * them for the report channel when it is not), and stop when nothing came
+   * back. Nothing is written until a resolution is given; on a resolution, the
+   * named writer records it and returns the path the resumed tdd step reads.
+   */
   const uncertaintyStop = async (): Promise<UncertaintyAnswer> => {
     const hasFile = existsSync(uncertaintyAbs);
     const contents = hasFile ? readFileSync(uncertaintyAbs, "utf-8") : "";
@@ -569,12 +573,12 @@ export async function runTicketChain(
     };
     if (!hasFile) {
       return decline(
-        "the tdd worker reported uncertainty without leaving the file, so there were no contents to put to the operator",
+        "the tdd worker reported uncertainty without leaving the file, so there was nothing to put to the operator",
       );
     }
     if (deps.operatorResolution === undefined) {
       return decline(
-        "the session is not live, so the file's contents are reported here instead of put to the operator",
+        "the session is not live, so the file's contents are reported here instead of put to the operator and the chain stopped without resuming",
       );
     }
     let answer: string | null | undefined;
@@ -585,7 +589,9 @@ export async function runTicketChain(
     }
     const resolution = typeof answer === "string" ? answer.trim() : "";
     if (resolution === "") {
-      return decline("the operator declined to resolve it, so no resolution was recorded and the stop stands");
+      return decline(
+        "the operator declined to resolve it, so no resolution was recorded and the chain stopped without resuming",
+      );
     }
     let recorded: string;
     try {
