@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler, runLoopCommand } from "../src/loop/command.js";
+import { createLoopCommandHandler, registerLoopCommand, runLoopCommand } from "../src/loop/command.js";
 import {
   DELEGATION_CANCEL_EVENT,
   DELEGATION_REQUEST_EVENT,
@@ -456,5 +456,128 @@ describe("the operator stop", () => {
     expect(derived.eligible).toBe("one");
     expect(derived.preflightHolds).toEqual([]);
     expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+  });
+});
+
+// ─── Criterion 2, created work: the summary names the tickets the loop made ──
+
+describe("the hand-back after a review loopback", () => {
+  test("names the tickets the loop created and worked in the entry and summary", async () => {
+    const repo = makeRepo([]);
+    let reviewRound = 0;
+    let triageRound = 0;
+    const major = {
+      finding: "The gate accepts a broken tree",
+      severity: "major",
+      evidence: "src/gate.ts:12",
+    };
+    const nitpick = {
+      finding: "Wording could be shorter",
+      severity: "nitpick",
+      evidence: "README.md:2",
+    };
+    const worked = workedTicketResponder(repo);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-effort-reviewer") {
+        reviewRound += 1;
+        return reviewRound === 1
+          ? structured({
+              findings: [major, nitpick],
+              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+            })
+          : structured({
+              findings: [],
+              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+            });
+      }
+      if (request.agent === "loop-triage") {
+        triageRound += 1;
+        return triageRound === 1
+          ? structured({
+              ticket_proposals: [
+                {
+                  title: "Close the gate hole",
+                  subtype: "feature",
+                  size: "s",
+                  body: "Fix the gap in the gate.",
+                  findings: [major.finding],
+                },
+              ],
+              dispositions: [
+                { finding: major.finding, disposition: "ticket" },
+                { finding: nitpick.finding, disposition: "informational" },
+              ],
+            })
+          : structured({ ticket_proposals: [], dispositions: [] });
+      }
+      return worked(request);
+    });
+    const entries: Array<Record<string, unknown>> = [];
+    const messages: Array<{ content?: string }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      getActiveTools: () => ["read"],
+      setActiveTools: () => {},
+      appendEntry: (_customType, data) => entries.push(data as Record<string, unknown>),
+      sendMessage: (message) => messages.push(message),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(report.worked).toContain("close-the-gate-hole");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.created).toEqual(["close-the-gate-hole"]);
+    expect(entries[0]!.worked).toContain("close-the-gate-hole");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.content ?? "").toContain("created: close-the-gate-hole");
+    expect(messages[0]!.content ?? "").toContain("close-the-gate-hole");
+  });
+});
+
+// ─── The registered command wires the session seams ──────────────────────────
+
+describe("the registered command's hand-back wiring", () => {
+  test("forwards the active tool set, message sender, entry appender, and live flag from the session", async () => {
+    const repo = makeRepo();
+    write(
+      join(repo, "docs", "tasks", "demo", "review.md"),
+      "---\ntype: review\ntitle: Review\naccepted_for_archival: true\ndispositioned: true\n---\n",
+    );
+    interface CommandOptions {
+      handler: (args: string, ctx: unknown) => Promise<void>;
+    }
+    const commands = new Map<string, CommandOptions>();
+    const active = ["read", "tw_open"];
+    const entries: unknown[] = [];
+    const messages: unknown[] = [];
+    registerLoopCommand({
+      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      getActiveTools: () => [...active],
+      setActiveTools: (names: string[]) => active.splice(0, active.length, ...names),
+      appendEntry: (_customType: string, data?: unknown) => entries.push(data),
+      sendMessage: (message: unknown) => messages.push(message),
+    } as unknown as Parameters<typeof registerLoopCommand>[0]);
+
+    await commands.get("effort-loop")!.handler("demo", {
+      cwd: repo,
+      hasUI: true,
+      ui: { notify: () => {} },
+    });
+
+    expect(active).toContain("read");
+    expect(active).toContain("tw_open");
+    expect(active).toContain("tw_write_changesets");
+    expect(active).toContain("tw_archive_effort");
+    expect(active).toContain("tw_release_plan");
+    expect(active).toContain("tw_release_apply");
+    expect(entries).toHaveLength(1);
+    expect(messages).toHaveLength(1);
   });
 });
