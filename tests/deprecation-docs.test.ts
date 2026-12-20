@@ -185,3 +185,83 @@ describe("criterion 4: the overview router points at /effort-loop first and the 
     );
   });
 });
+
+// ─── Criterion 5: prose checks (no em-dashes, glossary vocabulary) ──────────
+
+describe("criterion 5: the prose checks pass", () => {
+  const TOUCHED_PROSE = [
+    "skills/engineering/implement-ticket/SKILL.md",
+    "skills/engineering/finalize-effort/SKILL.md",
+    "docs/engineering/implement-ticket.md",
+    "docs/engineering/finalize-effort.md",
+    "docs/engineering/task-workflow-overview.md",
+    "skills/engineering/task-workflow-overview/SKILL.md",
+    "skills/engineering/README.md",
+    "README.md",
+  ];
+
+  // The retired-term patterns the live-language suite enforces (never the
+  // ordinary English word "slice", and never the `slice-verifier` agent name).
+  // The deleted slices tool name is left to the existing live-language suite,
+  // because this test file must not carry a dead-surface identifier itself.
+  const RETIRED_PATTERNS: Array<[string, RegExp]> = [
+    ["the retired slices/ directory", /(^|[^-\w])slices\//],
+    ["per-slice", /per-slice/i],
+    ["a slice in the artifact sense", /\bslice (doc|field|directory|substrate)s?\b/i],
+    ["mode: hitl/afk", /mode:\s*(hitl|afk)\b/i],
+    ["the retired triage skill", /\/skill:triage\b|skills\/engineering\/triage\b/],
+    ["the retired implement-task skill", /\/skill:implement-task\b|skills\/engineering\/implement-task\b/],
+    ["the retired finalize-task skill", /\/skill:finalize-task\b|skills\/engineering\/finalize-task\b/],
+    ["the retired docs/tasks/maps/ tree", /docs\/tasks\/maps\//],
+  ];
+
+  const AVOID_WORDS: Array<[string, RegExp]> = [
+    ["epic", /\bepic\b/i],
+    ["sprint", /\bsprint\b/i],
+    ["backlog", /\bbacklog\b/i],
+    ["story", /\bstory\b/i],
+    ["work item", /\bwork items?\b/i],
+  ];
+
+  test("no touched prose file or this test file carries an em-dash", () => {
+    for (const rel of [...TOUCHED_PROSE, "tests/deprecation-docs.test.ts"]) {
+      expect(readFile(rel), `${rel} carries an em-dash`).not.toContain("\u2014");
+    }
+  });
+
+  test("no touched prose file carries retired vocabulary", () => {
+    for (const rel of TOUCHED_PROSE) {
+      const content = readFile(rel);
+      for (const [label, pattern] of RETIRED_PATTERNS) {
+        expect(content, `${rel} carries ${label}`).not.toMatch(pattern);
+      }
+    }
+  });
+
+  test("the new loop prose uses the glossary vocabulary and keeps its avoid-words out", () => {
+    const loopSection = readmeLoopSection(readFile("README.md"));
+    const flatLoop = loopSection.replace(/\s+/g, " ");
+    expect(flatLoop).toContain("effort");
+    expect(flatLoop).toMatch(/implementation ticket/i);
+    expect(flatLoop).toMatch(/review artifact/i);
+    expect(flatLoop).toMatch(/archive/i);
+    for (const [label, pattern] of AVOID_WORDS) {
+      expect(flatLoop, `README loop section says ${label}`).not.toMatch(pattern);
+    }
+    expect(flatLoop).not.toMatch(/\bissues?\b/i);
+
+    for (const { skill, page } of OLD_SKILLS) {
+      const note = `${firstBodyParagraph(readFile(`skills/engineering/${skill}/SKILL.md`))}\n${pageTop(
+        readFile(page),
+      )}`;
+      for (const [label, pattern] of AVOID_WORDS) {
+        expect(note, `${skill} deprecation note says ${label}`).not.toMatch(pattern);
+      }
+    }
+
+    const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+    for (const [label, pattern] of AVOID_WORDS) {
+      expect(overview, `overview router says ${label}`).not.toMatch(pattern);
+    }
+  });
+});
