@@ -15,7 +15,7 @@
  * step).
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
@@ -633,12 +633,19 @@ export async function runReviewLoop(
       spec: specRel,
     },
   });
-  const triaged = await dispatchStep<TriageFields>(
-    deps,
-    triageComposed,
-    TRIAGE_FIELDS_SCHEMA,
-    timeoutMs,
-  );
+  let triaged: Dispatched<TriageFields>;
+  try {
+    triaged = await dispatchStep<TriageFields>(
+      deps,
+      triageComposed,
+      TRIAGE_FIELDS_SCHEMA,
+      timeoutMs,
+    );
+  } finally {
+    // The findings artifact is a transient input for the triage child; after
+    // the step answers it is no longer needed, so the tree stays clean.
+    rmSync(join(root, triageInputRel), { force: true });
+  }
   base.steps.push(triaged.nodeId);
   if (!triaged.ok) return stop(triaged.reason);
 

@@ -602,3 +602,62 @@ describe("the ticket budget", () => {
     expect(result.ticketBudget).toBe(5);
   });
 });
+
+// ─── Criterion 5: the accepted marker and the deleted loop tags ──────────────
+
+function nitpickOnlyResponder(): (request: DelegationRequest) => FakeAnswer {
+  return (request) => {
+    switch (request.agent) {
+      case "loop-architecture-reconciler":
+        return structured({ sections: [] });
+      case "loop-effort-reviewer":
+        return structured({
+          findings: [NITPICK],
+          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        });
+      case "loop-triage":
+        return structured({
+          ticket_proposals: [],
+          dispositions: [{ finding: NITPICK.finding, disposition: "informational" }],
+        });
+      default:
+        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    }
+  };
+}
+
+describe("when nothing above a nitpick remains", () => {
+  test("the review carries the accepted-for-archival marker and the effort's loop tags are gone", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-complete/one"]);
+    expect(localTags(repo).sort()).toEqual([
+      "loop/ticket-complete/one",
+      "loop/ticket-started/one",
+    ]);
+    const bus = stubBus(nitpickOnlyResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    expect(result.ok).toBe(true);
+    expect(result.ticketsCreated).toEqual([]);
+    const review = reviewOf(repo);
+    expect(review.data.accepted_for_archival).toBe(true);
+    expect(review.data.dispositioned).toBe(true);
+    expect(String(review.data.reconcile)).toMatch(/^(done|none|unavailable): /);
+    expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
+      `- ${NITPICK.finding}: informational (accepted) (severity: nitpick)`,
+    );
+    // The local loop tags were deleted at the accepted stop.
+    expect(localTags(repo)).toEqual([]);
+    expect(result.tagsDeleted.sort()).toEqual([
+      "loop/ticket-complete/one",
+      "loop/ticket-started/one",
+    ]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+});
