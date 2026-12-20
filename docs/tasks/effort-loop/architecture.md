@@ -224,7 +224,9 @@ repo.
 
 ## Module layout
 
-New modules, all under `src/loop/` except the pure state module in `src/core/`:
+New modules, all under `src/loop/` except the two pure `src/core/` modules
+(`loop-state.ts`, `review-severity.ts`), the generated-agent sources under
+`src/agents/`, and the sync script under `scripts/`:
 
 - `src/core/loop-state.ts` (pure): the loop's three states derived from an
   effort's facts, the preflight holds, the next eligible ticket behind the
@@ -236,6 +238,10 @@ New modules, all under `src/loop/` except the pure state module in `src/core/`:
   `LoopFacts`, `EffortFactsSource`, `loopFacts`, `PreflightHold`,
   `preflightHolds`, `ticketLevels`, `closedLevelOf`, `nextTicket`, and
   `ticketsCreatedAfterFirstReview`.
+- `src/core/review-severity.ts` (pure): the one home of
+  `REVIEW_SEVERITIES = ["major", "minor", "nitpick"]` and `ReviewSeverity`;
+  `src/tools/effort.ts` and `src/loop/review-loop.ts` re-export both and
+  `src/loop/steps.ts` imports the list.
 - `src/loop/git.ts` (impure, injected git runner): `createLoopGit(run)` over
   the `LoopGit` interface (`createBranch`, `checkout`, `push`, `add`, `commit`,
   `createTag`, `listTags`, `deleteTags`, `diff`), beside `tagName`,
@@ -261,15 +267,21 @@ New modules, all under `src/loop/` except the pure state module in `src/core/`:
   pointers only, from a closed 15-key pointer set with a per-step allowlist;
   every fields schema is `additionalProperties: false`; a composer returns
   `{ step, agent, ticketSlug?, task, schema }` already wrapped in
-  `envelopeSchema`, with no node id.
+  `envelopeSchema`, with no node id. The fields schemas are the one source the
+  agent definitions' `outputSchema` blocks are generated from, and the tdd
+  schema carries the required `planning_work` field.
 - `src/loop/chain.ts` (impure, injected deps): `runTicketChain(deps, input)` and
   its helpers (`ticketBudgetMs`, `TICKET_BUDGET_MINUTES`,
   `RETRY_TIMEOUT_FACTOR`, `escalationQuestion`, `acceptanceCriteriaOf`,
-  `splitSeedsFor`): the branch step and start tag, the code-only preconditions
-  gate, the state pointer, tdd, verify and deviation (feature) or verify alone
-  (bug), land through the land worker, the uncertainty stop, and the failure
-  toolbelt (diagnosis in code, mechanical split, retry at 1.5x, escalate).
-  `runTicketChain` never throws: every outcome resolves to a `ChainResult`.
+  `splitSeedsFor`), the `UncertaintyQuestion` and `OperatorResolution` types,
+  and the step types: the branch step and start tag, the code-only preconditions
+  gate that builds its preflight request and rebuilds it once on the first
+  refusal, the state pointer, tdd, the planning-work stop, the uncertainty
+  ask-and-record-and-resume through `tw_resolve_uncertainty`, verify and
+  deviation (feature) or verify alone (bug), the scope stop, land through the
+  land worker, and the failure toolbelt (diagnosis in code, mechanical split,
+  retry at 1.5x, escalate). `runTicketChain` never throws: every outcome
+  resolves to a `ChainResult`.
 - `src/loop/closeout.ts` (impure, injected deps): `closeOutTicket(deps, input)`
   and `reconcileLevel(deps, input)`: the inlined close-out (CI gate detection
   and run, fix-forward, harvest and its docs commit, changelog, done marking,
@@ -307,12 +319,13 @@ New modules, all under `src/loop/` except the pure state module in `src/core/`:
   `HandBackMessage`, `HandBackMessageOptions`, the `HandBackDeps` seam type,
   `activateCloseTools`, and `handBack(deps, report, live)`.
 - `src/loop/drive.ts` (impure, injected deps): `driveEffort(deps, report)` and
-  its helpers (`workTickets`, `chainBriefFor`, `stopRequested`), the in-memory
-  chain position (`ChainPosition`, `currentChainPosition`), and the `DriveDeps`
-  seam type: the ticket state re-derived from a fresh scan each round, ticket
-  driving through `chain` and `closeout`, the level-close reconcile, the
-  end-of-effort pass, the review loop, the loopback, the accept stop, the
-  operator stop, and the refusals.
+  its helpers (`workTickets`, `runChainForTicket`, `chainBriefFor`,
+  `stopRequested`), the in-memory chain position (`ChainPosition`,
+  `currentChainPosition`), and the `DriveDeps` seam type: the ticket state
+  re-derived from a fresh scan each round, ticket driving through `chain` and
+  `closeout`, the level-close reconcile, the end-of-effort pass, the review
+  loop, the loopback, the accept stop, the operator stop, the operator's
+  follow-up yes and uncertainty resolution seams, and the refusals.
 - `src/loop/command.ts`: the `/effort-loop` command registration and handler:
   `LOOP_COMMAND`, `runLoopCommand` (the read-only derivation, which builds the
   report once and refuses it through `refuseReport`),
@@ -321,7 +334,10 @@ New modules, all under `src/loop/` except the pure state module in `src/core/`:
   `LoopCommandApi`, and the re-exports of the moved names the command's callers
   and tests reach for (`LoopReport`, `OPERATOR_STOP_REASON`, `EFFORT_LOOP_ENTRY`,
   `EFFORT_LOOP_SUMMARY_MESSAGE`, `currentChainPosition`, `chainBriefFor`, and
-  the report and hand-back types).
+  the report and hand-back types). The module-private `shellRunner` wraps
+  `pi.exec` (`sh -lc`, or `cmd /c` on Windows) into the command runner, and
+  `registerLoopCommand` builds the `LoopCommandDeps` seams from the extension
+  API and the command context.
 
 New agent definitions (`agents/loop-*.md`), each with an `outputSchema` equal
 to `envelopeSchema(<fields schema>)` key for key with `src/loop/steps.ts`,
@@ -338,6 +354,19 @@ allowlist:
 - `loop-effort-reviewer`, `loop-triage` (effort review and triage; hold `read`,
   `bash`).
 
+Every `outputSchema` block is generated: `src/agents/loop-agent-sources.ts`
+(`LOOP_AGENTS` maps the twelve agents to their `*_FIELDS_SCHEMA`;
+`renderOutputSchema` serializes `envelopeSchema(fieldsSchema)`;
+`renderAgentFile` writes it) is applied by `npm run agents:sync`
+(`scripts/sync-loop-agents.mjs`, loading the module through `vitest/node`). Six
+of the agents shadow a role agent (`tdd-worker`, `slice-verifier`,
+`deviation-reporter`, `land-worker`, `coherence-refactorer`, `test-runner`) and
+render one shared procedure fragment under `src/agents/procedures/` between
+`<!-- shared:<id>:start -->` and `<!-- shared:<id>:end -->` markers into both
+files, each loop agent carrying a `## Loop differences` section. A hand edit
+fails `tests/loop-agents.test.ts`: edit the fragment or the step schema and run
+`npm run agents:sync`.
+
 The deviation reporter writes
 `docs/tasks/<effort>/tickets/<slug>/deviation-reports/<slug>.md` itself through
 plain `write`; that is the path the end-of-effort pass reads for its
@@ -352,13 +381,18 @@ Modified files:
   helpers.
 - `src/tools/effort.ts`: the review writer's finding gains an optional
   `severity` (validated to `major`, `minor`, `nitpick`) and the finalize pass
-  gains an optional `accepted_for_archival` boolean written to the frontmatter.
-- `src/pi.ts`: registers `/effort-loop` unconditionally and hands the handler
-  the extension seams: `events`, the git runner over `pi.exec("git", ...)`, the
-  command runner over `pi.exec`, `getActiveTools` and `setActiveTools`,
-  `appendEntry`, `sendMessage`, `hasUI` from `ctx.hasUI`, `stop` from
-  `ctx.signal`, and `operatorYes` over `ctx.ui.confirm` only when
-  `ctx.hasUI === true`.
+  gains an optional `accepted_for_archival` boolean written to the frontmatter;
+  the module re-exports `REVIEW_SEVERITIES` and `ReviewSeverity` from
+  `src/core/review-severity.ts`.
+- `src/tools/tickets.ts`: `tw_add_ticket` accepts an optional `review_created`
+  boolean and writes it to the ticket frontmatter only when true.
+- `src/pi.ts`: registers `/effort-loop` unconditionally; the seams are built in
+  `registerLoopCommand` (`events`, the git runner and `run` over `pi.exec`,
+  `getActiveTools`/`setActiveTools`, `appendEntry`, `sendMessage`, `hasUI`,
+  `stop` from `ctx.signal`, `operatorYes` over `ctx.ui.confirm` only when
+  `ctx.hasUI === true`, `operatorResolution` over `ctx.ui.confirm` then
+  `ctx.ui.input` only when `ctx.hasUI === true` and `ctx.ui.input` is a
+  function, and `notify` over `ctx.ui.notify`).
 - `src/disclosure.ts`: `HAND_BACK_CLOSE_TOOLS = ["tw_write_changesets",
   "tw_archive_effort", "tw_release_plan", "tw_release_apply"]`, named once here
   for the hand-back. The release pair is already `ALWAYS_DECLARED` and
@@ -367,16 +401,24 @@ Modified files:
 - `src/core/shape.ts`: the `oneLine` docstring's consumer list names the loop
   modules, and the `shape-docstring-truth` pin in `tests/skills.test.ts` covers
   them.
-- `src/loop/steps.ts` was not edited after ticket 3: tickets 4 to 7 compose
-  through its existing schemas and composers.
-- Documentation: `README.md` (a `## The effort loop` section and a pointer in
-  `## How a request moves`), `skills/engineering/README.md`,
+- `src/core/graph.ts` and `src/core/phase-state.ts` export the shared primitives
+  once (`levelsOf`, `itemDone`, `allTickets`, `gatingReviews`, `bugOnly`,
+  `isStable`).
+- `src/loop/steps.ts` is the one step-schema source: tickets 4 to 7 composed
+  through it, `loop-stops-planning-work` added the required `planning_work`
+  field and re-ran `npm run agents:sync`, and a later schema change is one edit
+  here plus `npm run agents:sync`.
+- Documentation: `README.md` (a `## The effort loop` section with the stop list
+  naming planning work with `/skill:wayfinder`, the uncertainty ask-and-resume
+  with its report-channel fallback, and the out-of-scope or API-surface stop,
+  plus a pointer in `## How a request moves`), `CONTEXT.md` (the loop glossary),
+  `skills/engineering/README.md`,
   `skills/engineering/task-workflow-overview/SKILL.md`,
   `docs/engineering/task-workflow-overview.md`,
   `docs/engineering/implement-ticket.md`,
   `docs/engineering/finalize-effort.md`, and the two skills' `SKILL.md`
-  descriptions. `package.json` is unchanged: both skills stay shipped and
-  registered.
+  descriptions. `package.json` gains the `agents:sync` script while `pi.skills`
+  is unchanged.
 
 ## What to reuse, and not build twice
 
@@ -426,6 +468,10 @@ What the loop does not do:
   `phase-state.ts` and `itemDone` once from `graph.ts`; the loop state imports
   them instead of re-declaring them, and a deprecated ticket reads done
   everywhere.
+- A second severity list. `src/core/review-severity.ts` owns the values; the
+  tool module and `review-loop.ts` re-export them and `steps.ts` imports them,
+  with only the two loop review agents' generated `outputSchema` enums and the
+  prose mirroring the literals.
 - A second settings reader or an environment override for the budget.
 - A second archive, changeset, or landing path. The close tools the hand-back
   enables are the existing ones on the main thread.
@@ -461,11 +507,13 @@ tooling files directly. Both are read-only.
   `pi.sendMessage(message, { triggerTurn: true })`,
   `pi.appendEntry(customType, data)` for the timeline entry, `ctx.hasUI` for
   the live-session check, `ctx.ui.confirm` for the follow-up question,
-  `ctx.ui.notify` for the report, `ctx.signal` for the operator stop, and
-  `pi.exec` for the git and command runners. The handler receives the injected
-  seams as one `LoopCommandDeps` object so tests call the handler without a live
-  Pi session, and the host discards the handler's return value, so the visible
-  report channel is `notify`.
+  `ctx.ui.input` for the uncertainty resolution text (wired only when
+  `ctx.hasUI === true`; a live session whose UI lacks `input` falls back to the
+  report channel), `ctx.ui.notify` for the report, `ctx.signal` for the
+  operator stop, and `pi.exec` for the git and command runners. The handler
+  receives the injected seams as one `LoopCommandDeps` object so tests call the
+  handler without a live Pi session, and the host discards the handler's return
+  value, so the visible report channel is `notify`.
 - **pi-subagents event bus.** The structured delegation events: a request emitted
   on `prompt-template:subagent:request`, a response on the matching `:response`
   channel, and the delegation's cancel event. The channel strings live as
@@ -541,12 +589,14 @@ Blocked by: none.
   runnable member, even when a higher level does. Tickets 4 and 7 select work
   through `nextTicket`, not `effortLevels`, or they lose the barrier.
 - `ticketsCreatedAfterFirstReview(facts)`: the count the budget compares
-  against, zero before any finalize review exists. The first finalize review is
-  the earliest gating review; its ticket targets are read from the
-  `## Dispositions` section's ``- <finding>: ticket `<slug>` `` lines (and from
-  a machine-readable `findings` list when supplied). The count is every ticket
-  (deprecated ones included) whose slug is not one of those targets, so it also
-  counts the effort's pre-review tickets, which never appear as review targets.
+  against, the tickets the review loop created and not the effort's pre-review
+  tickets. A ticket the loop created carries `review_created: true` in its
+  frontmatter and counts from the round it is created, before any review
+  artifact exists. For trees written before the mark, the fallback is the first
+  finalize review's disposition targets: the earliest gating review's
+  `## Dispositions` ``- <finding>: ticket `<slug>` `` lines (and a
+  machine-readable `findings` list when supplied). Deprecated tickets still
+  count while their mark or target remains.
 
 `src/core/repo-gate.ts` exports `readLoopSettings(cwd, deps)` returning
 `{ ticketBudget, diagnostics }`, default 5, and `LOOP_SETTINGS_DEFAULTS =
@@ -570,8 +620,9 @@ state. The handler's `stop` and the later seams arrive with tickets 4 to 8.
 
 Blocked by: none.
 
-`src/tools/effort.ts` exports `REVIEW_SEVERITIES = ["major", "minor",
-"nitpick"]` beside the existing `REVIEW_DISPOSITIONS`. On either review pass:
+`src/core/review-severity.ts` owns `REVIEW_SEVERITIES = ["major", "minor",
+"nitpick"]` and `ReviewSeverity`; `src/tools/effort.ts` imports and re-exports
+both beside the existing `REVIEW_DISPOSITIONS`. On either review pass:
 
 - each finding may carry `severity: "major" | "minor" | "nitpick"`. Any other
   value is refused before target validation and before any write, with
@@ -642,8 +693,9 @@ Blocked by: none.
 
 `src/loop/steps.ts` exports 12 fields schemas and 12 composers, each composer
 paired with its schema; every schema is `additionalProperties: false` and fixes
-the keys: `tdd` `{ changed_paths, test_files, uncertainty_stop }`; `verify`
-`{ verdict: pass | refuse, findings }`; `deviation` `{ divergences,
+the keys: `tdd` `{ changed_paths, test_files, uncertainty_stop, planning_work }`
+(all four required; `planning_work` is empty when the ticket needs none);
+`verify` `{ verdict: pass | refuse, findings }`; `deviation` `{ divergences,
 out_of_scope, api_surface_changed }`; `land` `{ merged, branch_deleted }`;
 `ci-fix` `{ fixed, changed_paths }`; `harvest` `{ documentation_updates,
 ticket_note }`; `reconcile` `{ sections: [{ section, body }], whole_body? }`;
@@ -654,7 +706,8 @@ requires at least one); `effort-review` `{ findings: [{ finding, severity,
 evidence }], effort_claim: { verdict: holds | drifted, evidence } }`; `triage`
 `{ ticket_proposals: [{ title, subtype: feature | bug, size: s | m | l | xl,
 body, findings }], dispositions: [{ finding, disposition: ticket | follow-up |
-informational, target?, reason? }] }`.
+informational, target?, reason? }] }`. The severity enum in the review finding
+schemas reads the shared `src/core/review-severity.ts` list.
 
 A composer returns `{ step, agent, ticketSlug?, task, schema }` with no
 `nodeId`; the call pattern is `delegate(deps, { ...composed, nodeId:
@@ -687,26 +740,28 @@ command carries `--no-sign`; `push` never carries tags.
 `src/loop/chain.ts` exports `runTicketChain(deps, input)`, `ticketBudgetMs`,
 `TICKET_BUDGET_MINUTES` (s 15, m 30, l 45, xl 60 minutes; absent or unknown is
 m), `RETRY_TIMEOUT_FACTOR` (1.5), `escalationQuestion`, `acceptanceCriteriaOf`,
-`splitSeedsFor`, and the types. `TicketChainDeps` is `{ cwd, events, git,
-ownerRunId?, onPosition?, timeoutMs?, signal? }`; `TicketChainInput` is
+`splitSeedsFor`, the `UncertaintyQuestion` and `OperatorResolution` types, and
+the types. `TicketChainDeps` is `{ cwd, events, git, ownerRunId?, signal?,
+operatorResolution?, onPosition? }`; `TicketChainInput` is
 `{ effort, ticket, subtype: "feature" | "bug", size, brief: ChainBrief,
 budgetMs, extraContext? }` with `ChainBrief = { ticketBranch, effortBranch,
 mergeFlag, pushPolicy }` all profile-sourced. `ChainResult` is one flat object
 (`ok`, `outcome`, `ticket`, `step`, `refs`, `reason`) with optional outcome
-fields (`uncertainty_path`, `holds`, `attempts`, `findings`, `created`,
-`question`, `diagnosis`, `merged`, `branch_deleted`, `deviation`); `outcome` is
-`landed | uncertainty | gate-refusal | refused | split | escalated | failed`.
-Every failure resolves to a `ChainResult`; the function never throws.
+fields (`uncertainty_path`, `uncertainty_contents`, `resolution_path`, `holds`,
+`attempts`, `findings`, `created`, `question`, `diagnosis`, `merged`,
+`branch_deleted`, `deviation`); `outcome` is `landed | uncertainty |
+planning-work | scope-stop | gate-refusal | refused | split | escalated |
+failed`. Every failure resolves to a `ChainResult`; the function never throws.
 `pushPolicy` is carried through `ChainBrief` and never read by the chain: the
 push belongs to the close-out, which resolves it again.
 
 It runs:
 
 1. the branch step from the profile: create and check out the ticket branch off
-   the effort branch and create the start tag, or dispatch directly with no git
-   command when the profile names no branch. The branch step runs before the
-   gate and is not idempotent, so a resumed in-progress ticket stops at `branch`
-   when the refs already exist;
+   the effort branch and create the start tag, or, when the profile names no
+   branch, skips branch creation and checkout and still creates the start tag.
+   The branch step runs before the gate and is not idempotent, so a resumed
+   in-progress ticket stops at `branch` when the refs already exist;
 2. the preconditions gate in code (no child): it composes a preflight request
    from a fresh scan and a fresh state read, and on the first refusal
    re-resolves the ticket and the tree and rebuilds that request once, at most
@@ -716,12 +771,31 @@ It runs:
    `runTicketChain` calls;
 3. sets the state pointer to the ticket through `tw_state_set`;
 4. dispatches `loop-tdd-worker` with the size budget and a node id keyed on the
-   ticket, then checks for the uncertainty file (`docs/tasks/<effort>/tickets/
-   <ticket>/.work/uncertainty.md`, checked directly with `existsSync`) and aborts
-   the chain as the `uncertainty` outcome when it is present;
+   ticket. A non-empty `planning_work` in the tdd answer stops at once as
+   `planning-work` with the reason `ticket <slug> needs planning work:
+   <detail>; open the planning phase with /skill:wayfinder` (checked on the
+   first answer and on a recovered one, before the uncertainty check; the field
+   is required, so an envelope without it is refused as malformed and the chain
+   stops as `failed` at `tdd`). Otherwise the uncertainty stop: the uncertainty
+   file (`docs/tasks/<effort>/tickets/<ticket>/.work/uncertainty.md`, read
+   directly with `existsSync`/`readFileSync`) or `uncertainty_stop: true`. With
+   the file present and `operatorResolution` injected, the contents go to the
+   operator; a non-blank answer is recorded through `tw_resolve_uncertainty`
+   (the writer writes `.work/resolution.md` and deletes the file) and the tdd
+   step is re-dispatched inside the same `runTicketChain` call with the
+   returned path appended to `context` under a fresh node id (`tdd-2.<slug>`),
+   looping with no round cap until no uncertainty is reported. No file, no
+   seam, a blank answer, or a throwing seam stops as `uncertainty` at step
+   `tdd` carrying `uncertainty_path` and `uncertainty_contents`, writing
+   nothing; a `tw_resolve_uncertainty` refusal or an empty path is `failed` at
+   step `uncertainty`;
 5. for a feature ticket, dispatches `loop-slice-verifier` and
    `loop-deviation-reporter` as two separate leaf dispatches composed by code;
-   for a bug ticket, verification only;
+   for a bug ticket, verification only. A feature ticket whose deviation answer
+   sets `out_of_scope` or `api_surface_changed` stops before landing as
+   `scope-stop` at step `deviation`, carrying the `deviation` fields and a
+   reason naming the boundary, the divergences, the ticket and branch, and the
+   deviation report path;
 6. gates landing on the verdicts: a `refuse` verdict, or a `blocked` or
    `cancelled` envelope, stops at once as `refused`; a missing or malformed
    marker and a `timeout` or `error` transport failure count as a missing
@@ -752,10 +826,12 @@ no `tw_*` tool. The chain position is a module-level object in
 `src/loop/drive.ts`, read through `currentChainPosition()`, which returns a
 defensive copy of `{ run, ticket, step, refs } | null`; `run` increments per
 handler run, and `onPosition` fires only on success paths, so a branch-step
-failure leaves `step: "start"`. The command runs the chain only when `report.ok`,
-the state is `open-tickets`, an eligible ticket exists, and both `events` and
-`git` are injected; `LoopReport.chain` carries the outcome, and a non-landed
-chain sets `report.ok = false` with the chain's reason.
+failure leaves `step: "start"`. `driveEffort` runs `workTickets` only when
+`report.ok`, the effort resolved, and both `events` and `git` are injected;
+`workTickets` runs the chain only in the `open-tickets` state for an eligible
+ticket, and with `run` absent stops after that one chain. `LoopReport.chain`
+carries the outcome, and a non-landed chain sets `report.ok = false` with the
+chain's reason.
 
 ### 5. `loop-mechanical-closeout`
 
@@ -936,11 +1012,15 @@ It:
    the command reports that stop as `report.ok = false` with the creation
    sentence in `report.refusal`. A round producing both ticket and follow-up
    dispositions creates the follow-up first, then the tickets, then stops;
-6. creates each ticket through `tw_add_ticket`, committing them (`docs(ticket):
-   create ... from the effort review`);
+6. creates each ticket through `tw_add_ticket` with `review_created: true`,
+   committing them (`docs(ticket): create ... from the effort review`); a
+   sub-ticket later split from a review-created ticket through `tw_split_ticket`
+   is not marked, while the superseded original stays marked;
 7. counts `ticketsCreatedAfterFirstReview` against `readLoopSettings`'s budget
-   after this round's tickets are created, compared only when the round created
-   a ticket. Reaching the budget stops to the operator instead of continuing;
+   from a fresh scan after this round's tickets are created and before this
+   round's review write, compared only when the round created a ticket (`count
+   >= budget`). Reaching the budget stops to the operator instead of
+   continuing;
 8. when tickets were created, returns `loopback` so the command returns to the
    ticket state. When nothing above a nitpick remains, writes the review again
    with `accepted_for_archival: true` (committing `docs(review): accept
@@ -973,7 +1053,12 @@ effective activation is the changeset writer and the archive tool.
 
 `LoopCommandDeps` carries `getActiveTools`, `setActiveTools`, `appendEntry`,
 `sendMessage`, `hasUI`, and `stop`; `LoopReport` carries `stopped` and
-`summary`. On acceptance in a live session the handler:
+`summary`. `registerLoopCommand` wires `operatorResolution` only when
+`ctx.hasUI === true` and `ctx.ui?.input` is a function: `ctx.ui.confirm` shows
+the uncertainty file's contents and asks whether to record a resolution and
+resume, then `ctx.ui.input` collects the free-text resolution; a live UI without
+`input`, or a print-mode run, falls back to the report channel and the chain
+stops at the uncertainty outcome. On acceptance in a live session the handler:
 
 - calls `activateCloseTools` as above;
 - appends a timeline entry with `pi.appendEntry(EFFORT_LOOP_ENTRY, data)` where
@@ -1032,6 +1117,13 @@ Blocked by: 1.
   `docs/engineering/task-workflow-overview.md`: the router names
   `/effort-loop` as the preferred implementation path, routes to the two skills
   only as the fallback, and the human-facing page is re-synced.
+- `CONTEXT.md`: the five loop glossary entries (Effort loop, Loop state, Ticket
+  budget, Hand-back, Accepted for archival) plus two Relationships bullets, with
+  `tests/skills.test.ts` pinning them and banning `handback` and
+  `ready for archival` across the loop prose.
+- `npm run agents:sync` (`scripts/sync-loop-agents.mjs`): the regeneration entry
+  point for the agent definitions' generated `outputSchema` blocks and shared
+  procedure blocks.
 - `package.json` `pi.skills` is unchanged (both skills stay shipped,
   registered, and model-invoked).
 - `tests/deprecation-docs.test.ts` pins the prose: descriptions, first
@@ -1068,9 +1160,29 @@ Blocked by: 1.
 - The review-loop commits (reconcile, created tickets, review writes, accepted
   marker, follow-up) are local and never pushed, so after the last close-out
   push the effort branch carries unpushed commits until landing.
-- The budget count inherits `ticketsCreatedAfterFirstReview`'s definition and
-  counts the effort's pre-review tickets as created after the first review, so a
-  default budget of 5 can trip early on an effort with several original tickets.
+- The budget count reads `review_created: true` with the first-review
+  disposition-target fallback, is computed after this round's tickets are
+  created, and is compared only when the round created a ticket, so it is a
+  stop-after-threshold check; a sub-ticket split from a review-created ticket is
+  not marked, though the superseded original stays marked and counted.
+- The planning-work, scope, and declined-uncertainty stops leave the ticket
+  branch checked out and the start tag in place, so a re-run stops at the
+  non-idempotent branch step.
+- The uncertainty ask has no round cap: a worker that keeps leaving
+  `uncertainty.md` while the operator keeps answering re-dispatches tdd under
+  fresh node ids (`tdd`, `tdd-2`, ...) until a decline or the budget; a
+  `tw_resolve_uncertainty` refusal reports `failed` at step `uncertainty`.
+- Planning work is checked before uncertainty when a worker reports both; the
+  tdd schema requires `planning_work`, so an older envelope without it is
+  refused as malformed and stops as `failed` at `tdd`.
+- Agent definitions and shared procedure blocks are generated: a schema or
+  procedure change needs `npm run agents:sync` or `tests/loop-agents.test.ts`
+  fails; the shared procedure text also lands in the deprecated skills' role
+  agents, where the loop's pointer vocabulary is not always a task key.
+- `operatorResolution` is wired only when `ctx.hasUI === true` and
+  `ctx.ui?.input` is a function; a live UI without `input` leaves the
+  uncertainty contents to the report channel and stops the chain without
+  resuming.
 - `mapTriage`'s `docs/tasks/` regex is broader than the settled class: a finding
   about implementation code whose evidence cites a path under `docs/tasks/` is
   forced informational, even at `major`; the "documentary finding already true
