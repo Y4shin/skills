@@ -79,6 +79,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Effort review, triage, ticket creation, budget, and loopback (loop-review-triage-loopback)
+
+The loop now closes the circle: when no ticket remains, `runReviewLoop` runs the close reconcile into the review record, dispatches the effort reviewer and the triage agent, dispositions every finding through the review writer, creates the approved tickets, compares the count against `taskWorkflow.loop.ticketBudget`, and loops back to work them or accepts the effort for archival.
+
+Severity rules are enforced in code: a nitpick, or a finding whose fix lives under `docs/tasks/`, is informational and never ticketed; a major gets its own ticket; related minors may combine. A follow-up effort candidate stops the loop and is created only after the operator's yes. Accepting writes the accepted-for-archival marker and deletes the effort's local loop tags. Two agents land: `loop-effort-reviewer` and `loop-triage`.
+
 ## 2026-12-20, The end-of-effort pass with its failure paths (loop-end-of-effort-pass)
 
 When no implementation ticket remains, the loop now runs the end-of-effort pass: an advisory whole-effort review recorded as the end-of-effort review, an architecture reconcile recorded through the architecture writer, a coherence refactor over the inconsistency list built from the deviation reports and review findings, and the suite gate from the testing guide.
