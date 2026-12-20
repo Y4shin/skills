@@ -86,6 +86,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Stop and ask when a worker changes scope or an API surface (loop-stops-out-of-scope-change)
+
+The chain now stops before landing when the deviation step reports a change outside the architecture. `ChainOutcomeKind` gains `scope-stop`: after the feature-only deviation step succeeds, `runTicketChain` checks `out_of_scope` and `api_surface_changed` and, when either is true, stops at step `deviation` carrying the deviation fields instead of dispatching the land worker.
+
+The reason names what changed (the boundary flags and the divergences), where (`ticket <slug>` and the branch when the profile names one), and the deviation report path, so the operator decides whether the scope grows. `report.ts` renders it as `chain: scope stop <ticket> (<step>): <reason>`, matching the coherence scope stop's shape, and `README.md`'s stop list names it beside that coherence stop.
+
+Bug tickets have no deviation step and never take this stop. Three chain tests, one report test, and one README prose pin were added; the architecture's ticket 4 contract still lists seven outcomes and awaits the end-of-effort reconcile.
+
 ## 2026-12-20, Re-resolve the ticket and rebuild the request once on a gate refusal (loop-gate-refusal-rebuild)
 
 The preconditions gate in `src/loop/chain.ts` now composes an explicit preflight request and rebuilds it once on the first refusal, as `spec.md:249-251` describes. `preflightAt` is replaced by a module-private `PreflightRequest` (`{ effort, ticket, root: LoopRoot }`), `buildPreflightRequest` (one `loadState` read, one fresh `scanMemo(root)` scan, `loopRoot`), and `resolvePreflight` (runs `preflightHolds` over that request).
