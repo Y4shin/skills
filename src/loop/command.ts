@@ -52,6 +52,11 @@ import {
 } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass, type EffortPassResult } from "./effort-pass.js";
+import {
+  runReviewLoop,
+  type FollowUpProposal,
+  type ReviewLoopResult,
+} from "./review-loop.js";
 
 export const LOOP_COMMAND = "effort-loop";
 
@@ -74,6 +79,11 @@ export interface LoopCommandDeps {
    * next ready ticket; without it the command works one chain and reports.
    */
   run?: CommandRun;
+  /**
+   * The operator's yes for a follow-up effort the triage proposes. Absent or
+   * false stops the loop with the proposal and creates nothing.
+   */
+  operatorYes?: (proposal: FollowUpProposal) => boolean | Promise<boolean>;
 }
 
 /** The in-memory position inside one ticket's chain; never written to the tree. */
@@ -115,6 +125,8 @@ export interface LoopReport {
   reconciles: LevelReconcileResult[];
   /** The end-of-effort pass outcome when the command ran it; null otherwise. */
   effortPass: EffortPassResult | null;
+  /** One review-loop result per review round that ran, in the order they ran. */
+  reviewLoops: ReviewLoopResult[];
   text: string;
 }
 
@@ -176,6 +188,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       closeouts: [],
       reconciles: [],
       effortPass: null,
+      reviewLoops: [],
     });
     return {
       ok: false,
@@ -192,6 +205,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       closeouts: [],
       reconciles: [],
       effortPass: null,
+      reviewLoops: [],
       text,
     };
   }
@@ -222,6 +236,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
     closeouts: [],
     reconciles: [],
     effortPass: null,
+    reviewLoops: [],
     text: "",
   };
   report.text = describe(report);
@@ -243,6 +258,7 @@ function describe(report: {
   closeouts: CloseoutResult[];
   reconciles: LevelReconcileResult[];
   effortPass: EffortPassResult | null;
+  reviewLoops: ReviewLoopResult[];
 }): string {
   const lines: string[] = [];
   if (report.effort === null || report.state === null) {
@@ -266,6 +282,9 @@ function describe(report: {
   }
   if (report.effortPass !== null) {
     lines.push(...effortPassLines(report.effortPass));
+  }
+  for (const loop of report.reviewLoops) {
+    lines.push(...reviewLoopLines(loop));
   }
   if (report.worked.length > 0) {
     lines.push(`  worked: ${report.worked.join(", ")}`);
@@ -365,6 +384,23 @@ function effortPassLines(pass: EffortPassResult): string[] {
   return lines;
 }
 
+/** The report lines for one review-loop round. */
+function reviewLoopLines(loop: ReviewLoopResult): string[] {
+  if (loop.outcome === "loopback") {
+    return [
+      `  review-loop: loopback (created: ${loop.ticketsCreated.join(", ")}; ` +
+        `budget: ${loop.budgetCount}/${loop.ticketBudget}; reconcile: ${loop.reconcile})`,
+    ];
+  }
+  if (loop.outcome === "accepted") {
+    return [
+      `  review-loop: accepted for archival (budget: ${loop.budgetCount}/${loop.ticketBudget}; ` +
+        `reconcile: ${loop.reconcile})`,
+    ];
+  }
+  return [`  review-loop: stop: ${loop.reason}`];
+}
+
 /** The resolved git brief for one ticket chain, from the profile alone. */
 export function chainBriefFor(
   root: string,
@@ -401,10 +437,7 @@ export function createLoopCommandHandler(
       deps.events !== undefined &&
       deps.git !== undefined
     ) {
-      if (report.state === "open-tickets" && report.eligible !== null) {
-        await workTickets(deps, report);
-      }
-      await runEndOfEffortPassWhenReady(deps, report);
+      await driveEffort(deps, report);
     }
     const notify =
       deps.notify ??
@@ -417,44 +450,89 @@ export function createLoopCommandHandler(
 }
 
 /**
- * Re-derive the loop state from a fresh scan and, when no implementation
- * ticket remains, run the end-of-effort pass. The pass runs once per handler
- * invocation; an effort already accepted for archival is left alone.
+ * Drive the effort from the tree state it starts in: work open tickets, run
+ * the end-of-effort pass once no ticket remains, run the review loop (which
+ * either accepts the effort, loops back with new tickets, or stops to the
+ * operator), and continue until the effort is accepted or a stop hands it
+ * back. Every round re-derives the state from a fresh scan.
+ *
+ * The review loop runs only when the command runner seam is present: with it
+ * the loop can carry the tickets the review creates through their close-outs.
+ * Without it the end-of-effort pass is the last step of a partial-seam run.
  */
-async function runEndOfEffortPassWhenReady(
-  deps: LoopCommandDeps,
-  report: LoopReport,
-): Promise<void> {
+async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<void> {
   const effort = report.effort;
   const events = deps.events;
   const git = deps.git;
   if (effort === null || events === undefined || git === undefined) return;
   const root = findRoot(deps.cwd);
-  const resolution = resolveEffort(root, effort);
-  if (resolution.kind === "refused") return;
-  const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
-  report.state = loopStateOf(facts);
-  report.stateHolds = loopStateHolds(facts);
-  if (report.state !== "ready-for-review") {
+  const settingsDeps = deps.settingsDeps ?? {};
+
+  for (;;) {
+    const resolution = resolveEffort(root, effort);
+    if (resolution.kind === "refused") return;
+    const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+    report.state = loopStateOf(facts);
+    report.stateHolds = loopStateHolds(facts);
+    report.text = describe(report);
+    if (report.state === "accepted-for-archival") return;
+
+    if (report.state === "open-tickets") {
+      await workTickets(deps, report);
+      report.text = describe(report);
+      if (!report.ok) return;
+      if (deps.run === undefined) return;
+      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+      if (loopStateOf(after) === "open-tickets") return;
+      continue;
+    }
+
+    const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+    const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
+    const pass = await runEndOfEffortPass({ cwd: root, events, git }, { effort, brief });
+    report.effortPass = pass;
+    report.text = describe(report);
+    if (!pass.ok) {
+      report.ok = false;
+      report.refusal = pass.reason;
+      report.text = describe(report);
+      return;
+    }
+    if (deps.run === undefined) return;
+
+    const loop = await runReviewLoop(
+      {
+        cwd: root,
+        events,
+        git,
+        settingsDeps,
+        ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
+      },
+      { effort, brief, advisoryReviewPath: pass.reviewPath },
+    );
+    report.reviewLoops.push(loop);
+    report.text = describe(report);
+    if (loop.outcome === "accepted") {
+      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+      report.state = loopStateOf(after);
+      report.stateHolds = loopStateHolds(after);
+      report.text = describe(report);
+      return;
+    }
+    if (loop.outcome === "loopback") {
+      if (loop.ticketsCreated.length === 0) {
+        report.ok = false;
+        report.refusal = "the review loop returned loopback with no ticket created";
+        report.text = describe(report);
+        return;
+      }
+      continue;
+    }
+    report.ok = false;
+    report.refusal = loop.reason;
     report.text = describe(report);
     return;
   }
-  if (report.effortPass !== null) return;
-  const settingsDeps = deps.settingsDeps ?? {};
-  const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const pass = await runEndOfEffortPass(
-    { cwd: root, events, git },
-    {
-      effort,
-      brief: { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk },
-    },
-  );
-  report.effortPass = pass;
-  if (!pass.ok) {
-    report.ok = false;
-    report.refusal = pass.reason;
-  }
-  report.text = describe(report);
 }
 
 /**

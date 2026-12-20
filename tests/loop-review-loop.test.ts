@@ -688,3 +688,145 @@ describe("the archive gate", () => {
     expect(existsSync(join(repo, "docs", "tasks", "demo"))).toBe(false);
   });
 });
+
+// ─── Criterion 1: the command loopback, ticket work, and re-review ───────────
+
+/** The ticket slug a request names in its identity lines. */
+function ticketOf(request: DelegationRequest): string {
+  return /^ticket: (.+)$/m.exec(request.task)?.[1]?.trim() ?? "";
+}
+
+describe("the command's review loopback", () => {
+  test("dispositions every finding, creates the tickets, works them, returns to the ticket state, and reviews again", async () => {
+    const repo = makeRepo({ tickets: [], origin: true });
+    let reviewRound = 0;
+    let triageRound = 0;
+    let roundOneReview = "";
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-advisory-reviewer":
+          return structured({ findings: [] });
+        case "loop-coherence-refactorer":
+          return structured({ verdict: "refactored" });
+        case "loop-test-runner":
+          return structured({ verdict: "green" });
+        case "loop-effort-reviewer": {
+          reviewRound += 1;
+          if (reviewRound === 1) {
+            return structured({
+              findings: [MAJOR, MINOR_ONE, NITPICK],
+              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+            });
+          }
+          // The first round's review is on disk now: snapshot what it recorded.
+          roundOneReview = read(join(repo, "docs", "tasks", "demo", "review.md"));
+          return structured({
+            findings: [],
+            effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          });
+        }
+        case "loop-triage": {
+          triageRound += 1;
+          if (triageRound === 1) {
+            return structured({
+              ticket_proposals: [
+                {
+                  title: "Close the gate hole",
+                  subtype: "feature",
+                  size: "s",
+                  body: "Fix the gap in the gate.",
+                  findings: [MAJOR.finding],
+                },
+                {
+                  title: "Tidy the helper",
+                  subtype: "feature",
+                  size: "s",
+                  body: "Tidy the duplicated helper.",
+                  findings: [MINOR_ONE.finding],
+                },
+              ],
+              dispositions: [
+                { finding: MAJOR.finding, disposition: "ticket" },
+                { finding: MINOR_ONE.finding, disposition: "ticket" },
+                { finding: NITPICK.finding, disposition: "informational" },
+              ],
+            });
+          }
+          return structured({ ticket_proposals: [], dispositions: [] });
+        }
+        case "loop-tdd-worker": {
+          const ticket = ticketOf(request);
+          write(join(repo, `ticket-${ticket}.txt`), `${ticket}\n`);
+          runGit(repo, ["add", "-A"]);
+          runGit(repo, ["commit", "-q", "-m", `wip: ${ticket}`]);
+          return structured({
+            changed_paths: [`ticket-${ticket}.txt`],
+            test_files: [`tests/${ticket}.test.ts`],
+            uncertainty_stop: false,
+          });
+        }
+        case "loop-slice-verifier":
+          return structured({ verdict: "pass", findings: [] });
+        case "loop-deviation-reporter":
+          return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        case "loop-land-worker": {
+          const ticket = ticketOf(request);
+          const branch = `ticket/${ticket}`;
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          runGit(repo, ["merge", "--no-ff", branch, "-m", `ticket(${ticket}): landed`]);
+          runGit(repo, ["branch", "-d", branch]);
+          return structured({ merged: true, branch_deleted: true });
+        }
+        case "loop-harvest-worker":
+          return structured({
+            documentation_updates: [],
+            ticket_note: `Closed out ${ticketOf(request)}.`,
+          });
+        default:
+          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      }
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(report.stateHolds).toEqual([]);
+    // Round one returned to the ticket state; round two accepted.
+    expect(report.reviewLoops.map((loop) => loop.outcome)).toEqual(["loopback", "accepted"]);
+    const first = report.reviewLoops[0]!;
+    expect(first.ticketsCreated).toEqual(["close-the-gate-hole", "tidy-the-helper"]);
+    expect(first.dispositions).toHaveLength(3);
+    expect(first.dispositions.every((d) => d.disposition !== undefined)).toBe(true);
+    // The loop worked both tickets it created, through their chains and close-outs.
+    expect(report.worked).toEqual(["close-the-gate-hole", "tidy-the-helper"]);
+    for (const slug of ["close-the-gate-hole", "tidy-the-helper"]) {
+      const ticket = read(join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"));
+      expect(ticket).toContain("workflow_state: done");
+    }
+    // The first review had dispositioned every finding before the tickets were worked.
+    expect(roundOneReview).toContain(`- ${MAJOR.finding}: ticket \`close-the-gate-hole\` (severity: major)`);
+    expect(roundOneReview).toContain(`- ${MINOR_ONE.finding}: ticket \`tidy-the-helper\` (severity: minor)`);
+    expect(roundOneReview).toContain(`- ${NITPICK.finding}: informational (accepted) (severity: nitpick)`);
+    expect(roundOneReview).toContain("dispositioned: true");
+    expect(roundOneReview).toContain("reconcile:");
+    // The second review accepted the effort for archival.
+    expect(reviewOf(repo).data.accepted_for_archival).toBe(true);
+    expect(localTags(repo)).toEqual([]);
+    expect(bus.requests.filter((r) => r.agent === "loop-effort-reviewer")).toHaveLength(2);
+    expect(bus.requests.filter((r) => r.agent === "loop-triage")).toHaveLength(2);
+    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker").map((r) => r.nodeId)).toEqual([
+      "tdd.close-the-gate-hole",
+      "tdd.tidy-the-helper",
+    ]);
+  });
+});
