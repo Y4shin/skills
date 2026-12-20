@@ -1,0 +1,370 @@
+/**
+ * The loop's structured dispatch client.
+ *
+ * One delegation is one leaf agent over pi-subagents' structured delegation
+ * events. The channel names are literal constants mirrored from the peer's
+ * public protocol; nothing here imports the peer's internals. The client awaits
+ * the matching response inside the handler, validates the structured value
+ * against the request's schema, and resolves to a named failure instead of
+ * throwing when the peer does not answer or answers badly.
+ */
+
+import { randomUUID } from "node:crypto";
+import { isObject } from "../core/shape.js";
+
+// ─── The peer's event channels ────────────────────────────────────────────────
+
+export const DELEGATION_REQUEST_EVENT = "prompt-template:subagent:request";
+export const DELEGATION_RESPONSE_EVENT = "prompt-template:subagent:response";
+export const DELEGATION_CANCEL_EVENT = "prompt-template:subagent:cancel";
+
+/** The owner run id a loop dispatch carries unless a caller overrides it. */
+export const DEFAULT_OWNER_RUN_ID = "effort-loop";
+
+/** The leaf timeout when a request names none. */
+export const DEFAULT_DELEGATION_TIMEOUT_MS = 300_000;
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+/** A JSON Schema object the delegation request carries. */
+export type JsonSchema = Record<string, unknown>;
+
+/** The event bus surface the client needs: on and emit, as pi.events exposes them. */
+export interface DelegationEventBus {
+  on(event: string, handler: (data: unknown) => void): (() => void) | void;
+  emit(event: string, data: unknown): void;
+}
+
+export interface DelegateDeps {
+  events: DelegationEventBus;
+  cwd: string;
+  /** The owner run the peer keys duplicate-node refusals on. */
+  ownerRunId?: string;
+  /** The leaf timeout when a request carries none. */
+  defaultTimeoutMs?: number;
+}
+
+export interface DelegateRequest {
+  /** The node id, built with delegationNodeId. */
+  nodeId: string;
+  agent: string;
+  task: string;
+  schema: JsonSchema;
+  timeoutMs?: number;
+  context?: "fresh" | "fork";
+}
+
+export type DelegationFailureReason = "timeout" | "cancelled" | "error";
+
+export type DelegationResult<T = unknown> =
+  | { ok: true; value: T }
+  | { ok: false; reason: DelegationFailureReason; nodeId: string; detail: string };
+
+// ─── Schema validation ────────────────────────────────────────────────────────
+
+interface SchemaError {
+  field: string;
+  message: string;
+}
+
+function fieldLabel(path: string): string {
+  return path === "" ? "value" : path;
+}
+
+function childPath(path: string, key: string): string {
+  return path === "" ? key : `${path}.${key}`;
+}
+
+function indexPath(path: string, index: number): string {
+  return `${path}[${index}]`;
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
+
+function matchesType(type: string, value: unknown): boolean {
+  switch (type) {
+    case "object":
+      return isObject(value);
+    case "array":
+      return Array.isArray(value);
+    case "string":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "boolean":
+      return typeof value === "boolean";
+    case "null":
+      return value === null;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Validate one value against the JSON Schema subset the loop's schemas use:
+ * type, properties, required, additionalProperties, items, minItems, maxItems,
+ * minLength, maxLength, minimum, maximum, enum, const, anyOf, oneOf, allOf.
+ * Returns the first failing field path and what was wrong, or null when valid.
+ */
+function schemaError(schema: unknown, value: unknown, path: string): SchemaError | null {
+  if (schema === true) return null;
+  if (schema === false) return { field: fieldLabel(path), message: "is not allowed" };
+  if (!isObject(schema)) return null;
+
+  if (Array.isArray(schema.anyOf)) {
+    const errors = schema.anyOf
+      .map((branch) => schemaError(branch, value, path))
+      .filter((error): error is SchemaError => error !== null);
+    if (errors.length === schema.anyOf.length) {
+      const deepest = errors.reduce((best, current) =>
+        current.field.length > best.field.length ? current : best,
+      );
+      return deepest;
+    }
+  }
+  if (Array.isArray(schema.oneOf)) {
+    const errors = schema.oneOf
+      .map((branch) => schemaError(branch, value, path))
+      .filter((error): error is SchemaError => error !== null);
+    const matches = schema.oneOf.length - errors.length;
+    if (matches === 0) {
+      const deepest = errors.reduce((best, current) =>
+        current.field.length > best.field.length ? current : best,
+      );
+      return deepest;
+    }
+    if (matches > 1) {
+      return { field: fieldLabel(path), message: "matches more than one allowed shape" };
+    }
+  }
+  if (Array.isArray(schema.allOf)) {
+    for (const branch of schema.allOf) {
+      const error = schemaError(branch, value, path);
+      if (error !== null) return error;
+    }
+  }
+
+  if ("const" in schema && !sameJson(schema.const, value)) {
+    return { field: fieldLabel(path), message: `must be ${JSON.stringify(schema.const)}` };
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some((allowed) => sameJson(allowed, value))) {
+    return {
+      field: fieldLabel(path),
+      message: `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(", ")}`,
+    };
+  }
+  if (schema.type !== undefined) {
+    const types = (Array.isArray(schema.type) ? schema.type : [schema.type]).map(String);
+    if (!types.some((type) => matchesType(type, value))) {
+      return { field: fieldLabel(path), message: `must be ${types.join(" or ")}` };
+    }
+  }
+
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+      return {
+        field: fieldLabel(path),
+        message: `must be at least ${schema.minLength} character(s)${
+          schema.minLength === 1 ? "" : "s"
+        }`,
+      };
+    }
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) {
+      return { field: fieldLabel(path), message: `must be at most ${schema.maxLength} character(s)` };
+    }
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum) {
+      return { field: fieldLabel(path), message: `must be >= ${schema.minimum}` };
+    }
+    if (typeof schema.maximum === "number" && value > schema.maximum) {
+      return { field: fieldLabel(path), message: `must be <= ${schema.maximum}` };
+    }
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+      return {
+        field: fieldLabel(path),
+        message: `must have at least ${schema.minItems} item${
+          schema.minItems === 1 ? "" : "s"
+        }`,
+      };
+    }
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
+      return { field: fieldLabel(path), message: `must have at most ${schema.maxItems} item(s)` };
+    }
+    if (schema.items !== undefined) {
+      for (let index = 0; index < value.length; index++) {
+        const error = schemaError(schema.items, value[index], indexPath(path, index));
+        if (error !== null) return error;
+      }
+    }
+  }
+  if (isObject(value)) {
+    const properties = isObject(schema.properties) ? schema.properties : {};
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) {
+        if (typeof key !== "string") continue;
+        if (!(key in value)) {
+          return { field: childPath(path, key), message: "is required" };
+        }
+      }
+    }
+    for (const [key, propertySchema] of Object.entries(properties)) {
+      if (!(key in value)) continue;
+      const error = schemaError(propertySchema, value[key], childPath(path, key));
+      if (error !== null) return error;
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!(key in properties)) {
+          return { field: childPath(path, key), message: "is not allowed" };
+        }
+      }
+    } else if (isObject(schema.additionalProperties)) {
+      for (const key of Object.keys(value)) {
+        if (key in properties) continue;
+        const error = schemaError(schema.additionalProperties, value[key], childPath(path, key));
+        if (error !== null) return error;
+      }
+    }
+  }
+  return null;
+}
+
+function validateValue(schema: JsonSchema, value: unknown): SchemaError | null {
+  return schemaError(schema, value, "");
+}
+
+// ─── One structured delegation ────────────────────────────────────────────────
+
+function failure<T>(
+  reason: DelegationFailureReason,
+  nodeId: string,
+  detail: string,
+): DelegationResult<T> {
+  return { ok: false, reason, nodeId, detail };
+}
+
+function resultFromResponse<T>(
+  response: Record<string, unknown>,
+  nodeId: string,
+  schema: JsonSchema,
+): DelegationResult<T> {
+  const status = typeof response.status === "string" ? response.status : "";
+  if (status === "timed_out") {
+    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`);
+  }
+  if (status === "cancelled") {
+    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`);
+  }
+  if (status !== "completed") {
+    const error = typeof response.error === "string" && response.error.trim() !== ""
+      ? response.error.trim()
+      : "";
+    return failure<T>(
+      "error",
+      nodeId,
+      `delegation ${nodeId} returned status '${status === "" ? "unknown" : status}'${
+        error === "" ? "" : `: ${error}`
+      }`,
+    );
+  }
+  const result = response.result;
+  if (!isObject(result) || result.kind !== "structured") {
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`);
+  }
+  if (!("value" in result)) {
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`);
+  }
+  const error = validateValue(schema, result.value);
+  if (error !== null) {
+    return failure<T>(
+      "error",
+      nodeId,
+      `delegation ${nodeId} response failed the schema at ${error.field}: ${error.message}`,
+    );
+  }
+  return { ok: true, value: result.value as T };
+}
+
+/**
+ * Send one foreground leaf delegation and await its structured response.
+ * The response value is validated against the request's schema before it is
+ * returned. Every failure (peer timeout, peer cancellation, peer failure, a
+ * missing result, a malformed value, or a request that cannot be emitted)
+ * resolves to a named failure; the function never throws.
+ */
+export function delegate<T = unknown>(
+  deps: DelegateDeps,
+  request: DelegateRequest,
+): Promise<DelegationResult<T>> {
+  const ownerRunId = deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID;
+  const requestId = randomUUID();
+  const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: (() => void) | void;
+
+    const settle = (result: DelegationResult<T>): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (typeof off === "function") off();
+      resolve(result);
+    };
+
+    const onResponse = (payload: unknown): void => {
+      if (!isObject(payload) || payload.requestId !== requestId) return;
+      settle(resultFromResponse<T>(payload, request.nodeId, request.schema));
+    };
+
+    off = deps.events.on(DELEGATION_RESPONSE_EVENT, onResponse);
+    timer = setTimeout(() => {
+      settle(
+        failure<T>(
+          "timeout",
+          request.nodeId,
+          `delegation ${request.nodeId} got no response within ${timeoutMs}ms`,
+        ),
+      );
+    }, timeoutMs);
+    (timer as { unref?: () => void }).unref?.();
+
+    const wireRequest = {
+      requestId,
+      ownerRunId,
+      nodeId: request.nodeId,
+      agent: request.agent,
+      task: request.task,
+      context: request.context ?? "fresh",
+      cwd: deps.cwd,
+      timeoutMs,
+      result: { kind: "structured", schema: request.schema },
+    };
+    try {
+      deps.events.emit(DELEGATION_REQUEST_EVENT, wireRequest);
+    } catch (error) {
+      settle(
+        failure<T>(
+          "error",
+          request.nodeId,
+          `delegation ${request.nodeId} could not be emitted: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        ),
+      );
+    }
+  });
+}
