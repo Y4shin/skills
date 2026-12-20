@@ -13,11 +13,10 @@ import { emptyReport, preflightLine, refuseReport, renderReport } from "../src/l
 // ─── The report literal ──────────────────────────────────────────────────────
 
 describe("the loop report literal", () => {
-  test("builds every field with its default, carrying the derivation's refusal, budget, and diagnostics", () => {
+  test("builds every field with its default, carrying the derivation's budget and diagnostics", () => {
     const report = emptyReport({
       ticketBudget: 5,
       budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
-      refusal: "no effort resolved",
     });
     expect(report).toEqual({
       ok: false,
@@ -28,7 +27,7 @@ describe("the loop report literal", () => {
       eligible: null,
       ticketBudget: 5,
       budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
-      refusal: "no effort resolved",
+      refusal: null,
       chain: null,
       worked: [],
       closeouts: [],
@@ -42,7 +41,7 @@ describe("the loop report literal", () => {
   });
 
   test("starts with nothing worked, closed out, reconciled, or reviewed", () => {
-    const report = emptyReport({ ticketBudget: 2, budgetDiagnostics: [], refusal: null });
+    const report = emptyReport({ ticketBudget: 2, budgetDiagnostics: [] });
     expect(report.worked).toEqual([]);
     expect(report.closeouts).toEqual([]);
     expect(report.reconciles).toEqual([]);
@@ -57,7 +56,7 @@ describe("the loop report literal", () => {
 
 describe("the loop report text", () => {
   test("names the effort, its state and reason codes, the eligible ticket, the preflight, and the budget", () => {
-    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [], refusal: null });
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     report.effort = "demo";
     report.state = "open-tickets";
     report.stateHolds = ["tickets-unfinished"];
@@ -74,7 +73,7 @@ describe("the loop report text", () => {
   });
 
   test("names the preflight holds and the refusal when the derivation refused", () => {
-    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [], refusal: null });
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     report.effort = "demo";
     report.state = "ready-for-review";
     report.stateHolds = ["no-review"];
@@ -93,19 +92,17 @@ describe("the loop report text", () => {
   });
 
   test("names an unresolvable effort when no effort resolved", () => {
-    const report = emptyReport({
-      ticketBudget: 5,
-      budgetDiagnostics: [],
-      refusal: "no effort named 'nope'",
-    });
-    expect(renderReport(report)).toBe("effort-loop: refused: no effort named 'nope'\n  budget: 5");
+    const report = refuseReport(
+      emptyReport({ ticketBudget: 5, budgetDiagnostics: [] }),
+      "no effort named 'nope'",
+    );
+    expect(report.text).toBe("effort-loop: refused: no effort named 'nope'\n  budget: 5");
   });
 
   test("carries the budget diagnostics and the hand-back summary after the budget", () => {
     const report = emptyReport({
       ticketBudget: 5,
       budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
-      refusal: null,
     });
     report.effort = "demo";
     report.state = "accepted-for-archival";
@@ -130,7 +127,7 @@ describe("the loop report text", () => {
 
 describe("refusing a report", () => {
   test("flips the report to refused, re-renders its text, and returns the same object", () => {
-    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [], refusal: null });
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     report.effort = "demo";
     report.state = "open-tickets";
     report.stateHolds = ["tickets-unfinished"];

@@ -23,7 +23,7 @@ import type { ReviewLoopResult } from "../src/loop/review-loop.js";
 
 /** A report for an effort the review loop accepted, with two tickets worked. */
 function acceptedReport(): LoopReport {
-  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [], refusal: null });
+  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
   report.ok = true;
   report.effort = "demo";
   report.state = "accepted-for-archival";

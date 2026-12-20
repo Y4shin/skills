@@ -77,7 +77,7 @@ function silentGit(): (args: string[]) => Promise<string> {
 
 /** A report as the read-only derivation leaves it, before the drive re-derives the state. */
 function derivedReport() {
-  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [], refusal: null });
+  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
   report.ok = true;
   report.effort = "demo";
   report.state = "open-tickets";

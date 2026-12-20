@@ -44,6 +44,7 @@ import {
   emptyReport,
   markStopped,
   preflightLine,
+  refuseReport,
   renderReport,
   type LoopReport,
 } from "./report.js";
@@ -88,21 +89,19 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   const schemaVersion =
     typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
   const budget = readLoopSettings(root, deps.settingsDeps ?? {});
+  // The report is built once per run and refused through the one helper, so a
+  // refusal path never repeats the literal for the renderer and the return.
+  const report = emptyReport({
+    ticketBudget: budget.ticketBudget,
+    budgetDiagnostics: budget.diagnostics,
+  });
 
   const tokens = args.trim().split(/\s+/).filter(Boolean);
   const selector = tokens[0] ?? state.map ?? "";
   const explicitTicket = tokens[1];
 
   const resolution = resolveEffort(root, selector);
-  if (resolution.kind === "refused") {
-    const report = emptyReport({
-      ticketBudget: budget.ticketBudget,
-      budgetDiagnostics: budget.diagnostics,
-      refusal: resolution.reason,
-    });
-    report.text = renderReport(report);
-    return report;
-  }
+  if (resolution.kind === "refused") return refuseReport(report, resolution.reason);
 
   const index = scanMemo(root)();
   const facts = loopFacts(index, resolution.dir, resolution.archived);
@@ -112,20 +111,16 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   const eligible = next?.slug ?? null;
   const targetTicket = explicitTicket ?? eligible ?? undefined;
   const preflight = preflightHolds(loopRoot(index, schemaVersion), resolution.effort, targetTicket);
-  const refusal =
-    preflight.length === 0 ? null : preflight.map(preflightLine).join("; ");
 
-  const report = emptyReport({
-    ticketBudget: budget.ticketBudget,
-    budgetDiagnostics: budget.diagnostics,
-    refusal,
-  });
-  report.ok = refusal === null;
   report.effort = resolution.effort;
   report.state = loopState;
   report.stateHolds = holds;
   report.preflightHolds = preflight;
   report.eligible = eligible;
+  if (preflight.length > 0) {
+    return refuseReport(report, preflight.map(preflightLine).join("; "));
+  }
+  report.ok = true;
   report.text = renderReport(report);
   return report;
 }

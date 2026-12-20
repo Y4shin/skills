@@ -75,15 +75,14 @@ export interface LoopReport {
 }
 
 /**
- * The report skeleton for the read-only derivation: the derivation's refusal,
- * budget, and defaults for everything a run has not done. This is the one place
- * the report literal is built; every path fills the skeleton in rather than
- * repeating the shape.
+ * The report skeleton for the read-only derivation: the budget, the settings
+ * diagnostics, and defaults for everything a run has not done. This is the one
+ * place the report literal is built; every path fills the skeleton in and
+ * refuses it through `refuseReport` rather than repeating the shape.
  */
 export function emptyReport(base: {
   ticketBudget: number;
   budgetDiagnostics: string[];
-  refusal: string | null;
 }): LoopReport {
   return {
     ok: false,
@@ -94,7 +93,7 @@ export function emptyReport(base: {
     eligible: null,
     ticketBudget: base.ticketBudget,
     budgetDiagnostics: base.budgetDiagnostics,
-    refusal: base.refusal,
+    refusal: null,
     chain: null,
     worked: [],
     closeouts: [],
