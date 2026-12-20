@@ -471,3 +471,95 @@ describe("the changelog lands before the done-marking", () => {
     expect(gitCalls.some((args) => args[0] === "push" || args[0] === "commit")).toBe(false);
   });
 });
+
+// ─── Criterion 3: a red CI gate fixes forward on the effort branch ──────────
+
+describe("a red CI gate", () => {
+  const BRIEF = { effortBranch: "effort/demo", pushPolicy: "always" };
+
+  test("dispatches the fix-forward step on the effort branch and re-runs the gate", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const branchAtFixer: string[] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-ci-fixer") {
+        branchAtFixer.push(runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim());
+        // The repair the child would make, left in the working tree for the
+        // loop's code to commit.
+        write(join(repo, "ci-fix.txt"), "repaired\n");
+        return structured({ fixed: true, changed_paths: ["ci-fix.txt"] });
+      }
+      return happyResponder(repo)(request);
+    });
+    let gateRuns = 0;
+    const run = commandStub(() => {
+      gateRuns += 1;
+      return gateRuns === 1
+        ? { code: 1, stderr: "AssertionError: expected 1 to be 2", stdout: "" }
+        : { code: 0 };
+    });
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("closed");
+    expect(result.fixForward).toBe(true);
+    expect(result.ciAttempts).toBe(2);
+    // The gate ran twice with the detected command, once before and once after.
+    expect(run.calls).toEqual(["npm test", "npm test"]);
+    // The fix-forward step ran on the effort branch, with the failing command
+    // and the gate's output as its pointers.
+    const fixer = bus.requests.filter((r) => r.agent === "loop-ci-fixer");
+    expect(fixer).toHaveLength(1);
+    expect(fixer[0]!.nodeId).toBe("ci-fix.one");
+    expect(branchAtFixer).toEqual(["effort/demo"]);
+    expect(fixer[0]!.task).toContain("branch: effort/demo");
+    expect(fixer[0]!.task).toContain("failing_tests: npm test exited 1");
+    expect(fixer[0]!.task).toContain("expected 1 to be 2");
+    // The repair was committed on the effort branch, before the note's commit.
+    const repair = commitsTitled(repo, "fix(ci): repair the CI gate for one");
+    expect(repair).toHaveLength(1);
+    expect(repair[0]!.files).toEqual(["ci-fix.txt"]);
+    expect(commits(repo).indexOf(repair[0]!)).toBeLessThan(
+      commits(repo).findIndex((c) => c.subject === "docs(ticket): note one"),
+    );
+    // The close-out then finished the rest of its steps.
+    expect(result.commits).toContain("docs(ticket): note one");
+    expect(result.tag).toBe("loop/ticket-complete/one");
+  });
+
+  test("a second red gate stops and hands the effort back", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-ci-fixer") {
+        write(join(repo, "ci-fix.txt"), "an attempt\n");
+        return structured({ fixed: true, changed_paths: ["ci-fix.txt"] });
+      }
+      return happyResponder(repo)(request);
+    });
+    const run = commandStub(() => ({ code: 1, stderr: "still failing", stdout: "" }));
+
+    const result = await closeOutTicket(
+      { cwd: repo, events: bus, git: gitRunner(repo), run },
+      { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("ci-red");
+    expect(result.step).toBe("ci");
+    expect(result.reason).toContain("still red");
+    expect(result.reason).toContain("npm test");
+    expect(result.reason).toContain("still failing");
+    expect(result.ciAttempts).toBe(2);
+    expect(run.calls).toEqual(["npm test", "npm test"]);
+    // The loop handed the effort back: nothing closed out after the gate.
+    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    expect(doc).toContain("workflow_state: ready");
+    expect(existsSync(join(repo, "docs", "tasks", "CHANGELOG.md"))).toBe(false);
+    expect(localTags(repo)).toEqual([]);
+    expect(result.tag).toBeNull();
+    expect(result.pushed).toBe(false);
+  });
+});
