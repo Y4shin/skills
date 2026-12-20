@@ -145,6 +145,14 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     expect(stopList).toMatch(/coherence refactor/i);
   });
 
+  test("the stop list names planning work discovered mid-implementation and points at Wayfinder", () => {
+    const flat = readmeLoopSection(readme).replace(/\s+/g, " ");
+    const stopList = /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
+    expect(stopList, "README is missing the loop's stop list").not.toBe("");
+    expect(stopList).toMatch(/planning work/i);
+    expect(stopList).toContain("/skill:wayfinder");
+  });
+
   test("states that archive, changesets, and landing stay with the operator's yes after hand-back", () => {
     const section = readmeLoopSection(readme);
     expect(section).toMatch(/hands? (the effort )?back/i);
