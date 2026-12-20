@@ -30,6 +30,7 @@ import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
+import { registerLoopCommand } from "./loop/command.js";
 import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
 import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
@@ -552,6 +553,10 @@ export default function (pi: ExtensionAPI) {
   // The effort view is read-only and model-free: it appends a custom entry,
   // which never joins model context, so it registers in every gate state.
   registerEffortStatus(pi);
+  // The loop command is read-only in this slice and registers in every gate
+  // state, like the effort view: it derives the tree, reports, and writes
+  // nothing.
+  registerLoopCommand(pi);
   // The child segment's source: the client's last asked-for fleet, read at
   // draw time. The client's own change callback redraws the footer, so a
   // status reply that arrives after a refresh still reaches the line.
