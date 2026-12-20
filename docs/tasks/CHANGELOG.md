@@ -75,6 +75,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, The loop works a ticket through its own chain and lands it (loop-ticket-chain)
+
+The `/effort-loop` command now works one ready ticket through its own chain, step by step in code, and lands it on the effort branch.
+
+`src/loop/chain.ts` owns the branch step, the code-only preconditions gate, the state pointer, the tdd step under the size-derived budget, verdict-gated verification, the deviation report, the land step, and the failure toolbelt (diagnose, mechanical split, retry at 1.5x, escalate). `src/loop/git.ts` holds the local git operations, every tag command passing `--no-sign` and push never carrying tags. Four loop agent definitions land beside the existing ones.
+
 ## 2026-12-20, Structured delegation client, envelope, and stop rule (loop-structured-dispatch)
 
 Added the loop's dispatch layer: a structured delegation client that sends one foreground leaf sub-agent a request and reads a validated structured answer back with no model turn in between.
