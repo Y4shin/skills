@@ -5,14 +5,16 @@
  * `runReviewLoop` runs the close reconcile first and carries its record
  * (`done`, `none`, or `unavailable`) into the finalize review write the archive
  * gate reads. It then dispatches the read-only effort reviewer, hands the
- * findings to triage, dispositions every finding through the review writer,
- * creates the triaged tickets through the ticket creator in dependency order,
- * compares the tickets created after the first review against the project's
- * `taskWorkflow.loop.ticketBudget`, and either loops back (tickets created),
- * accepts the effort (nothing above a nitpick remains: the review carries the
- * accepted-for-archival marker and the effort's loop tags are deleted), or
- * stops to the operator (a follow-up candidate, a spent budget, or a malformed
- * step).
+ * findings to triage, and compares the tickets created after the first review
+ * against the project's `taskWorkflow.loop.ticketBudget` before creating any: a
+ * spent budget stops to the operator before a ticket is created, and a round
+ * creates only as many triaged tickets as the remaining budget allows. It then
+ * dispositions every finding through the review writer (unless the budget
+ * truncated the proposals, which stops before the review write) and either
+ * loops back (tickets created), accepts the effort (nothing above a nitpick
+ * remains: the review carries the accepted-for-archival marker and the effort's
+ * loop tags are deleted), or stops to the operator (a follow-up candidate, a
+ * spent budget, or a malformed step).
  */
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -423,6 +425,14 @@ function triageInputBody(findings: readonly ReviewFinding[], claim: EffortClaim)
 
 // ─── The review loop ──────────────────────────────────────────────────────────
 
+/** The operator-facing reason a spent ticket budget stops the loop. */
+function budgetStopReason(count: number, budget: number): string {
+  return (
+    `the ticket budget is reached: ${count} ticket(s) created after the first review, ` +
+    `budget ${budget}`
+  );
+}
+
 /**
  * Run the effort review, triage, ticket creation, budget check, and loopback
  * decision once and return what it decided. Never throws: every dispatch
@@ -649,10 +659,20 @@ export async function runReviewLoop(
     if (commit !== null) base.commits.push(commit);
   }
 
-  // ── 5. Ticket creation through the ticket creator, in dependency order ────
+  // ── 5. The budget count, from the tree before this round creates tickets ──
+  const budgetBefore = ticketsCreatedAfterFirstReview(loopFacts(scanMemo(root)(), dir, false));
+  base.budgetCount = budgetBefore;
+  if (budgetBefore >= base.ticketBudget) {
+    return stop(budgetStopReason(budgetBefore, base.ticketBudget));
+  }
+  const allowance = base.ticketBudget - budgetBefore;
+
+  // ── 6. Ticket creation through the ticket creator, up to the allowance ────
+  const proposalsToCreate = mapped.proposals.slice(0, allowance);
+  const truncated = proposalsToCreate.length < mapped.proposals.length;
   const taken = new Set(ticketSlugs);
   const proposalSlugs: string[] = [];
-  for (const proposal of mapped.proposals) {
+  for (const proposal of proposalsToCreate) {
     const slug = ticketSlugForTitle(proposal.title, taken);
     taken.add(slug);
     proposalSlugs.push(slug);
@@ -683,11 +703,23 @@ export async function runReviewLoop(
     if (commit !== null) base.commits.push(commit);
   }
 
-  // ── 6. The budget count, from the tree before this round's review write ───
+  // The count after this round's creations, from a fresh scan before the
+  // review write. A round that could not create every proposal stops here:
+  // the uncreated proposals cannot be dispositioned as tickets in the review.
   const budgetFacts: LoopFacts = loopFacts(scanMemo(root)(), dir, false);
   base.budgetCount = ticketsCreatedAfterFirstReview(budgetFacts);
-  const budgetReached =
-    base.ticketsCreated.length > 0 && base.budgetCount >= base.ticketBudget;
+  const budgetReached = base.budgetCount >= base.ticketBudget;
+  if (truncated) {
+    if (followUpCreated && mapped.followUp !== null) {
+      return {
+        ...base,
+        ok: true,
+        outcome: "stop",
+        reason: `created follow-up effort '${mapped.followUp.target}' after the operator's yes`,
+      };
+    }
+    return stop(budgetStopReason(base.budgetCount, base.ticketBudget));
+  }
 
   // ── 7. The review write: every finding dispositioned, reconcile recorded ──
   const writerFindings = base.dispositions.map((disposition) => {
@@ -746,10 +778,7 @@ export async function runReviewLoop(
     };
   }
   if (budgetReached) {
-    return stop(
-      `the ticket budget is reached: ${base.budgetCount} ticket(s) created after the first review, ` +
-        `budget ${base.ticketBudget}`,
-    );
+    return stop(budgetStopReason(base.budgetCount, base.ticketBudget));
   }
   if (base.ticketsCreated.length > 0) {
     return {
