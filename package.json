@@ -34,6 +34,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.test.json",
+    "agents:sync": "node scripts/sync-loop-agents.mjs",
     "changeset": "changeset",
     "evals:corpus": "node evals/corpus.ts",
     "evals:score": "node evals/score.ts",

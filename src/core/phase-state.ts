@@ -26,7 +26,7 @@
 
 import { basename } from "node:path";
 import { type Artifact } from "./art.js";
-import { effortGraphs, itemFinalizable, type EffortGraph, type ScanIndexLike } from "./graph.js";
+import { effortGraphs, itemDone, itemFinalizable, type EffortGraph, type ScanIndexLike } from "./graph.js";
 
 /** The phases, in the order an effort walks them. */
 export const PHASES = [
@@ -175,7 +175,7 @@ export function effortFacts(index: ScanIndexLike, dir: string, archived = false)
 // ─── The two questions ────────────────────────────────────────────────────
 
 /** Every ticket of the effort, deprecated ones included. */
-function allTickets(facts: EffortFacts): Artifact[] {
+export function allTickets(facts: EffortFacts): Artifact[] {
   return [...facts.graph.tickets, ...facts.graph.deprecated.filter((a) => a.type === "ticket")];
 }
 
@@ -185,12 +185,12 @@ function allTasks(facts: EffortFacts): Artifact[] {
 }
 
 /** Bug-only efforts carry no architecture document by design. */
-function bugOnly(facts: EffortFacts): boolean {
+export function bugOnly(facts: EffortFacts): boolean {
   return facts.graph.tickets.length > 0 && facts.graph.tickets.every((t) => t.subtype === "bug");
 }
 
 /** True when the artifact's document is published: an absent status means stable. */
-function isStable(art: Artifact): boolean {
+export function isStable(art: Artifact): boolean {
   return art.status === null || art.status === "stable";
 }
 
@@ -200,7 +200,7 @@ function isStable(art: Artifact): boolean {
  * never a gate). The archive tool reads it too, so the question "is the
  * effort's review settled" has one implementation.
  */
-function gatingReviews(facts: EffortFacts): Artifact[] {
+export function gatingReviews(facts: EffortFacts): Artifact[] {
   return facts.reviews.filter((r) => r.status !== "deprecated" && r.data.pass !== "end-of-effort");
 }
 
@@ -291,7 +291,7 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
       facts.graph.map === null ? ["no-map"] : facts.graph.map.ready_for_spec ? [] : ["map-not-ready"];
     return {
       holds,
-      rows: allTasks(facts).map((a) => rowOf(a, itemFinalizable(a) === null)),
+      rows: allTasks(facts).map((a) => rowOf(a, itemDone(a))),
       missing: 0,
       met: 0,
     };
@@ -326,13 +326,14 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
   },
   "implement-ticket": (facts) => {
     // Done-ness is the workflow's own rule: workflow_state done, deprecated
-    // counting as done. An effort with no tickets has no implementation work
-    // to be through, so it never reports this phase through.
+    // counting as done (the shared `itemDone`). An effort with no tickets has
+    // no implementation work to be through, so it never reports this phase
+    // through.
     const tickets = allTickets(facts);
-    const unfinished = tickets.length === 0 || !tickets.every((t) => itemFinalizable(t) === null);
+    const unfinished = tickets.length === 0 || !tickets.every(itemDone);
     return {
       holds: unfinished ? ["tickets-unfinished"] : [],
-      rows: ordered(tickets.map((a) => rowOf(a, itemFinalizable(a) === null)), ticketRank),
+      rows: ordered(tickets.map((a) => rowOf(a, itemDone(a))), ticketRank),
       missing: 0,
       met: 0,
     };

@@ -3289,14 +3289,11 @@ describe("human-facing docs pages (backfill-skill-docs-pages)", () => {
   test("every docs page carries the four sections in order", () => {
     for (const { bucket, name } of promoted) {
       const content = readFile(join("docs", bucket, `${name}.md`));
-      const positions = DOC_PAGE_SECTIONS.map((s) => content.indexOf(s));
+      const headings = content.match(/^## .+$/gm) ?? [];
       expect(
-        positions.every((p) => p >= 0),
-        `docs/${bucket}/${name}.md is missing one of: ${DOC_PAGE_SECTIONS.join(", ")}`,
-      ).toBe(true);
-      expect(positions, `docs/${bucket}/${name}.md sections out of order`).toEqual(
-        [...positions].sort((a, b) => a - b),
-      );
+        headings,
+        `docs/${bucket}/${name}.md must carry exactly: ${DOC_PAGE_SECTIONS.join(", ")}`,
+      ).toEqual(DOC_PAGE_SECTIONS);
     }
   });
 
@@ -4131,6 +4128,90 @@ describe("documentation re-sync (docs-resync)", () => {
   });
 });
 
+// ─── The loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context) ───────
+//
+// The loop ships a vocabulary of its own, and CONTEXT.md declares itself the
+// ubiquitous language of the package. These pins hold the five new entries to
+// the file's glossary shape and to the meaning the code and README give them.
+
+describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () => {
+  const context = readFile("CONTEXT.md");
+  const entries = new Map(languageEntries(context).map((entry) => [entry.term, entry.body]));
+  const LOOP_TERMS = ["Effort loop", "Loop state", "Ticket budget", "Hand-back", "Accepted for archival"];
+
+  test("CONTEXT.md defines each loop term, each with an _Avoid_ line", () => {
+    for (const term of LOOP_TERMS) {
+      const entry = entries.get(term);
+      expect(entry, `CONTEXT.md is missing the term '${term}'`).toBeDefined();
+      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain("_Avoid_:");
+    }
+  });
+
+  const flatOf = (term: string): string => (entries.get(term) ?? "").replace(/\s+/g, " ");
+
+  test("the effort loop entry names the command, the derived state, and what it never performs", () => {
+    const flat = flatOf("Effort loop");
+    expect(flat).toContain("/effort-loop");
+    expect(flat).toContain("artifact tree");
+    expect(flat).toMatch(/never (?:archives|writes)/i);
+  });
+
+  test("the loop state entry names all three states and their derivation", () => {
+    const flat = flatOf("Loop state");
+    for (const state of ["open tickets", "ready for review", "accepted for archival"]) {
+      expect(flat, `the Loop state entry never names '${state}'`).toContain(state);
+    }
+    expect(flat).toContain("artifact tree");
+    expect(flat).toContain("state.yaml");
+  });
+
+  test("the ticket budget entry names the setting, its default, and what it counts", () => {
+    const flat = flatOf("Ticket budget");
+    expect(flat).toContain("taskWorkflow.loop.ticketBudget");
+    expect(flat).toContain("5");
+    expect(flat).toMatch(/first (?:effort )?review/i);
+  });
+
+  test("the hand-back entry states the live and print-mode behavior and the operator's yes", () => {
+    const flat = flatOf("Hand-back");
+    expect(flat).toContain("live session");
+    expect(flat).toContain("print mode");
+    expect(flat).toContain("close tools");
+    expect(flat).toMatch(/operator'?s yes/i);
+  });
+
+  test("the accepted for archival entry names the review marker and separates it from dispositioned", () => {
+    const flat = flatOf("Accepted for archival");
+    expect(flat).toContain("accepted_for_archival");
+    expect(flat).toContain("tw_write_review");
+    expect(flat).toContain("dispositioned");
+  });
+
+  test("the loop prose uses the glossary terms rather than variants", () => {
+    const prose = [
+      "README.md",
+      "skills/engineering/README.md",
+      "skills/engineering/task-workflow-overview/SKILL.md",
+      ...readdirSync(join(PROJECT, "docs", "engineering"))
+        .filter((name) => name.endsWith(".md"))
+        .map((name) => `docs/engineering/${name}`),
+      ...readdirSync(join(PROJECT, "agents"))
+        .filter((name) => name.startsWith("loop-") && name.endsWith(".md"))
+        .map((name) => `agents/${name}`),
+    ];
+    const variants: Array<[string, RegExp]> = [
+      ["the one-word 'handback'", /\bhandback\b/i],
+      ["the ambiguous 'ready for archival'", /\bready for archival\b/i],
+    ];
+    for (const rel of prose) {
+      const content = readFile(rel);
+      for (const [label, pattern] of variants) {
+        expect(content, `${rel} says ${label}; use the glossary term`).not.toMatch(pattern);
+      }
+    }
+  });
+});
+
 // ─── End-of-effort reconciliation (end-of-effort-reconciliation) ─────────────
 //
 // The end-of-effort review found claims the shipped code does not support. The
@@ -4433,6 +4514,49 @@ describe("mechanical single homes (end-of-effort-reconciliation)", () => {
   });
 });
 
+// ─── One home for the review severity values (loop-shared-severity-values) ───
+//
+// The review found the three severities declared in the tool module, the loop's
+// review writer, and the step schemas. One module owns the values and the type
+// derived from them now, and these pins keep a second declaration from
+// returning.
+describe("the review severity vocabulary (loop-shared-severity-values)", () => {
+  const SEVERITY_MODULE = "src/core/review-severity.ts";
+  const LIST_PATTERN = /\[\s*"major"\s*,\s*"minor"\s*,\s*"nitpick"\s*\]/;
+
+  test("one module owns the severity values and the type derived from them", () => {
+    expect(existsSync(join(PROJECT, SEVERITY_MODULE))).toBe(true);
+    const holders = sourceFilesWith(LIST_PATTERN);
+    expect(holders.map((file) => file.rel)).toEqual([SEVERITY_MODULE]);
+    const module = SOURCE_CORPUS.find((file) => file.rel === SEVERITY_MODULE)!;
+    expect(module.text).toMatch(/export const REVIEW_SEVERITIES = \["major", "minor", "nitpick"\] as const;/);
+    expect(module.text).toMatch(/export type ReviewSeverity = \(typeof REVIEW_SEVERITIES\)\[number\];/);
+  });
+
+  test("the writer, triage mapping, step schemas, and tool schema all read the one module", () => {
+    const importers = SOURCE_CORPUS.filter((file) =>
+      /from "[^"]*review-severity\.js"/.test(file.text),
+    )
+      .map((file) => file.rel)
+      .sort();
+    expect(importers).toEqual([
+      "src/loop/review-loop.ts",
+      "src/loop/steps.ts",
+      "src/tools/effort.ts",
+    ]);
+    // Neither the loop nor the writer derives a second severity type.
+    expect(countInSource(/type\s+ReviewSeverity\s*=/)).toBe(1);
+  });
+
+  test("adding or removing a severity is one edit: no consumer hardcodes the values", () => {
+    const hardcoded = /major,\s*minor,\s*(?:or\s+)?nitpick/;
+    const offenders = SOURCE_CORPUS.filter(
+      (file) => file.rel !== SEVERITY_MODULE && hardcoded.test(file.text),
+    ).map((file) => file.rel);
+    expect(offenders).toEqual([]);
+  });
+});
+
 // ─── The tool families (extract-tool-families) ──────────────────────────────
 //
 // The tools the factory returns used to be defined in the entry file, one 4500
@@ -4633,25 +4757,46 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/git-profile.ts",
       "src/core/spawn-guard.ts",
       "src/core/status-line.ts",
+      "src/loop/chain.ts",
+      "src/loop/closeout.ts",
+      "src/loop/delegation.ts",
+      "src/loop/effort-pass.ts",
+      "src/loop/review-loop.ts",
+      "src/loop/steps.ts",
       "src/status-note.ts",
       "src/subagent-client.ts",
       "src/tools/effort.ts",
     ]);
-    // The one-line and bounded-line helpers' consumers are pinned above; a ninth
+    // The one-line and bounded-line helpers' consumers are pinned above; a new
     // importer has to be a deliberate choice, so the docstring's account of its
     // consumers gets written again rather than drifting.
   });
 
   test("the docstring names the consumers that import it", () => {
-    for (const consumer of [
-      /git resolver/,
-      /spawn guard/,
-      /status note/,
-      /subagent client/,
-      /changesets/,
-      /effort tools/,
-    ]) {
-      expect(doc).toMatch(consumer);
+    // Every importer pinned above has a named consumer in the docstring, so a
+    // new importer cannot be added to the list without the docstring saying so.
+    const consumers: Array<[string, RegExp]> = [
+      ["src/core/changesets.ts", /changesets refusals/],
+      ["src/core/effort-view.ts", /effort block/],
+      ["src/core/git-profile.ts", /git resolver/],
+      ["src/core/spawn-guard.ts", /spawn guard/],
+      ["src/core/status-line.ts", /live line's position segment/],
+      ["src/loop/chain.ts", /chain split titles/],
+      ["src/loop/closeout.ts", /close-out excerpt/],
+      ["src/loop/delegation.ts", /loop's structured dispatch/],
+      ["src/loop/effort-pass.ts", /end-of-effort pass's inconsistency list/],
+      ["src/loop/review-loop.ts", /review loop's disposition mapping/],
+      ["src/loop/steps.ts", /loop's step request lines/],
+      ["src/status-note.ts", /status note/],
+      ["src/subagent-client.ts", /subagent client's child rows/],
+      ["src/tools/effort.ts", /effort tools' reconcile record/],
+    ];
+    expect(consumers.map(([file]) => file).sort()).toEqual(importersOf("shape.js"));
+    // The docstring wraps its lines with a leading `*`, so strip the wrapping
+    // before matching a phrase that spans a line break.
+    const prose = doc.replace(/\s*\n\s*\*\s?/g, " ").replace(/\s+/g, " ");
+    for (const [file, consumer] of consumers) {
+      expect(prose, `the docstring does not name ${file}`).toMatch(consumer);
     }
   });
 

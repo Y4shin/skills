@@ -8,19 +8,22 @@
  * can depend on it without inheriting a dependency, and two modules that ask it
  * cannot answer differently.
  *
- * The guards have two consumers: the git resolver, which reads a profile from a
- * config file, and the spawn guard, which reads a tool call's arguments. Both
- * guards were first defined in the resolver, because the resolver needed them
- * first, and they live here rather than beside it because a module about
- * branches is the wrong place to look for a generic type guard.
+ * The guards answer runtime type questions wherever a value is untrusted: the
+ * git resolver, which reads a profile from a config file; the spawn guard,
+ * which reads a tool call's arguments; and the loop's structured dispatch and
+ * step request composers. They live here rather than beside the resolver
+ * because a module about branches is the wrong place to look for a generic
+ * type guard.
  *
  * `oneLine` is the one whitespace collapse every single-line surface calls: the
  * status note, the live line's position segment, the subagent client's child
- * rows, the changesets refusals, and the effort tools' reconcile record. It
- * replaced five hand-rolled copies, so a single-line surface cannot disagree
- * about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
- * the effort block, the child goals, and the status note all cut through them,
- * so a cut value is marked one way wherever a surface is bounded.
+ * rows, the changesets refusals, the effort tools' reconcile record, the
+ * loop's step request lines, the end-of-effort pass's inconsistency list, and
+ * the review loop's disposition mapping. It replaced five hand-rolled copies,
+ * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
+ * the effort block, the child goals, the status note, the close-out excerpt,
+ * and the chain split titles all cut through them, so a cut value is marked
+ * one way wherever a surface is bounded.
  */
 
 /** The trimmed string a value carries, or "" when the value is not a string. */

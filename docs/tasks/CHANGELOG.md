@@ -72,6 +72,183 @@ title: Task Changelog
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## 2026-12-20, Point README, the overview router, and the loop tdd worker at /effort-loop and the real output fields (loop-prose-names-effort-loop-as-the-path)
+
+README steps 5 and 6 now name `/effort-loop` as the implementation and close path and mark `/skill:implement-ticket` and `/skill:finalize-effort` as the deprecated fallback; the context-hygiene sentence after the list follows.
+The overview router `SKILL.md` and its docs page hold `/effort-loop` as the intended path in the context-hygiene paragraph, and the read-only query rows mark the two deprecated phases as the ones that declare those tools.
+`agents/loop-tdd-worker.md` names the change it reports instead of calling `changed_paths` and `test_files` its divergence output.
+Eight prose pins were added: seven in `tests/deprecation-docs.test.ts` and one in `tests/loop-agents.test.ts`. Outcome: every reader is pointed at the loop path and the tdd worker's fields are described by what they are; suite stays green at 53 files and 2178 tests.
+
+## 2026-12-20, Stop the loop accepting an effort with a waived above-nitpick finding (loop-triage-informational-waiver)
+
+An above-nitpick finding dispositioned `informational` outside the nitpick and `docs/tasks/` classes no longer lets the loop accept the effort for archival. `mapTriage` marks such a finding `waived` (an optional field on `MappedDisposition`), and `runReviewLoop` stops after the review write with `outcome: "stop"` naming the waived finding, its severity, and its reason, leaving `accepted_for_archival` unset. Nitpicks and `docs/tasks/` findings stay informational by construction and still allow acceptance. Suite green at 2170 tests, type checks clean.
+
+## 2026-12-20, Make the ticket budget stop stick across rounds and invocations (loop-budget-stop-sticks)
+
+`src/loop/review-loop.ts` now reads the budget count before a round creates tickets: a count at or above `taskWorkflow.loop.ticketBudget` stops to the operator without creating a ticket or writing `accepted_for_archival`, and a round creates at most the remaining allowance, so budget 1 with five proposals creates one ticket and stops. A truncated round stops after the allowed tickets and before the review write, since the uncreated proposals cannot be dispositioned as tickets. The stop reason names the count and the budget, the setting read is unchanged, and the stop still reaches `LoopReport.refusal`. Suite green at 2166 tests, type checks clean.
+
+## 2026-12-20, Restore the four-section shape of the finalize-effort docs page (docs-finalize-effort-page-shape)
+
+`docs/engineering/finalize-effort.md` carried a fifth H2, `## Landing the effort branch`; its paragraph is now folded into the end of `## What it does`, so the page holds the four required sections in order, with the deprecation note and the `/effort-loop` wording unchanged. The docs-page structure pin in `tests/skills.test.ts` now compares the full ordered H2 list against `DOC_PAGE_SECTIONS` for every promoted skill's page, so an extra heading fails the suite. Suite green at 2163 tests, type checks clean.
+
+## 2026-12-20, Derive the deprecation guard's skill list from the manifest (deprecation-guard-from-manifest)
+
+`tests/deprecation-docs.test.ts` stops pinning the deprecated skills with a hand-written literal. The guard now derives the promoted skill set from `package.json` `pi.skills`, selects the entries whose `SKILL.md` description carries the `Deprecated` prefix, and asserts that derived set equals the settled two-skill pin (`implement-ticket`, `finalize-effort`), so a third deprecated skill or a stale entry fails loudly. Every per-skill assertion (description prefix, first body paragraph, docs-page top, shipped and reachable, router ordering after `/effort-loop`) iterates the derived set. No skill prose, docs page, or manifest entry changed; the suite is green at 2163 tests.
+
+## 2026-12-20, Let a resumed in-progress ticket pass its branch step (loop-resume-branch-step)
+
+An interrupted run whose in-progress ticket is picked up by `nextTicket` no longer stops at the branch step. `src/loop/chain.ts` now treats an already-existing ref as the resumed state: an existing `ticket/<slug>` branch is checked out instead of re-created, and an existing `loop/ticket-started/<slug>` tag is accepted. Any other git failure still stops the chain as `failed` at `branch`, and a fresh ticket still creates both refs off the effort branch.
+
+Detection matches git's `already exists` diagnostic, the same English-message pattern the git module already uses for "nothing to commit". No exported API changes: `LoopGit` keeps its non-idempotent surface and the new helper is module-private.
+
+Four tests in `tests/loop-chain.test.ts` cover the resumed ticket landing through tdd, verification, deviation, and landing, the fresh ticket creating both refs, and both non-already-exists failures.
+
+## 2026-12-20, Add the loop's vocabulary to CONTEXT.md (loop-vocabulary-in-context)
+
+`CONTEXT.md` gains five glossary entries in its existing voice, each with an `_Avoid_` line: `Effort loop`, `Loop state` (naming `open tickets`, `ready for review`, and `accepted for archival` and their derivation from the artifact tree alone), `Ticket budget`, `Hand-back`, and `Accepted for archival` (`accepted_for_archival: true`, separate from `dispositioned`). Two `## Relationships` bullets tie the loop terms to the existing graph, review, archive, and operator-yes vocabulary.
+
+Loop prose is aligned to the entries: `ready for archival` became `accepted for archival` in `README.md` and the overview skill, `handback` became `hand-back` in the implement-ticket docs page. Seven pins in `tests/skills.test.ts` hold the entries and the absence of both variants from the live loop prose.
+
+No source or behaviour changed.
+
+## 2026-12-20, The uncertainty stop asks, records the resolution, and resumes (loop-uncertainty-ask-and-resume)
+
+An uncertainty stop now asks before it stops. `runTicketChain` reads the ticket's `.work/uncertainty.md` and hands the effort, ticket, path, and contents to a new injected `operatorResolution` seam; `registerLoopCommand` wires it only in a live session, showing the contents through `ctx.ui.confirm` and collecting the resolution through `ctx.ui.input`. Without a live session the chain stops and `report.ts` renders an `uncertainty contents (<path>):` block.
+
+A non-blank answer is recorded through `tw_resolve_uncertainty` and the TDD step is re-dispatched inside the chain with the resolution path in its `context` pointer, then the chain continues to verification, deviation, and landing. A declined, blank, or absent answer leaves `.work/` untouched and reports the stop with no partial state.
+
+Report wording now reads `chain: uncertainty stop <ticket> (<step>): <reason>` and `chain: landed <ticket> (resumed with resolution <path>)`, and `README.md` describes the ask-and-resume.
+
+## 2026-12-20, Stop and point at Wayfinder when implementation discovers planning work (loop-stops-planning-work)
+
+The chain stops when the TDD step discovers planning work and points the operator at Wayfinder. `TDD_FIELDS_SCHEMA` gains a required `planning_work: string` (empty when the ticket needs none), and `agents/loop-tdd-worker.md` was re-synced from the schema with prose telling the worker to report it there and stop.
+
+`ChainStepName` and `ChainOutcomeKind` each gain `planning-work`. `runTicketChain` checks the field on the first TDD answer and after a recovered one, before the uncertainty check, and stops at `tdd` with a reason naming the ticket, the detail, and `/skill:wayfinder`. `report.ts` renders `chain: planning work <ticket> (<step>): <reason>` and the drive's non-ok chain path puts the same reason in `report.refusal`.
+
+The stop fires before verification, deviation, landing, and the failure toolbelt, so no ticket is created, no plan is written, and the ticket stays ready. `README.md`'s stop list names the stop and its Wayfinder pointer.
+
+## 2026-12-20, Stop and ask when a worker changes scope or an API surface (loop-stops-out-of-scope-change)
+
+The chain now stops before landing when the deviation step reports a change outside the architecture. `ChainOutcomeKind` gains `scope-stop`: after the feature-only deviation step succeeds, `runTicketChain` checks `out_of_scope` and `api_surface_changed` and, when either is true, stops at step `deviation` carrying the deviation fields instead of dispatching the land worker.
+
+The reason names what changed (the boundary flags and the divergences), where (`ticket <slug>` and the branch when the profile names one), and the deviation report path, so the operator decides whether the scope grows. `report.ts` renders it as `chain: scope stop <ticket> (<step>): <reason>`, matching the coherence scope stop's shape, and `README.md`'s stop list names it beside that coherence stop.
+
+Bug tickets have no deviation step and never take this stop. Three chain tests, one report test, and one README prose pin were added; the architecture's ticket 4 contract still lists seven outcomes and awaits the end-of-effort reconcile.
+
+## 2026-12-20, Re-resolve the ticket and rebuild the request once on a gate refusal (loop-gate-refusal-rebuild)
+
+The preconditions gate in `src/loop/chain.ts` now composes an explicit preflight request and rebuilds it once on the first refusal, as `spec.md:249-251` describes. `preflightAt` is replaced by a module-private `PreflightRequest` (`{ effort, ticket, root: LoopRoot }`), `buildPreflightRequest` (one `loadState` read, one fresh `scanMemo(root)` scan, `loopRoot`), and `resolvePreflight` (runs `preflightHolds` over that request).
+
+`runTicketChain` builds one request, and on any hold builds a second one, so a tree repaired before the gate resolves lets the chain continue. A persistent refusal still stops as `gate-refusal` with the holds and `attempts: 2`, dispatches nothing, and never enters the failure toolbelt. The gate keeps no child and no model turn, the overclaiming comment now matches the code, and the architecture's ticket 4 contract no longer says there is no request to rebuild.
+
+The change is behaviour-preserving, so it ships with the existing gate tests plus one new test pinning that a repaired tree lets the chain continue.
+
+## 2026-12-20, Count only the tickets created after the first review against the budget (loop-ticket-budget-count)
+
+`ticketsCreatedAfterFirstReview` counted every ticket whose slug was absent from the first finalize review's disposition targets, so an effort's original tickets counted against the budget and a ticket the first review created did not. It now counts the tickets the review loop created: those carrying `review_created: true` in ticket frontmatter, with the first review's disposition targets kept as the fallback for trees written before the mark.
+
+The review loop passes `review_created: true` when it calls `tw_add_ticket`, and `tw_add_ticket` writes the optional boolean to frontmatter only when true, so provenance survives the review rewrite each round. The `taskWorkflow.loop.ticketBudget` read and the stop-to-operator path are unchanged.
+
+New tests cover an effort with pre-review tickets counting only the round-1 created ticket, pre-review tickets under the default budget of 5 not tripping the stop, and a round-1 ticket staying counted after a later round rewrites the review.
+
+## 2026-12-20, Define the severity values once (loop-shared-severity-values)
+
+The review severity vocabulary now lives in one module, `src/core/review-severity.ts`, exporting `REVIEW_SEVERITIES` and the derived `ReviewSeverity` type. `src/tools/effort.ts` re-exports both, so its public `REVIEW_SEVERITIES` stays, and builds the `Type.Union` schema, the tool and schema descriptions, and the writer's refusal message from the shared array; `src/loop/review-loop.ts` imports and re-exports the type instead of re-deriving it, and `src/loop/steps.ts` reads the list for both review finding schemas.
+
+Adding or removing a severity is now one edit, and the refusal message still names the legal values because it interpolates them. The two loop review agents' `outputSchema` enums and the prose in `agents/loop-*.md` and the docs still name `major, minor, nitpick` by design: the architecture requires each agent's schema to mirror the step schema key for key. New pins in `tests/skills.test.ts`, `tests/loop-steps.test.ts`, and `tests/plugin.test.ts` hold the single owner and the derived prose.
+
+## 2026-12-20, Split the loop command module and drop the repeated report literal (loop-command-module-split)
+
+`src/loop/command.ts` went from 950 lines to 265, as a move: the report shape and text live in `src/loop/report.ts`, the hand-back in `src/loop/handback.ts`, and the drive loop with the chain position and `chainBriefFor` in `src/loop/drive.ts`. Every name the command exported before is re-exported from `command.ts`, so no caller or test import path changed.
+
+The `LoopReport` literal is built once: `emptyReport` in `report.ts` is the only place it is written, and every refusal stop goes through `refuseReport` (with `markStopped` as `stopped` plus an operator-stop refusal) instead of repeating the sixteen-field object. The private renderer `describe` moved and was renamed `renderReport`.
+
+Report text and public behaviour are unchanged. Three new seam test files (`tests/loop-report.test.ts`, `tests/loop-handback-module.test.ts`, `tests/loop-drive.test.ts`, 19 tests) were added, no existing test was rewritten, and the architecture document's module layout, reuse section, and per-ticket contracts were corrected to name the new modules.
+
+## 2026-12-20, One source for the loop agents' output schemas and their shared prose (loop-agent-schema-dedupe)
+
+The loop agents' `outputSchema` blocks and the procedure text each loop agent shares with its role counterpart now come from one source each. `src/agents/loop-agent-sources.ts` maps the twelve `agents/loop-*.md` files to their step fields schemas in `src/loop/steps.ts` and renders the frontmatter block through `envelopeSchema()`; the six shared procedures live once under `src/agents/procedures/` and render into both members of each pair between `shared:<id>` markers.
+
+`npm run agents:sync` (`scripts/sync-loop-agents.mjs`) writes both, and `tests/loop-agents.test.ts` pins every agent file against the renderer so drift fails naming that command. Each of the six loop agents states its differences under `## Loop differences` instead of repeating the role's prose, and the rendered schemas are byte-identical to the previous inline literals, so nothing in the loop runtime changed.
+
+## 2026-12-20, Hand back to the main-thread agent with the close tools enabled (loop-handback)
+
+When the loop accepts the effort for archival it now hands back: it activates the close tools on the session without dropping what was already active, appends a `task-workflow.effort-loop` timeline entry, and sends a triggered summary naming the state reached, what ran, what the loop created, and what needs the operator. Archival, changesets, and landing stay with the operator's yes.
+
+In print mode the summary comes back in the command report with no tool activation, entry, or triggered turn. An operator stop cancels the in-flight delegation, halts at the next step boundary, reports `report.stopped`, and leaves the tree re-derivable.
+
+## 2026-12-20, Effort review, triage, ticket creation, budget, and loopback (loop-review-triage-loopback)
+
+The loop now closes the circle: when no ticket remains, `runReviewLoop` runs the close reconcile into the review record, dispatches the effort reviewer and the triage agent, dispositions every finding through the review writer, creates the approved tickets, compares the count against `taskWorkflow.loop.ticketBudget`, and loops back to work them or accepts the effort for archival.
+
+Severity rules are enforced in code: a nitpick, or a finding whose fix lives under `docs/tasks/`, is informational and never ticketed; a major gets its own ticket; related minors may combine. A follow-up effort candidate stops the loop and is created only after the operator's yes. Accepting writes the accepted-for-archival marker and deletes the effort's local loop tags. Two agents land: `loop-effort-reviewer` and `loop-triage`.
+
+## 2026-12-20, The end-of-effort pass with its failure paths (loop-end-of-effort-pass)
+
+When no implementation ticket remains, the loop now runs the end-of-effort pass: an advisory whole-effort review recorded as the end-of-effort review, an architecture reconcile recorded through the architecture writer, a coherence refactor over the inconsistency list built from the deviation reports and review findings, and the suite gate from the testing guide.
+
+The failure paths are in place: a red suite re-runs coherence and the suite with the review steps off, a second red or a large, ambiguous, or API-surface failure goes to the operator, and a reconcile failure retries once before stopping. Three agents land beside the chain agents: `loop-advisory-reviewer`, `loop-coherence-refactorer`, `loop-test-runner`.
+
+## 2026-12-20, Mechanical close-out, local tags, and the level-close reconcile (loop-mechanical-closeout)
+
+After a ticket lands, the loop now closes it out from code and continues to the next ready ticket in level order: CI gate with one fix-forward dispatch, knowledge harvest, changelog, done-marking, finalizable check, cleared state pointer with the ticket note, profile-rendered push, and a local `--no-sign` completion tag.
+
+At the end of a level it reconciles the architecture, writing corrected sections through the architecture writer, retrying once, and committing the result. Every writer is called in process; no child holds a `tw_*` tool, and the three close-out agents (`loop-ci-fixer`, `loop-harvest-worker`, `loop-architecture-reconciler`) land beside the chain agents.
+
+## 2026-12-20, Mark the two old skills deprecated and document the loop command (deprecate-old-skills-and-docs)
+
+`implement-ticket` and `finalize-effort` are now marked deprecated in their descriptions, their docs pages, the bucket README, and the overview router, each naming `/effort-loop` as the preferred path. Both skills stay shipped, registered, and reachable with unchanged behaviour.
+
+The README documents `/effort-loop`: what it does, when to run it, the three states it derives, the stop points, the ticket budget, and that archival, changesets, and landing stay with the operator's yes after the loop hands back.
+
+## 2026-12-20, The loop works a ticket through its own chain and lands it (loop-ticket-chain)
+
+The `/effort-loop` command now works one ready ticket through its own chain, step by step in code, and lands it on the effort branch.
+
+`src/loop/chain.ts` owns the branch step, the code-only preconditions gate, the state pointer, the tdd step under the size-derived budget, verdict-gated verification, the deviation report, the land step, and the failure toolbelt (diagnose, mechanical split, retry at 1.5x, escalate). `src/loop/git.ts` holds the local git operations, every tag command passing `--no-sign` and push never carrying tags. Four loop agent definitions land beside the existing ones.
+
+## 2026-12-20, Structured delegation client, envelope, and stop rule (loop-structured-dispatch)
+
+Added the loop's dispatch layer: a structured delegation client that sends one foreground leaf sub-agent a request and reads a validated structured answer back with no model turn in between.
+
+`src/loop/delegation.ts` owns the node-id builder (attempt suffix on the step segment so the spawn guard still reads the ticket slug), the status-plus-fields envelope check, the cancel event, and the stop rule that maps a missing, malformed, or failed result to a named failure. `src/loop/steps.ts` holds one fields schema and one request composer per agent step, each carrying identity and allowlisted pointers only.
+
+## 2026-12-20, Review writer: per-finding severity and the accepted-for-archival marker (review-writer-severity-and-marker)
+
+The review writer now accepts an optional `severity` of `major`, `minor`, or `nitpick` on every finding and renders it as a suffix on the disposition line; an unknown value is refused before any write and absent severity stays legal for existing callers.
+
+The finalize pass accepts `accepted_for_archival` and writes it as a review frontmatter field that the loop state reads. The advisory end-of-effort pass refuses that flag by name. The `dispositioned` flag and the archive gate keep their current meaning.
+
+## 2026-12-20, The /effort-loop command and the three-state derivation (loop-command-and-state)
+
+Added the `/effort-loop` slash command, registered in every gate state, which derives the effort's loop state from the artifact tree and reports it with its reason codes, the eligible ticket, and the ticket budget.
+
+`src/core/loop-state.ts` holds the pure derivation and the mechanical preflight, including the level barrier and the review-marker test. `readLoopSettings` adds the `taskWorkflow.loop.ticketBudget` setting, default 5. The command writes nothing and dispatches no sub-agent; later tickets extend its deps with the git runner, event bus, tool setter, message sender, and live-session seams.
+
 ## 2026-12-16, Truncate the rendered lines to the width they are given (live-line-width-truncation)
 
 `renderEffortBlock` now takes an optional width and fits each produced line to it, cutting with one ellipsis when the line is longer; with no width the lines are returned unchanged, so `/effort-status` output is byte-identical.

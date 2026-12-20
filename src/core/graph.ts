@@ -139,7 +139,14 @@ function kindFrontier(items: Artifact[], done: Set<string>): Artifact[] {
   );
 }
 
-/** Unfinished tasks or tickets whose kind-scoped blockers are all done. */
+/**
+ * Unfinished tasks or tickets whose kind-scoped blockers are all done.
+ *
+ * The graph tools' frontier is computed over the unfinished set only. The
+ * loop's `nextTicket` in `loop-state.ts` walks `ticketLevels`, which levels
+ * every ticket (done ones included) so the level barrier holds; the two are
+ * not interchangeable.
+ */
 export function effortFrontier(graph: EffortGraph): Artifact[] {
   const done = doneSlugs(graph);
   return [
@@ -158,7 +165,24 @@ function levelItems(items: Artifact[]): WorkItemInfo[] {
   }));
 }
 
-/** BFS levels over unfinished items, tasks and tickets leveled independently. */
+/**
+ * Dependency levels over the given artifacts, lowest first: the one traversal
+ * behind `effortLevels` (unfinished items only) and `ticketLevels` in
+ * `loop-state.ts` (every ticket, done ones included). The caller chooses the
+ * set it levels.
+ */
+export function levelsOf(items: Artifact[]): string[][] {
+  return dependencyLevels(levelItems(items));
+}
+
+/**
+ * BFS levels over unfinished items, tasks and tickets leveled independently.
+ *
+ * These are the graph tools' levels, computed over the unfinished set only.
+ * The loop's `ticketLevels` in `loop-state.ts` levels every ticket, done ones
+ * included, so a finished blocker does not promote a higher level past an
+ * unfinished sibling behind the level barrier.
+ */
 export function effortLevels(graph: EffortGraph): {
   tasks: string[][];
   tickets: string[][];
@@ -168,8 +192,8 @@ export function effortLevels(graph: EffortGraph): {
   const openTasks = graph.tasks.filter((a) => !isDone(a));
   const openTickets = graph.tickets.filter((a) => !isDone(a));
   return {
-    tasks: dependencyLevels(levelItems(openTasks)),
-    tickets: dependencyLevels(levelItems(openTickets)),
+    tasks: levelsOf(openTasks),
+    tickets: levelsOf(openTickets),
     remaining_count: openTasks.length + openTickets.length,
     done_count: allItems(graph).length - openTasks.length - openTickets.length,
   };
@@ -222,6 +246,16 @@ export function liveFrontier(index: ScanIndexLike): EffortGraph[] {
  * source: `status: done` passes, anything else names the status. This keeps
  * the live v3 tree finalizable until the migration runs.
  */
+/**
+ * Done-ness as the loop and the phase state read it: `itemFinalizable`'s rule
+ * (workflow_state done, or a v3-shape status done), plus a deprecated artifact
+ * counting as done. One helper, so a deprecated ticket reads done in the loop
+ * state and in the phase state alike.
+ */
+export function itemDone(art: Artifact): boolean {
+  return art.status === "deprecated" || itemFinalizable(art) === null;
+}
+
 export function itemFinalizable(art: Artifact): string | null {
   if (art.workflow_state === "done") return null;
   if (art.workflow_state !== null) {

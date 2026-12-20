@@ -2875,6 +2875,153 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("a finding with each valid severity writes and reads back with the severity beside it", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. Major one.\n2. Minor two.\n3. Nitpick three.",
+        findings: [
+          { finding: "Major one", severity: "major", disposition: "ticket", target: "landed" },
+          { finding: "Minor two", severity: "minor", disposition: "informational" },
+          { finding: "Nitpick three", severity: "nitpick", disposition: "informational" },
+        ],
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(true);
+    const doc = readReview(t);
+    expect(doc.body).toContain("- Major one: ticket `landed` (severity: major)");
+    expect(doc.body).toContain("- Minor two: informational (accepted) (severity: minor)");
+    expect(doc.body).toContain("- Nitpick three: informational (accepted) (severity: nitpick)");
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("the severity schema offers exactly the shared severity values", () => {
+    const parameters = createTools().tw_write_review.parameters as any;
+    const severity = parameters.properties.findings.items.properties.severity;
+    expect(severity.anyOf.map((entry: { const: string }) => entry.const)).toEqual([
+      "major",
+      "minor",
+      "nitpick",
+    ]);
+  });
+
+  test("refuses an unknown severity with a named error and leaves the artifact unchanged", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. One.",
+        findings: [{ finding: "One", severity: "major", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    const before = readFileSync(reviewPath(t), "utf-8");
+    await expect(
+      tools.tw_write_review.execute(
+        {
+          selector: "review-effort",
+          content: "## Findings\n\n1. One.",
+          findings: [{ finding: "One", severity: "critical", disposition: "informational" }],
+        },
+        ctx(t),
+      ),
+    ).rejects.toThrow("invalid severity 'critical' for 'One': use major, minor, nitpick, or omit it");
+    expect(readFileSync(reviewPath(t), "utf-8")).toBe(before);
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("a finding without a severity still writes, as the deprecated finalize path expects", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. No rank.",
+        findings: [{ finding: "No rank", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(true);
+    const doc = readReview(t);
+    expect(doc.body).toContain("- No rank: informational (accepted)");
+    expect(doc.body).not.toContain("severity");
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("writes accepted_for_archival to the finalize frontmatter and refuses it on the advisory pass", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await expect(
+      tools.tw_write_review.execute(
+        {
+          selector: "review-effort",
+          pass: "end-of-effort",
+          content: "## Findings\n\nNone.",
+          accepted_for_archival: true,
+        },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/accepted_for_archival/);
+    expect(existsSync(join(t, "docs/tasks/review-effort/end-of-effort-review.md"))).toBe(false);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\nNone.",
+        findings: [],
+        accepted_for_archival: true,
+      },
+      ctx(t),
+    );
+    expect(out.text).toContain("wrote");
+    const doc = readReview(t);
+    expect(doc.data.accepted_for_archival).toBe(true);
+    expect(doc.data.dispositioned).toBe(true);
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("accepted_for_archival does not bypass the dispositioned flag or the archive gate", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. One.\n2. Two.",
+        findings: [
+          { finding: "One", severity: "major", disposition: "informational" },
+          { finding: "Two", severity: "minor" },
+        ],
+        accepted_for_archival: true,
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(false);
+    const doc = readReview(t);
+    expect(doc.data.dispositioned).toBe(false);
+    expect(doc.data.accepted_for_archival).toBe(true);
+    await expect(
+      tools.tw_archive_effort.execute({ selector: "review-effort" }, ctx(t)),
+    ).rejects.toThrow(/undispositioned findings/);
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("the advisory pass renders severity beside its finding too", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        pass: "end-of-effort",
+        content: "## Findings\n\n1. Advisory nit.",
+        findings: [{ finding: "Advisory nit", severity: "nitpick", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    const advisory = parse(
+      readFileSync(join(t, "docs/tasks/review-effort/end-of-effort-review.md"), "utf-8"),
+    );
+    expect(advisory.body).toContain("- Advisory nit: informational (accepted) (severity: nitpick)");
+    expect(advisory.data).not.toHaveProperty("accepted_for_archival");
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(

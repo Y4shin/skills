@@ -39,6 +39,7 @@ title: docs/tasks
 - code-quality-cleanup
 - compare-to-mp-skills
 - configurable-git-workflow
+- effort-loop
 - enforced-workflow-v5
 - fix-integration-harness-auth-storage
 - fold-bundle-templates-into-refs

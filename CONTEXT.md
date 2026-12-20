@@ -122,6 +122,52 @@ effort, a follow-up effort, or an informational acceptance by the human. Every
 finding gets exactly one before the effort may archive.
 _Avoid_: resolution, verdict
 
+**Effort loop**:
+The `/effort-loop` command and the work it drives: a phase-free path from the
+ticket graph to the accepted-for-archival stop. It derives its state from the
+artifact tree alone, works each ready implementation ticket through the
+per-ticket chain and inlined close-out in dependency level order, then runs the
+end-of-effort pass and the effort review, turning findings above a nitpick into
+tickets until none remain. It never archives, writes changesets, or lands the
+effort branch; those stay with the operator's yes after the hand-back.
+_Avoid_: loop skill (it is a command, not a skill), workflow engine
+
+**Loop state**:
+One of the three states the effort loop derives from the artifact tree alone and
+never stores in `docs/tasks/state.yaml`: open tickets, while any implementation
+ticket is not done; ready for review, when every implementation ticket is done
+and the review artifact does not carry the accepted-for-archival marker; and
+accepted for archival, when a finalize review artifact carries
+`accepted_for_archival: true`. A later invocation derives the state again and
+continues from whichever one it finds.
+_Avoid_: phase, stage (the loop opens no phase and stores no state)
+
+**Ticket budget**:
+The ceiling on tickets the effort loop may create after the first review, read
+from the project setting `taskWorkflow.loop.ticketBudget` on the same settings
+seam as the git profile. It defaults to 5, a malformed value falls back to 5
+with one diagnostic, and reaching the budget stops the loop and hands the
+effort back to the operator.
+_Avoid_: ticket cap, retry limit (it counts review-created tickets, not attempts)
+
+**Hand-back**:
+The return of control from the effort loop's code to the session's main-thread
+agent or the operator when a run ends. When the loop accepts the effort for
+archival, a live session adds the close tools to the active set, appends a
+timeline entry with the run's history, and sends a compact summary with a
+triggered turn; in print mode the summary is the command's output and nothing
+is activated. Archival, changesets, and landing stay with the operator's yes.
+_Avoid_: handoff (the skill that writes a handoff document), archive (the hand-back enables it, it does not perform it)
+
+**Accepted for archival**:
+The loop's terminal state and the marker on the finalize review artifact that
+means it was reached: `accepted_for_archival: true`, written by
+`tw_write_review` when the effort review leaves nothing above a nitpick. It is
+separate from `dispositioned`: the marker says the loop deemed the effort ready
+to archive, not that every finding has a disposition, and the archive gate
+reads both. The marker is not an archive: archival stays the operator's act.
+_Avoid_: archived (that is the later move), ready for archival (ambiguous with ready for review)
+
 **Report**:
 The completion report every workflow skill ends its run with, in one fixed
 five-part order: what is now true, what needs the human, what to run next, what
@@ -261,6 +307,15 @@ _Avoid_: phase (a gated workflow segment, not a ladder step), level (that is a d
   **disposition**, and moves the effort to the **archive**.
 - A **disposition** of follow-up creates a child **effort** carrying an
   **origin effort**; that field is provenance, never an edge.
+- The **effort loop** derives its **loop state** from the **ticket graph** and
+  the **review artifact**: it works the ready tickets while tickets remain,
+  runs the end-of-effort pass and the effort review at ready for review, and
+  marks the review artifact **accepted for archival** when nothing above a
+  nitpick remains.
+- A spent **ticket budget** stops the **effort loop** and hands the effort
+  back; the **hand-back** returns control to the session's main-thread agent,
+  adding the close tools in a live session, while archival stays the
+  operator's act.
 - `docs/tasks/state.yaml` holds the two **state pointers** and the
   **schema_version**; every other key in it is unmodeled and preserved verbatim.
 - The **migration** stamps `schema_version: 5` and reshapes the tree; it is the

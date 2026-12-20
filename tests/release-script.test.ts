@@ -14,11 +14,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { applyRelease } from "../src/core/changesets.js";
 
-const SCRIPT = new URL("../scripts/release.sh", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../scripts/release.sh", import.meta.url));
 const HAS_GIT = spawnSync("git", ["--version"], { encoding: "utf-8" }).status === 0;
 
 const roots: string[] = [];
@@ -62,6 +63,10 @@ function fixture(): string {
   git(root, "init", "-q", "--bare", origin);
   git(repo, "init", "-q");
   git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+  // The finisher commits and tags with the environment's identity, which a
+  // clean CI runner does not have. Pin one in the fixture repository.
+  git(repo, "config", "user.email", "test@example.com");
+  git(repo, "config", "user.name", "Test");
 
   write(repo, "package.json", `${JSON.stringify({ name: "@scope/fixture-pkg", version: "1.0.0" }, null, 2)}\n`);
   write(repo, "README.md", "# Fixture\n\nThe npm page.\n");
