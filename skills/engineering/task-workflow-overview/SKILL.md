@@ -20,9 +20,12 @@ is short on purpose; stop here when it is all you need.
 Every request, bugs included, enters as an effort through `/skill:intake`,
 the single front door. `/skill:wayfinder` settles the planning decisions,
 `/skill:to-spec` writes the specification, `/skill:to-tickets` produces the
-architecture document and the ticket graph, `/skill:implement-ticket` builds
-and closes each ticket, and `/skill:finalize-effort` runs the effort close
-and archive. `/skill:setup-workflow` initializes or migrates a repo once.
+architecture document and the ticket graph, and `/effort-loop` is the
+preferred implementation and close path: it works the ticket frontier, runs
+the effort review and triage, and hands the effort back for the operator's
+yes. `/skill:implement-ticket` and `/skill:finalize-effort` stay reachable as
+the deprecated fallback. `/skill:setup-workflow` initializes or migrates a
+repo once.
 `docs/tasks/` is an OKF bundle: one directory per effort holding `map.md`,
 an optional `spec.md`, a `tasks/` subdirectory of planning tasks, and a
 `tickets/` subdirectory of implementation tickets. The `tw_*` tools make
@@ -30,9 +33,12 @@ that graph queryable. No external issue tracker, everything in git.
 
 ## The main flow: idea to ship
 
-The route most work travels, one phase at a time. Every phase opens with
-`tw_open` (the gate that checks the tree before disclosing the phase tools)
-and closes with `tw_close`; each phase's own `SKILL.md` carries the detail.
+The route most work travels, one phase at a time. The `/effort-loop`
+command is the one step that is not a phase: it opens no phase, derives its
+state from the artifact tree, and activates its own tools. Every phase opens
+with `tw_open` (the gate that checks the tree before disclosing the phase
+tools) and closes with `tw_close`; each phase's own `SKILL.md` carries the
+detail.
 When a step needs a tool the phase does not disclose, the phase asks for it
 with `tw_request_tool`, which puts the decision to the operator; approval
 lasts until the next `tw_close`, and the outcome is recorded as feedback.
@@ -59,13 +65,25 @@ detail behind this flow: the artifact tree and its types, the gates, the
    document plus a tracer-bullet ticket graph. Each ticket declares its
    blocking edges at creation.
 
-5. **`/skill:implement-ticket`** implements the ready frontier in dependency
-   levels: a per-ticket agent chain (a tdd-worker in the red-green loop, then
-   verification and landing), followed by the inlined per-ticket close-out
-   (the CI gate, the changelog, the done-marking, the merge). The end-of-
-   effort pass wraps the whole effort up.
+5. **`/effort-loop`** is the preferred implementation and close path. It
+   works the ready ticket frontier in dependency levels (each ready ticket
+   through its own chain and inlined close-out), runs the end-of-effort pass
+   (advisory review, architecture reconcile, coherence refactor, suite gate),
+   then the holistic effort review and triage. Findings above a nitpick become
+   implementation tickets the loop picks up, nitpicks are recorded, and the
+   loop repeats until nothing above a nitpick remains. It then marks the
+   review artifact accepted for archival and hands the effort back: the
+   changesets, archive, and landing stay with the operator's yes. A
+   human-owned ticket, discovered planning work, an uncertainty stop, a red CI
+   gate, a scope boundary, a follow-up candidate, a spent ticket budget, or a
+   failed step stops the loop and hands the effort back.
 
-6. **`/skill:finalize-effort`** runs the holistic review, triages every
+6. **`/skill:implement-ticket`** and **`/skill:finalize-effort`** stay
+   reachable as the deprecated fallback. `implement-ticket` implements the
+   ready frontier in dependency levels: a per-ticket agent chain (a tdd-worker
+   in the red-green loop, then verification and landing), followed by the
+   inlined per-ticket close-out (the CI gate, the changelog, the done-marking,
+   the merge). `finalize-effort` runs the holistic review, triages every
    finding, and archives the effort through the archive tool.
 
 ### Context hygiene
@@ -184,8 +202,9 @@ and the call.
 | Plan an idea or grow a planning-task graph (mandatory initial grilling) | `/skill:wayfinder` |
 | Turn a conversation/map into a spec | `/skill:to-spec` |
 | Break a spec into tracer-bullet feature/bug tickets | `/skill:to-tickets` |
-| Implement the ready frontier | `/skill:implement-ticket` |
-| Finalize / archive an effort | `/skill:finalize-effort` |
+| Work an effort from open tickets to ready for archival (preferred) | `/effort-loop` |
+| Implement the ready frontier (deprecated fallback) | `/skill:implement-ticket` |
+| Finalize / archive an effort (deprecated fallback) | `/skill:finalize-effort` |
 | Initialize or migrate a repo | `/skill:setup-workflow` |
 | Diagnose a broken workflow | `/skill:task-workflow-doctor` |
 | Escalate a workflow snag (a refusal, a gate that will not open, a stuck run) | `/skill:workflow-failure` |

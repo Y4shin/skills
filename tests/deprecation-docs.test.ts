@@ -158,3 +158,30 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     },
   );
 });
+
+// ─── Criterion 4: the overview router points at the loop first ─────────────
+
+describe("criterion 4: the overview router points at /effort-loop first and the two skills as fallback", () => {
+  const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const flat = overview.replace(/\s+/g, " ");
+
+  test("names /effort-loop as the preferred implementation and close path", () => {
+    expect(overview).toContain("/effort-loop");
+    expect(flat).toMatch(/\/effort-loop`? is the preferred implementation and close path/i);
+  });
+
+  test("routes to the two old skills only as the deprecated fallback, after the loop", () => {
+    expect(flat).toMatch(
+      /\/skill:implement-ticket`? and `\/skill:finalize-effort`? stay reachable as the deprecated fallback/i,
+    );
+    expect(overview.indexOf("/effort-loop")).toBeLessThan(overview.indexOf("deprecated fallback"));
+  });
+
+  test("the docs page carries the same preferred loop path", () => {
+    const page = readFile("docs/engineering/task-workflow-overview.md");
+    expect(page).toContain("/effort-loop");
+    expect(page.replace(/\s+/g, " ")).toMatch(
+      /\/effort-loop`? is the preferred implementation and close path/i,
+    );
+  });
+});

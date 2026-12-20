@@ -18,11 +18,16 @@ an archive). No external issue tracker, everything in git.
 The main flow runs: `/skill:intake` (the front door, which creates the effort
 and its non-negotiables grilling task), then `/skill:wayfinder` (the planning
 frontier and the reconcile), `/skill:to-spec` (the specification),
-`/skill:to-tickets` (the architecture document and the ticket graph),
-`/skill:implement-ticket` (per-ticket agent chains plus the inlined
-per-ticket close-out: CI gate, changelog, done-marking, merge to the effort
-branch), and
-`/skill:finalize-effort` (the holistic review, finding triage, and archive).
+`/skill:to-tickets` (the architecture document and the ticket graph). Then
+`/effort-loop` is the preferred implementation and close path: it works the
+ready ticket frontier (each ticket through its own chain and inlined
+close-out: CI gate, changelog, done-marking, merge to the effort branch),
+runs the end-of-effort pass, the holistic review, and the triage, marks the
+review artifact accepted for archival, and hands the effort back for the
+operator's yes. `/skill:implement-ticket` and `/skill:finalize-effort` stay
+reachable as the deprecated fallback: the one runs the per-ticket chains and
+close-out, the other runs the review, triage, changesets, archive, and
+landing.
 `/skill:setup-workflow` initializes or migrates a repo once. `/skill:release`
 is off that flow: it prepares a release, the version bump and the root
 `CHANGELOG.md`, then follows the repository's own release document. On-ramps
