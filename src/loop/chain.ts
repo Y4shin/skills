@@ -5,10 +5,10 @@
  * per step over the structured delegation bus and reading each step's validated
  * envelope before composing the next. The code, not a child, performs the
  * branch step, the mechanical preconditions gate, the state pointer, the
- * uncertainty stop, and the failure toolbelt (diagnose, split a non-atomic
- * ticket through the named splitter, retry once with the timeout raised by 50
- * percent and the failed step's output as context, then escalate with the
- * fixed question).
+ * planning-work and uncertainty stops, and the failure toolbelt (diagnose,
+ * split a non-atomic ticket through the named splitter, retry once with the
+ * timeout raised by 50 percent and the failed step's output as context, then
+ * escalate with the fixed question).
  *
  * The chain never implements and never authors worker prose: every child task
  * is composed from identity and pointers through `src/loop/steps.ts`.
