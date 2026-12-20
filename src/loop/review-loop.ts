@@ -113,6 +113,12 @@ export interface MappedDisposition {
   /** The follow-up effort slug for a follow-up disposition. */
   followUpTarget?: string;
   reason?: string;
+  /**
+   * True when an above-nitpick finding is dispositioned informational outside
+   * the docs/tasks class: the loop stops to the operator instead of accepting
+   * the waived finding silently.
+   */
+  waived?: boolean;
 }
 
 /** One filtered ticket proposal the mapping produced. */
@@ -208,8 +214,10 @@ export function isTaskTreeFinding(finding: ReviewFinding): boolean {
  * exactly one disposition: a nitpick and a fix under `docs/tasks/` are always
  * informational and never ticketed, a major finding must have a ticket of its
  * own, related minors may combine, a follow-up names one effort, and a ticket
- * disposition must be claimed by exactly one proposal. Throws on a malformed
- * triage output; the caller turns the throw into a stop.
+ * disposition must be claimed by exactly one proposal. An above-nitpick finding
+ * the triage dispositions informational outside `docs/tasks/` is marked
+ * `waived`, so the caller stops to the operator instead of accepting it.
+ * Throws on a malformed triage output; the caller turns the throw into a stop.
  */
 export function mapTriage(
   findings: readonly ReviewFinding[],
@@ -288,6 +296,7 @@ export function mapTriage(
           finding: finding.finding,
           severity: finding.severity,
           disposition: "informational",
+          waived: true,
           ...(oneLine(entry.reason ?? "") !== "" ? { reason: oneLine(entry.reason) } : {}),
         });
         break;
@@ -779,6 +788,19 @@ export async function runReviewLoop(
   }
   if (budgetReached) {
     return stop(budgetStopReason(base.budgetCount, base.ticketBudget));
+  }
+  const waived = base.dispositions.filter((disposition) => disposition.waived === true);
+  if (waived.length > 0) {
+    return stop(
+      `the triage waived above-nitpick finding${waived.length === 1 ? "" : "s"} to informational: ` +
+        waived
+          .map(
+            (disposition) =>
+              `'${disposition.finding}' (${disposition.severity}): ` +
+              (disposition.reason ?? "no reason given"),
+          )
+          .join("; "),
+    );
   }
   if (base.ticketsCreated.length > 0) {
     return {
