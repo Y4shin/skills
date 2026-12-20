@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: The end-of-effort pass with its failure paths
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-mechanical-closeout
 size: m
