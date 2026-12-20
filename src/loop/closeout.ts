@@ -284,7 +284,7 @@ interface HarvestFields {
   ticket_note: string;
 }
 
-interface ReconcileFields {
+export interface ReconcileFields {
   sections: Array<{ section: string; body: string }>;
   whole_body?: string;
 }
@@ -327,7 +327,7 @@ export function changelogBody(title: string, note: string): string {
 }
 
 /** One commit of the named paths; returns the subject when a commit was made. */
-async function commitPaths(
+export async function commitPaths(
   git: LoopGit,
   paths: readonly string[],
   message: string,
@@ -572,7 +572,7 @@ export async function closeOutTicket(
 // ─── The level-close reconcile ────────────────────────────────────────────────
 
 /** The deviation reports of the named tickets, as repo-relative paths. */
-function deviationReportsOf(root: string, effort: string, tickets: readonly string[]): string[] {
+export function deviationReportsOf(root: string, effort: string, tickets: readonly string[]): string[] {
   const found: string[] = [];
   for (const slug of tickets) {
     const dir = join(root, "docs", "tasks", effort, "tickets", slug, "deviation-reports");
@@ -601,7 +601,7 @@ function deviationReportsOf(root: string, effort: string, tickets: readonly stri
  * body answer is one write of the whole document; otherwise each section body
  * replaces its own section and leaves the rest of the document alone.
  */
-async function writeReconciled(
+export async function writeReconciled(
   root: string,
   effort: string,
   fields: ReconcileFields,

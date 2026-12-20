@@ -51,6 +51,7 @@ import {
   type LevelReconcileResult,
 } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
+import { runEndOfEffortPass, type EffortPassResult } from "./effort-pass.js";
 
 export const LOOP_COMMAND = "effort-loop";
 
@@ -112,6 +113,8 @@ export interface LoopReport {
   closeouts: CloseoutResult[];
   /** One reconcile result per dependency level that closed, in the order they ran. */
   reconciles: LevelReconcileResult[];
+  /** The end-of-effort pass outcome when the command ran it; null otherwise. */
+  effortPass: EffortPassResult | null;
   text: string;
 }
 
@@ -172,6 +175,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       worked: [],
       closeouts: [],
       reconciles: [],
+      effortPass: null,
     });
     return {
       ok: false,
@@ -187,6 +191,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       worked: [],
       closeouts: [],
       reconciles: [],
+      effortPass: null,
       text,
     };
   }
@@ -216,6 +221,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
     worked: [],
     closeouts: [],
     reconciles: [],
+    effortPass: null,
     text: "",
   };
   report.text = describe(report);
@@ -236,6 +242,7 @@ function describe(report: {
   worked: string[];
   closeouts: CloseoutResult[];
   reconciles: LevelReconcileResult[];
+  effortPass: EffortPassResult | null;
 }): string {
   const lines: string[] = [];
   if (report.effort === null || report.state === null) {
@@ -256,6 +263,9 @@ function describe(report: {
   }
   for (const reconcile of report.reconciles) {
     lines.push(...reconcileLines(reconcile));
+  }
+  if (report.effortPass !== null) {
+    lines.push(...effortPassLines(report.effortPass));
   }
   if (report.worked.length > 0) {
     lines.push(`  worked: ${report.worked.join(", ")}`);
@@ -333,6 +343,28 @@ function reconcileLines(reconcile: LevelReconcileResult): string[] {
   return [`  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`];
 }
 
+/** The report lines for one end-of-effort pass. */
+function effortPassLines(pass: EffortPassResult): string[] {
+  const lines: string[] = [];
+  if (pass.ok) {
+    const reconcile = pass.reconcile.wholeBody
+      ? "whole body"
+      : pass.reconcile.sections.length === 0
+        ? pass.reconcile.outcome
+        : `${pass.reconcile.outcome} (${pass.reconcile.sections.join(", ")})`;
+    lines.push(
+      `  effort-pass: passed (review: ${pass.reviewOk ? "recorded" : "failed"}, ` +
+        `reconcile: ${reconcile}, coherence: ${pass.coherence.outcome}, suite: ${pass.suite.outcome})`,
+    );
+  } else {
+    lines.push(`  effort-pass: ${pass.outcome} (${pass.step}): ${pass.reason}`);
+  }
+  if (!pass.reviewOk && pass.reviewReason !== "") {
+    lines.push(`  effort-pass: advisory review: ${pass.reviewReason}`);
+  }
+  return lines;
+}
+
 /** The resolved git brief for one ticket chain, from the profile alone. */
 export function chainBriefFor(
   root: string,
@@ -366,12 +398,13 @@ export function createLoopCommandHandler(
     if (
       report.ok &&
       report.effort !== null &&
-      report.state === "open-tickets" &&
-      report.eligible !== null &&
       deps.events !== undefined &&
       deps.git !== undefined
     ) {
-      await workTickets(deps, report);
+      if (report.state === "open-tickets" && report.eligible !== null) {
+        await workTickets(deps, report);
+      }
+      await runEndOfEffortPassWhenReady(deps, report);
     }
     const notify =
       deps.notify ??
@@ -381,6 +414,47 @@ export function createLoopCommandHandler(
     }
     return report;
   };
+}
+
+/**
+ * Re-derive the loop state from a fresh scan and, when no implementation
+ * ticket remains, run the end-of-effort pass. The pass runs once per handler
+ * invocation; an effort already accepted for archival is left alone.
+ */
+async function runEndOfEffortPassWhenReady(
+  deps: LoopCommandDeps,
+  report: LoopReport,
+): Promise<void> {
+  const effort = report.effort;
+  const events = deps.events;
+  const git = deps.git;
+  if (effort === null || events === undefined || git === undefined) return;
+  const root = findRoot(deps.cwd);
+  const resolution = resolveEffort(root, effort);
+  if (resolution.kind === "refused") return;
+  const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+  report.state = loopStateOf(facts);
+  report.stateHolds = loopStateHolds(facts);
+  if (report.state !== "ready-for-review") {
+    report.text = describe(report);
+    return;
+  }
+  if (report.effortPass !== null) return;
+  const settingsDeps = deps.settingsDeps ?? {};
+  const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+  const pass = await runEndOfEffortPass(
+    { cwd: root, events, git },
+    {
+      effort,
+      brief: { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk },
+    },
+  );
+  report.effortPass = pass;
+  if (!pass.ok) {
+    report.ok = false;
+    report.refusal = pass.reason;
+  }
+  report.text = describe(report);
 }
 
 /**

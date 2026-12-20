@@ -12,11 +12,14 @@ import { describe, expect, test } from "vitest";
 import { parse } from "../src/core/frontmatter.js";
 import { envelopeSchema } from "../src/loop/delegation.js";
 import {
+  ADVISORY_REVIEW_FIELDS_SCHEMA,
   CI_FIX_FIELDS_SCHEMA,
+  COHERENCE_FIELDS_SCHEMA,
   DEVIATION_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
+  SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
   VERIFY_FIELDS_SCHEMA,
 } from "../src/loop/steps.js";
@@ -32,6 +35,9 @@ const AGENTS: Array<[string, unknown]> = [
   ["loop-ci-fixer", CI_FIX_FIELDS_SCHEMA],
   ["loop-harvest-worker", HARVEST_FIELDS_SCHEMA],
   ["loop-architecture-reconciler", RECONCILE_FIELDS_SCHEMA],
+  ["loop-advisory-reviewer", ADVISORY_REVIEW_FIELDS_SCHEMA],
+  ["loop-coherence-refactorer", COHERENCE_FIELDS_SCHEMA],
+  ["loop-test-runner", SUITE_GATE_FIELDS_SCHEMA],
 ];
 
 function readAgent(name: string): string {
