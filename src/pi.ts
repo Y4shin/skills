@@ -553,9 +553,9 @@ export default function (pi: ExtensionAPI) {
   // The effort view is read-only and model-free: it appends a custom entry,
   // which never joins model context, so it registers in every gate state.
   registerEffortStatus(pi);
-  // The loop command is read-only in this slice and registers in every gate
-  // state, like the effort view: it derives the tree, reports, and writes
-  // nothing.
+  // The loop command registers in every gate state, like the effort view: it
+  // derives the tree, works the effort through the loop, and hands back to the
+  // main-thread agent with the close tools enabled.
   registerLoopCommand(pi);
   // The child segment's source: the client's last asked-for fleet, read at
   // draw time. The client's own change callback redraws the footer, so a

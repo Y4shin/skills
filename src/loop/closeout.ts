@@ -228,6 +228,8 @@ export interface CloseoutDeps {
   ownerRunId?: string;
   /** The timeout each close-out agent step gets. */
   timeoutMs?: number;
+  /** The operator stop signal: an aborted run halts at the next step boundary. */
+  signal?: AbortSignal;
 }
 
 export interface CloseoutInput {
@@ -265,6 +267,8 @@ export interface LevelReconcileDeps {
   git: GitRun;
   ownerRunId?: string;
   timeoutMs?: number;
+  /** The operator stop signal: an aborted run halts at the next step boundary. */
+  signal?: AbortSignal;
 }
 
 export interface LevelReconcileInput {

@@ -150,6 +150,8 @@ export interface TicketChainDeps {
   events: DelegationEventBus;
   git: GitRun;
   ownerRunId?: string;
+  /** The operator stop signal: an aborted run halts at the next step boundary. */
+  signal?: AbortSignal;
   /** Called at every step boundary; the command keeps the position in memory. */
   onPosition?: (position: { step: ChainStepName; refs: ChainRefs }) => void;
 }
