@@ -93,6 +93,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Make the ticket budget stop stick across rounds and invocations (loop-budget-stop-sticks)
+
+`src/loop/review-loop.ts` now reads the budget count before a round creates tickets: a count at or above `taskWorkflow.loop.ticketBudget` stops to the operator without creating a ticket or writing `accepted_for_archival`, and a round creates at most the remaining allowance, so budget 1 with five proposals creates one ticket and stops. A truncated round stops after the allowed tickets and before the review write, since the uncreated proposals cannot be dispositioned as tickets. The stop reason names the count and the budget, the setting read is unchanged, and the stop still reaches `LoopReport.refusal`. Suite green at 2166 tests, type checks clean.
+
 ## 2026-12-20, Restore the four-section shape of the finalize-effort docs page (docs-finalize-effort-page-shape)
 
 `docs/engineering/finalize-effort.md` carried a fifth H2, `## Landing the effort branch`; its paragraph is now folded into the end of `## What it does`, so the page holds the four required sections in order, with the deprecation note and the `/effort-loop` wording unchanged. The docs-page structure pin in `tests/skills.test.ts` now compares the full ordered H2 list against `DOC_PAGE_SECTIONS` for every promoted skill's page, so an extra heading fails the suite. Suite green at 2163 tests, type checks clean.
