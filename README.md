@@ -138,8 +138,10 @@ the first review reach that count.
 
 The loop stops and hands the effort back to you at a ready human-owned ticket,
 planning work discovered mid-implementation, an uncertainty stop, a red CI
-gate, an out-of-scope or large coherence refactor, a candidate follow-up
-effort, a spent ticket budget, or a failed or malformed step.
+gate, an out-of-scope code change or an API surface the architecture did not
+name in a ticket's deviation report, an out-of-scope or large coherence
+refactor, a candidate follow-up effort, a spent ticket budget, or a failed or
+malformed step.
 
 The loop never archives the effort, writes the changesets, or lands the effort
 branch. When the review leaves nothing above a nitpick, it marks the review
