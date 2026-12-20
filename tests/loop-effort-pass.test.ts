@@ -23,7 +23,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import { runEndOfEffortPass, suiteFailureVerdict } from "../src/loop/effort-pass.js";
+import { suiteFailureVerdict } from "../src/loop/effort-pass.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -739,5 +739,118 @@ describe("a coherence scope stop", () => {
       "loop-test-runner",
       "loop-coherence-refactorer",
     ]);
+  });
+});
+
+// ─── Criterion 5: a reconcile failure retries once, then goes to the operator ─
+
+describe("a reconcile failure", () => {
+  test("retries once and then succeeds, recording the corrected section", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        reconcile: (attempt) =>
+          attempt === 1
+            ? { transport: { status: "failed", error: "reconciler crashed" } }
+            : structured({ sections: [{ section: "Layout", body: "Corrected on the retry." }] }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    expect(report.effortPass!.reconcile.outcome).toBe("reconciled");
+    expect(report.effortPass!.reconcile.attempts).toBe(2);
+    expect(report.effortPass!.reconcile.sections).toEqual(["Layout"]);
+    // The retry gets its own node id, so the peer never refuses a duplicate.
+    expect(report.effortPass!.steps.slice(0, 3)).toEqual([
+      "advisory-review",
+      "reconcile",
+      "reconcile-2",
+    ]);
+    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(architecture).toContain("Corrected on the retry.");
+    expect(architecture).not.toContain("The first shape.");
+    // The pass then continued through coherence and the suite gate.
+    expect(report.effortPass!.coherence.attempts).toBe(1);
+    expect(report.effortPass!.suite.attempts).toBe(1);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-architecture-reconciler",
+      "loop-coherence-refactorer",
+      "loop-test-runner",
+    ]);
+  });
+
+  test("a reconcile that fails twice stops to the operator and runs nothing after", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const before = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const bus = stubBus(
+      passResponder({
+        reconcile: () => ({ transport: { status: "failed", error: "reconciler crashed" } }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("reconcile-failed");
+    expect(report.effortPass!.step).toBe("reconcile");
+    expect(report.effortPass!.reconcile.outcome).toBe("failed");
+    expect(report.effortPass!.reconcile.attempts).toBe(2);
+    expect(report.effortPass!.reason).toContain("failed twice");
+    expect(report.effortPass!.reason).toContain("reconciler crashed");
+    expect(report.effortPass!.coherence.attempts).toBe(0);
+    expect(report.effortPass!.suite.attempts).toBe(0);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-advisory-reviewer",
+      "loop-architecture-reconciler",
+      "loop-architecture-reconciler",
+    ]);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(before);
+    expect(report.text).toContain("effort-pass: reconcile-failed (reconcile)");
+  });
+
+  test("a blocked reconcile is a stated stop and is not retried", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const bus = stubBus(
+      passResponder({
+        reconcile: () => ({
+          value: { status: "blocked", fields: { reason: "the architecture has no settled design" } },
+        }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.effortPass!.outcome).toBe("reconcile-failed");
+    expect(report.effortPass!.reconcile.attempts).toBe(1);
+    expect(report.effortPass!.reason).toContain("no settled design");
+    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
   });
 });
