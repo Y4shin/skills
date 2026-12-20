@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Stop the loop accepting an effort with a waived above-nitpick finding
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -27,3 +27,7 @@ The triage currently lets an above-nitpick finding be dispositioned informationa
 ## Evidence
 
 Finding 1 of `docs/tasks/effort-loop/review.md`; `docs/tasks/effort-loop/spec.md:331-338`; `src/loop/review-loop.ts`.
+
+## Implementation notes
+
+`MappedDisposition` in `src/loop/review-loop.ts` gains an optional `waived?: boolean`. `mapTriage` marks an above-nitpick finding dispositioned `informational` outside the nitpick and `docs/tasks/` classes with `waived: true` and keeps its reason, and `runReviewLoop` checks for waived dispositions after the review write and after the follow-up and budget stops, before loopback: when any exist it returns `outcome: "stop"` with `ok: false` and a reason naming each waived finding, its severity, and its reason, so the review artifact is written and committed and `accepted_for_archival` is never set. The documentary class of the spec has no code-recognisable form, so an above-nitpick documentary finding dispositioned informational stops to the operator; only nitpicks and `docs/tasks/` findings bypass the stop. The added field is a divergence from the architecture's ticket 7 contract and belongs in the end-of-effort reconcile.
