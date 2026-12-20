@@ -710,6 +710,162 @@ describe("the uncertainty ask", () => {
   });
 });
 
+// ─── The uncertainty decline: the tree stays re-derivable and the stop is reported ─
+
+describe("a declined or absent uncertainty answer", () => {
+  const UNCERTAINTY = "docs/tasks/demo/tickets/one/.work/uncertainty.md";
+  const RESOLUTION = "docs/tasks/demo/tickets/one/.work/resolution.md";
+  const WORK_DIR = "docs/tasks/demo/tickets/one/.work";
+  const CONTENTS = "# Uncertain\n\nShould the schema live in one file or two?\n";
+
+  function uncertainBus(repo: string) {
+    return stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, UNCERTAINTY), CONTENTS);
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: true,
+          planning_work: "",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+  }
+
+  function assertTreeLeftForRerun(repo: string, ticketDoc: string): void {
+    // No partial state: the resolution was not written, the uncertainty file
+    // kept its exact contents, and the ticket doc is untouched.
+    expect(existsSync(join(repo, RESOLUTION))).toBe(false);
+    expect(readdirSync(join(repo, WORK_DIR))).toEqual(["uncertainty.md"]);
+    expect(readFileSync(join(repo, UNCERTAINTY), "utf-8")).toBe(CONTENTS);
+    expect(readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"), "utf-8")).toBe(
+      ticketDoc,
+    );
+  }
+
+  test.each([
+    ["null", null],
+    ["an empty string", "   "],
+    ["undefined", undefined],
+  ])("an operator answering %s leaves the tree re-derivable and reports the stop", async (_label, answer) => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    const ticketDoc = readFileSync(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+      "utf-8",
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => answer,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.chain?.resolution_path).toBeUndefined();
+    expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
+    expect(report.state).toBe("open-tickets");
+    expect(report.worked).toEqual([]);
+    expect(report.refusal).toContain("declined");
+    expect(report.refusal).toContain(UNCERTAINTY);
+    // No re-dispatch after the declined answer: only the first tdd step ran.
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+    assertTreeLeftForRerun(repo, ticketDoc);
+  });
+
+  test("an absent live seam leaves the same re-derivable tree and reports the stop", async () => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    const ticketDoc = readFileSync(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+      "utf-8",
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.refusal).toContain("not live");
+    expect(report.state).toBe("open-tickets");
+    expect(report.worked).toEqual([]);
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+    assertTreeLeftForRerun(repo, ticketDoc);
+  });
+
+  test("a worker reporting uncertainty without leaving the file asks nobody and writes nothing", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: true,
+          planning_work: "",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+    let asked = 0;
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => {
+        asked += 1;
+        return "unused";
+      },
+    });
+
+    const report = await handler("demo", {});
+
+    expect(asked).toBe(0);
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.refusal).toContain("without leaving the file");
+    expect(existsSync(join(repo, WORK_DIR))).toBe(false);
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+  });
+
+  test("a failing operator seam leaves the tree re-derivable and reports the stop", async () => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    const ticketDoc = readFileSync(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+      "utf-8",
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => {
+        throw new Error("confirmation dialog closed");
+      },
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.refusal).toContain("asking the operator failed");
+    expect(report.refusal).toContain("confirmation dialog closed");
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+    assertTreeLeftForRerun(repo, ticketDoc);
+  });
+});
+
 // ─── The scope stop: an out-of-scope or API-surface deviation stops the chain ─
 
 describe("the scope stop", () => {
