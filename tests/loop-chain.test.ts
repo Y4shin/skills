@@ -359,3 +359,85 @@ describe("a bug ticket runs the lean chain", () => {
     expect(tddTask).not.toContain("architecture:");
   });
 });
+
+// ─── Criterion 3: the branch step follows the profile brief ──────────────────
+
+describe("the branch step follows the git profile brief", () => {
+  test("creates and checks out the ticket branch off the effort branch before the first dispatch", async () => {
+    const repo = makeRepo({ profile: "default" });
+    const gitCalls: string[][] = [];
+    const branchesAtTdd: string[] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        branchesAtTdd.push(currentBranch(repo));
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+    });
+
+    const report = await handler("demo", {});
+    expect(report.ok).toBe(true);
+    // The profile's brief named ticket/one off effort/demo; the chain created
+    // it, checked it out, and the first dispatch ran on it.
+    const branchIndex = gitCalls.findIndex(
+      (args) => args[0] === "branch" && args[1] === "ticket/one" && args[2] === "effort/demo",
+    );
+    const checkoutIndex = gitCalls.findIndex(
+      (args) => args[0] === "checkout" && args[1] === "ticket/one",
+    );
+    expect(branchIndex).toBeGreaterThanOrEqual(0);
+    expect(checkoutIndex).toBeGreaterThan(branchIndex);
+    expect(branchesAtTdd).toEqual(["ticket/one"]);
+    // The tdd task carries the resolved branch pointer.
+    expect(bus.requests[0]!.task).toContain("branch: ticket/one");
+  });
+
+  test("a profile that requires no branch dispatches directly, with no branch operations", async () => {
+    const repo = makeRepo({ profile: "flat" });
+    const gitCalls: string[][] = [];
+    const bus = stubBus((request) =>
+      request.agent === "loop-land-worker"
+        ? structured({ merged: false, branch_deleted: false })
+        : happyResponder(repo)(request),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    // No branch was created, checked out, merged, or deleted.
+    for (const args of gitCalls) {
+      expect(["branch", "checkout", "merge"]).not.toContain(args[0]);
+    }
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(currentBranch(repo)).toBe("effort/demo");
+    // The chain dispatched directly: the tdd step ran on the current branch
+    // with no branch pointer, and the land step got no branch names.
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    expect(bus.requests[0]!.task).not.toContain("branch:");
+    const landTask = bus.requests[3]!.task;
+    expect(landTask).not.toContain("effort_branch:");
+    expect(landTask).not.toContain("merge_flag:");
+    // The start tag still records the ticket's beginning.
+    expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+});
