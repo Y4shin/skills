@@ -1,8 +1,9 @@
 /**
- * The loop's agent definitions: the chain's, the close-out's, and the level
- * reconcile's. Each declares a structured output matching its per-step schema
- * in `src/loop/steps.ts`, and none holds a `tw_*` tool in its allowlist (the
- * loop's code performs every write in process).
+ * The loop's agent definitions: the chain's, the close-out's, the level
+ * reconcile's, the end-of-effort pass's, and the review loop's. Each declares
+ * a structured output matching its per-step schema in `src/loop/steps.ts`, and
+ * none holds a `tw_*` tool in its allowlist (the loop's code performs every
+ * write in process).
  */
 
 import { readFileSync } from "node:fs";
@@ -16,11 +17,13 @@ import {
   CI_FIX_FIELDS_SCHEMA,
   COHERENCE_FIELDS_SCHEMA,
   DEVIATION_FIELDS_SCHEMA,
+  EFFORT_REVIEW_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
+  TRIAGE_FIELDS_SCHEMA,
   VERIFY_FIELDS_SCHEMA,
 } from "../src/loop/steps.js";
 
@@ -38,6 +41,8 @@ const AGENTS: Array<[string, unknown]> = [
   ["loop-advisory-reviewer", ADVISORY_REVIEW_FIELDS_SCHEMA],
   ["loop-coherence-refactorer", COHERENCE_FIELDS_SCHEMA],
   ["loop-test-runner", SUITE_GATE_FIELDS_SCHEMA],
+  ["loop-effort-reviewer", EFFORT_REVIEW_FIELDS_SCHEMA],
+  ["loop-triage", TRIAGE_FIELDS_SCHEMA],
 ];
 
 function readAgent(name: string): string {

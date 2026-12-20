@@ -337,6 +337,14 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
         return structured({ verdict: "refactored" });
       case "loop-test-runner":
         return structured({ verdict: "green" });
+      // The review loop then reviews, triages, and accepts the effort.
+      case "loop-effort-reviewer":
+        return structured({
+          findings: [],
+          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        });
+      case "loop-triage":
+        return structured({ ticket_proposals: [], dispositions: [] });
       default:
         return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
     }
@@ -393,18 +401,19 @@ describe("the inlined close-out", () => {
     const pointerInCommit = runGit(repo, ["show", `${noteCommit!.sha}:docs/tasks/state.yaml`]);
     expect(pointerInCommit).toContain("task: null");
 
-    // One start tag and one completion tag per ticket, all local.
-    expect(localTags(repo).sort()).toEqual([
+    // One start tag and one completion tag per ticket were created unsigned,
+    // then deleted when the review loop accepted the effort for archival.
+    const tagCreates = gitCalls.filter(
+      (args) => args.length === 3 && args[0] === "tag" && args[1] === "--no-sign",
+    );
+    expect(tagCreates.map((args) => args[2]).sort()).toEqual([
       "loop/ticket-complete/one",
       "loop/ticket-complete/two",
       "loop/ticket-started/one",
       "loop/ticket-started/two",
     ]);
-    // The completion tags were created unsigned.
-    const tagCalls = gitCalls.filter((args) => args[0] === "tag");
-    expect(tagCalls.filter((args) => args.at(-1) === "loop/ticket-complete/one")).toEqual([
-      ["tag", "--no-sign", "loop/ticket-complete/one"],
-    ]);
+    expect(localTags(repo)).toEqual([]);
+    expect(commitsTitled(repo, "docs(review): accept demo for archival")).toHaveLength(1);
 
     // The push named the effort branch only, and the remote carries none of the loop tags.
     const pushCalls = gitCalls.filter((args) => args[0] === "push");

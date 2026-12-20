@@ -4635,6 +4635,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/status-line.ts",
       "src/loop/delegation.ts",
       "src/loop/effort-pass.ts",
+      "src/loop/review-loop.ts",
       "src/loop/steps.ts",
       "src/status-note.ts",
       "src/subagent-client.ts",
