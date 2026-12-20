@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Make the ticket budget stop stick across rounds and invocations
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -28,3 +28,7 @@ The ticket budget must stop the loop when the tickets created after the first re
 ## Evidence
 
 Finding 2 of `docs/tasks/effort-loop/review.md`; `docs/tasks/effort-loop/spec.md:210-213`; `src/loop/review-loop.ts`.
+
+## Implementation notes
+
+`src/loop/review-loop.ts` reads `ticketsCreatedAfterFirstReview` before a round creates tickets. A count already at or above `taskWorkflow.loop.ticketBudget` returns `outcome: "stop"` before any ticket is created and before the `accepted_for_archival` marker is written, and a round creates at most `ticketBudget - count` proposals so the budget cannot be overshot. When the budget truncates proposals the loop stops after the allowed tickets and before the review write, because the uncreated proposals cannot be validly dispositioned as tickets; the stop reason names the count and the budget, the setting read is unchanged, and `drive.ts` still routes the stop through `refuseReport` to `LoopReport.refusal`. The architecture document's step 7 still describes the post-creation comparison and is left for the end-of-effort reconcile.
