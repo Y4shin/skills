@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { parse } from "../src/core/frontmatter.js";
+import { LOOP_AGENTS, renderAgentFile } from "../src/agents/loop-agent-sources.js";
 import { envelopeSchema } from "../src/loop/delegation.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
@@ -75,5 +76,18 @@ describe.each(AGENTS)("agent %s", (name, fieldsSchema) => {
     expect(doc.data.inheritProjectContext).toBe(true);
     expect(String(doc.data.description ?? "").length).toBeGreaterThan(10);
     expect(content).toContain(CANONICAL_SENTENCE);
+  });
+
+  test("is exactly what the one schema source renders for its step", () => {
+    expect(
+      renderAgentFile(content),
+      `${name}.md drifted from src/loop/steps.ts; run npm run agents:sync`,
+    ).toBe(content);
+  });
+});
+
+describe("the one schema source (agent-schema-source)", () => {
+  test("maps every loop agent, and only the loop agents, to a step schema", () => {
+    expect(LOOP_AGENTS.map((agent) => agent.name)).toEqual(AGENTS.map(([name]) => name));
   });
 });
