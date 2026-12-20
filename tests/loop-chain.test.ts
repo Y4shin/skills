@@ -23,7 +23,7 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { currentChainPosition, createLoopCommandHandler } from "../src/loop/command.js";
+import { currentChainPosition, createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
 import { runTicketChain, ticketBudgetMs } from "../src/loop/chain.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
@@ -514,6 +514,150 @@ describe("the uncertainty stop", () => {
     expect(report.chain?.outcome).toBe("uncertainty");
     expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
     expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+  });
+});
+
+// ─── The uncertainty ask: the worker's contents reach the operator ───────────
+
+describe("the uncertainty ask", () => {
+  const UNCERTAINTY = "docs/tasks/demo/tickets/one/.work/uncertainty.md";
+  const RESOLUTION = "docs/tasks/demo/tickets/one/.work/resolution.md";
+  const CONTENTS = "# Uncertain\n\nShould the schema live in one file or two?\n";
+
+  /** A bus whose first tdd answer leaves the uncertainty file and then lands. */
+  function uncertainBus(repo: string) {
+    let tddCalls = 0;
+    return stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          write(join(repo, UNCERTAINTY), CONTENTS);
+          return structured({
+            changed_paths: [],
+            test_files: [],
+            uncertainty_stop: true,
+            planning_work: "",
+          });
+        }
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+  }
+
+  /** A fake `pi.exec` that runs git in the scratch repository. */
+  function execGit(repo: string) {
+    return async (command: string, args: string[]) => {
+      if (command !== "git") return { code: 1, stdout: "", stderr: `unexpected command ${command}` };
+      try {
+        return { code: 0, stdout: runGit(repo, args), stderr: "" };
+      } catch (error) {
+        return { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+      }
+    };
+  }
+
+  /** Run a callback with a global settings directory of its own. */
+  async function withIsolatedAgentDir<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = tempDir("loop-chain-agent");
+    try {
+      return await fn();
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  }
+
+  test("reads the uncertainty file and puts its contents and identity to the operator seam", async () => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    const asked: Array<{ effort: string; ticket: string; path: string; contents: string }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: (question) => {
+        asked.push(question);
+        return null;
+      },
+    });
+
+    const report = await handler("demo", {});
+
+    expect(asked).toEqual([
+      { effort: "demo", ticket: "one", path: UNCERTAINTY, contents: CONTENTS },
+    ]);
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+  });
+
+  test("without a live operator the report channel carries the contents and the stop stands", async () => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("uncertainty");
+    expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
+    expect(report.chain?.uncertainty_contents).toBe(CONTENTS);
+    expect(report.text).toContain("Should the schema live in one file or two?");
+    expect(report.text).toContain(UNCERTAINTY);
+    expect(report.text).toContain("not live");
+    // Nothing was written past the worker's own file.
+    expect(existsSync(join(repo, RESOLUTION))).toBe(false);
+    expect(existsSync(join(repo, UNCERTAINTY))).toBe(true);
+    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+  });
+
+  test("the registered command puts the contents to the operator through the session confirmation seam", async () => {
+    const repo = makeRepo();
+    const bus = uncertainBus(repo);
+    interface CommandOptions {
+      handler: (args: string, ctx: unknown) => Promise<void>;
+    }
+    const commands = new Map<string, CommandOptions>();
+    registerLoopCommand({
+      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      events: bus,
+      exec: execGit(repo),
+    } as unknown as Parameters<typeof registerLoopCommand>[0]);
+    const confirms: Array<{ title: string; message: string }> = [];
+    const notified: string[] = [];
+
+    await withIsolatedAgentDir(async () => {
+      await commands.get("effort-loop")!.handler("demo", {
+        cwd: repo,
+        hasUI: true,
+        ui: {
+          confirm: async (title: string, message: string) => {
+            confirms.push({ title, message });
+            return false;
+          },
+          input: async () => {
+            throw new Error("no resolution input expected after a decline");
+          },
+          notify: (message: string) => notified.push(message),
+        },
+      });
+    });
+
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]!.title).toContain("one");
+    expect(confirms[0]!.message).toContain("Should the schema live in one file or two?");
+    expect(existsSync(join(repo, RESOLUTION))).toBe(false);
+    expect(existsSync(join(repo, UNCERTAINTY))).toBe(true);
+    expect(notified.join("\n")).toContain("Should the schema live in one file or two?");
   });
 });
 

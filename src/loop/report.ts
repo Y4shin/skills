@@ -177,7 +177,13 @@ function chainLines(chain: ChainResult): string[] {
       lines.push(`  chain: landed ${chain.ticket}`);
       break;
     case "uncertainty":
-      lines.push(`  chain: uncertainty ${chain.ticket}; uncertainty file: ${chain.uncertainty_path ?? ""}`);
+      lines.push(`  chain: uncertainty stop ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      if (chain.uncertainty_contents !== undefined && chain.uncertainty_contents.trim() !== "") {
+        lines.push(`  uncertainty contents (${chain.uncertainty_path ?? "the uncertainty file"}):`);
+        for (const line of chain.uncertainty_contents.replace(/\r\n/g, "\n").split("\n")) {
+          lines.push(line.trim() === "" ? "" : `    ${line}`);
+        }
+      }
       break;
     case "planning-work":
       lines.push(`  chain: planning work ${chain.ticket} (${chain.step}): ${chain.reason}`);

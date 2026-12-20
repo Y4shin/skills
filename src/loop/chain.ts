@@ -14,7 +14,7 @@
  * is composed from identity and pointers through `src/loop/steps.ts`.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
@@ -73,6 +73,25 @@ export interface ChainBrief {
   pushPolicy: string | null;
 }
 
+/** The question one uncertainty stop puts to the operator: the ticket and the file's contents. */
+export interface UncertaintyQuestion {
+  effort: string;
+  ticket: string;
+  /** The uncertainty file's path relative to the repository root. */
+  path: string;
+  /** The uncertainty file's contents, as the worker left them. */
+  contents: string;
+}
+
+/**
+ * The operator's resolution to an uncertainty stop: the text to record through
+ * `tw_resolve_uncertainty`. Absent means the session is not live, and a null,
+ * undefined, or blank answer declines the ask.
+ */
+export type OperatorResolution = (
+  question: UncertaintyQuestion,
+) => string | null | undefined | Promise<string | null | undefined>;
+
 /** The durable output references of the steps that ran. */
 export interface ChainRefs {
   tdd?: string;
@@ -116,6 +135,10 @@ export interface ChainResult {
   reason: string;
   /** Present on an uncertainty stop: the uncertainty file the worker left behind. */
   uncertainty_path?: string;
+  /** Present on an uncertainty stop: the uncertainty file's contents, for the report channel. */
+  uncertainty_contents?: string;
+  /** Present once a resolution was recorded: the resolution path handed to the resumed tdd step. */
+  resolution_path?: string;
   /** Present on a gate refusal: the preflight holds and how many times the gate ran. */
   holds?: PreflightHold[];
   attempts?: number;
@@ -156,6 +179,12 @@ export interface TicketChainDeps {
   ownerRunId?: string;
   /** The operator stop signal: an aborted run halts at the next step boundary. */
   signal?: AbortSignal;
+  /**
+   * The operator's answer to an uncertainty stop. Absent when the session is
+   * not live, in which case the report channel carries the file's contents and
+   * the stop stands.
+   */
+  operatorResolution?: OperatorResolution;
   /** Called at every step boundary; the command keeps the position in memory. */
   onPosition?: (position: { step: ChainStepName; refs: ChainRefs }) => void;
 }
@@ -513,6 +542,47 @@ export async function runTicketChain(
     return await recover<T>(stepName, first, compose, fieldsSchema, timeoutMs);
   };
 
+  /**
+   * One uncertainty stop: read the file the worker left, put its contents to the
+   * operator through the resolution seam when the session is live (or leave
+   * them for the report channel when it is not), and stop when nothing came
+   * back. Nothing is written until a resolution is given.
+   */
+  const uncertaintyStop = async (): Promise<ChainResult> => {
+    const hasFile = existsSync(uncertaintyAbs);
+    const contents = hasFile ? readFileSync(uncertaintyAbs, "utf-8") : "";
+    const fields = {
+      uncertainty_path: uncertaintyRel,
+      ...(hasFile ? { uncertainty_contents: contents } : {}),
+    };
+    const decline = (why: string): ChainResult => {
+      position("uncertainty");
+      return stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields);
+    };
+    if (!hasFile) {
+      return decline(
+        "the tdd worker reported uncertainty without leaving the file, so there were no contents to put to the operator",
+      );
+    }
+    if (deps.operatorResolution === undefined) {
+      return decline(
+        "the session is not live, so the file's contents are reported here instead of put to the operator",
+      );
+    }
+    let answer: string | null | undefined;
+    try {
+      answer = await deps.operatorResolution({ effort, ticket, path: uncertaintyRel, contents });
+    } catch (error) {
+      return decline(`asking the operator failed: ${messageOf(error)}`);
+    }
+    const resolution = typeof answer === "string" ? answer.trim() : "";
+    if (resolution === "") {
+      return decline("the operator declined to resolve it, so no resolution was recorded and the stop stands");
+    }
+    position("uncertainty");
+    return stop("uncertainty", "tdd", `${uncertaintyRel}; the resolution was not recorded`, fields);
+  };
+
   // ── 4. The tdd step, under the size-derived budget ────────────────────────
   const composeTdd = (extra: readonly string[]): StepRequest =>
     tddRequest({
@@ -538,10 +608,7 @@ export async function runTicketChain(
     if (planning !== "") return planningStop(planning);
   }
   if (uncertaintyNow(tddFirst.ok ? tddFirst.fields : null)) {
-    position("uncertainty");
-    return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {
-      uncertainty_path: uncertaintyRel,
-    });
+    return await uncertaintyStop();
   }
   const tdd = tddFirst.ok
     ? tddFirst
@@ -550,10 +617,7 @@ export async function runTicketChain(
   const planning = planningNow(tdd.fields);
   if (planning !== "") return planningStop(planning);
   if (uncertaintyNow(tdd.fields)) {
-    position("uncertainty");
-    return stop("uncertainty", "tdd", `uncertainty stop: ${uncertaintyRel}`, {
-      uncertainty_path: uncertaintyRel,
-    });
+    return await uncertaintyStop();
   }
   refs.tdd = tdd.nodeId;
   position("tdd");

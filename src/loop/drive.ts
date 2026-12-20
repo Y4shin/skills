@@ -34,6 +34,7 @@ import {
   ticketBudgetMs,
   type ChainBrief,
   type ChainResult,
+  type OperatorResolution,
 } from "./chain.js";
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
@@ -85,6 +86,12 @@ export interface DriveDeps {
    * false stops the loop with the proposal and creates nothing.
    */
   operatorYes?: (proposal: FollowUpProposal) => boolean | Promise<boolean>;
+  /**
+   * The operator's answer to an uncertainty stop: the resolution text to record
+   * through `tw_resolve_uncertainty`. Absent when the session is not live, in
+   * which case the report channel carries the uncertainty file's contents.
+   */
+  operatorResolution?: OperatorResolution;
   /**
    * The operator stop signal. When it aborts, the in-flight delegation is
    * cancelled through the delegation cancel event and the loop halts at the
@@ -352,6 +359,9 @@ async function runChainForTicket(
       events,
       git,
       ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
+      ...(deps.operatorResolution !== undefined
+        ? { operatorResolution: deps.operatorResolution }
+        : {}),
       onPosition: ({ step, refs }) => {
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },

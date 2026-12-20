@@ -27,6 +27,7 @@ import {
   preflightHolds,
 } from "../core/loop-state.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
+import type { UncertaintyQuestion } from "./chain.js";
 import type { CommandRun } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
 import {
@@ -250,6 +251,25 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                   `The effort review proposes follow-up effort '${proposal.target}': ` +
                     (proposal.reason !== "" ? proposal.reason : proposal.findings.join("; ")),
                 ),
+            }
+          : {}),
+        ...(ctx.hasUI === true && typeof ctx.ui?.input === "function"
+          ? {
+              operatorResolution: async (question: UncertaintyQuestion) => {
+                if (typeof ctx.ui?.confirm === "function") {
+                  const proceed = await ctx.ui.confirm(
+                    `Uncertainty stop in ticket '${question.ticket}' (${question.path})`,
+                    `${question.contents}\n\nRecord a resolution and resume the chain?`,
+                  );
+                  if (!proceed) return null;
+                }
+                return (
+                  (await ctx.ui.input(
+                    `Resolution for ticket '${question.ticket}'`,
+                    "What was decided; the resumed worker reads this",
+                  )) ?? null
+                );
+              },
             }
           : {}),
         ...(typeof ctx.ui?.notify === "function"
