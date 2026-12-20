@@ -77,6 +77,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Mechanical close-out, local tags, and the level-close reconcile (loop-mechanical-closeout)
+
+After a ticket lands, the loop now closes it out from code and continues to the next ready ticket in level order: CI gate with one fix-forward dispatch, knowledge harvest, changelog, done-marking, finalizable check, cleared state pointer with the ticket note, profile-rendered push, and a local `--no-sign` completion tag.
+
+At the end of a level it reconciles the architecture, writing corrected sections through the architecture writer, retrying once, and committing the result. Every writer is called in process; no child holds a `tw_*` tool, and the three close-out agents (`loop-ci-fixer`, `loop-harvest-worker`, `loop-architecture-reconciler`) land beside the chain agents.
+
 ## 2026-12-20, Mark the two old skills deprecated and document the loop command (deprecate-old-skills-and-docs)
 
 `implement-ticket` and `finalize-effort` are now marked deprecated in their descriptions, their docs pages, the bucket README, and the overview router, each naming `/effort-loop` as the preferred path. Both skills stay shipped, registered, and reachable with unchanged behaviour.
