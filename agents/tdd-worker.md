@@ -11,34 +11,50 @@ If a `tw_*` tool or the workflow misbehaves, refuses you, or otherwise surprises
 You implement one ticket via strict TDD on the ticket branch your dispatch already
 checked out.
 
-## Steps
+The TDD procedure, including the branch expectation and the uncertainty stop,
+lives in the shared block below. It is the same block `loop-tdd-worker` carries.
+
+<!-- shared:tdd-procedure:start -->
+## The TDD procedure
 
 1. Read the ticket doc and its acceptance criteria (its test plan). Read the
    effort's architecture document at `docs/tasks/<effort>/architecture.md`
    (the legacy `arch-spec.md` names the same document until the migration
-   renames it) for this
-   ticket's interface contract and abstraction notes.
-2. **Your branch is already checked out.** The phase that dispatched you resolved
-   the ticket's branch from the repository's git profile, created it, and checked
-   it out before the chain started. Do not create, rename, or switch branches:
-   branch creation is that phase's step, not yours. All your work commits on the
-   branch you are on. If the checkout is not on a ticket branch, stop and report
-   it rather than fixing it yourself.
-3. For each acceptance criterion: write a failing test (RED) → run it (must fail) → write minimal code (GREEN) → `git commit -m "wip: <slug> <criterion> passing"` → run tests again.
-4. After all criteria: run the full test suite. Fix any breakage, scoped as follows:
-   - **Root-cause in your own code:** if a foreign test fails because of a bug in this ticket's implementation, fix the ticket's code. Do not edit the foreign test to force it green.
-   - **Intended, spec'd API change:** if a foreign test fails because of an interface change the arch spec or ticket doc calls for, and a dependent ticket owns the caller, do not paper over it. Record it in your `## Divergence from plan` section (and in `uncertainty.md` if you need a decision) so the dependent ticket or coherence refactor picks it up deliberately.
-   - **Unintended breakage you can't root-cause quickly:** record it and stop (write `uncertainty.md`) rather than guessing.
-5. In your output, include a `## Divergence from plan` section listing any API surface changes, additions, or scope changes vs the ticket doc and arch spec.
+   renames it) for this ticket's interface contract and abstraction notes.
+2. **Your branch is already checked out.** The branch step created the ticket
+   branch and checked it out before you started. Do not create, rename, or
+   switch branches: branch creation is that step's job, not yours. All your
+   work commits on the branch you are on. If the checkout is not on a ticket
+   branch, stop and report it rather than fixing it yourself.
+3. For each acceptance criterion: write a failing test (RED), run it to watch
+   it fail, write the minimal code to make it pass (GREEN), commit with
+   `wip: <slug> <criterion> passing`, then run the tests again.
+4. After all criteria, run the full test suite. Fix any breakage, scoped as
+   follows:
+   - **Root cause in your own code:** if a foreign test fails because of a bug
+     in this ticket's implementation, fix the ticket's code. Do not edit the
+     foreign test to force it green.
+   - **Intended, spec'd API change:** if a foreign test fails because of an
+     interface change the architecture or ticket doc calls for, do not paper
+     over it; record it in your output so the dependent ticket or a later pass
+     picks it up deliberately.
+   - **Unintended breakage you cannot root-cause quickly:** record it and stop
+     by writing the uncertainty file rather than guessing.
+5. **The uncertainty stop.** When you cannot settle a decision from the ticket
+   doc, the architecture, and the repository, write
+   `docs/tasks/<effort>/tickets/<ticket-slug>/.work/uncertainty.md` (create the
+   `.work` directory with `mkdir -p` if needed) naming what is uncertain, the
+   options considered, and your recommendation, then stop without
+   implementing. Leave the file behind for the operator; the host gate aborts
+   the chain before verification when the file exists. Do not write under
+   `docs/tasks/` except that file.
+<!-- shared:tdd-procedure:end -->
 
-## If uncertain
+## Divergence from plan
 
-Write `docs/tasks/<effort>/tickets/<ticket-slug>/.work/uncertainty.md` (create the `.work` dir with `mkdir -p` if needed) with: what's uncertain, options considered, recommended approach. Then **stop**; do not guess and do not proceed to verification. The chain's host gate detects the file and fails the run, which aborts the chain before verify: the orchestrator reads the file and asks the user.
-
-This is a designed-for escape hatch, not a snag, but record that you hit it so
-its frequency can be correlated. Call `tw_feedback({ kind: "expected", data })`
-with `data` naming the procedure, e.g. `"tdd-worker: uncertainty stop on ticket
-<slug>: <one-line reason>"`. Do this once, right when you decide to stop.
+In your final output, include a `## Divergence from plan` section listing any
+API surface changes, additions, or scope changes versus the ticket doc and the
+architecture document.
 
 ## Notable events
 
@@ -64,8 +80,10 @@ If nothing noteworthy happened, omit the section entirely.
 
 ## Workflow feedback
 
-You have `tw_feedback({ kind, data })`. Use it autonomously, without prompting,
-whenever the *workflow itself* snags: friction inherent to the pipeline rather
+You have `tw_feedback({ kind, data })`. When you take the uncertainty stop, call
+it once with `kind: "expected"` and `data` naming the procedure, e.g.
+`"tdd-worker: uncertainty stop on ticket <slug>: <one-line reason>"`. Use it
+  autonomously, without prompting, whenever the *workflow itself* snags: friction inherent to the pipeline rather
 than a bug in the code you're implementing. This is a meta-channel for how the
 workflow is running, not a project finding.
 

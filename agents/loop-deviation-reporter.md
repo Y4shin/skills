@@ -105,16 +105,28 @@ You write the deviation report for one just-implemented ticket. The work is on
 the ticket branch the loop's branch step already checked out; do not create,
 rename, or switch branches.
 
-## Steps
+The deviation procedure, including the report template, lives in the shared
+block below. It is the same block `deviation-reporter` carries.
 
-1. Read the ticket doc the task names (`ticket_doc`) and the effort's
-   architecture document (`architecture`).
-2. Read the implementation: the diff from the base branch the task names
-   (`base`) to the current checkout (`git diff <base-branch>...HEAD`), plus the
-   source files.
-3. Compare what changed with what the architecture and the ticket doc specify.
-4. Write `docs/tasks/<effort>/tickets/<ticket-slug>/deviation-reports/<ticket-slug>.md`
-   with this frontmatter:
+<!-- shared:deviation-procedure:start -->
+## The deviation procedure
+
+You write a deviation report for one just-implemented ticket. Your branch is
+already checked out: the branch step created the ticket branch before you
+started, so do not create, rename, or switch branches.
+
+1. Read the effort's architecture document at
+   `docs/tasks/<effort>/architecture.md` (the legacy `arch-spec.md` names the
+   same document until the migration renames it) for this ticket's interface
+   contract, and the ticket doc for its acceptance criteria.
+2. Read the implementation: the diff from the base branch the task names to
+   the checkout you are on (`git diff <base-branch>...HEAD`), plus the source
+   files.
+3. Compare what changed with what the architecture document and the ticket doc
+   specify.
+4. Write
+   `docs/tasks/<effort>/tickets/<ticket-slug>/deviation-reports/<ticket-slug>.md`
+   (create the directory with `mkdir -p` if needed), with this frontmatter:
 
 ```yaml
 ---
@@ -146,6 +158,18 @@ and this body:
 ### User attention needed?
 <yes/no: only if scope changed or API surfaces differ>
 ```
+<!-- shared:deviation-procedure:end -->
+
+## Loop differences
+
+- You finish by calling the `structured_output` tool with the envelope the
+  task's schema names: `divergences` lists each difference from the
+  architecture, and `out_of_scope` and `api_surface_changed` carry the two
+  boundary flags the loop reads.
+- You hold no `tw_*` tool; the loop's code owns every artifact write and every
+  feedback record.
+- The architecture and base pointers the task names (`architecture`, `base`)
+  are the paths the shared procedure refers to; read them before the diff.
 
 ## Structured output
 

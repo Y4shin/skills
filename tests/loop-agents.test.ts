@@ -11,7 +11,11 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { parse } from "../src/core/frontmatter.js";
-import { LOOP_AGENTS, renderAgentFile } from "../src/agents/loop-agent-sources.js";
+import {
+  LOOP_AGENTS,
+  readSharedProcedure,
+  renderAgentFile,
+} from "../src/agents/loop-agent-sources.js";
 import { envelopeSchema } from "../src/loop/delegation.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
@@ -90,4 +94,40 @@ describe("the one schema source (agent-schema-source)", () => {
   test("maps every loop agent, and only the loop agents, to a step schema", () => {
     expect(LOOP_AGENTS.map((agent) => agent.name)).toEqual(AGENTS.map(([name]) => name));
   });
+});
+
+/** The six loop agents that shadow an existing role, the role, and its procedure. */
+const SHARED_PAIRS = [
+  ["tdd-worker", "loop-tdd-worker", "tdd-procedure"],
+  ["slice-verifier", "loop-slice-verifier", "verify-procedure"],
+  ["deviation-reporter", "loop-deviation-reporter", "deviation-procedure"],
+  ["land-worker", "loop-land-worker", "land-procedure"],
+  ["coherence-refactorer", "loop-coherence-refactorer", "coherence-procedure"],
+  ["test-runner", "loop-test-runner", "test-runner-procedure"],
+] as const;
+
+describe("the shared procedure source (agent-procedure-source)", () => {
+  test.each(SHARED_PAIRS)(
+    "%s and %s carry the one %s block",
+    (existing, loop, procedure) => {
+      const fragment = readSharedProcedure(procedure);
+      const block = new RegExp(
+        `<!-- shared:${procedure}:start -->\\n([\\s\\S]*?)\\n<!-- shared:${procedure}:end -->`,
+      );
+      for (const name of [existing, loop]) {
+        const content = readAgent(name);
+        const matched = block.exec(content);
+        expect(matched, `${name}.md carries no ${procedure} block`).not.toBeNull();
+        expect(matched![1], `${name}.md drifted from the shared ${procedure}`).toBe(fragment.trim());
+        expect(renderAgentFile(content), `${name}.md is not rendered from its source`).toBe(content);
+      }
+    },
+  );
+
+  test.each(SHARED_PAIRS)(
+    "%s states plainly how it differs from the shared procedure",
+    (_existing, loop) => {
+      expect(readAgent(loop)).toMatch(/^## Loop differences$/m);
+    },
+  );
 });
