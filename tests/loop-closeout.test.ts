@@ -25,7 +25,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import { closeOutTicket, type CommandRun } from "../src/loop/closeout.js";
+import { closeOutTicket, reconcileLevel, type CommandRun } from "../src/loop/closeout.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
@@ -102,7 +102,7 @@ function makeRepo(options: RepoOptions = {}): { repo: string; origin: string } {
   write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
   write(
     join(dir, "architecture.md"),
-    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n",
+    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n\n## Contracts\n\nUntouched contract.\n",
   );
   for (const ticket of tickets) {
     const blocked = ticket.blocked_by ?? [];
@@ -766,5 +766,190 @@ describe("the level barrier", () => {
     const firstReconcile = requests.findIndex((entry) => entry.startsWith("loop-architecture-reconciler"));
     expect(firstReconcile).toBeGreaterThan(requests.indexOf("loop-harvest-worker:harvest.b"));
     expect(firstReconcile).toBeLessThan(requests.indexOf("loop-tdd-worker:tdd.c"));
+  });
+});
+
+// ─── Criterion 7: the level-close reconcile ──────────────────────────────────
+
+describe("the level-close reconcile", () => {
+  const BRIEF = { effortBranch: "effort/demo" };
+  const LEVEL = { effort: "demo", level: 0, tickets: [{ slug: "one", subtype: "feature" }], brief: BRIEF };
+
+  test("writes the corrected sections through the architecture writer, leaving the rest of the document alone", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [
+              { section: "Layout", body: "The corrected shape.\n\nOne more line." },
+              { section: "Decisions", body: "A new section the reconcile adds." },
+            ],
+          })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.attempts).toBe(1);
+    expect(result.sections).toEqual(["Layout", "Decisions"]);
+    expect(result.wholeBody).toBe(false);
+
+    const doc = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(doc).toContain("The corrected shape.");
+    expect(doc).toContain("One more line.");
+    // The corrected section replaced the old one; the untouched section is
+    // byte for byte what it was.
+    expect(doc).not.toContain("The first shape.");
+    expect(doc).toContain("## Contracts\n\nUntouched contract.");
+    // The new section was appended through the same writer.
+    expect(doc).toContain("## Decisions\n\nA new section the reconcile adds.");
+    // The write was committed on the effort branch.
+    const commit = commitsTitled(repo, "docs(architecture): reconcile level 0 of demo");
+    expect(commit).toHaveLength(1);
+    expect(commit[0]!.files).toEqual(["docs/tasks/demo/architecture.md"]);
+    expect(result.commits).toEqual(["docs(architecture): reconcile level 0 of demo"]);
+
+    // The reconcile dispatch is effort-level: no ticket slug, and the pointers
+    // name the architecture, the base branch, and the level's deviation reports.
+    const reconcile = bus.requests.filter((r) => r.agent === "loop-architecture-reconciler");
+    expect(reconcile).toHaveLength(1);
+    expect(reconcile[0]!.nodeId).toBe("reconcile");
+    expect(reconcile[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(reconcile[0]!.task).toContain("base: effort/demo");
+    expect(reconcile[0]!.task).not.toContain("ticket:");
+  });
+
+  test("a whole-body answer writes the whole document once", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [],
+            whole_body: "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
+          })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.wholeBody).toBe(true);
+    expect(result.sections).toEqual([]);
+    const doc = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(doc).toContain("The design changed throughout.");
+    expect(doc).not.toContain("Untouched contract.");
+    expect(commitsTitled(repo, "docs(architecture): reconcile level 0 of demo")).toHaveLength(1);
+  });
+
+  test("a failed reconcile retries once and then succeeds", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    let attempts = 0;
+    const bus = stubBus((request) => {
+      if (request.agent !== "loop-architecture-reconciler") return happyResponder(repo)(request);
+      attempts += 1;
+      return attempts === 1
+        ? { transport: { status: "failed", error: "reconciler crashed" } }
+        : structured({ sections: [{ section: "Layout", body: "Corrected on the retry." }] });
+    });
+
+    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.attempts).toBe(2);
+    // The retry gets its own node id, so the peer never refuses a duplicate.
+    expect(result.nodeIds).toEqual(["reconcile", "reconcile-2"]);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toContain(
+      "Corrected on the retry.",
+    );
+  });
+
+  test("a reconcile that fails twice stops to the operator and writes nothing", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const before = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? { transport: { status: "failed", error: "reconciler crashed" } }
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.attempts).toBe(2);
+    expect(result.reason).toContain("failed twice");
+    expect(result.reason).toContain("reconciler crashed");
+    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(2);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(before);
+    expect(commitsTitled(repo, "docs(architecture): reconcile level 0 of demo")).toEqual([]);
+  });
+
+  test("a blocked reconcile is not retried", async () => {
+    // A stated stop is the child's answer, never a failure to retry.
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? { value: { status: "blocked", fields: { reason: "the architecture has no settled design" } } }
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.reason).toContain("settled design");
+    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+  });
+
+  test("a level holding no feature tickets has nothing to reconcile", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one", subtype: "bug" }] });
+    const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      { effort: "demo", level: 0, tickets: [{ slug: "one", subtype: "bug" }], brief: BRIEF },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("skipped");
+    expect(result.reason).toContain("no feature tickets");
+    expect(bus.requests).toEqual([]);
+  });
+
+  test("a level-close reconcile failure stops the command's loop", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-architecture-reconciler") {
+        return { transport: { status: "failed", error: "reconciler crashed" } };
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    // Both level-0 tickets were worked; the level's reconcile then failed
+    // twice and the loop handed the effort back.
+    expect(report.ok).toBe(false);
+    expect(report.worked).toEqual(["one", "two"]);
+    expect(report.reconciles).toHaveLength(1);
+    expect(report.reconciles[0]!.attempts).toBe(2);
+    expect(report.refusal).toContain("failed twice");
+    expect(report.text).toContain("reconcile: level 0 failed");
+    // No ticket was created after the stop: the tree still has its two tickets.
+    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain("task: null");
   });
 });

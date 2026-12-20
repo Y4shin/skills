@@ -318,7 +318,11 @@ function closeoutLines(closeout: CloseoutResult): string[] {
 /** The report lines for one level-close reconcile. */
 function reconcileLines(reconcile: LevelReconcileResult): string[] {
   if (reconcile.outcome === "reconciled") {
-    const sections = reconcile.sections.length === 0 ? "no section corrected" : reconcile.sections.join(", ");
+    const sections = reconcile.wholeBody
+      ? "whole body"
+      : reconcile.sections.length === 0
+        ? "no section corrected"
+        : reconcile.sections.join(", ");
     return [
       `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
     ];

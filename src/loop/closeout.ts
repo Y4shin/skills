@@ -251,6 +251,8 @@ export interface LevelReconcileResult {
   reason: string;
   /** The corrected sections the reconciler named and the code wrote. */
   sections: string[];
+  /** True when the design changed throughout and the whole body was written. */
+  wholeBody: boolean;
   attempts: number;
   /** The node ids the reconcile dispatches carried. */
   nodeIds: string[];
@@ -594,19 +596,23 @@ function deviationReportsOf(root: string, effort: string, tickets: readonly stri
   return found;
 }
 
-/** The corrected sections the architecture writer takes, written one write each. */
+/**
+ * The corrected sections the architecture writer takes, one write each. A whole
+ * body answer is one write of the whole document; otherwise each section body
+ * replaces its own section and leaves the rest of the document alone.
+ */
 async function writeReconciled(
   root: string,
   effort: string,
   fields: ReconcileFields,
-): Promise<string[]> {
+): Promise<{ sections: string[]; wholeBody: boolean }> {
   const architecture = effortTools().tw_write_architecture;
-  const written: string[] = [];
   const wholeBody = typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
   if (wholeBody !== "") {
     await architecture.execute({ selector: effort, content: wholeBody }, { directory: root });
-    return ["(whole body)"];
+    return { sections: [], wholeBody: true };
   }
+  const written: string[] = [];
   for (const entry of fields.sections) {
     await architecture.execute(
       { selector: effort, content: entry.body, section: entry.section },
@@ -614,14 +620,14 @@ async function writeReconciled(
     );
     written.push(entry.section);
   }
-  return written;
+  return { sections: written, wholeBody: false };
 }
 
 /**
  * Reconcile the architecture at the close of one dependency level. A level
  * holding no feature tickets has nothing to reconcile. A reconcile failure is
- * retried once; a second failure stops to the operator, and so does a refusal
- * from the architecture writer.
+ * retried once; a second failure stops to the operator, and so do a stated
+ * stop from the child and a refusal from the architecture writer.
  */
 export async function reconcileLevel(
   deps: LevelReconcileDeps,
@@ -637,6 +643,7 @@ export async function reconcileLevel(
     tickets,
     reason: "",
     sections: [],
+    wholeBody: false,
     attempts: 0,
     nodeIds: [],
     commits: [],
@@ -672,22 +679,34 @@ export async function reconcileLevel(
       timeoutMs,
     });
     if (!delegated.ok) {
+      // A cancelled delegation is the operator's stop, never a retry.
+      if (delegated.reason === "cancelled") {
+        result.reason = delegated.detail;
+        return result;
+      }
       lastReason = delegated.detail;
       continue;
     }
     const checked = checkEnvelope<ReconcileFields>(delegated.value, RECONCILE_FIELDS_SCHEMA);
     if (!checked.ok) {
+      // A stated stop is the child's answer, never a failure to retry.
+      if (checked.status === "blocked") {
+        result.reason = checked.reason;
+        return result;
+      }
       lastReason = checked.reason;
       continue;
     }
     try {
-      result.sections = await writeReconciled(root, input.effort, checked.fields);
+      const written = await writeReconciled(root, input.effort, checked.fields);
+      result.sections = written.sections;
+      result.wholeBody = written.wholeBody;
     } catch (error) {
       result.outcome = "failed";
       result.reason = `the architecture writer refused: ${messageOf(error)}`;
       return result;
     }
-    if (result.sections.length === 0) {
+    if (result.sections.length === 0 && !result.wholeBody) {
       result.ok = true;
       result.outcome = "reconciled";
       result.reason = "";
