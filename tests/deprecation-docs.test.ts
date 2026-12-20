@@ -387,4 +387,35 @@ describe("loop-prose-names-effort-loop-as-the-path: the route prose points at /e
     expect(sentence).toContain("/effort-loop");
     expect(sentence).not.toContain("/skill:implement-ticket");
   });
+  test("the overview's context-hygiene paragraph names /effort-loop", () => {
+    const paragraph = /### Context hygiene([\s\S]*?)(?=\n## )/.exec(overview)?.[1] ?? "";
+    expect(paragraph).not.toBe("");
+    expect(paragraph).toContain("/effort-loop");
+    expect(paragraph).not.toContain("/skill:implement-ticket");
+  });
+
+  test("every overview query-table row naming an old skill marks it deprecated", () => {
+    const at = overview.indexOf("## Read-only queries");
+    const table = overview.slice(at, overview.indexOf("## Actions", at));
+    const rows = table
+      .split("\n")
+      .filter((line) => line.startsWith("|") && /\/skill:(implement-ticket|finalize-effort)/.test(line));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row).toMatch(/deprecated/i);
+  });
+
+  test("the docs page's context-hygiene answer names /effort-loop", () => {
+    const answer =
+      /\*\*Do I keep one context window[\s\S]*?(?=\n\*\*|\n## )/.exec(page)?.[0] ?? "";
+    expect(answer).not.toBe("");
+    expect(answer).toContain("/effort-loop");
+    expect(answer).not.toContain("/skill:implement-ticket");
+  });
+
+  test("the docs page's query-table claim marks the old skills deprecated", () => {
+    const bullet =
+      /- Its query table routes[\s\S]*?(?=\n- )/.exec(page)?.[0] ?? "";
+    expect(bullet).not.toBe("");
+    expect(bullet).toMatch(/deprecated/i);
+  });
 });

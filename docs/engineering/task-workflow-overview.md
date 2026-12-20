@@ -92,8 +92,8 @@ finalization, and `docs/tasks/index.md` moves it from `## Live` to
 
 **Do I keep one context window through the whole flow?**
 Keep planning in one unbroken window (intake, wayfinder, spec, tickets), then
-clear context per ticket: each `/skill:implement-ticket` run starts fresh
-from the ticket document. The phase-boundaries reference carries the full
+clear context per ticket: each `/effort-loop` ticket starts fresh from the
+ticket document. The phase-boundaries reference carries the full
 decision tree.
 
 **Where does an effort stand, without reading the tree myself?**
@@ -114,10 +114,10 @@ named. Inside a turn the model calls `tw_effort_state` for the same facts, and
   no parallel bug substrate: the retired bug directory survives only as an
   archive.
 - Its query table routes "is this ready?" to `tw_finalizable` inside
-  `/skill:implement-ticket` and "what's left?" to `tw_frontier <effort>` /
-  `tw_dependency_levels <effort>` inside `/skill:wayfinder` or
-  `/skill:implement-ticket`, and "show artifact X" to `tw_show` inside
-  `/skill:wayfinder`.
+  the deprecated `/skill:implement-ticket` phase (or `/skill:finalize-effort`)
+  and "what's left?" to `tw_frontier <effort>` / `tw_dependency_levels
+  <effort>` inside `/skill:wayfinder` or the deprecated `/skill:implement-ticket`
+  phase, and "show artifact X" to `tw_show` inside `/skill:wayfinder`.
 - Context hygiene is respected: planning stays in one window, execution
   gets a fresh one per ticket.
 - The status surfaces are reachable without a turn: `/effort-status <effort>`
