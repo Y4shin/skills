@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Let a resumed in-progress ticket pass its branch step
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -27,3 +27,10 @@ Resuming an effort whose run was interrupted mid-chain must continue from the tr
 ## Evidence
 
 Finding 1 of `docs/tasks/effort-loop/review.md`; `docs/tasks/effort-loop/spec.md` story 22; `src/loop/chain.ts` branch step; the architecture's Risks section records the current behaviour.
+
+## Implementation notes
+
+The chain's branch step in `src/loop/chain.ts` now treats an already-existing ref as the resumed state: an existing `ticket/<slug>` branch is checked out instead of re-created and an existing `loop/ticket-started/<slug>` tag is accepted, both via the module-private `isExistingRef` helper matching git's `already exists` diagnostic. Any other git failure still stops the chain as `failed` at `branch`, and a fresh ticket still creates both refs. `LoopGit` keeps its non-idempotent surface and no exported API changed.
+Residual risk: the detection matches git's English diagnostic, so a localized git message would still stop at `branch`. The same pattern already exists in `src/loop/git.ts` for "nothing to commit".
+`tests/loop-chain.test.ts` gained four tests: the resumed in-progress ticket landing through tdd, verification, deviation, and landing; the fresh ticket creating branch and start tag; and both non-already-exists failures.
+Still stale in `docs/tasks/effort-loop/architecture.md`: the per-ticket contract's step 1 and three Risks bullets describe the branch step as non-idempotent and a resumed ticket as stopping at `branch`. Belongs to the reconcile.
