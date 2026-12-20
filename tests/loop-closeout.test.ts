@@ -1,0 +1,408 @@
+/**
+ * The loop's inlined close-out and the level-close reconcile: the CI gate and
+ * its fix-forward step, the knowledge harvest, the changelog entry, the
+ * done-marking, the finalizable check, the cleared pointer and the ticket note
+ * in one commit, the profile-rendered push step, the completion tag, and the
+ * architecture reconcile that closes a dependency level.
+ *
+ * Every fixture is a schema-5 effort tree in a scratch git repository with a
+ * bare origin. The delegation peer is replaced by a stub event bus whose
+ * responder answers each request with a structured envelope and, where a step
+ * must touch the repository (the land worker merges, the harvest writes a
+ * doc), performs the work the child would have done.
+ */
+
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test } from "vitest";
+
+import {
+  DELEGATION_REQUEST_EVENT,
+  DELEGATION_RESPONSE_EVENT,
+  resetDelegationNodeIds,
+  type DelegationEventBus,
+} from "../src/loop/delegation.js";
+import { createLoopCommandHandler } from "../src/loop/command.js";
+import type { CommandRun } from "../src/loop/closeout.js";
+
+// ─── Scratch repositories ────────────────────────────────────────────────────
+
+const roots: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
+  roots.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  resetDelegationNodeIds();
+});
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
+
+function runGit(cwd: string, args: string[]): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Loop Test",
+      GIT_AUTHOR_EMAIL: "loop@example.com",
+      GIT_COMMITTER_NAME: "Loop Test",
+      GIT_COMMITTER_EMAIL: "loop@example.com",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  });
+}
+
+function gitRunner(cwd: string, calls?: string[][]) {
+  return async (args: string[]): Promise<string> => {
+    calls?.push([...args]);
+    return runGit(cwd, args);
+  };
+}
+
+interface TicketSeed {
+  slug: string;
+  title?: string;
+  subtype?: "feature" | "bug";
+  blocked_by?: string[];
+  body?: string;
+}
+
+interface RepoOptions {
+  /** The git profile the project settings name; default is the bundled default profile. */
+  profile?: "default" | "flat";
+  tickets?: TicketSeed[];
+}
+
+/** A scratch git repository with a bare origin, holding one schema-5 effort. */
+function makeRepo(options: RepoOptions = {}): { repo: string; origin: string } {
+  const repo = tempDir("loop-closeout-repo");
+  const origin = tempDir("loop-closeout-origin");
+  const profile = options.profile ?? "default";
+  const tickets = options.tickets ?? [{ slug: "one" }];
+
+  write(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { git: { profile } } }));
+  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  const dir = join(repo, "docs", "tasks", "demo");
+  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
+  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "architecture.md"),
+    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n",
+  );
+  for (const ticket of tickets) {
+    const blocked = ticket.blocked_by ?? [];
+    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
+    write(
+      join(dir, "tickets", ticket.slug, "ticket.md"),
+      `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
+        `status: stable\nworkflow_state: ready\nblocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
+        `${ticket.body ?? "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n"}`,
+    );
+  }
+  // The project's CI command, detected from the package scripts.
+  write(
+    join(repo, "package.json"),
+    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
+  );
+  write(join(repo, "README.md"), "# fixture\n");
+
+  runGit(repo, ["init", "-q"]);
+  runGit(repo, ["config", "user.email", "loop@example.com"]);
+  runGit(repo, ["config", "user.name", "Loop Test"]);
+  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
+  runGit(repo, ["add", "-A"]);
+  runGit(repo, ["commit", "-q", "-m", "fixture"]);
+
+  // A bare origin the loop pushes the effort branch to.
+  runGit(origin, ["init", "--bare", "-q"]);
+  runGit(repo, ["remote", "add", "origin", origin]);
+  runGit(repo, ["push", "-q", "origin", "effort/demo"]);
+  return { repo, origin };
+}
+
+/** A settings deps object whose global file is absent, so the repo's own settings answer. */
+function isolatedSettings(repo: string) {
+  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+}
+
+function read(path: string): string {
+  return readFileSync(path, "utf-8");
+}
+
+function branches(repo: string): string[] {
+  return runGit(repo, ["branch", "--format=%(refname:short)"])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+function localTags(repo: string): string[] {
+  return runGit(repo, ["tag"])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+/** The tags the remote carries: the loop's local tags must never appear here. */
+function remoteTags(origin: string): string[] {
+  return runGit(origin, ["tag"])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+interface Commit {
+  subject: string;
+  sha: string;
+  files: string[];
+}
+
+/** Every commit reachable from HEAD, oldest first, with the files it changed. */
+function commits(repo: string): Commit[] {
+  const out = runGit(repo, ["log", "--format=@@%H@@%s", "--name-only"]);
+  const result: Commit[] = [];
+  let current: Commit | null = null;
+  for (const line of out.split(/\r?\n/)) {
+    if (line.startsWith("@@")) {
+      const [, sha, subject] = line.split("@@");
+      current = { sha: sha ?? "", subject: subject ?? "", files: [] };
+      result.push(current);
+      continue;
+    }
+    const file = line.trim();
+    if (file !== "" && current !== null) current.files.push(file);
+  }
+  return result.reverse();
+}
+
+function commitsTitled(repo: string, subject: string): Commit[] {
+  return commits(repo).filter((commit) => commit.subject === subject);
+}
+
+// ─── The stubbed delegation bus ──────────────────────────────────────────────
+
+type BusHandler = (data: unknown) => void;
+
+interface DelegationRequest {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  agent: string;
+  task: string;
+  cwd: string;
+  timeoutMs: number;
+  result: { kind: string; schema: Record<string, unknown> };
+}
+
+type FakeAnswer = { value: unknown } | { transport: Record<string, unknown> };
+
+function structured(fields: unknown): FakeAnswer {
+  return { value: { status: "ok", fields } };
+}
+
+interface StubBus extends DelegationEventBus {
+  requests: DelegationRequest[];
+}
+
+function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+  const handlers = new Map<string, Set<BusHandler>>();
+  const requests: DelegationRequest[] = [];
+  const deliver = (event: string, data: unknown): void => {
+    for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
+  };
+  return {
+    requests,
+    on(event: string, handler: BusHandler): () => void {
+      const set = handlers.get(event) ?? new Set<BusHandler>();
+      set.add(handler);
+      handlers.set(event, set);
+      return () => {
+        set.delete(handler);
+      };
+    },
+    emit(event: string, data: unknown): void {
+      if (event !== DELEGATION_REQUEST_EVENT) {
+        deliver(event, data);
+        return;
+      }
+      const request = data as DelegationRequest;
+      requests.push(request);
+      void Promise.resolve(responder(request)).then((answer) => {
+        const base = {
+          requestId: request.requestId,
+          ownerRunId: request.ownerRunId,
+          nodeId: request.nodeId,
+        };
+        const response =
+          "transport" in answer
+            ? { ...base, ...answer.transport }
+            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+        queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
+      });
+    },
+  };
+}
+
+/** The ticket slug a request names in its identity lines. */
+function ticketOf(request: DelegationRequest): string {
+  return /^ticket: (.+)$/m.exec(request.task)?.[1]?.trim() ?? "";
+}
+
+/** A command runner that records every command and answers from a script. */
+function commandStub(answer: (command: string) => { code: number; stdout?: string; stderr?: string } = () => ({ code: 0 })) {
+  const calls: string[] = [];
+  const run: CommandRun = async (command) => {
+    calls.push(command);
+    const result = answer(command);
+    return {
+      code: result.code,
+      stdout: result.stdout ?? "",
+      stderr: result.stderr ?? "",
+    };
+  };
+  return Object.assign(run, { calls });
+}
+
+interface ResponderOptions {
+  /** What the harvest worker reports and writes; empty documentation when omitted. */
+  harvest?: (ticket: string) => { documentation_updates: string[]; ticket_note: string };
+}
+
+/** The happy-path answers; the land responder performs the real merge in the repo. */
+function happyResponder(repo: string, options: ResponderOptions = {}) {
+  return (request: DelegationRequest): FakeAnswer => {
+    const ticket = ticketOf(request);
+    switch (request.agent) {
+      case "loop-tdd-worker": {
+        write(join(repo, `ticket-${ticket}.txt`), `${ticket}\n`);
+        // The worker commits everything it sees, the state pointer included, the
+        // way a `git commit -a` run leaves the pointer on the ticket branch.
+        runGit(repo, ["add", "-A"]);
+        runGit(repo, ["commit", "-q", "-m", `wip: ${ticket}`]);
+        return structured({
+          changed_paths: [`ticket-${ticket}.txt`],
+          test_files: [`tests/${ticket}.test.ts`],
+          uncertainty_stop: false,
+        });
+      }
+      case "loop-slice-verifier":
+        return structured({ verdict: "pass", findings: [] });
+      case "loop-deviation-reporter":
+        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+      case "loop-land-worker": {
+        const branch = `ticket/${ticket}`;
+        const exists = branches(repo).includes(branch);
+        if (exists) {
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          runGit(repo, ["merge", "--no-ff", branch, "-m", `ticket(${ticket}): landed`]);
+          runGit(repo, ["branch", "-d", branch]);
+        }
+        return structured({ merged: exists, branch_deleted: exists });
+      }
+      case "loop-harvest-worker":
+        return structured(
+          options.harvest?.(ticket) ?? {
+            documentation_updates: [],
+            ticket_note: `The close-out for ${ticket} landed through the loop's own writers.`,
+          },
+        );
+      case "loop-architecture-reconciler":
+        return structured({ sections: [] });
+      default:
+        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    }
+  };
+}
+
+// ─── Criterion 1: the command closes out a landed ticket and works the next ──
+
+describe("the inlined close-out", () => {
+  test("closes out the first ticket, marks it done, tags it, commits the note and cleared pointer together, pushes without tags, and works the second", async () => {
+    const { repo, origin } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const gitCalls: string[][] = [];
+    const bus = stubBus(happyResponder(repo));
+    const run = commandStub();
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+      run,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    // Tickets worked serially, in level order, one chain and one close-out each.
+    expect(report.worked).toEqual(["one", "two"]);
+    expect(report.closeouts.map((c) => `${c.ticket}:${c.outcome}`)).toEqual([
+      "one:closed",
+      "two:closed",
+    ]);
+    // The CI command was detected from the package scripts and run once per ticket.
+    expect(run.calls).toEqual(["npm test", "npm test"]);
+    expect(report.closeouts[0]!.ciCommand).toBe("npm test");
+    expect(report.closeouts[0]!.ciSource).toBe("package-scripts");
+
+    // Both tickets are done through the done writer, with a changelog entry each.
+    const changelog = read(join(repo, "docs", "tasks", "CHANGELOG.md"));
+    for (const slug of ["one", "two"]) {
+      const doc = read(join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"));
+      expect(doc).toContain("workflow_state: done");
+      expect(changelog).toContain(`(${slug})`);
+      expect(doc).toContain(`The close-out for ${slug} landed through the loop's own writers.`);
+    }
+
+    // The state pointer is cleared, and it was cleared before the note's commit.
+    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain("task: null");
+    const noteCommit = commitsTitled(repo, "docs(ticket): note one")[0];
+    expect(noteCommit).toBeDefined();
+    expect(noteCommit!.files).toContain("docs/tasks/state.yaml");
+    expect(noteCommit!.files).toContain("docs/tasks/demo/tickets/one/ticket.md");
+    expect(noteCommit!.files).toContain("docs/tasks/CHANGELOG.md");
+    // The pointer the commit carries is the cleared one, never the next ticket's.
+    const pointerInCommit = runGit(repo, ["show", `${noteCommit!.sha}:docs/tasks/state.yaml`]);
+    expect(pointerInCommit).toContain("task: null");
+
+    // One start tag and one completion tag per ticket, all local.
+    expect(localTags(repo).sort()).toEqual([
+      "loop/ticket-complete/one",
+      "loop/ticket-complete/two",
+      "loop/ticket-started/one",
+      "loop/ticket-started/two",
+    ]);
+    // The completion tags were created unsigned.
+    const tagCalls = gitCalls.filter((args) => args[0] === "tag");
+    expect(tagCalls.filter((args) => args.at(-1) === "loop/ticket-complete/one")).toEqual([
+      ["tag", "--no-sign", "loop/ticket-complete/one"],
+    ]);
+
+    // The push named the effort branch only, and the remote carries none of the loop tags.
+    const pushCalls = gitCalls.filter((args) => args[0] === "push");
+    expect(pushCalls).toEqual([
+      ["push", "origin", "effort/demo"],
+      ["push", "origin", "effort/demo"],
+    ]);
+    expect(remoteTags(origin)).toEqual([]);
+    // The pushed branch is the one carrying both landings.
+    const remoteHead = runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0];
+    expect(remoteHead).toBe(runGit(repo, ["rev-parse", "HEAD"]).trim());
+    expect(runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`])).toContain("(two)");
+
+    // No ticket branch survives the landings.
+    expect(branches(repo)).toEqual(["effort/demo"]);
+  });
+});

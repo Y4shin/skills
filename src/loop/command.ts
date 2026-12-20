@@ -1,15 +1,17 @@
 /**
  * `/effort-loop`: the operator's command that derives an effort's loop state
- * from the artifact tree and works one ready implementation ticket through its
- * own chain.
+ * from the artifact tree and works the ready tickets through their own chains
+ * and their inlined close-out, one ticket at a time, reconciling the
+ * architecture at the close of every dependency level.
  *
  * The command resolves the effort (the argument, defaulting to the state
  * file's map pointer), builds the loop facts from one scan, derives the
  * three-state loop state, runs the mechanical preflight, reads the ticket
- * budget, and, when the delegation seams are present and a ticket is eligible,
- * runs that ticket's chain step by step and reports the outcome. Without the
- * injected delegation seams (a read-only invocation in a test) it reports
- * only.
+ * budget, and, when the delegation seams are present, works the next eligible
+ * ticket and reports the outcome. With the delegation bus and the git runner
+ * injected it works one chain; with the command runner injected as well it
+ * carries the ticket through the close-out and on to the next ready ticket of
+ * the effort.
  *
  * The chain position lives in a module-level object here and is never written
  * to the tree: the tree is the durable record of what landed.
@@ -23,6 +25,7 @@ import {
 } from "../core/git-profile.js";
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import {
+  closedLevelOf,
   loopFacts,
   loopRoot,
   loopStateHolds,
@@ -40,6 +43,13 @@ import {
   type ChainBrief,
   type ChainResult,
 } from "./chain.js";
+import {
+  closeOutTicket,
+  reconcileLevel,
+  type CloseoutResult,
+  type CommandRun,
+  type LevelReconcileResult,
+} from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
 
 export const LOOP_COMMAND = "effort-loop";
@@ -57,6 +67,12 @@ export interface LoopCommandDeps {
   events?: DelegationEventBus;
   /** The git runner the branch step and its tags read through. */
   git?: GitRun;
+  /**
+   * The command runner the CI gate reads through. With it injected the loop
+   * closes each landed ticket out, reconciles a closed level, and works the
+   * next ready ticket; without it the command works one chain and reports.
+   */
+  run?: CommandRun;
 }
 
 /** The in-memory position inside one ticket's chain; never written to the tree. */
@@ -90,6 +106,12 @@ export interface LoopReport {
   refusal: string | null;
   /** The chain outcome when the command ran a ticket's chain; null otherwise. */
   chain: ChainResult | null;
+  /** The tickets this run worked through, in the order it worked them. */
+  worked: string[];
+  /** One close-out result per landed ticket, in the order they ran. */
+  closeouts: CloseoutResult[];
+  /** One reconcile result per dependency level that closed, in the order they ran. */
+  reconciles: LevelReconcileResult[];
   text: string;
 }
 
@@ -147,6 +169,9 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       budgetDiagnostics: budget.diagnostics,
       refusal: resolution.reason,
       chain: null,
+      worked: [],
+      closeouts: [],
+      reconciles: [],
     });
     return {
       ok: false,
@@ -159,6 +184,9 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       budgetDiagnostics: budget.diagnostics,
       refusal: resolution.reason,
       chain: null,
+      worked: [],
+      closeouts: [],
+      reconciles: [],
       text,
     };
   }
@@ -185,6 +213,9 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
     budgetDiagnostics: budget.diagnostics,
     refusal,
     chain: null,
+    worked: [],
+    closeouts: [],
+    reconciles: [],
     text: "",
   };
   report.text = describe(report);
@@ -202,6 +233,9 @@ function describe(report: {
   budgetDiagnostics: string[];
   refusal: string | null;
   chain: ChainResult | null;
+  worked: string[];
+  closeouts: CloseoutResult[];
+  reconciles: LevelReconcileResult[];
 }): string {
   const lines: string[] = [];
   if (report.effort === null || report.state === null) {
@@ -216,6 +250,15 @@ function describe(report: {
   }
   if (report.chain !== null) {
     lines.push(...chainLines(report.chain));
+  }
+  for (const closeout of report.closeouts) {
+    lines.push(...closeoutLines(closeout));
+  }
+  for (const reconcile of report.reconciles) {
+    lines.push(...reconcileLines(reconcile));
+  }
+  if (report.worked.length > 0) {
+    lines.push(`  worked: ${report.worked.join(", ")}`);
   }
   lines.push(`  budget: ${report.ticketBudget}`);
   for (const diagnostic of report.budgetDiagnostics) {
@@ -252,8 +295,42 @@ function chainLines(chain: ChainResult): string[] {
   return lines;
 }
 
+/** The report lines for one close-out: what closed, and what the operator needs. */
+function closeoutLines(closeout: CloseoutResult): string[] {
+  const lines: string[] = [];
+  if (closeout.ok) {
+    lines.push(
+      `  closeout: closed ${closeout.ticket} (ci: ${closeout.ciCommand ?? "none"}, ` +
+        `${closeout.ciAttempts} run(s), pushed: ${closeout.pushed ? "yes" : "no"}, tag: ${closeout.tag ?? "none"})`,
+    );
+    if (closeout.fixForward) {
+      lines.push(`  closeout: fix-forward repaired the CI gate for ${closeout.ticket}`);
+    }
+  } else {
+    lines.push(`  closeout: ${closeout.outcome} ${closeout.ticket} (${closeout.step}): ${closeout.reason}`);
+  }
+  for (const anomaly of closeout.anomalies) {
+    lines.push(`  anomaly: ${anomaly}`);
+  }
+  return lines;
+}
+
+/** The report lines for one level-close reconcile. */
+function reconcileLines(reconcile: LevelReconcileResult): string[] {
+  if (reconcile.outcome === "reconciled") {
+    const sections = reconcile.sections.length === 0 ? "no section corrected" : reconcile.sections.join(", ");
+    return [
+      `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
+    ];
+  }
+  if (reconcile.outcome === "skipped") {
+    return [`  reconcile: level ${reconcile.level} skipped: ${reconcile.reason}`];
+  }
+  return [`  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`];
+}
+
 /** The resolved git brief for one ticket chain, from the profile alone. */
-function chainBriefFor(
+export function chainBriefFor(
   root: string,
   effort: string,
   ticket: string,
@@ -290,7 +367,7 @@ export function createLoopCommandHandler(
       deps.events !== undefined &&
       deps.git !== undefined
     ) {
-      await runChainForEligibleTicket(deps, report);
+      await workTickets(deps, report);
     }
     const notify =
       deps.notify ??
@@ -302,32 +379,108 @@ export function createLoopCommandHandler(
   };
 }
 
-/** Run the eligible ticket's chain and fold its outcome into the report. */
-async function runChainForEligibleTicket(
-  deps: LoopCommandDeps,
-  report: LoopReport,
-): Promise<void> {
+/**
+ * Work the effort's ready tickets, serially, from the tree: each ticket's
+ * chain, its inlined close-out, and the level-close reconcile when the ticket
+ * closed its dependency level. With the command runner seam absent the command
+ * works one chain and stops there: the close-out cannot run its CI gate.
+ *
+ * Every decision point re-reads the tree with a fresh scan, so the next ticket
+ * is chosen from what landed, never from what this run remembers.
+ */
+async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<void> {
   const effort = report.effort;
-  const ticket = report.eligible;
   const events = deps.events;
   const git = deps.git;
-  if (effort === null || ticket === null || events === undefined || git === undefined) return;
-
+  if (effort === null || events === undefined || git === undefined) return;
+  const run = deps.run;
   const root = findRoot(deps.cwd);
-  const resolution = resolveEffort(root, effort);
-  if (resolution.kind === "refused") return;
-  const index = scanMemo(root)();
-  const facts = loopFacts(index, resolution.dir, resolution.archived);
-  const artifact = facts.graph.tickets.find((t) => t.slug === ticket);
-  const subtype = artifact?.subtype === "bug" ? "bug" : "feature";
-  const size = artifact?.size ?? null;
-  const brief = chainBriefFor(root, effort, ticket, deps.settingsDeps ?? {});
-  const budgetMs = ticketBudgetMs(size);
+  const settingsDeps = deps.settingsDeps ?? {};
 
+  for (;;) {
+    const resolution = resolveEffort(root, effort);
+    if (resolution.kind === "refused") return;
+    const index = scanMemo(root)();
+    const facts = loopFacts(index, resolution.dir, resolution.archived);
+    const ticket = nextTicket(facts);
+    if (ticket === null) break;
+
+    const state = loadState(root);
+    const schemaVersion =
+      typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
+    const holds = preflightHolds(loopRoot(index, schemaVersion), effort, ticket.slug);
+    if (holds.length > 0) {
+      report.ok = false;
+      report.preflightHolds = holds;
+      report.refusal = holds.map(preflightLine).join("; ");
+      break;
+    }
+    report.eligible = ticket.slug;
+
+    const subtype = ticket.subtype === "bug" ? "bug" : "feature";
+    const size = ticket.size ?? null;
+    const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
+    const chain = await runChainForTicket(deps, effort, ticket.slug, subtype, size, brief);
+    report.chain = chain;
+    if (!chain.ok) {
+      report.ok = false;
+      report.refusal = chain.reason;
+      break;
+    }
+    report.worked.push(ticket.slug);
+    if (run === undefined) break;
+
+    const closeout = await closeOutTicket(
+      { cwd: root, events, git, run },
+      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
+    );
+    report.closeouts.push(closeout);
+    if (!closeout.ok) {
+      report.ok = false;
+      report.refusal = closeout.reason;
+      break;
+    }
+
+    // The level-close reconcile: the level is re-read from a fresh scan so the
+    // boundary reads what landed, not what this run intended.
+    const after = loopFacts(scanMemo(root)(), resolution.dir, false);
+    const level = closedLevelOf(after, ticket.slug);
+    if (level === null) continue;
+    const members = level.tickets
+      .map((slug) => after.graph.tickets.find((t) => t.slug === slug))
+      .filter((t): t is NonNullable<typeof t> => t !== undefined)
+      .map((t) => ({ slug: t.slug, subtype: t.subtype }));
+    const reconciled = await reconcileLevel(
+      { cwd: root, events, git },
+      { effort, level: level.index, tickets: members, brief },
+    );
+    report.reconciles.push(reconciled);
+    if (!reconciled.ok) {
+      report.ok = false;
+      report.refusal = reconciled.reason;
+      break;
+    }
+  }
+  report.text = describe(report);
+}
+
+/** Run one ticket's chain and keep the in-memory position current. */
+async function runChainForTicket(
+  deps: LoopCommandDeps,
+  effort: string,
+  ticket: string,
+  subtype: "feature" | "bug",
+  size: string | null,
+  brief: ChainBrief,
+): Promise<ChainResult> {
+  const events = deps.events!;
+  const git = deps.git!;
+  const root = findRoot(deps.cwd);
+  const budgetMs = ticketBudgetMs(size);
   chainRunCount += 1;
   const run = chainRunCount;
   chainPosition = { run, ticket, step: "start", refs: {} };
-  const result = await runTicketChain(
+  return await runTicketChain(
     {
       cwd: root,
       events,
@@ -338,12 +491,19 @@ async function runChainForEligibleTicket(
     },
     { effort, ticket, subtype, size, brief, budgetMs },
   );
-  report.chain = result;
-  if (!result.ok) {
-    report.ok = false;
-    report.refusal = result.reason;
-  }
-  report.text = describe(report);
+}
+
+/**
+ * The CI gate's command runner over the session's exec seam: the project's CI
+ * command goes to the platform's shell in the project directory.
+ */
+function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>): CommandRun {
+  return async (command, cwd) => {
+    const [shell, args] =
+      process.platform === "win32" ? ["cmd", ["/c", command]] : ["sh", ["-lc", command]];
+    const ran = await exec(shell, args, { cwd });
+    return { code: ran.code, stdout: ran.stdout, stderr: ran.stderr };
+  };
 }
 
 /** The extension surface the command registration reads: command registration plus the seams. */
@@ -358,7 +518,7 @@ export type LoopCommandApi = Pick<ExtensionAPI, "registerCommand"> &
 export function registerLoopCommand(pi: LoopCommandApi): void {
   pi.registerCommand(LOOP_COMMAND, {
     description:
-      "Work an effort through the loop: report its loop state and preflight, or run the next eligible ticket's chain",
+      "Work an effort through the loop: report its loop state and preflight, or work the next ready ticket through its chain and close-out",
     handler: async (args, ctx) => {
       const exec = pi.exec;
       const handler = createLoopCommandHandler({
@@ -375,6 +535,7 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                 }
                 return ran.stdout;
               },
+              run: shellRunner(exec),
             }
           : {}),
         ...(typeof ctx.ui?.notify === "function"
