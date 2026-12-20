@@ -245,6 +245,88 @@ function validateValue(schema: JsonSchema, value: unknown): SchemaError | null {
   return schemaError(schema, value, "");
 }
 
+// ─── The shared envelope ──────────────────────────────────────────────────────
+
+/** The three statuses the shared status-plus-fields envelope carries. */
+export type EnvelopeStatus = "ok" | "blocked" | "failed";
+
+export type EnvelopeCheck<T = Record<string, unknown>> =
+  | { ok: true; fields: T }
+  | {
+      ok: false;
+      status: "blocked" | "failed";
+      /** The human stop reason when blocked, or what was wrong when failed. */
+      reason: string;
+      /** The failing field path, or null when the failure is not field-shaped. */
+      field: string | null;
+    };
+
+/**
+ * Validate the shared envelope `{ status, fields }` and the step's fields.
+ * Returns the typed fields on an ok step; a blocked or failed step resolves to
+ * a named refusal carrying its reason and, for malformed input, the failing
+ * field. It never throws.
+ */
+export function checkEnvelope<T = Record<string, unknown>>(
+  value: unknown,
+  fieldsSchema: JsonSchema,
+): EnvelopeCheck<T> {
+  if (!isObject(value)) {
+    return { ok: false, status: "failed", reason: "the envelope must be an object", field: null };
+  }
+  const extra = Object.keys(value).find((key) => key !== "status" && key !== "fields");
+  if (extra !== undefined) {
+    return { ok: false, status: "failed", reason: `${extra} is not allowed in the envelope`, field: extra };
+  }
+  const status = value.status;
+  if (status === undefined) {
+    return { ok: false, status: "failed", reason: "status is required", field: "status" };
+  }
+  if (status !== "ok" && status !== "blocked" && status !== "failed") {
+    return {
+      ok: false,
+      status: "failed",
+      reason: "status must be one of ok, blocked, failed",
+      field: "status",
+    };
+  }
+  const fields = value.fields;
+  if (fields === undefined) {
+    return { ok: false, status: "failed", reason: "fields is required", field: "fields" };
+  }
+  if (!isObject(fields)) {
+    return { ok: false, status: "failed", reason: "fields must be an object", field: "fields" };
+  }
+  if (status === "blocked") {
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    if (reason === "") {
+      return {
+        ok: false,
+        status: "failed",
+        reason: "fields.reason is required for a blocked step",
+        field: "fields.reason",
+      };
+    }
+    return { ok: false, status: "blocked", reason, field: null };
+  }
+  if (status === "failed") {
+    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    return reason === ""
+      ? { ok: false, status: "failed", reason: "the step reported status 'failed'", field: null }
+      : { ok: false, status: "failed", reason, field: "fields.reason" };
+  }
+  const error = schemaError(fieldsSchema, fields, "fields");
+  if (error !== null) {
+    return {
+      ok: false,
+      status: "failed",
+      reason: `${error.field}: ${error.message}`,
+      field: error.field,
+    };
+  }
+  return { ok: true, fields: fields as T };
+}
+
 // ─── One structured delegation ────────────────────────────────────────────────
 
 function failure<T>(
