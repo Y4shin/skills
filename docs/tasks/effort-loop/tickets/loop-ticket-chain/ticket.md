@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: The loop works a ticket through its own chain and lands it
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-command-and-state
 - loop-structured-dispatch
