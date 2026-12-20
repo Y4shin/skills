@@ -84,6 +84,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Count only the tickets created after the first review against the budget (loop-ticket-budget-count)
+
+`ticketsCreatedAfterFirstReview` counted every ticket whose slug was absent from the first finalize review's disposition targets, so an effort's original tickets counted against the budget and a ticket the first review created did not. It now counts the tickets the review loop created: those carrying `review_created: true` in ticket frontmatter, with the first review's disposition targets kept as the fallback for trees written before the mark.
+
+The review loop passes `review_created: true` when it calls `tw_add_ticket`, and `tw_add_ticket` writes the optional boolean to frontmatter only when true, so provenance survives the review rewrite each round. The `taskWorkflow.loop.ticketBudget` read and the stop-to-operator path are unchanged.
+
+New tests cover an effort with pre-review tickets counting only the round-1 created ticket, pre-review tickets under the default budget of 5 not tripping the stop, and a round-1 ticket staying counted after a later round rewrites the review.
+
 ## 2026-12-20, Define the severity values once (loop-shared-severity-values)
 
 The review severity vocabulary now lives in one module, `src/core/review-severity.ts`, exporting `REVIEW_SEVERITIES` and the derived `ReviewSeverity` type. `src/tools/effort.ts` re-exports both, so its public `REVIEW_SEVERITIES` stays, and builds the `Type.Union` schema, the tool and schema descriptions, and the writer's refusal message from the shared array; `src/loop/review-loop.ts` imports and re-exports the type instead of re-deriving it, and `src/loop/steps.ts` reads the list for both review finding schemas.
