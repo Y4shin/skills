@@ -1,31 +1,24 @@
 /**
  * `/effort-loop`: the operator's command that derives an effort's loop state
- * from the artifact tree and works the ready tickets through their own chains
- * and their inlined close-out, one ticket at a time, reconciling the
- * architecture at the close of every dependency level.
+ * from the artifact tree and hands the effort to the loop's drive.
  *
  * The command resolves the effort (the argument, defaulting to the state
  * file's map pointer), builds the loop facts from one scan, derives the
  * three-state loop state, runs the mechanical preflight, reads the ticket
- * budget, and, when the delegation seams are present, works the next eligible
- * ticket and reports the outcome. With the delegation bus and the git runner
- * injected it works one chain; with the command runner injected as well it
- * carries the ticket through the close-out and on to the next ready ticket of
- * the effort.
+ * budget, and reports. When the delegation seams are present it hands the
+ * report to the drive (`src/loop/drive.ts`), which works the tickets and runs
+ * the effort's reviews; on acceptance the hand-back (`src/loop/handback.ts`)
+ * returns control to the main thread. The report's shape and text live in
+ * `src/loop/report.ts`.
  *
- * The chain position lives in a module-level object here and is never written
- * to the tree: the tree is the durable record of what landed.
+ * This module keeps the command registration and the handler, and re-exports
+ * the report, hand-back, drive, and chain-position names the command's own
+ * callers and tests reach for.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  phaseBrief,
-  ticketBrief as resolveTicketBrief,
-  type GitRun,
-} from "../core/git-profile.js";
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import {
-  closedLevelOf,
   loopFacts,
   loopRoot,
   loopStateHolds,
@@ -34,19 +27,13 @@ import {
   preflightHolds,
 } from "../core/loop-state.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
-import {
-  runTicketChain,
-  ticketBudgetMs,
-  type ChainBrief,
-  type ChainResult,
-} from "./chain.js";
-import {
-  closeOutTicket,
-  reconcileLevel,
-  type CommandRun,
-} from "./closeout.js";
+import type { CommandRun } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
-import { runEndOfEffortPass } from "./effort-pass.js";
+import {
+  driveEffort,
+  stopRequested,
+  type DriveDeps,
+} from "./drive.js";
 import {
   handBack,
   type HandBackDeps,
@@ -54,17 +41,16 @@ import {
   type HandBackMessageOptions,
 } from "./handback.js";
 import {
-  runReviewLoop,
-  type FollowUpProposal,
-} from "./review-loop.js";
-import {
   emptyReport,
+  markStopped,
   preflightLine,
   renderReport,
   type LoopReport,
 } from "./report.js";
+import type { FollowUpProposal } from "./review-loop.js";
 
 export type { LoopReport } from "./report.js";
+export { OPERATOR_STOP_REASON } from "./report.js";
 export {
   EFFORT_LOOP_ENTRY,
   EFFORT_LOOP_SUMMARY_MESSAGE,
@@ -72,68 +58,29 @@ export {
   type HandBackMessage,
   type HandBackMessageOptions,
 } from "./handback.js";
+export {
+  chainBriefFor,
+  currentChainPosition,
+  type ChainPosition,
+} from "./drive.js";
 
 export const LOOP_COMMAND = "effort-loop";
 
 /** Operator notification level, matching the session UI. */
 type NotifyLevel = "info" | "warning" | "error";
 
-export interface LoopCommandDeps extends HandBackDeps {
-  cwd: string;
-  /** Explicit settings paths, for tests; production reads the default seam. */
-  settingsDeps?: ReadGateConfigDeps;
+/** Everything the command reads: the drive's seams, the hand-back's, and the session UI. */
+export interface LoopCommandDeps extends DriveDeps, HandBackDeps {
   /** Where the report is sent; the session UI's notify in production. */
   notify?: (message: string, level?: NotifyLevel) => void;
-  /** The delegation event bus; absent in a read-only invocation, so nothing dispatches. */
-  events?: DelegationEventBus;
-  /** The git runner the branch step and its tags read through. */
-  git?: GitRun;
-  /**
-   * The command runner the CI gate reads through. With it injected the loop
-   * closes each landed ticket out, reconciles a closed level, and works the
-   * next ready ticket; without it the command works one chain and reports.
-   */
-  run?: CommandRun;
-  /**
-   * The operator's yes for a follow-up effort the triage proposes. Absent or
-   * false stops the loop with the proposal and creates nothing.
-   */
-  operatorYes?: (proposal: FollowUpProposal) => boolean | Promise<boolean>;
   /** Whether the session is live (dialog-capable UI); absent or false is print mode. */
   hasUI?: boolean;
-  /**
-   * The operator stop signal. When it aborts, the in-flight delegation is
-   * cancelled through the delegation cancel event and the loop halts at the
-   * next step boundary, reports the stop, and leaves the tree re-derivable.
-   */
-  stop?: AbortSignal;
-}
-
-/** The refusal text an operator stop reports. */
-export const OPERATOR_STOP_REASON = "operator stop: the run was cancelled";
-
-/** The in-memory position inside one ticket's chain; never written to the tree. */
-export interface ChainPosition {
-  run: number;
-  ticket: string;
-  step: string;
-  refs: Record<string, string>;
-}
-
-let chainPosition: ChainPosition | null = null;
-let chainRunCount = 0;
-
-/** The chain position this process holds in memory, or null before any chain ran. */
-export function currentChainPosition(): ChainPosition | null {
-  return chainPosition === null
-    ? null
-    : { ...chainPosition, refs: { ...chainPosition.refs } };
 }
 
 /**
  * Run the command's read-only derivation and build the report. Nothing is
- * written and nothing is dispatched; the handler runs the chain afterwards
- * when an eligible ticket and the delegation seams are present.
+ * written and nothing is dispatched; the handler hands the report to the drive
+ * afterwards when an eligible ticket and the delegation seams are present.
  */
 export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport {
   const root = findRoot(deps.cwd);
@@ -183,26 +130,6 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   return report;
 }
 
-/** The resolved git brief for one ticket chain, from the profile alone. */
-export function chainBriefFor(
-  root: string,
-  effort: string,
-  ticket: string,
-  settingsDeps: ReadGateConfigDeps,
-): ChainBrief {
-  const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
-  const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const effortBranch =
-    effortBrief.branch ??
-    (brief.base !== null && brief.base !== "the effort branch" ? brief.base : null);
-  return {
-    ticketBranch: brief.branch,
-    effortBranch: brief.branch === null ? null : effortBranch,
-    mergeFlag: brief.merge,
-    pushPolicy: brief.push,
-  };
-}
-
 /**
  * The handler over one deps object: tests call it without a live Pi session,
  * and the registered command wraps it with the session's own UI and cwd.
@@ -239,271 +166,6 @@ export function createLoopCommandHandler(
     }
     return report;
   };
-}
-
-/** True when the operator stop signal has fired. */
-function stopRequested(deps: LoopCommandDeps): boolean {
-  return deps.stop?.aborted === true;
-}
-
-/** Mark the report as an operator stop and re-render its text. */
-function markStopped(report: LoopReport): void {
-  report.stopped = true;
-  report.ok = false;
-  report.refusal = OPERATOR_STOP_REASON;
-  report.text = renderReport(report);
-}
-
-/**
- * Drive the effort from the tree state it starts in: work open tickets, run
- * the end-of-effort pass once no ticket remains, run the review loop (which
- * either accepts the effort, loops back with new tickets, or stops to the
- * operator), and continue until the effort is accepted or a stop hands it
- * back. Every round re-derives the state from a fresh scan.
- *
- * The review loop runs only when the command runner seam is present: with it
- * the loop can carry the tickets the review creates through their close-outs.
- * Without it the end-of-effort pass is the last step of a partial-seam run.
- */
-async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<void> {
-  const effort = report.effort;
-  const events = deps.events;
-  const git = deps.git;
-  if (effort === null || events === undefined || git === undefined) return;
-  const root = findRoot(deps.cwd);
-  const settingsDeps = deps.settingsDeps ?? {};
-  const signal = deps.stop;
-
-  for (;;) {
-    if (stopRequested(deps)) {
-      markStopped(report);
-      return;
-    }
-    const resolution = resolveEffort(root, effort);
-    if (resolution.kind === "refused") return;
-    const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
-    report.state = loopStateOf(facts);
-    report.stateHolds = loopStateHolds(facts);
-    report.text = renderReport(report);
-    if (report.state === "accepted-for-archival") return;
-
-    if (report.state === "open-tickets") {
-      await workTickets(deps, report);
-      report.text = renderReport(report);
-      if (!report.ok) return;
-      if (deps.run === undefined) return;
-      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
-      if (loopStateOf(after) === "open-tickets") return;
-      continue;
-    }
-
-    const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-    const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
-    const pass = await runEndOfEffortPass(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
-      { effort, brief },
-    );
-    report.effortPass = pass;
-    report.text = renderReport(report);
-    if (!pass.ok) {
-      if (stopRequested(deps)) {
-        markStopped(report);
-        return;
-      }
-      report.ok = false;
-      report.refusal = pass.reason;
-      report.text = renderReport(report);
-      return;
-    }
-    if (deps.run === undefined) return;
-
-    const loop = await runReviewLoop(
-      {
-        cwd: root,
-        events,
-        git,
-        settingsDeps,
-        ...(signal !== undefined ? { signal } : {}),
-        ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
-      },
-      { effort, brief, advisoryReviewPath: pass.reviewPath },
-    );
-    report.reviewLoops.push(loop);
-    report.text = renderReport(report);
-    if (loop.outcome === "accepted") {
-      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
-      report.state = loopStateOf(after);
-      report.stateHolds = loopStateHolds(after);
-      report.text = renderReport(report);
-      return;
-    }
-    if (stopRequested(deps)) {
-      markStopped(report);
-      return;
-    }
-    if (loop.outcome === "loopback") {
-      if (loop.ticketsCreated.length === 0) {
-        report.ok = false;
-        report.refusal = "the review loop returned loopback with no ticket created";
-        report.text = renderReport(report);
-        return;
-      }
-      continue;
-    }
-    report.ok = false;
-    report.refusal = loop.reason;
-    report.text = renderReport(report);
-    return;
-  }
-}
-
-/**
- * Work the effort's ready tickets, serially, from the tree: each ticket's
- * chain, its inlined close-out, and the level-close reconcile when the ticket
- * closed its dependency level. With the command runner seam absent the command
- * works one chain and stops there: the close-out cannot run its CI gate.
- *
- * Every decision point re-reads the tree with a fresh scan, so the next ticket
- * is chosen from what landed, never from what this run remembers.
- */
-async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<void> {
-  const effort = report.effort;
-  const events = deps.events;
-  const git = deps.git;
-  if (effort === null || events === undefined || git === undefined) return;
-  const run = deps.run;
-  const root = findRoot(deps.cwd);
-  const settingsDeps = deps.settingsDeps ?? {};
-  const signal = deps.stop;
-
-  for (;;) {
-    if (stopRequested(deps)) {
-      markStopped(report);
-      return;
-    }
-    const resolution = resolveEffort(root, effort);
-    if (resolution.kind === "refused") return;
-    const index = scanMemo(root)();
-    const facts = loopFacts(index, resolution.dir, resolution.archived);
-    const ticket = nextTicket(facts);
-    if (ticket === null) break;
-
-    const state = loadState(root);
-    const schemaVersion =
-      typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
-    const holds = preflightHolds(loopRoot(index, schemaVersion), effort, ticket.slug);
-    if (holds.length > 0) {
-      report.ok = false;
-      report.preflightHolds = holds;
-      report.refusal = holds.map(preflightLine).join("; ");
-      break;
-    }
-    report.eligible = ticket.slug;
-
-    const subtype = ticket.subtype === "bug" ? "bug" : "feature";
-    const size = ticket.size ?? null;
-    const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
-    const chain = await runChainForTicket(
-      deps,
-      events,
-      git,
-      effort,
-      ticket.slug,
-      subtype,
-      size,
-      brief,
-    );
-    report.chain = chain;
-    if (stopRequested(deps)) {
-      markStopped(report);
-      break;
-    }
-    if (!chain.ok) {
-      report.ok = false;
-      report.refusal = chain.reason;
-      break;
-    }
-    report.worked.push(ticket.slug);
-    if (run === undefined) break;
-    if (stopRequested(deps)) {
-      markStopped(report);
-      break;
-    }
-
-    const closeout = await closeOutTicket(
-      { cwd: root, events, git, run, ...(signal !== undefined ? { signal } : {}) },
-      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
-    );
-    report.closeouts.push(closeout);
-    if (stopRequested(deps)) {
-      markStopped(report);
-      break;
-    }
-    if (!closeout.ok) {
-      report.ok = false;
-      report.refusal = closeout.reason;
-      break;
-    }
-
-    // The level-close reconcile: the level is re-read from a fresh scan so the
-    // boundary reads what landed, not what this run intended.
-    if (stopRequested(deps)) {
-      markStopped(report);
-      break;
-    }
-    const after = loopFacts(scanMemo(root)(), resolution.dir, false);
-    const level = closedLevelOf(after, ticket.slug);
-    if (level === null) continue;
-    const members = level.tickets
-      .map((slug) => after.graph.tickets.find((t) => t.slug === slug))
-      .filter((t): t is NonNullable<typeof t> => t !== undefined)
-      .map((t) => ({ slug: t.slug, subtype: t.subtype }));
-    const reconciled = await reconcileLevel(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
-      { effort, level: level.index, tickets: members, brief },
-    );
-    report.reconciles.push(reconciled);
-    if (stopRequested(deps)) {
-      markStopped(report);
-      break;
-    }
-    if (!reconciled.ok) {
-      report.ok = false;
-      report.refusal = reconciled.reason;
-      break;
-    }
-  }
-  report.text = renderReport(report);
-}
-
-/** Run one ticket's chain and keep the in-memory position current. */
-async function runChainForTicket(
-  deps: LoopCommandDeps,
-  events: DelegationEventBus,
-  git: GitRun,
-  effort: string,
-  ticket: string,
-  subtype: "feature" | "bug",
-  size: string | null,
-  brief: ChainBrief,
-): Promise<ChainResult> {
-  const root = findRoot(deps.cwd);
-  const budgetMs = ticketBudgetMs(size);
-  chainRunCount += 1;
-  const run = chainRunCount;
-  chainPosition = { run, ticket, step: "start", refs: {} };
-  return await runTicketChain(
-    {
-      cwd: root,
-      events,
-      git,
-      ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
-      onPosition: ({ step, refs }) => {
-        chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
-      },
-    },
-    { effort, ticket, subtype, size, brief, budgetMs },
-  );
 }
 
 /**

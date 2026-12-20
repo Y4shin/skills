@@ -49,8 +49,7 @@ export interface LoopReport {
   text: string;
 }
 
-/** Turn one preflight reason code into the prose the report names. */
-export function preflightLine(code: PreflightHold): string {
+/** Turn one preflight reason code into the prose the report names. */export function preflightLine(code: PreflightHold): string {
   switch (code) {
     case "tree-not-schema-5":
       return "the tree is not schema_version 5 (run the schema-5 migration first)";
@@ -108,6 +107,9 @@ export function emptyReport(base: {
   };
 }
 
+/** The refusal text an operator stop reports. */
+export const OPERATOR_STOP_REASON = "operator stop: the run was cancelled";
+
 /**
  * Refuse a report: mark it not ok with the reason, re-render its text, and
  * return the same object, so every stop path refuses the report the one way.
@@ -117,6 +119,12 @@ export function refuseReport(report: LoopReport, reason: string): LoopReport {
   report.refusal = reason;
   report.text = renderReport(report);
   return report;
+}
+
+/** Mark the report as an operator stop and re-render its text. */
+export function markStopped(report: LoopReport): void {
+  report.stopped = true;
+  refuseReport(report, OPERATOR_STOP_REASON);
 }
 
 /** The report's text: state, reason codes, eligible ticket, budget, and refusal. */
