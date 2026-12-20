@@ -2939,6 +2939,36 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("writes accepted_for_archival to the finalize frontmatter and refuses it on the advisory pass", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await expect(
+      tools.tw_write_review.execute(
+        {
+          selector: "review-effort",
+          pass: "end-of-effort",
+          content: "## Findings\n\nNone.",
+          accepted_for_archival: true,
+        },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/accepted_for_archival/);
+    expect(existsSync(join(t, "docs/tasks/review-effort/end-of-effort-review.md"))).toBe(false);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\nNone.",
+        findings: [],
+        accepted_for_archival: true,
+      },
+      ctx(t),
+    );
+    expect(out.text).toContain("wrote");
+    const doc = readReview(t);
+    expect(doc.data.accepted_for_archival).toBe(true);
+    expect(doc.data.dispositioned).toBe(true);
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(

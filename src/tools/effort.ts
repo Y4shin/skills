@@ -641,12 +641,16 @@ export function effortTools(): Record<string, Tool> {
         "the archive gate reads: true when the findings list is supplied and every finding carries a " +
         "disposition (in-scope: an implementation ticket already in the effort; out-of-scope: a follow-up " +
         "effort after a human yes; informational: explicitly accepted), false while any finding is untriaged. " +
+        "Each finding may carry a severity (major, minor, or nitpick), rendered beside it in the dispositions " +
+        "record; an unknown severity is refused. The finalize pass accepts accepted_for_archival: true when " +
+        "the loop deems the effort ready to archive, written to the review frontmatter; the advisory pass " +
+        "refuses it. " +
         "With follow_up, the accepted follow-up receives the findings body in its own review.md (one copy, " +
         "moved, not copied) and the origin keeps the disposition record naming the follow-up slug, so the " +
         "trail reads in both directions. Refuses an empty body, a selector naming no live effort, an unknown " +
-        "disposition, a ticket target that is not an existing ticket in the effort, a follow-up target that " +
-        "is not a live effort stamped origin_effort, a move while a finding is untriaged, and a review that " +
-        "names more than one follow-up effort.",
+        "severity or disposition, a ticket target that is not an existing ticket in the effort, a follow-up " +
+        "target that is not a live effort stamped origin_effort, a move while a finding is untriaged, and a " +
+        "review that names more than one follow-up effort.",
       Type.Object({
         selector: Type.String({ description: "Effort slug, or the effort's review or map path" }),
         content: Type.String({ description: "The review body: the holistic review findings (markdown)" }),
@@ -689,6 +693,13 @@ export function effortTools(): Record<string, Tool> {
               "refuses a finalize review without it.",
           }),
         ),
+        accepted_for_archival: Type.Optional(
+          Type.Boolean({
+            description:
+              "Finalize pass only: true when the loop deems the effort ready to archive (no finding " +
+              "above a nitpick remains); written to the review frontmatter. Refused on the advisory pass.",
+          }),
+        ),
         pass: Type.Optional(
           Type.Union([Type.Literal("finalize"), Type.Literal("end-of-effort")], {
             description:
@@ -720,6 +731,11 @@ export function effortTools(): Record<string, Tool> {
           // review owns that.
           if (p.reconcile !== undefined) {
             throw new Error("the reconcile record belongs to the finalize review, not the advisory pass");
+          }
+          if (p.accepted_for_archival !== undefined) {
+            throw new Error(
+              "the accepted_for_archival marker belongs to the finalize review, not the advisory pass",
+            );
           }
           if (p.follow_up !== undefined) {
             throw new Error(
@@ -759,6 +775,12 @@ export function effortTools(): Record<string, Tool> {
         }
         {
         const effortName = basename(effortDir);
+        const acceptedForArchival = p.accepted_for_archival;
+        if (acceptedForArchival !== undefined && typeof acceptedForArchival !== "boolean") {
+          throw new Error(
+            `accepted_for_archival must be a boolean, got '${String(acceptedForArchival)}'`,
+          );
+        }
         const findings = parseReviewFindings(p.findings);
         const followUp =
           typeof p.follow_up === "string" && p.follow_up.trim() !== "" ? p.follow_up.trim() : undefined;
@@ -845,6 +867,7 @@ export function effortTools(): Record<string, Tool> {
           dispositioned,
         };
         if (reconcile !== undefined) docData.reconcile = reconcile;
+        if (acceptedForArchival !== undefined) docData.accepted_for_archival = acceptedForArchival;
         const doc: Document = { data: docData, body: originBody };
         writeFileSync(reviewPath, dump(doc), "utf-8");
         const movedNote = followUp !== undefined ? `; findings moved to ${followUp}` : "";
