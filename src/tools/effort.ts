@@ -638,7 +638,7 @@ export function effortTools(): Record<string, Tool> {
         "the archive gate reads: true when the findings list is supplied and every finding carries a " +
         "disposition (in-scope: an implementation ticket already in the effort; out-of-scope: a follow-up " +
         "effort after a human yes; informational: explicitly accepted), false while any finding is untriaged. " +
-        "Each finding may carry a severity (major, minor, or nitpick), rendered beside it in the dispositions " +
+        `Each finding may carry a severity (one of ${REVIEW_SEVERITIES.join(", ")}), rendered beside it in the dispositions ` +
         "record; an unknown severity is refused. The finalize pass accepts accepted_for_archival: true when " +
         "the loop deems the effort ready to archive, written to the review frontmatter; the advisory pass " +
         "refuses it. " +
@@ -662,8 +662,7 @@ export function effortTools(): Record<string, Tool> {
                 Type.Union(
                   REVIEW_SEVERITIES.map((severity) => Type.Literal(severity)),
                   {
-                    description:
-                      "The finding's severity: major, minor, or nitpick; omit only for an older caller",
+                    description: `The finding's severity: one of ${REVIEW_SEVERITIES.join(", ")}; omit only for an older caller`,
                   },
                 ),
               ),

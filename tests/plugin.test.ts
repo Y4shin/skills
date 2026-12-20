@@ -2897,6 +2897,16 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("the severity schema offers exactly the shared severity values", () => {
+    const parameters = createTools().tw_write_review.parameters as any;
+    const severity = parameters.properties.findings.items.properties.severity;
+    expect(severity.anyOf.map((entry: { const: string }) => entry.const)).toEqual([
+      "major",
+      "minor",
+      "nitpick",
+    ]);
+  });
+
   test("refuses an unknown severity with a named error and leaves the artifact unchanged", async () => {
     const t = mkTmp(); seedReviewTree(t);
     await tools.tw_write_review.execute(
@@ -2917,7 +2927,7 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
         },
         ctx(t),
       ),
-    ).rejects.toThrow(/invalid severity 'critical'/);
+    ).rejects.toThrow("invalid severity 'critical' for 'One': use major, minor, nitpick, or omit it");
     expect(readFileSync(reviewPath(t), "utf-8")).toBe(before);
     rmSync(t, { recursive: true, force: true });
   });

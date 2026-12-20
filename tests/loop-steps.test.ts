@@ -399,6 +399,13 @@ describe("the step request composers", () => {
 // ─── Per-step schemas ────────────────────────────────────────────────────────
 
 describe("the per-step fields schemas", () => {
+  test("both review finding schemas offer exactly the shared severity values", () => {
+    for (const schema of [ADVISORY_REVIEW_FIELDS_SCHEMA, EFFORT_REVIEW_FIELDS_SCHEMA]) {
+      const severity = (schema as any).properties.findings.items.properties.severity;
+      expect(severity.enum).toEqual(["major", "minor", "nitpick"]);
+    }
+  });
+
   for (const entry of CASES) {
     test(`${entry.step} accepts its valid shapes and refuses a malformed field `, () => {
       for (const fields of entry.valid) {

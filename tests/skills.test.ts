@@ -4466,6 +4466,14 @@ describe("the review severity vocabulary (loop-shared-severity-values)", () => {
     // Neither the loop nor the writer derives a second severity type.
     expect(countInSource(/type\s+ReviewSeverity\s*=/)).toBe(1);
   });
+
+  test("adding or removing a severity is one edit: no consumer hardcodes the values", () => {
+    const hardcoded = /major,\s*minor,\s*(?:or\s+)?nitpick/;
+    const offenders = SOURCE_CORPUS.filter(
+      (file) => file.rel !== SEVERITY_MODULE && hardcoded.test(file.text),
+    ).map((file) => file.rel);
+    expect(offenders).toEqual([]);
+  });
 });
 
 // ─── The tool families (extract-tool-families) ──────────────────────────────
