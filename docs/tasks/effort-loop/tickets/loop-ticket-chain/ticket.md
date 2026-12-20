@@ -64,3 +64,23 @@ dispatched step by step by code, and lands it on the effort branch.
 
 - `loop-command-and-state`
 - `loop-structured-dispatch`
+
+## Implementation notes
+
+Landed `src/loop/git.ts`, the code-owned chain in `src/loop/chain.ts`, the command wiring and in-memory chain position in `src/loop/command.ts`, and the four loop chain agent definitions (`agents/loop-tdd-worker.md`, `agents/loop-slice-verifier.md`, `agents/loop-deviation-reporter.md`, `agents/loop-land-worker.md`), with 40 tests in `tests/loop-git.test.ts`, `tests/loop-chain.test.ts`, and `tests/loop-agents.test.ts`.
+
+Contracts later tickets must honour:
+
+- `runTicketChain(deps, input)` takes `{ cwd, events, git, ownerRunId?, onPosition? }` and `{ effort, ticket, subtype, size, brief, budgetMs, extraContext? }`, where `brief` carries `{ ticketBranch, effortBranch, mergeFlag, pushPolicy }` from the git profile. `ChainResult.outcome` is `landed | uncertainty | gate-refusal | refused | split | escalated | failed`.
+- `ticketBudgetMs` maps s/m/l/xl to 15/30/45/60 minutes (absent or unknown is m); `RETRY_TIMEOUT_FACTOR` is 1.5.
+- Non-atomic is mechanical: two or more `## Acceptance criteria` items splits on the first failure of the tdd, deviation, or land step (one sub-ticket per criterion through `tw_split_ticket`, size one step smaller, `blocked_by` chained); zero or one criterion retries once at 1.5x with the failed step's node id and detail in `context`, then escalates with the fixed question. `splitSeedsFor` is the seam to replace for a real split diagnosis.
+- The verify step never uses the toolbelt: a timeout counts as a missing marker, retries once at the same timeout, then stops as `failed` at step `verify`.
+- Every tag command runs through `LoopGit` with `--no-sign` (create, list, delete); `push(branch)` runs `git push origin <branch>` and never carries tags. `LoopGit.merge` and `deleteBranch` are exported and unit-tested but the chain merges through the `loop-land-worker` child and validates its `merged` and `branch_deleted` booleans when the profile requires a branch.
+- `LoopCommandDeps.events` and `LoopCommandDeps.git` are optional; the chain runs only when both are injected, and the report carries `chain`, with `ok = false` and a filled `refusal` when the chain did not land.
+- `createLoopCommandHandler` calls `resetDelegationNodeIds()` at the top of each invocation; a direct `runTicketChain` caller must reset them per handler run.
+- The chain position is `currentChainPosition(): { run, ticket, step, refs } | null`, a module-level object; `onPosition` fires only on success paths, so a branch-step failure leaves `step: "start"`.
+- Loop agent frontmatter `outputSchema` must stay key-for-key equal to `envelopeSchema(<step fields schema>)` from `src/loop/steps.ts` (pinned by `tests/loop-agents.test.ts`); allowlists hold built-in tools only, no `tw_*`, no telemetry.
+- Branch creation and the start tag are not idempotent (`git branch` and `git tag` exit 128 when the ref exists), so a resumed in-progress ticket stops at step `branch`.
+- `chainBriefFor` is module-private in `command.ts`; ticket 5 must resolve the push policy and effort branch itself or export it.
+- The spawn guard rides the `tool_call` hook and does not see the loop's delegation-bus dispatches, so the chain's branch step is the only branch enforcement on that path.
+- `src/pi.ts` still carries the comment calling the loop command read-only; it is stale after this ticket.
