@@ -184,6 +184,9 @@ function chainLines(chain: ChainResult): string[] {
         `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
       );
       break;
+    case "scope-stop":
+      lines.push(`  chain: scope stop ${chain.ticket} (${chain.step}): ${chain.reason}`);
+      break;
     case "split":
       lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
       break;

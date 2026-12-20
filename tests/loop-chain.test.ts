@@ -594,6 +594,40 @@ describe("the scope stop", () => {
       "loop-deviation-reporter",
     ]);
   });
+
+  test("hands the effort back with what changed and where, leaving the tree re-derivable", async () => {
+    const repo = makeRepo();
+    const bus = scopeBus(repo, {
+      divergences: [DIVERGENCE],
+      out_of_scope: true,
+      api_surface_changed: false,
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    const deviationReport = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    // The report names what changed and where the operator can look.
+    expect(report.text).toContain("scope stop");
+    expect(report.text).toContain("ticket/one");
+    expect(report.text).toContain(DIVERGENCE);
+    expect(report.text).toContain(deviationReport);
+    expect(report.refusal).toContain(DIVERGENCE);
+    expect(report.refusal).toContain("ticket/one");
+    expect(report.refusal).toContain(deviationReport);
+    // The effort stays open-tickets: the ticket was neither merged nor marked done.
+    expect(report.state).toBe("open-tickets");
+    const ticketDoc = readFileSync(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+      "utf-8",
+    );
+    expect(ticketDoc).toContain("workflow_state: ready");
+  });
 });
 
 // ─── Criterion 5: a gate refusal has its own refusal path ────────────────────

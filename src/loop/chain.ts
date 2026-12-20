@@ -211,8 +211,13 @@ export function escalationQuestion(ticket: string): string {
   return `Two retries for ticket ${ticket} failed. Should I increase budgets further, relax constraints, or skip this ticket?`;
 }
 
-/** The scope stop's reason: the boundary the deviation report crossed and its divergence detail. */
-function scopeStopReason(fields: DeviationFields): string {
+/** The scope stop's reason: what changed, where it changed, and the boundary it crossed. */
+function scopeStopReason(
+  fields: DeviationFields,
+  ticket: string,
+  branch: string | null,
+  reportPath: string,
+): string {
   const boundaries: string[] = [];
   if (fields.out_of_scope) boundaries.push("out-of-scope code");
   if (fields.api_surface_changed) boundaries.push("an API surface the architecture did not name");
@@ -220,7 +225,8 @@ function scopeStopReason(fields: DeviationFields): string {
     fields.divergences.length === 0
       ? "the deviation reporter named no divergence"
       : fields.divergences.join("; ");
-  return `the deviation report named ${boundaries.join(" and ")}: ${detail}`;
+  const where = branch === null ? `ticket ${ticket}` : `ticket ${ticket} on branch ${branch}`;
+  return `${where} changed ${boundaries.join(" and ")}: ${detail} (deviation report: ${reportPath})`;
 }
 
 // ─── Split planning ───────────────────────────────────────────────────────────
@@ -337,6 +343,7 @@ export async function runTicketChain(
   const brief = input.brief;
   const { effort, ticket, subtype } = input;
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
+  const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
   const architectureRel = `docs/tasks/${effort}/architecture.md`;
   const uncertaintyRel = `docs/tasks/${effort}/tickets/${ticket}/.work/uncertainty.md`;
   const uncertaintyAbs = join(root, "docs", "tasks", effort, "tickets", ticket, ".work", "uncertainty.md");
@@ -602,7 +609,12 @@ export async function runTicketChain(
     };
     position("deviation");
     if (deviationStep.fields.out_of_scope || deviationStep.fields.api_surface_changed) {
-      return stop("scope-stop", "deviation", scopeStopReason(deviationStep.fields), { deviation });
+      return stop(
+        "scope-stop",
+        "deviation",
+        scopeStopReason(deviationStep.fields, ticket, brief.ticketBranch, deviationReportRel),
+        { deviation },
+      );
     }
   }
 
