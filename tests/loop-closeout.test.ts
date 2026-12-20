@@ -191,6 +191,12 @@ function commits(repo: string): Commit[] {
   return result.reverse();
 }
 
+/** One ticket's workflow_state, as its doc carries it now. */
+function workflowStateOf(repo: string, slug: string): string {
+  const doc = read(join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"));
+  return /^workflow_state: (.+)$/m.exec(doc)?.[1]?.trim() ?? "";
+}
+
 function commitsTitled(repo: string, subject: string): Commit[] {
   return commits(repo).filter((commit) => commit.subject === subject);
 }
@@ -702,5 +708,63 @@ describe("the push step", () => {
     expect(report.closeouts[0]!.pushed).toBe(false);
     expect(gitCalls.some((args) => args[0] === "push")).toBe(false);
     expect(remoteTags(origin)).toEqual([]);
+  });
+});
+
+// ─── Criterion 6: the level barrier holds across the loop's rounds ───────────
+
+describe("the level barrier", () => {
+  test("a level-1 ticket waits until every level-0 ticket is done", async () => {
+    const { repo } = makeRepo({
+      tickets: [
+        { slug: "a" },
+        { slug: "b" },
+        // Blocked by one level-0 ticket only: it becomes eligible the moment
+        // `a` is done, and only the level barrier can hold it back for `b`.
+        { slug: "c", blocked_by: ["a"] },
+      ],
+    });
+    const stateAtTdd = new Map<string, string>();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const slug = ticketOf(request);
+        stateAtTdd.set(slug, ["a", "b"].map((s) => workflowStateOf(repo, s)).join(","));
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.worked).toEqual(["a", "b", "c"]);
+    // The chains ran in level order.
+    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker").map((r) => r.nodeId)).toEqual([
+      "tdd.a",
+      "tdd.b",
+      "tdd.c",
+    ]);
+    // `c` started only once both level-0 tickets were done, and `b`, the other
+    // level-0 ticket, ran before it even though `c`'s own blocker was done.
+    expect(stateAtTdd.get("a")).toBe("ready,ready");
+    expect(stateAtTdd.get("b")).toBe("done,ready");
+    expect(stateAtTdd.get("c")).toBe("done,done");
+    // Each level closed with its own reconcile, in level order: level 0 after
+    // `b`, and level 1 after `c`.
+    expect(report.reconciles.map((r) => r.level)).toEqual([0, 1]);
+    expect(report.reconciles.map((r) => r.tickets)).toEqual([
+      ["a", "b"],
+      ["c"],
+    ]);
+    const requests = bus.requests.map((r) => `${r.agent}:${r.nodeId}`);
+    const firstReconcile = requests.findIndex((entry) => entry.startsWith("loop-architecture-reconciler"));
+    expect(firstReconcile).toBeGreaterThan(requests.indexOf("loop-harvest-worker:harvest.b"));
+    expect(firstReconcile).toBeLessThan(requests.indexOf("loop-tdd-worker:tdd.c"));
   });
 });
