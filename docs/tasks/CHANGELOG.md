@@ -76,6 +76,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Mark the two old skills deprecated and document the loop command (deprecate-old-skills-and-docs)
+
+`implement-ticket` and `finalize-effort` are now marked deprecated in their descriptions, their docs pages, the bucket README, and the overview router, each naming `/effort-loop` as the preferred path. Both skills stay shipped, registered, and reachable with unchanged behaviour.
+
+The README documents `/effort-loop`: what it does, when to run it, the three states it derives, the stop points, the ticket budget, and that archival, changesets, and landing stay with the operator's yes after the loop hands back.
+
 ## 2026-12-20, The loop works a ticket through its own chain and lands it (loop-ticket-chain)
 
 The `/effort-loop` command now works one ready ticket through its own chain, step by step in code, and lands it on the effort branch.
