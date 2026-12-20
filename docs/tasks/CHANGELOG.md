@@ -94,6 +94,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Stop the loop accepting an effort with a waived above-nitpick finding (loop-triage-informational-waiver)
+
+An above-nitpick finding dispositioned `informational` outside the nitpick and `docs/tasks/` classes no longer lets the loop accept the effort for archival. `mapTriage` marks such a finding `waived` (an optional field on `MappedDisposition`), and `runReviewLoop` stops after the review write with `outcome: "stop"` naming the waived finding, its severity, and its reason, leaving `accepted_for_archival` unset. Nitpicks and `docs/tasks/` findings stay informational by construction and still allow acceptance. Suite green at 2170 tests, type checks clean.
+
 ## 2026-12-20, Make the ticket budget stop stick across rounds and invocations (loop-budget-stop-sticks)
 
 `src/loop/review-loop.ts` now reads the budget count before a round creates tickets: a count at or above `taskWorkflow.loop.ticketBudget` stops to the operator without creating a ticket or writing `accepted_for_archival`, and a round creates at most the remaining allowance, so budget 1 with five proposals creates one ticket and stops. A truncated round stops after the allowed tickets and before the review write, since the uncreated proposals cannot be dispositioned as tickets. The stop reason names the count and the budget, the setting read is unchanged, and the stop still reaches `LoopReport.refusal`. Suite green at 2166 tests, type checks clean.
