@@ -95,6 +95,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Point README, the overview router, and the loop tdd worker at /effort-loop and the real output fields (loop-prose-names-effort-loop-as-the-path)
+
+README steps 5 and 6 now name `/effort-loop` as the implementation and close path and mark `/skill:implement-ticket` and `/skill:finalize-effort` as the deprecated fallback; the context-hygiene sentence after the list follows.
+The overview router `SKILL.md` and its docs page hold `/effort-loop` as the intended path in the context-hygiene paragraph, and the read-only query rows mark the two deprecated phases as the ones that declare those tools.
+`agents/loop-tdd-worker.md` names the change it reports instead of calling `changed_paths` and `test_files` its divergence output.
+Eight prose pins were added: seven in `tests/deprecation-docs.test.ts` and one in `tests/loop-agents.test.ts`. Outcome: every reader is pointed at the loop path and the tdd worker's fields are described by what they are; suite stays green at 53 files and 2178 tests.
+
 ## 2026-12-20, Stop the loop accepting an effort with a waived above-nitpick finding (loop-triage-informational-waiver)
 
 An above-nitpick finding dispositioned `informational` outside the nitpick and `docs/tasks/` classes no longer lets the loop accept the effort for archival. `mapTriage` marks such a finding `waived` (an optional field on `MappedDisposition`), and `runReviewLoop` stops after the review write with `outcome: "stop"` naming the waived finding, its severity, and its reason, leaving `accepted_for_archival` unset. Nitpicks and `docs/tasks/` findings stay informational by construction and still allow acceptance. Suite green at 2170 tests, type checks clean.
