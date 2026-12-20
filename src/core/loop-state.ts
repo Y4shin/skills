@@ -9,9 +9,16 @@
  * stored in docs/tasks/state.yaml.
  */
 
-import { dependencyLevels, type Artifact, type WorkItemInfo } from "./art.js";
-import type { EffortGraph } from "./graph.js";
-import { effortFacts, type EffortFacts } from "./phase-state.js";
+import { type Artifact } from "./art.js";
+import { itemDone, levelsOf } from "./graph.js";
+import {
+  allTickets,
+  bugOnly,
+  effortFacts,
+  gatingReviews,
+  isStable,
+  type EffortFacts,
+} from "./phase-state.js";
 
 // ─── The three states ─────────────────────────────────────────────────────────
 
@@ -28,26 +35,6 @@ export const ACCEPTED_FOR_ARCHIVAL_FIELD = "accepted_for_archival";
  */
 export type LoopHold = "tickets-unfinished" | "no-review" | "not-accepted-for-archival";
 
-/** Every ticket of the effort, deprecated ones included. */
-function allTickets(facts: EffortFacts): Artifact[] {
-  return [
-    ...facts.graph.tickets,
-    ...facts.graph.deprecated.filter((a) => a.type === "ticket"),
-  ];
-}
-
-/** Done-ness is the workflow's rule: workflow_state done, deprecated counting as done. */
-function ticketDone(art: Artifact): boolean {
-  return art.workflow_state === "done" || art.status === "deprecated";
-}
-
-/** The reviews the loop reads a marker or first disposition from: finalize passes only. */
-function gatingReviews(facts: EffortFacts): Artifact[] {
-  return facts.reviews.filter(
-    (r) => r.status !== "deprecated" && r.data.pass !== "end-of-effort",
-  );
-}
-
 /** True when the finalize review artifact carries the accepted-for-archival marker. */
 function acceptedForArchival(facts: EffortFacts): boolean {
   return gatingReviews(facts).some((r) => r.data[ACCEPTED_FOR_ARCHIVAL_FIELD] === true);
@@ -55,7 +42,7 @@ function acceptedForArchival(facts: EffortFacts): boolean {
 
 /** The loop's state, derived from the artifact tree alone. */
 export function loopStateOf(facts: EffortFacts): LoopState {
-  if (allTickets(facts).some((t) => !ticketDone(t))) return "open-tickets";
+  if (allTickets(facts).some((t) => !itemDone(t))) return "open-tickets";
   if (acceptedForArchival(facts)) return "accepted-for-archival";
   return "ready-for-review";
 }
@@ -181,16 +168,6 @@ function archivedDirOf(index: EffortFactsSource, effort: string): string | null 
   return null;
 }
 
-/** True when every ticket of the effort is a bug: no architecture document by design. */
-function bugOnly(graph: EffortGraph): boolean {
-  return graph.tickets.length > 0 && graph.tickets.every((t) => t.subtype === "bug");
-}
-
-/** True when the artifact's document is published: an absent status means stable. */
-function isStable(art: Artifact): boolean {
-  return art.status === null || art.status === "stable";
-}
-
 /**
  * The mechanical preflight: a schema-5 tree, a live effort, an architecture
  * document present and stable unless the effort is bug-only, and, when a
@@ -214,7 +191,7 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
   }
   if (facts === null) return holds;
 
-  if (!bugOnly(facts.graph)) {
+  if (!bugOnly(facts)) {
     const arch = facts.architecture;
     // Schema 5 requires the architecture.md leaf; the legacy arch-spec.md is not a loop input.
     if (arch === null || arch.type !== "architecture") {
@@ -231,14 +208,14 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
       holds.push("ticket-missing");
       return holds;
     }
-    if (ticketDone(target)) holds.push("ticket-done");
+    if (itemDone(target)) holds.push("ticket-done");
 
-    const done = new Set(tickets.filter(ticketDone).map((t) => t.slug));
+    const done = new Set(tickets.filter(itemDone).map((t) => t.slug));
     const known = new Set(tickets.map((t) => t.slug));
     const blockedByUnfinished = target.blocked_by.some((b) => known.has(b) && !done.has(b));
     if (target.workflow_state === "blocked" || blockedByUnfinished) holds.push("ticket-blocked");
     if (
-      !ticketDone(target) &&
+      !itemDone(target) &&
       target.workflow_state !== "blocked" &&
       !blockedByUnfinished &&
       target.workflow_state !== "ready" &&
@@ -260,19 +237,12 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
 /**
  * The dependency levels over the effort's tickets, lowest first, every ticket
  * of the graph included (done ones too): the one traversal both the next-ticket
- * selection and the level-close reconcile read.
+ * selection and the level-close reconcile read. Not `effortLevels` in
+ * `graph.ts`, which levels only unfinished items for the graph tools: the loop
+ * needs done members to keep occupying their level so the barrier holds.
  */
 export function ticketLevels(facts: EffortFacts): string[][] {
-  const tickets = facts.graph.tickets;
-  if (tickets.length === 0) return [];
-  const items: WorkItemInfo[] = tickets.map((a) => ({
-    slug: a.slug,
-    status: a.workflow_state,
-    type: a.subtype,
-    size: a.size,
-    blocked_by: a.blocked_by,
-  }));
-  return dependencyLevels(items);
+  return levelsOf(facts.graph.tickets);
 }
 
 /**
@@ -288,7 +258,7 @@ export function closedLevelOf(
   const index = levels.findIndex((level) => level.includes(ticket));
   if (index === -1) return null;
   const members = levels[index]!;
-  const done = new Set(allTickets(facts).filter(ticketDone).map((t) => t.slug));
+  const done = new Set(allTickets(facts).filter(itemDone).map((t) => t.slug));
   if (!members.every((slug) => done.has(slug))) return null;
   return { index, tickets: [...members] };
 }
@@ -298,10 +268,11 @@ export function closedLevelOf(
  * applied: level N+1 is not eligible until every ticket in level N is done.
  * Returns null when no ticket in the lowest unfinished level is eligible.
  *
- * Levels are computed over every ticket of the graph, done ones included, so a
- * finished blocker does not promote a level-1 ticket past an unfinished
- * level-0 sibling. An in-progress ticket in the level is resumed before a
- * ready one.
+ * Levels are computed over every ticket of the graph, done ones included (see
+ * `ticketLevels`; not `effortLevels` in `graph.ts`, which levels only the
+ * unfinished set), so a finished blocker does not promote a level-1 ticket
+ * past an unfinished level-0 sibling. An in-progress ticket in the level is
+ * resumed before a ready one.
  */
 export function nextTicket(facts: EffortFacts): Artifact | null {
   const tickets = facts.graph.tickets;
@@ -309,16 +280,16 @@ export function nextTicket(facts: EffortFacts): Artifact | null {
   const levels = ticketLevels(facts);
   const bySlug = new Map(tickets.map((t) => [t.slug, t]));
   const allTicketsOfEffort = allTickets(facts);
-  const done = new Set(allTicketsOfEffort.filter(ticketDone).map((t) => t.slug));
+  const done = new Set(allTicketsOfEffort.filter(itemDone).map((t) => t.slug));
   const known = new Set(allTicketsOfEffort.map((t) => t.slug));
 
   for (const level of levels) {
     const members = level.map((slug) => bySlug.get(slug)).filter((t): t is Artifact => t !== undefined);
     if (members.length === 0) continue;
-    if (members.every(ticketDone)) continue;
+    if (members.every(itemDone)) continue;
     // The level barrier: an unfinished lower level stops the walk here.
     const eligible = members.filter((t) => {
-      if (ticketDone(t)) return false;
+      if (itemDone(t)) return false;
       if (t.workflow_state !== "ready" && t.workflow_state !== "in-progress") return false;
       return t.blocked_by.every((b) => !known.has(b) || done.has(b));
     });

@@ -4647,15 +4647,28 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
   });
 
   test("the docstring names the consumers that import it", () => {
-    for (const consumer of [
-      /git resolver/,
-      /spawn guard/,
-      /status note/,
-      /subagent client/,
-      /changesets/,
-      /effort tools/,
-    ]) {
-      expect(doc).toMatch(consumer);
+    // Every importer pinned above has a named consumer in the docstring, so a
+    // new importer cannot be added to the list without the docstring saying so.
+    const consumers: Array<[string, RegExp]> = [
+      ["src/core/changesets.ts", /changesets refusals/],
+      ["src/core/effort-view.ts", /effort block/],
+      ["src/core/git-profile.ts", /git resolver/],
+      ["src/core/spawn-guard.ts", /spawn guard/],
+      ["src/core/status-line.ts", /live line's position segment/],
+      ["src/loop/delegation.ts", /loop's structured dispatch/],
+      ["src/loop/effort-pass.ts", /end-of-effort pass's inconsistency list/],
+      ["src/loop/review-loop.ts", /review loop's disposition mapping/],
+      ["src/loop/steps.ts", /loop's step request lines/],
+      ["src/status-note.ts", /status note/],
+      ["src/subagent-client.ts", /subagent client's child rows/],
+      ["src/tools/effort.ts", /effort tools' reconcile record/],
+    ];
+    expect(consumers.map(([file]) => file).sort()).toEqual(importersOf("shape.js"));
+    // The docstring wraps its lines with a leading `*`, so strip the wrapping
+    // before matching a phrase that spans a line break.
+    const prose = doc.replace(/\s*\n\s*\*\s?/g, " ").replace(/\s+/g, " ");
+    for (const [file, consumer] of consumers) {
+      expect(prose, `the docstring does not name ${file}`).toMatch(consumer);
     }
   });
 

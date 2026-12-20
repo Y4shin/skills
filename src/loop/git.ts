@@ -2,10 +2,12 @@
  * The loop's local git operations over an injected runner.
  *
  * One module owns every git command the loop's code runs: branch create and
- * checkout, merge and delete, push, and the local-only tags that record a
- * ticket's start and completion. Every tag command carries `--no-sign`: the
- * operator's git configuration signs tags by default and the signing program
- * hangs. Tags are never pushed; the push names one branch and nothing else.
+ * checkout, push, and the local-only tags that record a ticket's start and
+ * completion. The land worker owns the merge and branch deletion itself, in
+ * its own child process, so this surface carries no merge or deleteBranch.
+ * Every tag command carries `--no-sign`: the operator's git configuration signs
+ * tags by default and the signing program hangs. Tags are never pushed; the
+ * push names one branch and nothing else.
  *
  * The runner is the seam the tool context already exposes (`pi.exec("git",
  * ...)`), so tests pass a fake runner and assert the exact argument lists and
@@ -13,6 +15,7 @@
  */
 
 import type { GitRun } from "../core/git-profile.js";
+import { messageOf } from "../core/err.js";
 
 /** The prefix every loop tag shares, so a later run can list them by prefix. */
 export const LOOP_TAG_PREFIX = "loop/ticket-";
@@ -25,24 +28,12 @@ export function tagName(kind: LoopTagKind, slug: string): string {
   return `${LOOP_TAG_PREFIX}${kind}/${slug}`;
 }
 
-/** The options one merge carries: the profile's merge flag and the commit message. */
-export interface MergeOptions {
-  /** The profile's merge flag (for example `--no-ff`), or null when none is named. */
-  flag?: string | null;
-  /** The merge commit message; omitted when empty. */
-  message?: string;
-}
-
 /** The loop's local git operations. */
 export interface LoopGit {
   /** Create `branch` at `base` without switching to it. */
   createBranch(branch: string, base: string): Promise<void>;
   /** Check out an existing branch. */
   checkout(branch: string): Promise<void>;
-  /** Merge `branch` into the currently checked-out branch. */
-  merge(branch: string, options?: MergeOptions): Promise<void>;
-  /** Delete a merged branch. */
-  deleteBranch(branch: string): Promise<void>;
   /** Push one branch to origin; tags are never pushed. */
   push(branch: string): Promise<void>;
   /** Stage the named paths (nothing when the list is empty). */
@@ -68,18 +59,6 @@ export function createLoopGit(run: GitRun): LoopGit {
     async checkout(branch) {
       await run(["checkout", branch]);
     },
-    async merge(branch, options = {}) {
-      const args = ["merge"];
-      const flag = typeof options.flag === "string" ? options.flag.trim() : "";
-      if (flag !== "") args.push(flag);
-      args.push(branch);
-      const message = typeof options.message === "string" ? options.message.trim() : "";
-      if (message !== "") args.push("-m", message);
-      await run(args);
-    },
-    async deleteBranch(branch) {
-      await run(["branch", "-d", branch]);
-    },
     async push(branch) {
       // The branch ref alone: no --tags, no --follow-tags, no tag refspec. The
       // loop's local tags stay local.
@@ -95,7 +74,7 @@ export function createLoopGit(run: GitRun): LoopGit {
         await run(["commit", "-m", message]);
         return true;
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = messageOf(error);
         // A path list that changed nothing new is not a failure of the step:
         // the repair or the note was already committed by the step before.
         if (/nothing (?:to commit|added to commit)|no changes added to commit/i.test(detail)) {

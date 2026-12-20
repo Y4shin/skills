@@ -18,6 +18,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { messageOf } from "../core/err.js";
 import type { GitRun } from "../core/git-profile.js";
 import {
   loopFacts,
@@ -27,7 +28,7 @@ import {
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
 import { slugRejection } from "../core/slug.js";
-import { effortTools } from "../tools/effort.js";
+import { effortTools, REVIEW_SEVERITIES } from "../tools/effort.js";
 import { ticketTools } from "../tools/tickets.js";
 import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
 import {
@@ -37,11 +38,9 @@ import {
   type ReconcileFields,
 } from "./closeout.js";
 import {
-  checkEnvelope,
-  delegate,
-  delegationNodeId,
+  dispatchStep,
   type DelegationEventBus,
-  type JsonSchema,
+  type DispatchResult,
 } from "./delegation.js";
 import { createLoopGit } from "./git.js";
 import {
@@ -51,7 +50,6 @@ import {
   effortReviewRequest,
   reconcileRequest,
   triageRequest,
-  type StepRequest,
 } from "./steps.js";
 
 // ─── Timeouts and limits ──────────────────────────────────────────────────────
@@ -64,7 +62,7 @@ const TICKET_SLUG_LIMIT = 48;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type ReviewSeverity = "major" | "minor" | "nitpick";
+export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 
 export interface ReviewFinding {
   finding: string;
@@ -404,50 +402,6 @@ export function ticketSlugForTitle(title: string, taken: ReadonlySet<string>): s
   return candidate;
 }
 
-// ─── Dispatch ─────────────────────────────────────────────────────────────────
-
-type Dispatched<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; nodeId: string; status: "blocked" | "failed" | "cancelled"; reason: string };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-async function dispatchStep<T>(
-  deps: ReviewLoopDeps,
-  composed: StepRequest,
-  fieldsSchema: JsonSchema,
-  timeoutMs: number,
-): Promise<Dispatched<T>> {
-  const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
-  const delegated = await delegate(deps, {
-    nodeId,
-    agent: composed.agent,
-    task: composed.task,
-    schema: composed.schema,
-    timeoutMs,
-  });
-  if (!delegated.ok) {
-    return {
-      ok: false,
-      nodeId,
-      status: delegated.reason === "cancelled" ? "cancelled" : "failed",
-      reason: delegated.detail,
-    };
-  }
-  const checked = checkEnvelope<T>(delegated.value, fieldsSchema);
-  if (!checked.ok) {
-    return {
-      ok: false,
-      nodeId,
-      status: checked.status === "blocked" ? "blocked" : "failed",
-      reason: checked.reason,
-    };
-  }
-  return { ok: true, nodeId, fields: checked.fields };
-}
-
 // ─── The review body and the triage input artifact ────────────────────────────
 
 function reviewBody(findings: readonly ReviewFinding[], claim: EffortClaim): string {
@@ -552,9 +506,9 @@ export async function runReviewLoop(
       base.steps.push(dispatched.nodeId);
       if (!dispatched.ok) {
         if (dispatched.status === "blocked" || dispatched.status === "cancelled") {
-          return stop(dispatched.reason);
+          return stop(dispatched.detail);
         }
-        lastReason = dispatched.reason;
+        lastReason = dispatched.detail;
         continue;
       }
       try {
@@ -607,7 +561,7 @@ export async function runReviewLoop(
     timeoutMs,
   );
   base.steps.push(reviewed.nodeId);
-  if (!reviewed.ok) return stop(reviewed.reason);
+  if (!reviewed.ok) return stop(reviewed.detail);
   base.findings = reviewed.fields.findings;
   base.effortClaim = reviewed.fields.effort_claim;
 
@@ -635,7 +589,7 @@ export async function runReviewLoop(
       spec: specRel,
     },
   });
-  let triaged: Dispatched<TriageFields>;
+  let triaged: DispatchResult<TriageFields>;
   try {
     triaged = await dispatchStep<TriageFields>(
       deps,
@@ -649,7 +603,7 @@ export async function runReviewLoop(
     rmSync(join(root, triageInputRel), { force: true });
   }
   base.steps.push(triaged.nodeId);
-  if (!triaged.ok) return stop(triaged.reason);
+  if (!triaged.ok) return stop(triaged.detail);
 
   let mapped: MappedTriage;
   try {

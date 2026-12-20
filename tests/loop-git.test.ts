@@ -1,8 +1,9 @@
 /**
  * The loop's local git operations over the injected runner: branch create and
- * checkout, merge and delete, push, and local-only tags. Every tag command
- * carries `--no-sign` (the operator's git configuration signs tags by default
- * and the signing program hangs), and the push never carries tags.
+ * checkout, push, and local-only tags. The land worker owns the merge and the
+ * branch deletion in its own child; this surface has neither. Every tag
+ * command carries `--no-sign` (the operator's git configuration signs tags by
+ * default and the signing program hangs), and the push never carries tags.
  */
 
 import { describe, expect, test } from "vitest";
@@ -91,7 +92,7 @@ describe("tag creation is always unsigned", () => {
   });
 });
 
-describe("branch, merge, and push operations", () => {
+describe("branch and push operations", () => {
   test("createBranch creates the branch off its base and checkout switches to it", async () => {
     const { calls, git } = fakeRunner();
     await git.createBranch("ticket/one", "effort/demo");
@@ -100,22 +101,6 @@ describe("branch, merge, and push operations", () => {
       ["branch", "ticket/one", "effort/demo"],
       ["checkout", "ticket/one"],
     ]);
-  });
-
-  test("merge passes the merge flag when one is named and omits it otherwise", async () => {
-    const { calls, git } = fakeRunner();
-    await git.merge("ticket/one", { flag: "--no-ff", message: "ticket(one): One" });
-    await git.merge("ticket/one");
-    expect(calls).toEqual([
-      ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"],
-      ["merge", "ticket/one"],
-    ]);
-  });
-
-  test("deleteBranch deletes the branch", async () => {
-    const { calls, git } = fakeRunner();
-    await git.deleteBranch("ticket/one");
-    expect(calls).toEqual([["branch", "-d", "ticket/one"]]);
   });
 
   test("push pushes the named branch and never carries tags", async () => {
@@ -172,8 +157,6 @@ describe("the LoopGit contract surface", () => {
     for (const method of [
       "createBranch",
       "checkout",
-      "merge",
-      "deleteBranch",
       "push",
       "createTag",
       "listTags",

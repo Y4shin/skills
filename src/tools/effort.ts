@@ -150,7 +150,7 @@ const REVIEW_DISPOSITIONS = ["ticket", "follow-up", "informational"] as const;
 type ReviewDisposition = (typeof REVIEW_DISPOSITIONS)[number];
 
 /** The three severities a finding may carry; absent stays legal for older callers. */
-const REVIEW_SEVERITIES = ["major", "minor", "nitpick"] as const;
+export const REVIEW_SEVERITIES = ["major", "minor", "nitpick"] as const;
 
 type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 
@@ -663,7 +663,7 @@ export function effortTools(): Record<string, Tool> {
               finding: Type.String({ description: "One finding, in one line" }),
               severity: Type.Optional(
                 Type.Union(
-                  [Type.Literal("major"), Type.Literal("minor"), Type.Literal("nitpick")],
+                  REVIEW_SEVERITIES.map((severity) => Type.Literal(severity)),
                   {
                     description:
                       "The finding's severity: major, minor, or nitpick; omit only for an older caller",

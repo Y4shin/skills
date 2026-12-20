@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { messageOf } from "../core/err.js";
 import type { GitRun } from "../core/git-profile.js";
 import { artifactTools } from "../tools/artifacts.js";
 import { effortTools } from "../tools/effort.js";
@@ -25,11 +26,8 @@ import { findRoot, relPosix } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import type { ChainBrief } from "./chain.js";
 import {
-  checkEnvelope,
-  delegate,
-  delegationNodeId,
+  dispatchStep,
   type DelegationEventBus,
-  type JsonSchema,
 } from "./delegation.js";
 import { createLoopGit, type LoopGit } from "./git.js";
 import {
@@ -39,7 +37,6 @@ import {
   ciFixRequest,
   harvestRequest,
   reconcileRequest,
-  type StepRequest,
 } from "./steps.js";
 
 // ─── The command runner seam ──────────────────────────────────────────────────
@@ -293,15 +290,7 @@ export interface ReconcileFields {
   whole_body?: string;
 }
 
-type Dispatched<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; nodeId: string; reason: string };
-
 // ─── Small helpers ────────────────────────────────────────────────────────────
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** An output excerpt short enough to ride one pointer line. */
 function excerpt(outcome: CommandOutcome, limit = 1200): string {
@@ -390,31 +379,6 @@ export async function closeOutTicket(
     return result;
   };
 
-  const dispatch = async <T>(
-    composed: StepRequest,
-    fieldsSchema: JsonSchema,
-  ): Promise<Dispatched<T>> => {
-    const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
-    const delegated = await delegate(
-      deps,
-      {
-        nodeId,
-        agent: composed.agent,
-        task: composed.task,
-        schema: composed.schema,
-        timeoutMs,
-      },
-    );
-    if (!delegated.ok) {
-      return { ok: false, nodeId, reason: delegated.detail };
-    }
-    const checked = checkEnvelope<T>(delegated.value, fieldsSchema);
-    if (!checked.ok) {
-      return { ok: false, nodeId, reason: checked.reason };
-    }
-    return { ok: true, nodeId, fields: checked.fields };
-  };
-
   // ── 1. The CI gate, with one fix-forward step when it is red ──────────────
   const detection = detectCiCommand(root);
   result.ciCommand = detection.command;
@@ -449,9 +413,9 @@ export async function closeOutTicket(
         ...(excerpt(gate) !== "" ? { context: excerpt(gate) } : {}),
       },
     });
-    const fixed = await dispatch<CiFixFields>(fixRequest, CI_FIX_FIELDS_SCHEMA);
+    const fixed = await dispatchStep<CiFixFields>(deps, fixRequest, CI_FIX_FIELDS_SCHEMA, timeoutMs);
     if (!fixed.ok) {
-      return stop("failed", "ci", `the CI fix-forward step failed: ${fixed.reason}`);
+      return stop("failed", "ci", `the CI fix-forward step failed: ${fixed.detail}`);
     }
     if (fixed.fields.changed_paths.length > 0) {
       try {
@@ -479,7 +443,8 @@ export async function closeOutTicket(
   }
 
   // ── 2. The knowledge harvest, and the commit of its documentation updates ─
-  const harvest = await dispatch<HarvestFields>(
+  const harvest = await dispatchStep<HarvestFields>(
+    deps,
     harvestRequest({
       effort,
       ticket,
@@ -490,9 +455,10 @@ export async function closeOutTicket(
       },
     }),
     HARVEST_FIELDS_SCHEMA,
+    timeoutMs,
   );
   if (!harvest.ok) {
-    return stop("failed", "harvest", `the knowledge harvest step failed: ${harvest.reason}`);
+    return stop("failed", "harvest", `the knowledge harvest step failed: ${harvest.detail}`);
   }
   const updates = [...harvest.fields.documentation_updates];
   result.documentationUpdates = updates;
@@ -661,10 +627,12 @@ export async function reconcileLevel(
   }
 
   const git = createLoopGit(deps.git);
+  const architectureRel = `docs/tasks/${input.effort}/architecture.md`;
+  const specRel = `docs/tasks/${input.effort}/spec.md`;
   const composed = reconcileRequest({
     effort: input.effort,
     pointers: {
-      architecture: `docs/tasks/${input.effort}/architecture.md`,
+      architecture: architectureRel,
       ...(input.brief.effortBranch !== null ? { base: input.brief.effortBranch } : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
     },
@@ -673,36 +641,25 @@ export async function reconcileLevel(
   let lastReason = "the reconcile step failed";
   for (let attempt = 0; attempt < 2; attempt++) {
     result.attempts += 1;
-    const nodeId = delegationNodeId(composed.step);
-    result.nodeIds.push(nodeId);
-    const delegated = await delegate(deps, {
-      nodeId,
-      agent: composed.agent,
-      task: composed.task,
-      schema: composed.schema,
+    const dispatched = await dispatchStep<ReconcileFields>(
+      deps,
+      composed,
+      RECONCILE_FIELDS_SCHEMA,
       timeoutMs,
-    });
-    if (!delegated.ok) {
-      // A cancelled delegation is the operator's stop, never a retry.
-      if (delegated.reason === "cancelled") {
-        result.reason = delegated.detail;
+    );
+    result.nodeIds.push(dispatched.nodeId);
+    if (!dispatched.ok) {
+      // A cancelled delegation and a stated stop from the child are the
+      // operator's answer, never a failure to retry.
+      if (dispatched.status === "cancelled" || dispatched.status === "blocked") {
+        result.reason = dispatched.detail;
         return result;
       }
-      lastReason = delegated.detail;
-      continue;
-    }
-    const checked = checkEnvelope<ReconcileFields>(delegated.value, RECONCILE_FIELDS_SCHEMA);
-    if (!checked.ok) {
-      // A stated stop is the child's answer, never a failure to retry.
-      if (checked.status === "blocked") {
-        result.reason = checked.reason;
-        return result;
-      }
-      lastReason = checked.reason;
+      lastReason = dispatched.detail;
       continue;
     }
     try {
-      const written = await writeReconciled(root, input.effort, checked.fields);
+      const written = await writeReconciled(root, input.effort, dispatched.fields);
       result.sections = written.sections;
       result.wholeBody = written.wholeBody;
     } catch (error) {
@@ -717,9 +674,11 @@ export async function reconcileLevel(
       return result;
     }
     try {
+      // The architecture writer also leaves the spec's archival note behind, so
+      // both paths are committed together, as the end-of-effort reconcile does.
       const commit = await commitPaths(
         git,
-        [`docs/tasks/${input.effort}/architecture.md`],
+        [architectureRel, specRel],
         `docs(architecture): reconcile level ${input.level} of ${input.effort}`,
       );
       if (commit !== null) result.commits.push(commit);

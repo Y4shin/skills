@@ -1,7 +1,7 @@
 /**
  * The loop's structured dispatch client: one delegation per leaf agent over
  * the pi-subagents structured delegation events, the node-id builder, the
- * shared envelope check, and cancellation.
+ * shared envelope check, the shared dispatch wrapper, and cancellation.
  *
  * Every test drives the public functions with a stubbed event bus; no real
  * child runs and the peer's channel strings are pinned as literals.
@@ -13,7 +13,6 @@ import {
   DELEGATION_CANCEL_EVENT,
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
-  cancelDelegation,
   checkEnvelope,
   delegate,
   delegationNodeId,
@@ -511,10 +510,11 @@ describe("the node-id builder", () => {
 
 // ─── Cancellation ────────────────────────────────────────────────────────────
 
-describe("cancellation through the delegation cancel event", () => {
-  test("emits the cancel event for the in-flight node id and settles the delegation cancelled", async () => {
+describe("cancellation through the delegation AbortSignal", () => {
+  test("the operator stop emits the cancel event for the in-flight node and settles the delegation cancelled", async () => {
     const bus = stubBus();
-    const deps = depsOf(bus);
+    const controller = new AbortController();
+    const deps = { ...depsOf(bus), signal: controller.signal };
     const pending = delegate<{ answer: string }>(deps, {
       nodeId: "tdd.demo-ticket",
       agent: "loop-tdd-worker",
@@ -525,7 +525,7 @@ describe("cancellation through the delegation cancel event", () => {
 
     const request = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
       .data as Record<string, unknown>;
-    expect(cancelDelegation(deps, "tdd.demo-ticket")).toBe(true);
+    controller.abort();
 
     const cancels = bus.emitted.filter((event) => event.event === DELEGATION_CANCEL_EVENT);
     expect(cancels).toHaveLength(1);
@@ -542,39 +542,23 @@ describe("cancellation through the delegation cancel event", () => {
     expect(result.nodeId).toBe("tdd.demo-ticket");
   });
 
-  test("cancelling a node id with nothing in flight still emits the cancel event for that node id", () => {
+  test("an already-stopped run dispatches nothing and settles cancelled", async () => {
     const bus = stubBus();
-    const deps = depsOf(bus);
-    expect(cancelDelegation(deps, "tdd.not-running")).toBe(false);
-    const cancels = bus.emitted.filter((event) => event.event === DELEGATION_CANCEL_EVENT);
-    expect(cancels).toHaveLength(1);
-    expect(cancels[0]!.data).toEqual({ ownerRunId: "run-1", nodeId: "tdd.not-running" });
-  });
-
-  test("a settled delegation is no longer in flight, so a later cancel does not target it", async () => {
-    const bus = stubBus();
-    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
-      const request = payload as Record<string, unknown>;
-      bus.emit(DELEGATION_RESPONSE_EVENT, {
-        requestId: request.requestId,
-        nodeId: request.nodeId,
-        status: "completed",
-        result: { kind: "structured", value: { answer: "done" } },
-      });
-    });
-    const deps = depsOf(bus);
-    const result = await delegate<{ answer: string }>(deps, {
-      nodeId: "tdd.demo-ticket",
-      agent: "loop-tdd-worker",
-      task: "effort: demo",
-      schema: ANSWER_SCHEMA,
-      timeoutMs: 1000,
-    });
-    expect(result.ok).toBe(true);
-    expect(cancelDelegation(deps, "tdd.demo-ticket")).toBe(false);
-    const cancel = bus.emitted.find((event) => event.event === DELEGATION_CANCEL_EVENT)!
-      .data as Record<string, unknown>;
-    expect(cancel.nodeId).toBe("tdd.demo-ticket");
-    expect("requestId" in cancel).toBe(false);
+    const controller = new AbortController();
+    controller.abort();
+    const result = await delegate<{ answer: string }>(
+      { ...depsOf(bus), signal: controller.signal },
+      {
+        nodeId: "tdd.demo-ticket",
+        agent: "loop-tdd-worker",
+        task: "effort: demo",
+        schema: ANSWER_SCHEMA,
+        timeoutMs: 1000,
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("cancelled");
+    expect(bus.emitted).toEqual([]);
   });
 });

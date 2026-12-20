@@ -14,6 +14,7 @@
  */
 
 import { oneLine } from "../core/shape.js";
+import { REVIEW_SEVERITIES } from "../tools/effort.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────
@@ -28,7 +29,7 @@ const REVIEW_FINDING_SCHEMA: JsonSchema = {
   required: ["finding", "severity", "evidence"],
   properties: {
     finding: { type: "string", minLength: 1 },
-    severity: { enum: ["major", "minor", "nitpick"] },
+    severity: { enum: [...REVIEW_SEVERITIES] },
     evidence: { type: "string", minLength: 1 },
   },
 };

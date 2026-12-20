@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
+import { messageOf } from "../core/err.js";
 import { loopFacts } from "../core/loop-state.js";
 import { oneLine } from "../core/shape.js";
 import { effortTools } from "../tools/effort.js";
@@ -28,11 +29,9 @@ import {
   type ReconcileFields,
 } from "./closeout.js";
 import {
-  checkEnvelope,
-  delegate,
-  delegationNodeId,
+  dispatchStep,
   type DelegationEventBus,
-  type JsonSchema,
+  type DispatchResult,
 } from "./delegation.js";
 import { createLoopGit } from "./git.js";
 import {
@@ -44,7 +43,6 @@ import {
   coherenceRequest,
   reconcileRequest,
   suiteGateRequest,
-  type StepRequest,
 } from "./steps.js";
 
 // ─── Timeouts ─────────────────────────────────────────────────────────────────
@@ -121,7 +119,7 @@ export interface EffortPassCoherence {
 }
 
 export interface EffortPassSuite {
-  outcome: "green" | "red" | "skipped" | "failed";
+  outcome: "green" | "red" | "failed";
   attempts: number;
   failingTests: string[];
   reason: string;
@@ -163,13 +161,7 @@ interface SuiteFields {
   failing_tests?: string[];
 }
 
-type Dispatched<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; nodeId: string; status: "blocked" | "failed" | "cancelled"; reason: string };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+type Dispatched<T> = DispatchResult<T>;
 
 function unique(items: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -300,40 +292,6 @@ function advisoryBody(findings: readonly EffortPassFinding[]): string {
     .join("\n");
 }
 
-// ─── Dispatch ─────────────────────────────────────────────────────────────────
-
-async function dispatchStep<T>(
-  deps: EffortPassDeps,
-  composed: StepRequest,
-  fieldsSchema: JsonSchema,
-  timeoutMs: number,
-): Promise<Dispatched<T>> {
-  const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
-  const delegated = await delegate(deps, {
-    nodeId,
-    agent: composed.agent,
-    task: composed.task,
-    schema: composed.schema,
-    timeoutMs,
-  });
-  if (!delegated.ok) {
-    if (delegated.reason === "cancelled") {
-      return { ok: false, nodeId, status: "cancelled", reason: delegated.detail };
-    }
-    return { ok: false, nodeId, status: "failed", reason: delegated.detail };
-  }
-  const checked = checkEnvelope<T>(delegated.value, fieldsSchema);
-  if (!checked.ok) {
-    return {
-      ok: false,
-      nodeId,
-      status: checked.status === "blocked" ? "blocked" : "failed",
-      reason: checked.reason,
-    };
-  }
-  return { ok: true, nodeId, fields: checked.fields };
-}
-
 // ─── The pass ─────────────────────────────────────────────────────────────────
 
 /**
@@ -412,7 +370,7 @@ export async function runEndOfEffortPass(
   );
   result.steps.push(advisory.nodeId);
   if (!advisory.ok) {
-    result.reviewReason = advisory.reason;
+    result.reviewReason = advisory.detail;
   } else {
     const findings = advisory.fields.findings;
     result.findings = findings;
@@ -472,10 +430,10 @@ export async function runEndOfEffortPass(
       );
       result.steps.push(dispatched.nodeId);
       if (!dispatched.ok) {
-        lastReason = dispatched.reason;
+        lastReason = dispatched.detail;
         if (dispatched.status === "blocked" || dispatched.status === "cancelled") {
-          result.reconcile.reason = dispatched.reason;
-          return stop("reconcile-failed", "reconcile", dispatched.reason);
+          result.reconcile.reason = dispatched.detail;
+          return stop("reconcile-failed", "reconcile", dispatched.detail);
         }
         continue;
       }
@@ -542,8 +500,8 @@ export async function runEndOfEffortPass(
     const coherence = await runCoherence();
     if (!coherence.ok) {
       result.coherence.outcome = "failed";
-      result.coherence.reason = coherence.reason;
-      return stop("coherence-stopped", "coherence", coherence.reason);
+      result.coherence.reason = coherence.detail;
+      return stop("coherence-stopped", "coherence", coherence.detail);
     }
     if (coherence.fields.verdict === "scope-stop") {
       const reason = coherence.fields.reason ?? "the coherence refactor stopped on a scope boundary";
@@ -588,8 +546,8 @@ export async function runEndOfEffortPass(
   const suite = await runSuite();
   if (!suite.ok) {
     result.suite.outcome = "failed";
-    result.suite.reason = suite.reason;
-    return stop("suite-stopped", "suite-gate", suite.reason);
+    result.suite.reason = suite.detail;
+    return stop("suite-stopped", "suite-gate", suite.detail);
   }
   if (suite.fields.verdict === "green") {
     return finish();
@@ -612,8 +570,8 @@ export async function runEndOfEffortPass(
   const relaunch = await runCoherence();
   if (!relaunch.ok) {
     result.coherence.outcome = "failed";
-    result.coherence.reason = relaunch.reason;
-    return stop("coherence-stopped", "coherence", relaunch.reason);
+    result.coherence.reason = relaunch.detail;
+    return stop("coherence-stopped", "coherence", relaunch.detail);
   }
   if (relaunch.fields.verdict === "scope-stop") {
     const reason = relaunch.fields.reason ?? "the coherence refactor stopped on a scope boundary";
@@ -627,8 +585,8 @@ export async function runEndOfEffortPass(
   const second = await runSuite();
   if (!second.ok) {
     result.suite.outcome = "failed";
-    result.suite.reason = second.reason;
-    return stop("suite-stopped", "suite-gate", second.reason);
+    result.suite.reason = second.detail;
+    return stop("suite-stopped", "suite-gate", second.detail);
   }
   if (second.fields.verdict === "red") {
     result.suite.outcome = "red";

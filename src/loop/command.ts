@@ -211,6 +211,37 @@ function preflightLine(code: PreflightHold): string {
 }
 
 /**
+ * The report skeleton for the read-only derivation: the derivation's refusal,
+ * budget, and defaults for everything a run has not done.
+ */
+function emptyReport(base: {
+  ticketBudget: number;
+  budgetDiagnostics: string[];
+  refusal: string | null;
+}): LoopReport {
+  return {
+    ok: false,
+    effort: null,
+    state: null,
+    stateHolds: [],
+    preflightHolds: [],
+    eligible: null,
+    ticketBudget: base.ticketBudget,
+    budgetDiagnostics: base.budgetDiagnostics,
+    refusal: base.refusal,
+    chain: null,
+    worked: [],
+    closeouts: [],
+    reconciles: [],
+    effortPass: null,
+    reviewLoops: [],
+    stopped: false,
+    summary: "",
+    text: "",
+  };
+}
+
+/**
  * Run the command's read-only derivation and build the report. Nothing is
  * written and nothing is dispatched; the handler runs the chain afterwards
  * when an eligible ticket and the delegation seams are present.
@@ -228,44 +259,13 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
 
   const resolution = resolveEffort(root, selector);
   if (resolution.kind === "refused") {
-    const text = describe({
-      effort: null,
-      state: null,
-      stateHolds: [],
-      preflightHolds: [],
-      eligible: null,
+    const report = emptyReport({
       ticketBudget: budget.ticketBudget,
       budgetDiagnostics: budget.diagnostics,
       refusal: resolution.reason,
-      chain: null,
-      worked: [],
-      closeouts: [],
-      reconciles: [],
-      effortPass: null,
-      reviewLoops: [],
-      stopped: false,
-      summary: "",
     });
-    return {
-      ok: false,
-      effort: null,
-      state: null,
-      stateHolds: [],
-      preflightHolds: [],
-      eligible: null,
-      ticketBudget: budget.ticketBudget,
-      budgetDiagnostics: budget.diagnostics,
-      refusal: resolution.reason,
-      chain: null,
-      worked: [],
-      closeouts: [],
-      reconciles: [],
-      effortPass: null,
-      reviewLoops: [],
-      stopped: false,
-      summary: "",
-      text,
-    };
+    report.text = describe(report);
+    return report;
   }
 
   const index = scanMemo(root)();
@@ -279,26 +279,17 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   const refusal =
     preflight.length === 0 ? null : preflight.map(preflightLine).join("; ");
 
-  const report: LoopReport = {
-    ok: refusal === null,
-    effort: resolution.effort,
-    state: loopState,
-    stateHolds: holds,
-    preflightHolds: preflight,
-    eligible,
+  const report = emptyReport({
     ticketBudget: budget.ticketBudget,
     budgetDiagnostics: budget.diagnostics,
     refusal,
-    chain: null,
-    worked: [],
-    closeouts: [],
-    reconciles: [],
-    effortPass: null,
-    reviewLoops: [],
-    stopped: false,
-    summary: "",
-    text: "",
-  };
+  });
+  report.ok = refusal === null;
+  report.effort = resolution.effort;
+  report.state = loopState;
+  report.stateHolds = holds;
+  report.preflightHolds = preflight;
+  report.eligible = eligible;
   report.text = describe(report);
   return report;
 }

@@ -227,97 +227,185 @@ repo.
 New modules, all under `src/loop/` except the pure state module in `src/core/`:
 
 - `src/core/loop-state.ts` (pure): the loop's three states derived from an
-  effort's facts, the preflight holds, the next eligible ticket from the frontier
-  and dependency levels, and the count of tickets created after the first
-  review. No file I/O, no in-process state; the caller supplies the scan index.
-- `src/loop/git.ts` (impure, injected git runner): the loop's git operations.
-  Branch create and checkout, merge and delete, push, and local tags created
-  with `--no-sign` (create, list by prefix, delete). It never runs `git tag`
-  without `--no-sign`.
+  effort's facts, the preflight holds, the next eligible ticket behind the
+  level barrier, and the count the ticket budget compares against. No file
+  I/O, no in-process state: the caller supplies the scan index and the state
+  file's schema version through `loopRoot(index, schemaVersion)`. Exports
+  `LOOP_STATES`, `LoopState`, `ACCEPTED_FOR_ARCHIVAL_FIELD`, `LoopHold`,
+  `loopStateOf`, `loopStateHolds`, `LoopRoot`, `loopRoot`, `LoopReview`,
+  `LoopFacts`, `EffortFactsSource`, `loopFacts`, `PreflightHold`,
+  `preflightHolds`, `ticketLevels`, `closedLevelOf`, `nextTicket`, and
+  `ticketsCreatedAfterFirstReview`.
+- `src/loop/git.ts` (impure, injected git runner): `createLoopGit(run)` over
+  the `LoopGit` interface (`createBranch`, `checkout`, `push`, `add`, `commit`,
+  `createTag`, `listTags`, `deleteTags`, `diff`), beside `tagName`,
+  `LoopTagKind`, and `LOOP_TAG_PREFIX`. Every `git tag` call carries
+  `--no-sign` (create, list, delete) and `push` names one branch with no tag
+  refspec. The land worker child owns the merge and branch deletion, so the
+  git module exposes neither.
 - `src/loop/delegation.ts` (impure, injected event bus): one structured
-  delegation over the pi-subagents delegation events, the node-id builder, the
-  envelope check, schema validation, and cancellation. Degrades to a named
-  failure when the peer does not answer.
-- `src/loop/steps.ts` (pure over its inputs): the per-step request composers and
-  output schemas. Request composers carry identity and pointers only; the
-  output schemas are the per-step fields plus the shared envelope.
-- `src/loop/chain.ts` (impure, injected deps): the per-ticket chain: preconditions,
-  tdd, verify and deviation (feature) or verify alone (bug), land, the
-  uncertainty stop, and the failure toolbelt (diagnose, split, retry, escalate).
-- `src/loop/closeout.ts` (impure, injected deps): the inlined close-out (CI gate
-  detection and run, fix-forward and harvest agent steps, changelog, done
-  marking, finalizable, pointer clear, ticket note, commit, push, completion
-  tag) and the level-close reconcile.
-- `src/loop/effort-pass.ts` (impure, injected deps): the end-of-effort pass in
-  order, with its three failure paths.
-- `src/loop/review-loop.ts` (impure, injected deps): the close reconcile record,
-  the holistic effort review, triage and disposition, ticket creation, the
-  budget count, the follow-up stop, the loopback, the accepted-for-archival
-  marker write, and the tag deletion.
-- `src/loop/command.ts`: the `/effort-loop` command registration and handler.
-  It derives the state, dispatches to the orchestrator modules, owns the stop
-  and report shapes, the in-memory chain position, and the hand-back.
+  delegation over the pi-subagents delegation events: `delegate`,
+  `dispatchStep`, `delegationNodeId`, `resetDelegationNodeIds`, `checkEnvelope`,
+  `envelopeSchema`, the three event-name constants, `DEFAULT_OWNER_RUN_ID`, and
+  `DEFAULT_DELEGATION_TIMEOUT_MS`. Degrades to a named failure (`timeout`,
+  `cancelled`, `error`) when the peer does not answer; every peer status other
+  than `completed`, `timed_out`, and `cancelled` collapses into `error` with the
+  peer's status in `detail`. `delegate` takes an optional `AbortSignal` and
+  emits the cancel event itself when it aborts (the one cancel path).
+  `dispatchStep` is the one node-id plus `delegate` plus `checkEnvelope`
+  wrapper the chain, close-out, end-of-effort pass, and review loop share, and
+  `messageOf` lives once in `src/core/err.ts`.
+- `src/loop/steps.ts` (pure over its inputs): 12 fields schemas
+  (`*_FIELDS_SCHEMA`) and 12 request composers, beside `StepPointers`,
+  `StepRequestInput`, and `StepRequest`. Request composers carry identity and
+  pointers only, from a closed 15-key pointer set with a per-step allowlist;
+  every fields schema is `additionalProperties: false`; a composer returns
+  `{ step, agent, ticketSlug?, task, schema }` already wrapped in
+  `envelopeSchema`, with no node id.
+- `src/loop/chain.ts` (impure, injected deps): `runTicketChain(deps, input)` and
+  its helpers (`ticketBudgetMs`, `TICKET_BUDGET_MINUTES`,
+  `RETRY_TIMEOUT_FACTOR`, `escalationQuestion`, `acceptanceCriteriaOf`,
+  `splitSeedsFor`): the branch step and start tag, the code-only preconditions
+  gate, the state pointer, tdd, verify and deviation (feature) or verify alone
+  (bug), land through the land worker, the uncertainty stop, and the failure
+  toolbelt (diagnosis in code, mechanical split, retry at 1.5x, escalate).
+  `runTicketChain` never throws: every outcome resolves to a `ChainResult`.
+- `src/loop/closeout.ts` (impure, injected deps): `closeOutTicket(deps, input)`
+  and `reconcileLevel(deps, input)`: the inlined close-out (CI gate detection
+  and run, fix-forward, harvest and its docs commit, changelog, done marking,
+  finalizable, pointer clear and ticket note in one commit, push, completion
+  tag) and the level-close reconcile. Also exports `detectCiCommand`,
+  `CiDetection`, `CiSource`, `anomaliesOf`, `changelogBody`,
+  `CLOSEOUT_STEP_TIMEOUT_MS`, `commitPaths`, `deviationReportsOf`,
+  `writeReconciled`, `ReconcileFields`, the `CommandRun` and `CommandOutcome`
+  runner types, and the result types. The CI gate needs a command runner the
+  chain does not, so `run` is the close-out's third deps seam.
+- `src/loop/effort-pass.ts` (impure, injected deps): `runEndOfEffortPass(deps,
+  input)` in order, with its three failure paths, beside
+  `EFFORT_PASS_STEP_TIMEOUT_MS`, `SUITE_RELAUNCH_MAX_FAILURES`,
+  `suiteFailureVerdict`, `deviationLines`, and the result types. It needs no
+  command runner: the coherence refactorer and the test runner are agents that
+  own their own commands.
+- `src/loop/review-loop.ts` (impure, injected deps): `runReviewLoop(deps,
+  input)`: the close reconcile record, the holistic effort review, triage and
+  disposition, severity enforcement in code (`mapTriage`,
+  `isTaskTreeFinding`), ticket creation (`ticketSlugForTitle`), the budget
+  count, the follow-up stop and creation behind `operatorYes`, the loopback,
+  the accepted-for-archival marker write, and the tag deletion.
+  `ReviewLoopResult` is a discriminated union on `outcome` (`loopback`,
+  `accepted`, `stop`) over a shared base.
+- `src/loop/command.ts`: the `/effort-loop` command registration and handler:
+  `LOOP_COMMAND`, `runLoopCommand`, `createLoopCommandHandler`,
+  `registerLoopCommand`, `chainBriefFor`, `currentChainPosition`,
+  `OPERATOR_STOP_REASON`, `EFFORT_LOOP_ENTRY`, `EFFORT_LOOP_SUMMARY_MESSAGE`,
+  the deps and report types, and `driveEffort`, which owns the whole loop: the
+  ticket state, the end-of-effort pass, the review loop, the loopback, the
+  accept stop, the operator stop, the report shapes, the in-memory chain
+  position, and the hand-back.
 
-New agent definitions (`agents/loop-*.md`), each with structured output and no
-`tw_*` tools in its allowlist:
+New agent definitions (`agents/loop-*.md`), each with an `outputSchema` equal
+to `envelopeSchema(<fields schema>)` key for key with `src/loop/steps.ts`,
+`defaultContext: fresh`, `inheritProjectContext: true`, the canonical
+workflow-failure sentence, and built-in tools only, with no `tw_*` tool in its
+allowlist:
 
 - `loop-tdd-worker`, `loop-slice-verifier`, `loop-deviation-reporter`,
-  `loop-land-worker` (ticket chain);
+  `loop-land-worker` (ticket chain; hold `read`, `write`, `edit`, `bash`);
 - `loop-ci-fixer`, `loop-harvest-worker`, `loop-architecture-reconciler`
   (close-out and reconcile);
 - `loop-advisory-reviewer`, `loop-coherence-refactorer`, `loop-test-runner`
   (end-of-effort pass);
-- `loop-effort-reviewer`, `loop-triage` (effort review and triage).
+- `loop-effort-reviewer`, `loop-triage` (effort review and triage; hold `read`,
+  `bash`).
+
+The deviation reporter writes
+`docs/tasks/<effort>/tickets/<slug>/deviation-reports/<slug>.md` itself through
+plain `write`; that is the path the end-of-effort pass reads for its
+inconsistency list.
 
 Modified files:
 
-- `src/core/repo-gate.ts`: `readLoopSettings` and `loopBlockOf` beside
-  `readGitSettings` and `readStatusSettings`, default `ticketBudget: 5`, with
-  the existing `pickSetting` diagnostics.
+- `src/core/repo-gate.ts`: `readLoopSettings(cwd, deps)` and
+  `LOOP_SETTINGS_DEFAULTS` beside `readGitSettings` and `readStatusSettings`,
+  default `ticketBudget: 5`, with the existing `pickSetting` diagnostics. The
+  block helper `loopBlockOf` is module-private, matching the other block
+  helpers.
 - `src/tools/effort.ts`: the review writer's finding gains an optional
   `severity` (validated to `major`, `minor`, `nitpick`) and the finalize pass
   gains an optional `accepted_for_archival` boolean written to the frontmatter.
-- `src/pi.ts`: registers the `/effort-loop` command and hands it the extension
-  API plus the injected seams (git runner, event bus, active-tool setter,
-  message sender, session live-session flag).
-- `src/disclosure.ts`: whatever the command needs declared for the close tools
-  it activates at the hand-back is named here, once.
-- Documentation: `README.md`, `skills/engineering/task-workflow-overview/SKILL.md`,
-  `docs/engineering/implement-ticket.md`, `docs/engineering/finalize-effort.md`,
-  and the two skills' `SKILL.md` descriptions.
+- `src/pi.ts`: registers `/effort-loop` unconditionally and hands the handler
+  the extension seams: `events`, the git runner over `pi.exec("git", ...)`, the
+  command runner over `pi.exec`, `getActiveTools` and `setActiveTools`,
+  `appendEntry`, `sendMessage`, `hasUI` from `ctx.hasUI`, `stop` from
+  `ctx.signal`, and `operatorYes` over `ctx.ui.confirm` only when
+  `ctx.hasUI === true`.
+- `src/disclosure.ts`: `HAND_BACK_CLOSE_TOOLS = ["tw_write_changesets",
+  "tw_archive_effort", "tw_release_plan", "tw_release_apply"]`, named once here
+  for the hand-back. The release pair is already `ALWAYS_DECLARED` and
+  `activeByDefault`, so the effective activation is the changeset writer and
+  the archive tool.
+- `src/core/shape.ts`: the `oneLine` docstring's consumer list names the loop
+  modules, and the `shape-docstring-truth` pin in `tests/skills.test.ts` covers
+  them.
+- `src/loop/steps.ts` was not edited after ticket 3: tickets 4 to 7 compose
+  through its existing schemas and composers.
+- Documentation: `README.md` (a `## The effort loop` section and a pointer in
+  `## How a request moves`), `skills/engineering/README.md`,
+  `skills/engineering/task-workflow-overview/SKILL.md`,
+  `docs/engineering/task-workflow-overview.md`,
+  `docs/engineering/implement-ticket.md`,
+  `docs/engineering/finalize-effort.md`, and the two skills' `SKILL.md`
+  descriptions. `package.json` is unchanged: both skills stay shipped and
+  registered.
 
 ## What to reuse, and not build twice
 
 Reuse, as required:
 
 - The artifact scan and effort graph: every loop question about the tree is
-  answered from `scanMemo`, `effortFacts`, `effortGraphs`, `itemFinalizable`,
-  and the existing projectors, never by reading files directly.
-- The existing writer families in process: `ticketTools()` and `effortTools()`
-  `execute`, the same in-process seam the close-out prototype proved. The loop
-  never reimplements a write the named writers own.
+  answered from `scanMemo`, `loopFacts` / `effortFacts`, and the existing
+  projectors, with the two direct-reader exceptions named below.
+- The existing writer families in process: `ticketTools()`, `effortTools()`,
+  and `artifactTools()` `execute`, the same in-process seam the close-out
+  prototype proved. The loop never reimplements a write the named writers own.
 - The git profile resolver: `ticketBrief` and `phaseBrief` give the ticket
-  branch, the effort branch, the merge flag, the push policy, the trunk, and the
-  trunk-merge mode. The loop never writes a branch name of its own.
-- The spawn guard: node ids obey the `KEY_SEPARATOR` dot convention so
-  `ticketFromKey` reads the ticket slug from the loop's step keys, and the loop
-  creates and checks out the ticket branch before dispatching the first child.
+  branch, the effort branch, the merge flag, the push policy, the trunk, and
+  the trunk-merge mode. `chainBriefFor` in `src/loop/command.ts` is the one
+  place that maps them into `ChainBrief`; the effort branch is
+  `phaseBrief("implement-ticket").branch`, falling back to `ticketBrief.base`
+  unless it is the literal sentinel `"the effort branch"`. The loop never
+  writes a branch name of its own.
+- The node-id convention: node ids obey the `KEY_SEPARATOR` dot convention so
+  `ticketFromKey` reads the ticket slug from a loop step key. The step comes
+  first and the slug last, with the attempt suffix on the step segment
+  (`tdd.one`, `tdd-2.one`); effort-level steps are `reconcile` and
+  `reconcile-2`. Each segment is normalized to `[A-Za-z0-9_-]` and empty
+  segments dropped.
 - The settings seam: `readLoopSettings` is one wrapper over `settingsPaths`,
-  `readSettingsJson`, `getTaskWorkflow` and `pickSetting`, as the git and status
-  settings are.
-- The graph and frontier tools: `tw_frontier` / `artifacts.ts` and the graph
-  module answer the ready edge and the BFS levels; the loop's level barrier is a
-  selection rule on top of those levels, not a second graph traversal.
+  `readSettingsJson`, `getTaskWorkflow` and `pickSetting`, as the git and
+  status settings are. It is read per run from `findRoot(cwd)`.
+- The level traversal: `levelsOf` in `src/core/graph.ts` owns the one
+  dependency-level traversal. `ticketLevels` in `loop-state.ts` levels every
+  ticket (done ones included) and is shared by `nextTicket` and
+  `closedLevelOf`; `effortLevels` and `effortFrontier` from `graph.ts` level
+  only the unfinished set and are not called by the loop, which would collapse
+  a level once its blocker is done and let a higher level overtake an
+  unfinished lower sibling.
 - The state pointers' writer: `tw_state_set` clears and sets the pointer; the
   loop never edits `state.yaml`.
-- The shape helpers: the loop's message and summary builders use `oneLine` and
-  the shared truncation from `src/core/shape.ts`.
+- The shape helpers: the loop's composers and summaries use `oneLine` and the
+  shared truncation from `src/core/shape.ts`, and `isObject` for the envelope
+  check.
 
-Do not build:
+What the loop does not do:
 
 - A second phase opener or closer. The loop's preflight is its own gate and
   never calls `tw_open` or `tw_close`.
-- A second graph traversal or a second done-ness rule.
+- A second graph traversal or a second done-ness rule. `allTickets`,
+  `gatingReviews`, `bugOnly`, and `isStable` are exported once from
+  `phase-state.ts` and `itemDone` once from `graph.ts`; the loop state imports
+  them instead of re-declaring them, and a deprecated ticket reads done
+  everywhere.
 - A second settings reader or an environment override for the budget.
 - A second archive, changeset, or landing path. The close tools the hand-back
   enables are the existing ones on the main thread.
@@ -325,27 +413,66 @@ Do not build:
   durable record.
 - Edits to the existing `agents/*.md` verdict-marker agents. The loop's
   children are new definitions with structured outputs.
+- A spawn-guard call. `spawnVerdict` rides the `tool_call` hook for `subagent`
+  and `subagent_launch`, and the loop dispatches on the delegation event bus, so
+  the guard never sees a loop step key. The chain's branch step is the branch
+  enforcement: it creates and checks out the ticket branch before the first
+  dispatch and stops before any dispatch when git fails.
+- Validation of the observed caps (64 KiB schema, 1 MiB value) in code. An
+  oversized request comes back from the peer as `invalid_request`, which
+  surfaces as the named `error` failure, so the stop rule still holds.
+- A reused value validator: the response validator in `delegation.ts` is a
+  hand-rolled JSON Schema subset (`type`, `properties`, `required`,
+  `additionalProperties`, `items`, bounds, `enum`, `const`,
+  `anyOf`/`oneOf`/`allOf`). Nothing in `src/` validated a value with `typebox`
+  before, so there was no in-repo validator to reuse; the peer's own check stays
+  the real gate.
+
+Two recorded direct readers sit outside the scan: `deviationReportsOf` in
+`closeout.ts` and the end-of-effort pass's divergence reader list
+`deviation-reports/` with `fs` because the scan does not project report bodies,
+and `detectCiCommand` plus the pass's `docs/testing.md` pointer read repo
+tooling files directly. Both are read-only.
 
 ## Seams
 
 - **Extension API.** `pi.registerCommand("effort-loop", { description, handler })`,
-  `pi.setActiveTools(names)`, `pi.sendMessage(message, { triggerTurn: true })`,
-  `pi.appendEntry(...)` for the timeline entry, and `ctx.hasUI` for the
-  live-session check. The handler receives the injected seams as one deps object
-  so tests call the handler without a live Pi session.
-- **pi-subagents event bus.** The structured delegation events the prototype
-  exercised: a request emitted on `prompt-template:subagent:request`, a response
-  on the matching `:response` channel, and the delegation's cancel event. The
-  channel strings live as literal constants in `src/loop/delegation.ts`,
-  mirrored from the probe, with no import of the peer's internals.
-- **The git runner.** The `pi.exec("git", ...)` seam the tool context already
-  exposes, wrapped by `src/loop/git.ts` so tests pass a fake runner and assert
-  the argument lists (in particular `--no-sign` on every tag creation and the
-  push never carrying tags).
+  `pi.getActiveTools()`, `pi.setActiveTools(names)`,
+  `pi.sendMessage(message, { triggerTurn: true })`,
+  `pi.appendEntry(customType, data)` for the timeline entry, `ctx.hasUI` for
+  the live-session check, `ctx.ui.confirm` for the follow-up question,
+  `ctx.ui.notify` for the report, `ctx.signal` for the operator stop, and
+  `pi.exec` for the git and command runners. The handler receives the injected
+  seams as one `LoopCommandDeps` object so tests call the handler without a live
+  Pi session, and the host discards the handler's return value, so the visible
+  report channel is `notify`.
+- **pi-subagents event bus.** The structured delegation events: a request emitted
+  on `prompt-template:subagent:request`, a response on the matching `:response`
+  channel, and the delegation's cancel event. The channel strings live as
+  literal constants in `src/loop/delegation.ts`, mirrored from the probe, with
+  no import of the peer's internals. The bus is the structural `on`/`emit` seam
+  `pi.events` exposes, so tests drive a stub bus. The cancel payload for an
+  in-flight node is `{ requestId, ownerRunId, nodeId }`; a cancel for a node
+  this process never dispatched carries no `requestId`, and the peer ignores
+  it. `delegate` takes an optional `AbortSignal`, emits the cancel itself, and
+  settles the pending delegation as `cancelled`; that abort listener is the
+  single cancel path.
+- **The git runner.** `pi.exec("git", ...)` wrapped by `src/loop/git.ts` so
+  tests pass a fake runner and assert the argument lists. `push` is
+  `git push origin <branch>` with no tags; every `git tag` call, create, list,
+  or delete, carries `--no-sign`. `createBranch` and `createTag` are not
+  idempotent: both fail when the ref already exists.
+- **The command runner.** `LoopCommandDeps.run` (`(command, cwd) => { code,
+  stdout, stderr }`), injected from `pi.exec` through `shellRunner` (`sh -lc`,
+  or `cmd /c` on Windows). It carries the CI gate's detection and run. With
+  only `events` and `git` injected the command works one chain or one
+  end-of-effort pass and stops; the close-out, the full drive loop, and the
+  review loop need `run` too.
 - **The writers.** `ticketTools()` / `effortTools()` / `artifactTools()`
   `execute` called with the same context the extension builds for tools.
 - **The artifact scan.** One `scanMemo` per decision point, never cached across
-  the run.
+  the run; `loopFacts` attaches review bodies to `effortFacts` for the budget
+  count.
 - **The settings files.** Read through `readLoopSettings` per run; the budget
   is counted from the tree, never remembered in memory across invocations.
 
@@ -355,55 +482,100 @@ Do not build:
 
 Blocked by: none.
 
-As built, `src/core/loop-state.ts` exports:
+`src/core/loop-state.ts` exports:
 
-- `LoopState = "open-tickets" | "ready-for-review" | "accepted-for-archival"`.
-  `loopStateOf(facts)`: open tickets remain when any ticket is not done; else
-  accepted-for-archival when the review artifact carries the
-  accepted-for-archival marker; else ready-for-review.
-- `loopStateHolds(facts)`: the same answer as reason codes, in the style of
-  `phaseHolds`, so the command's report names why it stopped.
-- `preflightHolds(root, effort, ticket?)`: the mechanical preconditions: the
-  tree is schema-5 (`schema_version: 5`), the effort is live, the architecture
-  document is present and stable unless the effort is bug-only, the target
-  ticket exists, is not done or blocked, is ready or in-progress (resume), and
-  is not `mode: human`. Returns reason codes; the command turns them into
-  prose.
-- `nextTicket(facts)`: the first ready ticket in dependency-level order, with
-  the level barrier applied (level N+1 is not eligible until every ticket in
-  level N is done). Returns `null` when the frontier is empty.
+- `LOOP_STATES`, `LoopState` (`"open-tickets" | "ready-for-review" |
+  "accepted-for-archival"`), `ACCEPTED_FOR_ARCHIVAL_FIELD`
+  (`"accepted_for_archival"`), and `LoopHold` (`"tickets-unfinished" |
+  "no-review" | "not-accepted-for-archival"`). `loopStateOf(facts)` answers
+  open-tickets while any ticket is not done (a deprecated ticket counts as
+  done), else accepted-for-archival when a finalize review (not
+  `pass: end-of-effort`, not deprecated) carries `accepted_for_archival: true`,
+  else ready-for-review. `loopStateHolds(facts)` gives the same answer as reason
+  codes: `["tickets-unfinished"]`, `["no-review"]`,
+  `["not-accepted-for-archival"]`, or `[]` when accepted.
+- `LoopRoot = { index, schemaVersion }` and `loopRoot(index, schemaVersion)`: the
+  caller supplies the scan index and the state file's `schema_version`, so the
+  module does no file I/O.
+- `preflightHolds(root: LoopRoot, effort, ticket?)`: the mechanical
+  preconditions as `PreflightHold` codes: `tree-not-schema-5`,
+  `effort-not-live`, `no-architecture`, `architecture-unstable`,
+  `ticket-missing`, `ticket-done`, `ticket-blocked`, `ticket-not-ready`,
+  `ticket-human-owned`, `subtype-mismatch`. The architecture is required
+  present and stable unless every ticket is `subtype: bug`; a ticket must
+  exist, be unfinished, unblocked (no unfinished `blocked_by` target of the
+  effort), ready or in-progress (resume), not `mode: human`, and feature or
+  bug. An archived effort still yields the checks that need no live effort.
+- `LoopReview`, `LoopFacts`, `EffortFactsSource`, and `loopFacts(index, dir,
+  archived?)`: `effortFacts` with each review artifact's markdown body attached
+  from the scan hits. The budget count reads the body, so ticket 7 calls
+  `loopFacts`, not plain `effortFacts`.
+- `ticketLevels(facts)`: the dependency levels over every ticket of the graph,
+  done ones included, one `dependencyLevels` traversal.
+- `closedLevelOf(facts, ticket)`: `{ index, tickets }` when every ticket of the
+  ticket's level is done, else `null` (the level-close boundary ticket 5 uses).
+- `nextTicket(facts)`: the first eligible ticket of the lowest unfinished
+  level, with the level barrier applied: an unfinished lower level stops the
+  walk, and an in-progress ticket there is resumed before a ready one. Returns
+  `null` when the frontier is empty or the lowest unfinished level has no
+  runnable member, even when a higher level does. Tickets 4 and 7 select work
+  through `nextTicket`, not `effortLevels`, or they lose the barrier.
 - `ticketsCreatedAfterFirstReview(facts)`: the count the budget compares
-  against. The first review is the earliest review artifact the effort holds;
-  tickets created after it are those whose slug does not appear in the first
-  review's disposition record's ticket targets.
+  against, zero before any finalize review exists. The first finalize review is
+  the earliest gating review; its ticket targets are read from the
+  `## Dispositions` section's ``- <finding>: ticket `<slug>` `` lines (and from
+  a machine-readable `findings` list when supplied). The count is every ticket
+  (deprecated ones included) whose slug is not one of those targets, so it also
+  counts the effort's pre-review tickets, which never appear as review targets.
 
 `src/core/repo-gate.ts` exports `readLoopSettings(cwd, deps)` returning
-`{ ticketBudget, diagnostics }`, default 5, and `LOOP_SETTINGS_DEFAULTS`.
+`{ ticketBudget, diagnostics }`, default 5, and `LOOP_SETTINGS_DEFAULTS =
+{ ticketBudget: 5 }`. Integer budgets `>= 0` are valid; a negative,
+non-integer, or non-numeric value, and a non-object `taskWorkflow.loop`, fall
+back to 5 with one `pickSetting` diagnostic labelled
+`taskWorkflow.loop.ticketBudget`. The block helper `loopBlockOf` is
+module-private, matching the other block helpers.
 
-`src/loop/command.ts` registers `/effort-loop`: it builds the facts, derives
-the state, runs preflight, reads the budget, and, with no orchestrator yet,
-returns a report naming the state, the eligible ticket or tickets, the budget,
-and any refusal. Nothing is dispatched and nothing is written.
+`src/loop/command.ts` exports `LOOP_COMMAND = "effort-loop"`,
+`runLoopCommand(deps, args)` returning a structured `LoopReport` with a rendered
+`text`, `createLoopCommandHandler(deps)`, and `registerLoopCommand(pi)`. The
+command parses `args` as `<effort> [ticket]`; the optional second token names
+the preflighted ticket, and with none the `nextTicket` result is checked. It
+derives the facts and state, runs the preflight, reads the budget, and reports
+the state with its reason codes, the eligible ticket, the budget, any diagnostic
+lines, and any refusal. `src/pi.ts` registers it unconditionally, in every gate
+state. The handler's `stop` and the later seams arrive with tickets 4 to 8.
 
 ### 2. `review-writer-severity-and-marker`
 
 Blocked by: none.
 
-`src/tools/effort.ts` review writer gains, on the finalize pass:
+`src/tools/effort.ts` exports `REVIEW_SEVERITIES = ["major", "minor",
+"nitpick"]` beside the existing `REVIEW_DISPOSITIONS`. On either review pass:
 
 - each finding may carry `severity: "major" | "minor" | "nitpick"`. Any other
-  value is refused with a named error. Absent severity stays legal so the
-  deprecated finalize path keeps working. The severity is rendered in the
-  dispositions section beside its finding, so a reader of the artifact sees
-  it.
-- the finalize write accepts `accepted_for_archival: boolean` and writes it as
-  a frontmatter field of the review artifact. It is refused on the advisory
-  (`end-of-effort`) pass, which never carries the marker.
-- `dispositioned` is unchanged in meaning; the archive gate is unchanged.
+  value is refused before target validation and before any write, with
+  `invalid severity '<value>' for '<finding>': use major, minor, nitpick, or
+  omit it`. Absent severity stays legal. The severity renders as a trailing
+  suffix on the disposition line, `- <finding>: <disposition clause>
+  (severity: <value>)`, present on both the finalize and the advisory pass,
+  and absent (byte-identical to before) when no severity is supplied. The
+  budget parser's ``:\s*ticket\s+`([^`]+)` `` match is unaffected because the
+  suffix follows the target.
+- the finalize pass accepts `accepted_for_archival: boolean` and writes it as
+  the review artifact's frontmatter field (the `ACCEPTED_FOR_ARCHIVAL_FIELD`
+  of ticket 1). Supplying it (even `false`) on the `end-of-effort` pass is
+  refused. On the finalize pass the marker persists across a rewrite that omits
+  the argument and `false` clears it, because the write spreads the existing
+  frontmatter.
+- `dispositioned` and the archive gate keep their meaning: a marker beside an
+  untriaged finding leaves `dispositioned: false` and still meets the
+  `undispositioned findings` refusal.
 
 Contract for later tickets: the triage step supplies `severity` for every
-finding and passes `accepted_for_archival` only when it decides nothing above a
-nitpick remains; `loop-state.ts` reads the field, no other module writes it.
+finding and passes `accepted_for_archival: true` only when it decides nothing
+above a nitpick remains; `loop-state.ts` reads the field, no other module writes
+it.
 
 ### 3. `loop-structured-dispatch`
 
@@ -411,125 +583,274 @@ Blocked by: none.
 
 `src/loop/delegation.ts` exports:
 
-- `delegationNodeId(step, ticketSlug?)`: `${step}.${ticketSlug}` for a ticket
-  step and `${step}` for an effort-level step, always unique per dispatch by
-  appending an attempt suffix (`-2`, `-3`) when the same step is dispatched
-  again in one handler run. No character outside letters, digits, `.`, `_`, `-`.
-- `delegate(deps, request)`: emits the structured delegation request on the
-  event bus, awaits the matching response, and resolves to
-  `{ ok: true, value }` or a named failure (`timeout`, `cancelled`, `error`).
-  A foreground one-leaf request; the response value is validated against the
-  request's schema before it is returned.
-- `checkEnvelope(value, fieldsSchema)`: validates the shared envelope
-  `{ status: "ok" | "blocked" | "failed", fields }` and the step's fields.
-  Returns the typed fields or a refusal naming the failing field. `blocked`
-  carries the human stop reason; `failed` is a failure.
-- `cancelDelegation(deps, nodeId)`: emits the delegation cancel event; the
-  command calls it on operator stop.
+- `delegationNodeId(step, ticketSlug?)`: `<step>.<slug>` for a ticket step and
+  `<step>` for an effort-level step, with the attempt suffix (`-2`, `-3`) on the
+  step segment, not at the end of the id: `tdd.one`, `tdd-2.one`, `reconcile`,
+  `reconcile-2`. A literal trailing suffix would read back through
+  `ticketFromKey` as the slug `one-2`. Each segment is normalized to
+  `[A-Za-z0-9_-]` and empty segments dropped. Callers build every node id
+  through this function and never hand-write or parse one.
+- `resetDelegationNodeIds()`: the counts live in a module-level map; the command
+  calls this at the top of each handler run. Loopback rounds inside one run keep
+  counting.
+- `delegate(deps, request)`: emits the structured delegation request on the event
+  bus, awaits the matching response, and resolves to `{ ok: true, value }` or
+  `{ ok: false, reason, detail? }` with `reason` one of `timeout`, `cancelled`,
+  `error`. Every peer status other than `completed`, `timed_out`, and `cancelled`
+  collapses into `error` with the peer's status spelled in `detail`. The response
+  value is validated against the request's schema before it is returned.
+  `DelegateDeps.signal` aborts the pending delegation: the abort listener emits
+  the cancel event with `{ requestId, ownerRunId, nodeId }` and settles
+  `cancelled`; an already-aborted signal fails `cancelled` without emitting a
+  request.
+- `envelopeSchema(fieldsSchema)`: wraps a fields schema in the shared envelope
+  `{ status: "ok" | "blocked" | "failed", fields }`. A composer already returns
+  the wrapped schema, so callers never wrap twice.
+- `checkEnvelope(value, fieldsSchema)`: validates the envelope and the step's
+  fields and returns the typed fields or a refusal naming the failing field.
+  `blocked` carries the human stop reason; `failed` is a failure.
+- `dispatchStep(deps, composed, fieldsSchema, timeoutMs?)`: the shared node-id
+  plus `delegate` plus `checkEnvelope` wrapper over a composed step request. It
+  resolves to the node id and either the typed fields or a refusal carrying
+  `status` (`blocked` | `cancelled` | `failed`), `reason` (the delegation reason
+  or envelope status), and `detail` (the human text).
+- `DEFAULT_OWNER_RUN_ID`, `DEFAULT_DELEGATION_TIMEOUT_MS` (300000), the three
+  event-name constants, and the types `JsonSchema`, `DelegationEventBus`,
+  `DelegateDeps`, `DelegateRequest`, `DelegationResult`,
+  `DelegationFailureReason`, `EnvelopeStatus`, `EnvelopeCheck`,
+  `DispatchableRequest`, `DispatchStopStatus`, `DispatchResult`.
 
-`src/loop/steps.ts` exports one schema per agent step (the per-step fields from
-the settled list) and one request composer per step that emits identity and
-pointers only.
+`src/loop/steps.ts` exports 12 fields schemas and 12 composers, each composer
+paired with its schema; every schema is `additionalProperties: false` and fixes
+the keys: `tdd` `{ changed_paths, test_files, uncertainty_stop }`; `verify`
+`{ verdict: pass | refuse, findings }`; `deviation` `{ divergences,
+out_of_scope, api_surface_changed }`; `land` `{ merged, branch_deleted }`;
+`ci-fix` `{ fixed, changed_paths }`; `harvest` `{ documentation_updates,
+ticket_note }`; `reconcile` `{ sections: [{ section, body }], whole_body? }`;
+`advisory-review` `{ findings: [{ finding, severity, evidence }] }`;
+`coherence` `{ verdict: refactored | scope-stop, reason? }` (a scope stop
+requires a reason); `suite-gate` `{ verdict: green | red, failing_tests }` (red
+requires at least one); `effort-review` `{ findings: [{ finding, severity,
+evidence }], effort_claim: { verdict: holds | drifted, evidence } }`; `triage`
+`{ ticket_proposals: [{ title, subtype: feature | bug, size: s | m | l | xl,
+body, findings }], dispositions: [{ finding, disposition: ticket | follow-up |
+informational, target?, reason? }] }`.
+
+A composer returns `{ step, agent, ticketSlug?, task, schema }` with no
+`nodeId`; the call pattern is `delegate(deps, { ...composed, nodeId:
+delegationNodeId(composed.step, composed.ticketSlug), timeoutMs })`. The task is
+`effort: <slug>` plus `ticket: <slug>` for a ticket step, then the step's
+allowlisted pointer lines sorted by key, each `key: value`, drawn from the
+closed 15-key `StepPointers` interface (`architecture`, `base`, `branch`,
+`budget`, `context`, `deviation_reports`, `effort_branch`, `failing_tests`,
+`inconsistencies`, `map`, `merge_flag`, `review`, `spec`, `testing_guide`,
+`ticket_doc`); unknown keys and empty values are dropped, strings pass through
+`oneLine`, arrays join with `, `. `context` is `string | readonly string[]`,
+`budget` is `number | string`, `inconsistencies` is one string.
+`StepRequestInput` and `StepRequest` are the composer input and output types.
 
 ### 4. `loop-ticket-chain`
 
 Blocked by: 1, 3.
 
-`src/loop/git.ts` exports `tagName("started" | "complete", slug)` returning
-`loop/ticket-started/<slug>` and `loop/ticket-complete/<slug>`, `LOOP_TAG_PREFIX
-= "loop/ticket-"`, and a `LoopGit` built over the injected runner with
-`createBranch`, `checkout`, `merge`, `deleteBranch`, `push`, `createTag`
-(always passing `--no-sign`), `listTags`, and `deleteTags`.
+`src/loop/git.ts` exports `LOOP_TAG_PREFIX = "loop/ticket-"`,
+`tagName("started" | "complete", slug)` returning
+`loop/ticket-started/<slug>` and `loop/ticket-complete/<slug>`,
+`createLoopGit(run)` over the `LoopGit` interface, and `LoopTagKind`. The
+argument shapes are fixed: `git branch <branch> <base>` (create without
+switching), `git checkout <branch>`, `git push origin <branch>`, `git add --
+<paths>` (skipped on an empty list), `git commit -m <message>` (false on
+nothing to commit), `git tag --no-sign <name>`, `git tag --no-sign --list
+<prefix>*`, `git tag --no-sign -d <names...>`, and `git diff --stat`. Every tag
+command carries `--no-sign`; `push` never carries tags.
 
-`src/loop/chain.ts` exports `runTicketChain(deps, input)` where input carries
-the effort, the ticket, the resolved brief (ticket branch, effort branch, merge
-flag, push policy), the size-derived budget, and optional extra context
-pointers. It:
+`src/loop/chain.ts` exports `runTicketChain(deps, input)`, `ticketBudgetMs`,
+`TICKET_BUDGET_MINUTES` (s 15, m 30, l 45, xl 60 minutes; absent or unknown is
+m), `RETRY_TIMEOUT_FACTOR` (1.5), `escalationQuestion`, `acceptanceCriteriaOf`,
+`splitSeedsFor`, and the types. `TicketChainDeps` is `{ cwd, events, git,
+ownerRunId?, onPosition?, timeoutMs?, signal? }`; `TicketChainInput` is
+`{ effort, ticket, subtype: "feature" | "bug", size, brief: ChainBrief,
+budgetMs, extraContext? }` with `ChainBrief = { ticketBranch, effortBranch,
+mergeFlag, pushPolicy }` all profile-sourced. `ChainResult` is one flat object
+(`ok`, `outcome`, `ticket`, `step`, `refs`, `reason`) with optional outcome
+fields (`uncertainty_path`, `holds`, `attempts`, `findings`, `created`,
+`question`, `diagnosis`, `merged`, `branch_deleted`, `deviation`); `outcome` is
+`landed | uncertainty | gate-refusal | refused | split | escalated | failed`.
+Every failure resolves to a `ChainResult`; the function never throws.
+`pushPolicy` is carried through `ChainBrief` and never read by the chain: the
+push belongs to the close-out, which resolves it again.
 
-1. asserts the branch from the profile (or dispatches directly when the profile
-   requires none), creating and checking out the ticket branch off the effort
-   branch, and creates the start tag;
-2. dispatches `loop-preconditions`-equivalent checks in code (the mechanical
-   preflight, no child) and, on refusal, re-resolves the ticket and rebuilds the
-   request once, then stops to the operator;
+It runs:
+
+1. the branch step from the profile: create and check out the ticket branch off
+   the effort branch and create the start tag, or dispatch directly with no git
+   command when the profile names no branch. The branch step runs before the
+   gate and is not idempotent, so a resumed in-progress ticket stops at `branch`
+   when the refs already exist;
+2. the preconditions gate in code (no child): `preflightHolds` over a fresh scan
+   and fresh state read, at most twice, recording `attempts`. A persistent
+   refusal stops as `gate-refusal` with the holds and never enters the toolbelt.
+   There is no request to rebuild; on the command path the command's own
+   preflight refuses first, so the gate is exercised by direct `runTicketChain`
+   calls;
 3. sets the state pointer to the ticket through `tw_state_set`;
-4. dispatches `loop-tdd-worker` with the size budget, a node id keyed on the
-   ticket, and the uncertainty stop checked after the step (the uncertainty file
-   present aborts the chain and yields the uncertainty stop);
+4. dispatches `loop-tdd-worker` with the size budget and a node id keyed on the
+   ticket, then checks for the uncertainty file (`docs/tasks/<effort>/tickets/
+   <ticket>/.work/uncertainty.md`, checked directly with `existsSync`) and aborts
+   the chain as the `uncertainty` outcome when it is present;
 5. for a feature ticket, dispatches `loop-slice-verifier` and
-   `loop-deviation-reporter` as two separate leaf dispatches composed by code
-   (the peer takes one leaf per request, so the loop runs them one after the
-   other); for a bug ticket, verification only;
-6. gates landing on the verdicts: a stated refusal is never retried, a missing
-   verdict marker gets one retry;
-7. dispatches `loop-land-worker` to merge the ticket branch into the effort
-   branch and delete it;
-8. on any failed step, runs the failure toolbelt: diagnose from the step's
-   output and the partial diff, split a non-atomic ticket through
-   `tw_split_ticket`, retry once with the timeout raised by 50 percent and extra
-   context pointing at the failed step's output, then escalate with the fixed
-   question. A gate refusal bypasses the toolbelt.
+   `loop-deviation-reporter` as two separate leaf dispatches composed by code;
+   for a bug ticket, verification only;
+6. gates landing on the verdicts: a `refuse` verdict, or a `blocked` or
+   `cancelled` envelope, stops at once as `refused`; a missing or malformed
+   marker and a `timeout` or `error` transport failure count as a missing
+   marker, which gets one re-dispatch at the same timeout and then stops as
+   `failed` at step `verify` with no toolbelt retry and no escalation question;
+7. dispatches `loop-land-worker`, which performs the merge and the branch
+   deletion itself through bash and reports `merged` and `branch_deleted`; the
+   chain validates both booleans when the profile names a branch and accepts
+   the report as is when it names none;
+8. on a failed `tdd`, `deviation`, or `land` step, runs the failure toolbelt.
+   The diagnosis is code: `step <nodeId> failed (<reason>): <detail>` plus
+   `git diff --stat`. Non-atomic is mechanical: a ticket whose
+   `## Acceptance criteria` section lists two or more items splits on the first
+   failure, with no retry. `splitSeedsFor` creates one sub-ticket per criterion,
+   slug `<ticket>-<n>`, title from the criterion text, one size smaller (`xl` to
+   `l` to `m` to `s`), `blocked_by` chained to the previous part, body only
+   `## What to build` (the original's prose and implementation notes are not
+   carried), through `tw_split_ticket`. A ticket with zero or one criterion
+   retries once with the timeout raised by 1.5 and the failed step's node id
+   and detail appended to `context`, then escalates with the fixed question
+   (`escalationQuestion`). A gate refusal bypasses the toolbelt.
 
-The three ticket agents get their definitions here:
-`agents/loop-tdd-worker.md`, `agents/loop-slice-verifier.md`,
-`agents/loop-deviation-reporter.md`, `agents/loop-land-worker.md`. Each has
-structured output matching its schema in `src/loop/steps.ts` and no `tw_*` tool
-in its allowlist. The loop's in-memory chain position (`{ run, ticket, step,
-refs }`) lives in a module-level object in `src/loop/command.ts`, never written
-to the tree.
+The four chain agents are `agents/loop-tdd-worker.md`,
+`agents/loop-slice-verifier.md`, `agents/loop-deviation-reporter.md`, and
+`agents/loop-land-worker.md`. Each has structured output matching its schema in
+`src/loop/steps.ts`, built-in tools only (`read`, `write`, `edit`, `bash`), and
+no `tw_*` tool. The chain position is a module-level object in
+`src/loop/command.ts`, read through `currentChainPosition()`, which returns a
+defensive copy of `{ run, ticket, step, refs } | null`; `run` increments per
+handler run, and `onPosition` fires only on success paths, so a branch-step
+failure leaves `step: "start"`. The command runs the chain only when `report.ok`,
+the state is `open-tickets`, an eligible ticket exists, and both `events` and
+`git` are injected; `LoopReport.chain` carries the outcome, and a non-landed
+chain sets `report.ok = false` with the chain's reason.
 
 ### 5. `loop-mechanical-closeout`
 
 Blocked by: 4.
 
-`src/loop/closeout.ts` exports `closeOutTicket(deps, input)` and
-`reconcileLevel(deps, input)`.
+`src/loop/closeout.ts` exports `closeOutTicket(deps, input)`,
+`reconcileLevel(deps, input)`, `detectCiCommand`, `CiDetection`, `CiSource`,
+`anomaliesOf`, `changelogBody`, `CLOSEOUT_STEP_TIMEOUT_MS` (15 min),
+`commitPaths`, `deviationReportsOf`, `writeReconciled`, `ReconcileFields`, the
+`CommandRun` and `CommandOutcome` runner types, and the result types
+(`CloseoutResult`, `CloseoutOutcome`, `CloseoutStepName`,
+`LevelReconcileResult`, `LevelReconcileOutcome`).
+
+`CloseoutInput` is `{ effort, ticket, title, brief: Pick<ChainBrief,
+"effortBranch" | "pushPolicy"> }`; `LevelReconcileInput` is `{ effort, level,
+tickets: Array<{ slug, subtype }>, brief: { effortBranch } }`.
+`LevelReconcileResult` is `{ ok, outcome, sections, wholeBody, attempts,
+nodeIds, commits }`. Both deps objects carry the injected seams and an optional
+`signal`.
 
 `closeOutTicket` runs, in order, from code unless noted:
 
-1. the CI gate: detect the project's command (package scripts, Makefile, CI
-   config, the testing guide), run it, and on red dispatch `loop-ci-fixer` on
-   the effort branch and re-run the gate; a still-red gate is a human stop;
+1. the CI gate: `detectCiCommand` reads the project's command from
+   `package.json` scripts, `Makefile`, `.github/workflows/*.yaml`, or
+   `docs/testing.md`, and runs it through the `run` seam. No detectable command
+   is a human stop (`outcome: "failed"`, step `ci`), not a skip. On red it
+   dispatches `loop-ci-fixer` on the effort branch, commits the child's
+   `changed_paths` itself (`fix(ci): repair the CI gate for <slug>`; the child
+   is told not to commit), and re-runs the gate; a still-red gate is a human
+   stop;
 2. `loop-harvest-worker`, which returns the documentation updates and the
-   ticket note text; the code commits the documentation updates;
-3. `tw_write_changelog` with the slug, title, and body;
+   ticket note text; the code commits the documentation updates
+   (`docs(ticket): harvest knowledge for <slug>`);
+3. `tw_write_changelog` with the slug, title, and body. The body is the
+   harvest's `ticket_note` when non-empty, else `Landed <title>.`; the loop's
+   code authors no prose, and an empty note still reaches
+   `tw_write_ticket_note`, whose refusal stops the close-out at the note step;
 4. `tw_mark_done` (after the changelog, which the writer enforces);
-5. `tw_finalizable`, surfacing any anomaly in the report;
-6. `tw_state_set` clearing the task pointer, and `tw_write_ticket_note` with
-   the note, committed together;
-7. the profile-rendered push step when the push policy names one, carrying no
-   tags;
+5. `tw_finalizable`, surfacing any anomaly in the report (`anomaliesOf`);
+6. `tw_state_set` clearing the task pointer, and `tw_write_ticket_note` with the
+   note, committed together (`docs(ticket): note <slug>`). The commit stages all
+   of `docs/tasks/`, so unrelated uncommitted work under `docs/tasks/` rides the
+   note commit;
+7. the profile-rendered push step: `git push origin <effortBranch>` only when
+   the profile's push policy is `"always"` and an effort branch is resolved,
+   carrying no tags;
 8. the completion tag through the git module.
 
-`reconcileLevel` runs after every ticket of one dependency level is done: for a
-level holding feature tickets, it dispatches `loop-architecture-reconciler`,
-whose structured output names the corrected sections, and writes each through
-`tw_write_architecture` with `section`. A reconcile failure retries once and
-then stops to the operator.
+`reconcileLevel` runs at a closed level (`closedLevelOf`): a level holding no
+feature ticket is skipped. Otherwise it dispatches
+`loop-architecture-reconciler`, whose structured output names the corrected
+sections (or a whole body), writes each through `tw_write_architecture` with
+`section` (whole body through `writeReconciled`), and commits the result itself
+(`docs(architecture): reconcile level <n> of <effort>`, staging `architecture.md`
+and `spec.md` together because the writer leaves the spec's archival note
+behind; the child is told not to commit). `wholeBody` sits beside `sections`, so a whole-body answer is
+distinguishable from no correction; an answer with no sections and no whole body
+reports reconciled with no commit. A reconcile failure retries once with the
+identical request, then stops to the operator; a `blocked` answer, a cancelled
+delegation, and a refusal from `tw_write_architecture` are not retried.
 
-New agents here: `agents/loop-ci-fixer.md`, `agents/loop-harvest-worker.md`,
-`agents/loop-architecture-reconciler.md`.
+The three close-out agents are `agents/loop-ci-fixer.md`,
+`agents/loop-harvest-worker.md`, and `agents/loop-architecture-reconciler.md`.
+The loop needs `run`, `events`, and `git` for the close-out; with only two seams
+the command works one chain and stops.
 
 ### 6. `loop-end-of-effort-pass`
 
 Blocked by: 5.
 
-`src/loop/effort-pass.ts` exports `runEndOfEffortPass(deps, input)` returning a
-structured outcome. In order:
+`src/loop/effort-pass.ts` exports `runEndOfEffortPass(deps, input)`,
+`EFFORT_PASS_STEP_TIMEOUT_MS` (15 min), `SUITE_RELAUNCH_MAX_FAILURES` (5),
+`suiteFailureVerdict`, `deviationLines`, and the types (`EffortPassBrief`,
+`EffortPassDeps`, `EffortPassInput`, `EffortPassStepName`,
+`EffortPassOutcomeKind`, `EffortPassFinding`, `EffortPassReconcile`,
+`EffortPassCoherence`, `EffortPassSuite`, `EffortPassResult`,
+`SuiteFailureVerdict`). `EffortPassDeps` is `{ cwd, events, git, ownerRunId?,
+timeoutMs?, signal? }`; `EffortPassInput` is `{ effort, brief: { effortBranch,
+startingBranch? }, context? }`, where `startingBranch` is the whole-effort
+diff's fixed point, supplied from `phaseBrief`. The pass needs no command
+runner.
+
+In order:
 
 1. `loop-advisory-reviewer` over the whole-effort diff; its findings (each with
-   a severity) are recorded through `tw_write_review` with
-   `pass: "end-of-effort"`. The review is advisory and does not gate;
-2. `loop-architecture-reconciler`; the corrected sections are recorded through
-   `tw_write_architecture` before the pass returns; failure relaunches once,
-   then stops;
-3. `loop-coherence-refactorer` with the inconsistency list built from the
-   deviation reports and review findings; a scope stop goes to the operator
-   with no relaunch;
-4. `loop-test-runner` on the testing guide; a red suite adds its failures to
-   the inconsistency list and re-runs step 3 with the review step off (steps 1
-   and 4 off, coherence and suite only); a large, ambiguous, or API-surface
-   failure goes to the operator instead.
+   a severity) are recorded through `tw_write_review` with `pass:
+   "end-of-effort"` and committed (`docs(review): record the advisory
+   end-of-effort review for <effort>`, staging `end-of-effort-review.md` only).
+   The review is advisory and does not gate;
+2. `loop-architecture-reconciler`; corrected sections are recorded through
+   `tw_write_architecture` before the pass returns and committed
+   (`docs(architecture): reconcile <effort> at the end of the effort`, staging
+   `architecture.md` and `spec.md`, because the writer notes the spec). Failure
+   retries once with the identical request, then stops; a `blocked` answer and a
+   refusal from the writer stop immediately. A bug-only effort skips the
+   reconcile (`outcome: "skipped"`) and omits the architecture pointer;
+3. `loop-coherence-refactorer` with the inconsistency list built by
+   `deviationLines` from the deviation reports and review findings. With an
+   empty list the step is skipped with no dispatch (`outcome: "skipped"`). A
+   scope stop goes to the operator with no relaunch; a delegation failure
+   reports under the same outcome kind with `result.step` and `result.reason`
+   carrying the distinction;
+4. `loop-test-runner` reading `docs/testing.md` (hardcoded as the
+   `testing_guide` pointer). The suite-failure classifier is deterministic: more
+   than 5 failing tests is large; an empty list, or an entry that reads as prose
+   (whitespace with no path, dot, or `::`), is ambiguous; an entry matching
+   `error TS<n>` or containing `typecheck` is an API-surface or typecheck
+   failure. All three stop to the operator with no relaunch. A red suite within
+   the thresholds adds its failures to the inconsistency list and re-runs
+   coherence and the suite with the review steps off.
+
+The pass never pushes: its two commits stay local after the last close-out
+push. `LoopReport.effortPass` holds the last pass result; with `driveEffort`
+(ticket 7) the pass re-runs in full on every review round, including the
+coherence refactorer, and overwrites `end-of-effort-review.md`; earlier rounds'
+results are dropped from the report.
 
 New agents: `agents/loop-advisory-reviewer.md`,
 `agents/loop-coherence-refactorer.md`, `agents/loop-test-runner.md`.
@@ -538,47 +859,135 @@ New agents: `agents/loop-advisory-reviewer.md`,
 
 Blocked by: 6, 2.
 
-`src/loop/review-loop.ts` exports `runReviewLoop(deps, input)` returning one of
-`{ outcome: "loopback", ticketsCreated }`, `{ outcome: "accepted" }`, or
-`{ outcome: "stop", reason }`. It:
+`src/loop/review-loop.ts` exports `runReviewLoop(deps, input)` beside
+`REVIEW_LOOP_STEP_TIMEOUT_MS` (15 min), `isTaskTreeFinding`, `mapTriage`,
+`ticketSlugForTitle`, and the types (`ReviewSeverity`, `ReviewFinding`,
+`EffortClaim`, `EffortReviewFields`, `TriageProposal`, `TriageDisposition`,
+`TriageFields`, `MappedDisposition`, `MappedProposal`, `MappedTriage`,
+`FollowUpProposal`, `ReviewLoopBrief`, `ReviewLoopDeps`, `ReviewLoopInput`,
+`ReviewLoopBase`, `ReviewLoopResult`). `ReviewLoopDeps` is `{ cwd, events, git,
+ownerRunId?, timeoutMs?, signal?, settingsDeps?, operatorYes? }`;
+`operatorYes(proposal)` returns `boolean | Promise<boolean>` and absent means
+no. `ReviewLoopInput` is `{ effort, brief: { effortBranch, startingBranch? },
+context?, advisoryReviewPath? }`, the advisory path being how the pass's
+`reviewPath` reaches the reconcile and effort-review requests.
+`ReviewLoopResult` is a discriminated union on `outcome` (`loopback`,
+`accepted`, `stop`) over a shared base carrying `reconcile`,
+`reconcileSections`, `reconcileWholeBody`, `findings`, `effortClaim`,
+`dispositions`, `ticketsCreated`, `followUp`, `budgetCount`, `ticketBudget`,
+`reviewPath`, `steps`, `commits`, `tagsDeleted`, `ok`, and `reason`.
 
-1. runs the close reconcile (the reconciler from ticket 5) and carries its
-   record for the review write;
-2. dispatches `loop-effort-reviewer`, which returns findings with severity and
-   the effort-claim verdict;
-3. dispatches `loop-triage`, which proposes ticket groups (one ticket per major
-   finding, related minors combined, nitpicks informational) and the
-   disposition of every finding;
-4. writes the review through `tw_write_review` with the reconcile record, the
-   findings (slug targets for ticket dispositions), `dispositioned` when every
-   finding carries one; a follow-up candidate stops to the operator with no
-   creation until the operator's yes;
-5. creates each approved ticket through `tw_add_ticket` in dependency order;
-6. counts `ticketsCreatedAfterFirstReview` against the budget from
-   `readLoopSettings`; reaching the budget stops to the operator instead of
-   continuing;
-7. when tickets were created, returns `loopback` so the command returns to the
-   ticket state; when nothing above a nitpick remains, writes the review again
-   with `accepted_for_archival: true`, deletes the effort's loop tags, and
-   returns `accepted`.
+It:
 
-New agents: `agents/loop-effort-reviewer.md`, `agents/loop-triage.md`.
+1. runs the close reconcile itself, re-dispatching `loop-architecture-
+   reconciler` with its own two-attempt loop (level scoping makes
+   `reconcileLevel` unusable here) and committing (`docs(architecture):
+   reconcile <effort> before the effort review`). A second failure, or a
+   refusal from `tw_write_architecture`, records `unavailable: <reason>` and
+   continues into the review, where the effort can still be accepted on an
+   unavailable record; a `blocked` answer or a cancelled delegation stops to the
+   operator;
+2. dispatches `loop-effort-reviewer`, returning findings with severity and the
+   effort-claim verdict;
+3. dispatches `loop-triage` over the findings, read through a transient
+   `docs/tasks/<effort>/.work/effort-review.md` written by the loop and removed
+   after the dispatch. `mapTriage` enforces the rules in code: a nitpick is
+   informational; a finding whose text or evidence cites `docs/tasks/` (a match
+   at the start of the string or after whitespace, a quote, or a parenthesis)
+   is informational by construction; a major gets its own ticket; related
+   minors may combine. The second informational class, a documentary finding
+   whose subject is already true in code and tests, is agent judgment only. The
+   triage schema has no slug field and no dependency field: ticket slugs are
+   derived from proposal titles (`ticketSlugForTitle`, a 48-character cap,
+   `slugRejection` fallback to `review-fix`, `-2`/`-3` collision suffixes), and
+   "in dependency order" is creation order only, with no `blocked_by` edges
+   between the created tickets;
+4. writes the review through `tw_write_review` with the reconcile record and
+   every finding dispositioned (the triage dispositions joined onto the
+   reviewer's findings), committing `docs(review): record the effort review for
+   <effort>`;
+5. handles a follow-up candidate before any review write: the loop stops with
+   the proposal and creates nothing until the operator's yes. On no, no
+   `review.md` exists and the next invocation asks again. On yes, it creates the
+   follow-up through `tw_create_effort` with the title `Follow-up to <effort>`,
+   commits it (`docs(effort): create follow-up <target> from <effort>`), writes
+   the review with `follow_up`, and returns `stop` naming the created follow-up;
+   the command reports that stop as `report.ok = false` with the creation
+   sentence in `report.refusal`. A round producing both ticket and follow-up
+   dispositions creates the follow-up first, then the tickets, then stops;
+6. creates each ticket through `tw_add_ticket`, committing them (`docs(ticket):
+   create ... from the effort review`);
+7. counts `ticketsCreatedAfterFirstReview` against `readLoopSettings`'s budget
+   after this round's tickets are created, compared only when the round created
+   a ticket. Reaching the budget stops to the operator instead of continuing;
+8. when tickets were created, returns `loopback` so the command returns to the
+   ticket state. When nothing above a nitpick remains, writes the review again
+   with `accepted_for_archival: true` (committing `docs(review): accept
+   <effort> for archival`), deletes the effort's local loop tags (those whose
+   slug belongs to the effort's current ticket set, relying on `listTags()`
+   defaulting to `LOOP_TAG_PREFIX`), and returns `accepted`.
+
+The review loop pushes nothing: its commits stay local. New agents:
+`agents/loop-effort-reviewer.md` and `agents/loop-triage.md`, each with
+`tools: read, bash` and no `tw_*` tool.
+
+`src/loop/command.ts` owns the drive: `driveEffort` repeats the rounds (work
+open tickets, end-of-effort pass, review loop, loop back, accept, stop),
+re-deriving the state from a fresh scan each round. `LoopReport.reviewLoops`
+holds one result per round. The review loop runs only when `deps.run` is
+present, matching ticket 6's seam rule.
 
 ### 8. `loop-handback`
 
 Blocked by: 7.
 
-`src/loop/command.ts` gains the hand-back on the accepted outcome:
+`src/loop/command.ts` and `src/disclosure.ts` carry the hand-back on the
+accepted outcome. `HAND_BACK_CLOSE_TOOLS = ["tw_write_changesets",
+"tw_archive_effort", "tw_release_plan", "tw_release_apply"]` lives once in
+`src/disclosure.ts`; `activateCloseTools` unions it onto `getActiveTools()` and
+calls `setActiveTools`. The release pair is already always active, so the
+effective activation is the changeset writer and the archive tool.
+`registerLoopCommand` wires the active-tool seams only when both
+`getActiveTools` and `setActiveTools` are functions.
 
-- `pi.setActiveTools` adds the close tools (the changeset writer, the archive
-  tool, and the release helpers the landing needs) to the active set and keeps
-  the existing ones;
-- `pi.appendEntry` records the run's timeline: state reached, tickets worked,
-  tickets created, the stop or acceptance;
-- `pi.sendMessage(..., { triggerTurn: true })` sends the compact summary: the
-  state reached, what ran, what the loop created, and what needs the operator;
-- when the session is not live (`ctx.hasUI` false, print mode), the same summary
-  is returned as the command's output and no turn is triggered.
+`LoopCommandDeps` carries `getActiveTools`, `setActiveTools`, `appendEntry`,
+`sendMessage`, `hasUI`, and `stop`; `LoopReport` carries `stopped` and
+`summary`. On acceptance in a live session the handler:
+
+- calls `activateCloseTools` as above;
+- appends a timeline entry with `pi.appendEntry(EFFORT_LOOP_ENTRY, data)` where
+  `EFFORT_LOOP_ENTRY = "task-workflow.effort-loop"` and `EffortLoopEntryData`
+  is `{ effort, state, ran, worked, created, needsOperator, accepted }`;
+- calls `pi.sendMessage({ customType: EFFORT_LOOP_SUMMARY_MESSAGE, content,
+  display: true }, { triggerTurn: true })` where `EFFORT_LOOP_SUMMARY_MESSAGE =
+  "task-workflow.effort-loop-summary"`: the compact summary naming the state
+  reached, what ran, what the loop created, and what needs the operator.
+
+`handBack(deps, report, live)` returns the summary text in both modes; the
+handler stores it in `LoopReport.summary` and appends it to `report.text`
+through `describe`. In print mode nothing is activated, no entry is appended,
+and no message is sent. The host discards the command handler's return value,
+so the visible channel of the returned summary is `ctx.ui.notify(report.text)`,
+which a print-mode run does not wire.
+
+The entry and the triggered message are written on acceptance only: a stop
+reports through `report.stopped`, `report.refusal` (`OPERATOR_STOP_REASON =
+"operator stop: the run was cancelled"`), and `notify`, with no timeline entry,
+so `EffortLoopEntryData.accepted` is always true at its one call site. A stop
+that arrives after the accepted review write skips the hand-back (reported as a
+stop) and the next invocation recovers. An invocation on an effort already
+`accepted-for-archival` returns from `driveEffort` at once and still hands back,
+so repeat invocations append repeat entries and send repeat triggered turns.
+
+`LoopCommandDeps.stop?: AbortSignal` (with `ctx.signal` fallback from the
+extension context) is threaded into the deps of `chain`, `closeout`,
+`effort-pass`, `review-loop`, and `delegate`. `delegate` emits the cancel event
+itself and settles `cancelled`: the abort listener is the single cancel path.
+`markStopped(report)` is called at every step boundary in `driveEffort` and
+`workTickets`, and once in the handler when the signal fired unread; a
+cancelled chain's ticket is not pushed to `report.worked`. Production wiring is
+inert because `ctx.signal` is the agent's streaming-run signal, undefined when
+the session is idle, which is when a slash command runs.
 
 ### 9. `deprecate-old-skills-and-docs`
 
@@ -588,29 +997,84 @@ Blocked by: 1.
   `skills/engineering/finalize-effort/SKILL.md`: the description prefix and the
   first body paragraph mark the skill deprecated and name `/effort-loop` as the
   preferred path, while keeping the skill shipped, registered, and reachable.
-- `docs/engineering/implement-ticket.md` and `docs/engineering/finalize-effort.md`:
-  a deprecation note at the top, same wording.
+- `docs/engineering/implement-ticket.md` and
+  `docs/engineering/finalize-effort.md`: a deprecation note at the top, same
+  wording.
 - `README.md`: the two skills are marked deprecated in their entries, and the
-  `/effort-loop` command is documented with what it does and when to run it.
-- `skills/engineering/task-workflow-overview/SKILL.md`: the router names
-  `/effort-loop` as the preferred implementation path and routes to the two
-  skills only as the fallback.
-- `package.json` `pi.skills` is unchanged (both skills stay shipped).
+  `/effort-loop` command is documented in a `## The effort loop` section (what
+  it does, when to run it, the three states, the stops, the budget, and the
+  hand-back boundary) and in a pointer paragraph in `## How a request moves`.
+- `skills/engineering/README.md`: the two bucket entries read deprecated with
+  `/effort-loop` as the preferred path (required by the repository rule that
+  each promoted bucket README keeps a one-line description per skill).
+- `skills/engineering/task-workflow-overview/SKILL.md` and
+  `docs/engineering/task-workflow-overview.md`: the router names
+  `/effort-loop` as the preferred implementation path, routes to the two skills
+  only as the fallback, and the human-facing page is re-synced.
+- `package.json` `pi.skills` is unchanged (both skills stay shipped,
+  registered, and model-invoked).
+- `tests/deprecation-docs.test.ts` pins the prose: descriptions, first
+  paragraphs, docs-page tops, manifest membership and reachability, README
+  command docs and deprecation entries, router ordering, the em-dash ban, and
+  vocabulary.
 
 ## Risks
 
-- Structured delegation is foreground and one leaf per request, so the
-  feature chain's parallel verify and deviation steps run one after the other
-  under the loop. This costs time, not correctness.
-- The per-ticket chain (ticket 4) is the largest slice: git operations, four
-  agents, the failure toolbelt, and the bug variant. If it outgrows one context
-  window, `tw_split_ticket` is the escape hatch, and the natural cut is the git
-  operations module from the chain.
+- Structured delegation is foreground and one leaf per request, so the feature
+  chain's parallel verify and deviation steps run one after the other under the
+  loop. This costs time, not correctness.
 - Node-id uniqueness spans one handler run: a review loop that runs several
   rounds must suffix each round, or the peer refuses the duplicate id. The
-  attempt-suffix rule in ticket 3 is what prevents that.
-- The loop's mechanical close-out and the deprecated skill's close-out both
-  call the same writers in process. A change to a writer's refusal conditions
-  binds both; the writer's own tests are the guard.
-- Print mode cannot hand back; a test asserting the hand-back must drive a live
-  session or stub the seams, the way the prototype's RPC driver did.
+  attempt suffix on the step segment and `resetDelegationNodeIds()` per handler
+  run are what prevent that.
+- The non-atomic split is mechanical (two or more acceptance criteria): for such
+  a ticket the 1.5x retry path with the larger timeout is unreachable, and a
+  `deviation` or `land` failure deprecates an already-implemented ticket and
+  replaces it with fresh sub-tickets that drop its `## What to build` prose and
+  implementation notes.
+- The branch step is not idempotent, so a resumed in-progress ticket, which
+  `nextTicket` prefers, stops at `branch` rather than continuing; `createBranch`
+  and the start tag both fail when the ref already exists.
+- The spawn guard does not run on the loop's dispatch path; the chain's branch
+  step is the only branch enforcement, and land's merge is trusted from the
+  child's `merged` and `branch_deleted` booleans.
+- The operator stop is test-only in production (`ctx.signal` is undefined when
+  the session is idle); a stop after the accepted review write skips the
+  hand-back.
+- `driveEffort` re-runs the whole end-of-effort pass on every review round,
+  coherence refactorer included, and overwrites `end-of-effort-review.md`; only
+  the last round's pass result survives in `LoopReport.effortPass`.
+- The review-loop commits (reconcile, created tickets, review writes, accepted
+  marker, follow-up) are local and never pushed, so after the last close-out
+  push the effort branch carries unpushed commits until landing.
+- The budget count inherits `ticketsCreatedAfterFirstReview`'s definition and
+  counts the effort's pre-review tickets as created after the first review, so a
+  default budget of 5 can trip early on an effort with several original tickets.
+- `mapTriage`'s `docs/tasks/` regex is broader than the settled class: a finding
+  about implementation code whose evidence cites a path under `docs/tasks/` is
+  forced informational, even at `major`; the "documentary finding already true
+  in code and tests" class is agent judgment only.
+- `TRIAGE_FIELDS_SCHEMA` has no slug and no dependency field, so ticket slugs
+  come from titles and "in dependency order" is creation order with no
+  `blocked_by` edges.
+- A follow-up candidate stops before any review write: on the operator's no no
+  `review.md` exists and the next invocation re-runs the review; on the
+  operator's yes the created follow-up is reported as a command refusal
+  (`report.ok === false`).
+- The note commit stages all of `docs/tasks/`, so unrelated uncommitted work
+  under `docs/tasks/` rides it; `LoopGit.commit` commits whatever is staged.
+- The end-of-effort pass couples to the deviation report's prose headings and
+  the hardcoded `docs/testing.md` path; a heading rewrite silently yields fewer
+  inconsistency entries, and an effort whose guide lives elsewhere is not
+  covered. `chain.ts` likewise couples to `git-profile.ts`'s literal sentinel
+  `"the effort branch"`.
+- The loop's mechanical close-out and the deprecated skill's close-out both call
+  the same writers in process. A change to a writer's refusal conditions binds
+  both; the writer's own tests are the guard.
+- Print mode cannot hand back, and the host discards the handler's return value;
+  the visible report channel is `notify`, which a print-mode run does not wire.
+- Re-invoking `/effort-loop` on an accepted effort repeats the hand-back (a
+  fresh timeline entry and another triggered turn).
+- Direct `readFileSync`/`readdirSync`/`existsSync` reads in `closeout.ts` and
+  `effort-pass.ts` (deviation reports, CI detection, testing guide, the
+  uncertainty file) sit outside the scan.

@@ -827,10 +827,14 @@ describe("the level-close reconcile", () => {
     expect(doc).toContain("## Contracts\n\nUntouched contract.");
     // The new section was appended through the same writer.
     expect(doc).toContain("## Decisions\n\nA new section the reconcile adds.");
-    // The write was committed on the effort branch.
+    // The write was committed on the effort branch, with the spec's archival
+    // note the architecture writer leaves behind.
     const commit = commitsTitled(repo, "docs(architecture): reconcile level 0 of demo");
     expect(commit).toHaveLength(1);
-    expect(commit[0]!.files).toEqual(["docs/tasks/demo/architecture.md"]);
+    expect(commit[0]!.files).toEqual([
+      "docs/tasks/demo/architecture.md",
+      "docs/tasks/demo/spec.md",
+    ]);
     expect(result.commits).toEqual(["docs(architecture): reconcile level 0 of demo"]);
 
     // The reconcile dispatch is effort-level: no ticket slug, and the pointers

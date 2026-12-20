@@ -18,6 +18,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
+import { messageOf } from "../core/err.js";
 import {
   loopRoot,
   preflightHolds,
@@ -26,10 +27,9 @@ import {
 import { isInside, findRoot, liveEffortDir, loadState, scanMemo } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import {
-  checkEnvelope,
-  delegate,
-  delegationNodeId,
+  dispatchStep,
   type DelegationEventBus,
+  type DispatchResult,
   type JsonSchema,
 } from "./delegation.js";
 import { createLoopGit, type LoopGit } from "./git.js";
@@ -178,19 +178,13 @@ interface LandFields {
   branch_deleted: boolean;
 }
 
-type Attempt<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; nodeId: string; reason: string; detail: string };
+type Attempt<T> = DispatchResult<T>;
 
 type StepOutcome<T> =
   | { ok: true; nodeId: string; fields: T }
   | { ok: false; stop: ChainResult };
 
 // ─── Small helpers ────────────────────────────────────────────────────────────
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function contextList(extra: string | readonly string[] | undefined): string[] {
   if (extra === undefined) return [];
@@ -378,30 +372,6 @@ export async function runTicketChain(
   }
   position("state");
 
-  // ── Step dispatch over the structured delegation bus ──────────────────────
-  const dispatch = async <T>(
-    composed: StepRequest,
-    fieldsSchema: JsonSchema,
-    timeoutMs: number,
-  ): Promise<Attempt<T>> => {
-    const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
-    const delegated = await delegate(deps, {
-      nodeId,
-      agent: composed.agent,
-      task: composed.task,
-      schema: composed.schema,
-      timeoutMs,
-    });
-    if (!delegated.ok) {
-      return { ok: false, nodeId, reason: delegated.reason, detail: delegated.detail };
-    }
-    const checked = checkEnvelope<T>(delegated.value, fieldsSchema);
-    if (!checked.ok) {
-      return { ok: false, nodeId, reason: checked.status, detail: checked.reason };
-    }
-    return { ok: true, nodeId, fields: checked.fields };
-  };
-
   const basePointers: StepPointers = {
     ticket_doc: ticketDocRel,
     ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
@@ -466,7 +436,7 @@ export async function runTicketChain(
     // Retry once with the timeout raised by 50 percent and the failed output pointer.
     const retryTimeoutMs = Math.round(timeoutMs * RETRY_TIMEOUT_FACTOR);
     const retryContext = [...initialContext, `failed step ${first.nodeId}: ${first.detail}`];
-    const second = await dispatch<T>(compose(retryContext), fieldsSchema, retryTimeoutMs);
+    const second = await dispatchStep<T>(deps, compose(retryContext), fieldsSchema, retryTimeoutMs);
     if (second.ok) return second;
     if (second.reason === "blocked" || second.reason === "cancelled") {
       return { ok: false, stop: stop("refused", stepName, second.detail) };
@@ -487,7 +457,7 @@ export async function runTicketChain(
     fieldsSchema: JsonSchema,
     timeoutMs: number,
   ): Promise<StepOutcome<T>> => {
-    const first = await dispatch<T>(compose(initialContext), fieldsSchema, timeoutMs);
+    const first = await dispatchStep<T>(deps, compose(initialContext), fieldsSchema, timeoutMs);
     if (first.ok) return first;
     return await recover<T>(stepName, first, compose, fieldsSchema, timeoutMs);
   };
@@ -499,7 +469,8 @@ export async function runTicketChain(
       ticket,
       pointers: withContext({ ...basePointers, budget: input.budgetMs }, extra),
     });
-  const tddFirst = await dispatch<TddFields>(
+  const tddFirst = await dispatchStep<TddFields>(
+    deps,
     composeTdd(initialContext),
     TDD_FIELDS_SCHEMA,
     input.budgetMs,
@@ -531,7 +502,8 @@ export async function runTicketChain(
   let verified: StepOutcome<VerifyFields> | null = null;
   let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await dispatch<VerifyFields>(
+    const result = await dispatchStep<VerifyFields>(
+      deps,
       composeVerify(initialContext),
       VERIFY_FIELDS_SCHEMA,
       input.budgetMs,
