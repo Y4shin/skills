@@ -336,3 +336,86 @@ describe("criterion 5: the prose checks pass", () => {
     }
   });
 });
+
+// ─── loop-prose-names-effort-loop-as-the-path ──────────────────────────────
+//
+// The route prose points at `/effort-loop` as the intended path and at the two
+// old skills only as the marked deprecated fallback, in the README's numbered
+// route, the overview router, and its docs page.
+
+describe("loop-prose-names-effort-loop-as-the-path: the route prose points at /effort-loop", () => {
+  const readme = readFile("README.md");
+  const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const page = readFile("docs/engineering/task-workflow-overview.md");
+
+  /** The README's numbered steps under `## How a request moves`, flattened. */
+  function readmeSteps(): string[] {
+    const at = readme.indexOf("## How a request moves");
+    const section = readme.slice(at, readme.indexOf("## The effort loop", at));
+    return [...section.matchAll(/^\d+\.\s+([\s\S]*?)(?=\n\d+\.\s|\n\n)/gm)].map((match) =>
+      match[1].replace(/\s+/g, " ").trim(),
+    );
+  }
+
+  function readmeRouteSection(): string {
+    const at = readme.indexOf("## How a request moves");
+    return readme.slice(at, readme.indexOf("## The effort loop", at));
+  }
+
+  test("README steps 5 and 6 name /effort-loop as the implementation and close path", () => {
+    const steps = readmeSteps();
+    expect(steps.length).toBeGreaterThanOrEqual(6);
+    expect(steps[4]).toContain("/effort-loop");
+    expect(steps[4]).toMatch(/implementation and close path/i);
+    expect(steps[4]).toMatch(/accepted for archival|archive/i);
+  });
+
+  test("README names implement-ticket and finalize-effort only in the step marked deprecated fallback", () => {
+    const oldSkillSteps = readmeSteps().filter((step) =>
+      /\/skill:(implement-ticket|finalize-effort)/.test(step),
+    );
+    expect(oldSkillSteps).toHaveLength(1);
+    expect(oldSkillSteps[0]).toContain("/skill:implement-ticket");
+    expect(oldSkillSteps[0]).toContain("/skill:finalize-effort");
+    expect(oldSkillSteps[0]).toMatch(/deprecated/i);
+    expect(oldSkillSteps[0]).toMatch(/fallback/i);
+  });
+
+  test("the README's context-hygiene sentence names /effort-loop, not the deprecated skill", () => {
+    const sentence = /Keep the planning phases[\s\S]*?new context\./.exec(readmeRouteSection())?.[0] ?? "";
+    expect(sentence).not.toBe("");
+    expect(sentence).toContain("/effort-loop");
+    expect(sentence).not.toContain("/skill:implement-ticket");
+  });
+  test("the overview's context-hygiene paragraph names /effort-loop", () => {
+    const paragraph = /### Context hygiene([\s\S]*?)(?=\n## )/.exec(overview)?.[1] ?? "";
+    expect(paragraph).not.toBe("");
+    expect(paragraph).toContain("/effort-loop");
+    expect(paragraph).not.toContain("/skill:implement-ticket");
+  });
+
+  test("every overview query-table row naming an old skill marks it deprecated", () => {
+    const at = overview.indexOf("## Read-only queries");
+    const table = overview.slice(at, overview.indexOf("## Actions", at));
+    const rows = table
+      .split("\n")
+      .filter((line) => line.startsWith("|") && /\/skill:(implement-ticket|finalize-effort)/.test(line));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row).toMatch(/deprecated/i);
+  });
+
+  test("the docs page's context-hygiene answer names /effort-loop", () => {
+    const answer =
+      /\*\*Do I keep one context window[\s\S]*?(?=\n\*\*|\n## )/.exec(page)?.[0] ?? "";
+    expect(answer).not.toBe("");
+    expect(answer).toContain("/effort-loop");
+    expect(answer).not.toContain("/skill:implement-ticket");
+  });
+
+  test("the docs page's query-table claim marks the old skills deprecated", () => {
+    const bullet =
+      /- Its query table routes[\s\S]*?(?=\n- )/.exec(page)?.[0] ?? "";
+    expect(bullet).not.toBe("");
+    expect(bullet).toMatch(/deprecated/i);
+  });
+});

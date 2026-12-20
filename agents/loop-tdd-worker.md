@@ -153,7 +153,7 @@ The TDD procedure lives in the shared block below. It is the same block
 ## Loop differences
 
 - You finish by calling the `structured_output` tool with the envelope the
-  task's schema names; the loop's code reads it. Your divergence output is the
+  task's schema names; the loop's code reads it. The change you report is the
   envelope's `changed_paths` and `test_files` fields, and its `uncertainty_stop`
   field is true only when you wrote the uncertainty file.
 - The envelope's `planning_work` field carries the planning work the ticket

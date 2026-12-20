@@ -90,10 +90,10 @@ detail behind this flow: the artifact tree and its types, the gates, the
 
 Keep the planning phases (intake through to-tickets) in **one unbroken
 context window** so the grilling, specification, and tickets build on the
-same thinking. Each `/skill:implement-ticket` run then starts fresh from the
-ticket. Read [PHASE-BOUNDARIES.md](PHASE-BOUNDARIES.md) for the ordered tree
-of context-management decisions at each phase boundary; that reference is
-the deep layer behind this section.
+same thinking. Each `/effort-loop` ticket then starts fresh from the ticket.
+Read [PHASE-BOUNDARIES.md](PHASE-BOUNDARIES.md) for the ordered tree of
+context-management decisions at each phase boundary; that reference is the
+deep layer behind this section.
 
 ## On-ramps
 
@@ -188,11 +188,11 @@ and the call.
 | Question | How to get the answer |
 |---|---|
 | "What do I run next?" | `tw_next` (declared in every state) |
-| "Is this ticket ready?" | open `/skill:implement-ticket` (or `/skill:finalize-effort`), then `tw_finalizable <ticket-slug>` |
-| "What's left on effort X?" | open `/skill:wayfinder` for the planning graph or `/skill:implement-ticket` for the ticket graph, then `tw_frontier <effort>` / `tw_dependency_levels <effort>` |
+| "Is this ticket ready?" | open the deprecated `/skill:implement-ticket` phase (or `/skill:finalize-effort`), then `tw_finalizable <ticket-slug>` |
+| "What's left on effort X?" | open `/skill:wayfinder` for the planning graph or the deprecated `/skill:implement-ticket` phase for the ticket graph, then `tw_frontier <effort>` / `tw_dependency_levels <effort>` |
 | "List efforts, planning tasks, tickets" | open `/skill:wayfinder`, then `tw_list` |
 | "Show artifact X" | open `/skill:wayfinder`, then `tw_show <slug>` (or read the file: the tree is readable) |
-| "Where am I?" | open `/skill:wayfinder` or `/skill:implement-ticket`, then `tw_state` (both pointers) |
+| "Where am I?" | open `/skill:wayfinder` or the deprecated `/skill:implement-ticket` phase, then `tw_state` (both pointers) |
 
 ## Actions
 

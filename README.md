@@ -55,10 +55,15 @@ the deprecated fallback.
    of planning tasks that no other task blocks.
 3. `/skill:to-spec` writes `spec.md` from the settled decisions.
 4. `/skill:to-tickets` writes `architecture.md` and the ticket graph.
-5. `/skill:implement-ticket` builds the tickets in dependency levels. It
-   closes each ticket in the same run: CI gate, changelog, done mark, merge.
-6. `/skill:finalize-effort` reviews the full effort, gives each finding one
-   disposition, and archives the effort.
+5. `/effort-loop` is the implementation and close path. It works the ready
+   tickets in dependency levels, closing each in the same run (CI gate,
+   changelog, done mark, merge), then runs the end-of-effort pass, the effort
+   review, and the triage until nothing above a nitpick remains. It hands the
+   effort back for your yes on the archive.
+6. `/skill:implement-ticket` and `/skill:finalize-effort` stay as the
+   deprecated fallback: `implement-ticket` builds the tickets in dependency
+   levels and closes each in the same run; `finalize-effort` reviews the full
+   effort, gives each finding one disposition, and archives the effort.
 
 Each phase opens with `tw_open` and closes with `tw_close`. The tool refuses a
 phase that opens out of order, and it names the correct next phase. Run
@@ -72,7 +77,7 @@ feedback, so a phase that keeps asking for the same tool shows up in the store
 instead of quietly working around the toolset.
 
 Keep the planning phases (intake to to-tickets) in one session. Each
-`/skill:implement-ticket` run starts with a new context.
+`/effort-loop` ticket starts with a new context.
 
 To reorient without spending a model turn, type `/effort-status <effort>`.
 It draws the effort's timeline in the transcript: every phase in order,
