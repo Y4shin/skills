@@ -3289,14 +3289,11 @@ describe("human-facing docs pages (backfill-skill-docs-pages)", () => {
   test("every docs page carries the four sections in order", () => {
     for (const { bucket, name } of promoted) {
       const content = readFile(join("docs", bucket, `${name}.md`));
-      const positions = DOC_PAGE_SECTIONS.map((s) => content.indexOf(s));
+      const headings = content.match(/^## .+$/gm) ?? [];
       expect(
-        positions.every((p) => p >= 0),
-        `docs/${bucket}/${name}.md is missing one of: ${DOC_PAGE_SECTIONS.join(", ")}`,
-      ).toBe(true);
-      expect(positions, `docs/${bucket}/${name}.md sections out of order`).toEqual(
-        [...positions].sort((a, b) => a - b),
-      );
+        headings,
+        `docs/${bucket}/${name}.md must carry exactly: ${DOC_PAGE_SECTIONS.join(", ")}`,
+      ).toEqual(DOC_PAGE_SECTIONS);
     }
   });
 

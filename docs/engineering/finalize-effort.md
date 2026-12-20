@@ -92,8 +92,6 @@ cannot parse) writes nothing and names its reason. The unparseable-file
 refusal is what keeps the duplicate check honest: a reader that treated a
 failed read as an empty staged set would stage a second identical entry.
 
-## Landing the effort branch
-
 The close's last act is to land the effort branch, and the profile decides how.
 Under the `local` trunk-merge mode it merges the effort branch into the trunk
 with the profile's merge flag, deletes the effort branch, and pushes the trunk
