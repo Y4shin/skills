@@ -258,6 +258,42 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
 // ─── The next eligible ticket ─────────────────────────────────────────────────
 
 /**
+ * The dependency levels over the effort's tickets, lowest first, every ticket
+ * of the graph included (done ones too): the one traversal both the next-ticket
+ * selection and the level-close reconcile read.
+ */
+export function ticketLevels(facts: EffortFacts): string[][] {
+  const tickets = facts.graph.tickets;
+  if (tickets.length === 0) return [];
+  const items: WorkItemInfo[] = tickets.map((a) => ({
+    slug: a.slug,
+    status: a.workflow_state,
+    type: a.subtype,
+    size: a.size,
+    blocked_by: a.blocked_by,
+  }));
+  return dependencyLevels(items);
+}
+
+/**
+ * The level `ticket` belongs to, when every ticket of that level is done:
+ * the level-close boundary. Null while the level still has unfinished tickets
+ * or the ticket sits in no level.
+ */
+export function closedLevelOf(
+  facts: EffortFacts,
+  ticket: string,
+): { index: number; tickets: string[] } | null {
+  const levels = ticketLevels(facts);
+  const index = levels.findIndex((level) => level.includes(ticket));
+  if (index === -1) return null;
+  const members = levels[index]!;
+  const done = new Set(allTickets(facts).filter(ticketDone).map((t) => t.slug));
+  if (!members.every((slug) => done.has(slug))) return null;
+  return { index, tickets: [...members] };
+}
+
+/**
  * The first ready ticket in dependency-level order, with the level barrier
  * applied: level N+1 is not eligible until every ticket in level N is done.
  * Returns null when no ticket in the lowest unfinished level is eligible.
@@ -270,14 +306,7 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
 export function nextTicket(facts: EffortFacts): Artifact | null {
   const tickets = facts.graph.tickets;
   if (tickets.length === 0) return null;
-  const items: WorkItemInfo[] = tickets.map((a) => ({
-    slug: a.slug,
-    status: a.workflow_state,
-    type: a.subtype,
-    size: a.size,
-    blocked_by: a.blocked_by,
-  }));
-  const levels = dependencyLevels(items);
+  const levels = ticketLevels(facts);
   const bySlug = new Map(tickets.map((t) => [t.slug, t]));
   const allTicketsOfEffort = allTickets(facts);
   const done = new Set(allTicketsOfEffort.filter(ticketDone).map((t) => t.slug));

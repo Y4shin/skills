@@ -129,6 +129,33 @@ describe("branch, merge, and push operations", () => {
     expect(args.join(" ")).not.toContain("loop/ticket-");
   });
 
+  test("add stages the named paths and skips an empty list", async () => {
+    const { calls, git } = fakeRunner();
+    await git.add(["docs/tasks/CHANGELOG.md", "docs/tasks/state.yaml"]);
+    await git.add([]);
+    expect(calls).toEqual([
+      ["add", "--", "docs/tasks/CHANGELOG.md", "docs/tasks/state.yaml"],
+    ]);
+  });
+
+  test("commit names the message and reports whether anything was committed", async () => {
+    const { calls, git } = fakeRunner();
+    expect(await git.commit("docs(ticket): note one")).toBe(true);
+    expect(calls).toEqual([["commit", "-m", "docs(ticket): note one"]]);
+
+    // A "nothing to commit" refusal is an answer, not a failure: the step
+    // before already committed the change.
+    const nothing = createLoopGit(async () => {
+      throw new Error("nothing to commit, working tree clean");
+    });
+    expect(await nothing.commit("docs(ticket): note one")).toBe(false);
+
+    const broken = createLoopGit(async () => {
+      throw new Error("fatal: not a git repository");
+    });
+    await expect(broken.commit("docs(ticket): note one")).rejects.toThrow("not a git repository");
+  });
+
   test("diff reads the partial diff for diagnosis", async () => {
     const { calls, run } = fakeRunner({ diff: " file.ts | 2 +-\n" });
     const git = createLoopGit(run);
@@ -151,6 +178,8 @@ describe("the LoopGit contract surface", () => {
       "createTag",
       "listTags",
       "deleteTags",
+      "add",
+      "commit",
       "diff",
     ] as const) {
       expect(typeof git[method], method).toBe("function");

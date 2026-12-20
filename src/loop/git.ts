@@ -45,6 +45,10 @@ export interface LoopGit {
   deleteBranch(branch: string): Promise<void>;
   /** Push one branch to origin; tags are never pushed. */
   push(branch: string): Promise<void>;
+  /** Stage the named paths (nothing when the list is empty). */
+  add(paths: readonly string[]): Promise<void>;
+  /** Commit the staged changes; false when there was nothing to commit. */
+  commit(message: string): Promise<boolean>;
   /** Create a local tag with `--no-sign` and return its name. */
   createTag(kind: LoopTagKind, slug: string): Promise<string>;
   /** List local tags carrying `prefix` (both lifecycle tags by default). */
@@ -80,6 +84,25 @@ export function createLoopGit(run: GitRun): LoopGit {
       // The branch ref alone: no --tags, no --follow-tags, no tag refspec. The
       // loop's local tags stay local.
       await run(["push", "origin", branch]);
+    },
+    async add(paths) {
+      if (paths.length === 0) return;
+      // The explicit separator keeps a path that starts with a dash a path.
+      await run(["add", "--", ...paths]);
+    },
+    async commit(message) {
+      try {
+        await run(["commit", "-m", message]);
+        return true;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        // A path list that changed nothing new is not a failure of the step:
+        // the repair or the note was already committed by the step before.
+        if (/nothing (?:to commit|added to commit)|no changes added to commit/i.test(detail)) {
+          return false;
+        }
+        throw error;
+      }
     },
     async createTag(kind, slug) {
       const name = tagName(kind, slug);
