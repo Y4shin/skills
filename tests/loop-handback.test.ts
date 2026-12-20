@@ -112,6 +112,10 @@ function makeRepo(tickets: TicketSeed[] = [{ slug: "one", workflow_state: "done"
   runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
   runGit(repo, ["add", "-A"]);
   runGit(repo, ["commit", "-q", "-m", "fixture"]);
+  const origin = tempDir("loop-handback-origin");
+  runGit(origin, ["init", "--bare", "-q"]);
+  runGit(repo, ["remote", "add", "origin", origin]);
+  runGit(repo, ["push", "-q", "origin", "effort/demo"]);
   return repo;
 }
 
@@ -301,5 +305,70 @@ describe("the hand-back close tools", () => {
     expect(new Set(active).size).toBe(active.length);
     // What was already active is still there.
     for (const tool of ["read", "bash", "tw_open"]) expect(active).toContain(tool);
+  });
+});
+
+// ─── Criterion 2: a live session gets a timeline entry and a triggered summary ──
+
+describe("the live-session hand-back", () => {
+  test("appends a timeline entry and sends a triggered summary naming state, what ran, what was created, and what needs the operator", async () => {
+    const repo = makeRepo([{ slug: "one", workflow_state: "ready" }]);
+    const bus = stubBus(workedTicketResponder(repo));
+    const entries: Array<{ customType: string; data: Record<string, unknown> }> = [];
+    const messages: Array<{
+      message: { customType?: string; content?: string; display?: boolean };
+      options?: { triggerTurn?: boolean };
+    }> = [];
+    const active = ["read", "bash"];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      getActiveTools: () => [...active],
+      setActiveTools: (names) => active.splice(0, active.length, ...names),
+      appendEntry: (customType, data) => {
+        entries.push({ customType, data: data as Record<string, unknown> });
+      },
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(report.worked).toEqual(["one"]);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.customType).toBe("task-workflow.effort-loop");
+    const entry = entries[0]!.data;
+    expect(entry.effort).toBe("demo");
+    expect(entry.state).toBe("accepted-for-archival");
+    expect(entry.worked).toEqual(["one"]);
+    expect(Array.isArray(entry.created)).toBe(true);
+    expect(entry.created).toEqual([]);
+    expect(Array.isArray(entry.ran)).toBe(true);
+    expect((entry.ran as string[]).join(" ")).toContain("worked");
+    expect(String(entry.needsOperator)).toContain("changesets");
+    expect(String(entry.needsOperator)).toContain("archive");
+    expect(String(entry.needsOperator)).toContain("land");
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options?.triggerTurn).toBe(true);
+    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-summary");
+    expect(messages[0]!.message.display).toBe(true);
+    const summary = messages[0]!.message.content ?? "";
+    expect(summary).toContain("accepted-for-archival");
+    expect(summary).toContain("ran:");
+    expect(summary).toContain("one");
+    expect(summary).toContain("created:");
+    expect(summary).toContain("needs the operator:");
+    expect(summary).toContain("changesets");
+    expect(summary).toContain("archive");
+    expect(summary).toContain("land");
   });
 });
