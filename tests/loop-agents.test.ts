@@ -131,3 +131,12 @@ describe("the shared procedure source (agent-procedure-source)", () => {
     },
   );
 });
+
+describe("the loop tdd worker reports a change, not a divergence output", () => {
+  test("loop-tdd-worker names its changed paths and test files without the wrong label", () => {
+    const content = readAgent("loop-tdd-worker");
+    expect(content).not.toMatch(/divergence output/i);
+    expect(content).toMatch(/changed_paths/);
+    expect(content).toMatch(/test_files/);
+  });
+});
