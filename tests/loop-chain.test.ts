@@ -15,11 +15,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import {
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
+  resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { currentChainPosition, createLoopCommandHandler } from "../src/loop/command.js";
@@ -37,6 +38,11 @@ function tempDir(prefix: string): string {
 
 afterAll(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+// A handler invocation resets the node-id sequences; direct chain tests do it here.
+beforeEach(() => {
+  resetDelegationNodeIds();
 });
 
 function write(path: string, content: string): void {
@@ -566,5 +572,289 @@ describe("a gate refusal", () => {
     expect(report.preflightHolds).toContain("ticket-human-owned");
     expect(report.text).toContain("human-owned");
     expect(bus.requests).toEqual([]);
+  });
+});
+
+// ─── Criterion 6: the failure toolbelt ───────────────────────────────────────
+
+describe("the failure toolbelt", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+
+  const INPUT = {
+    effort: "demo",
+    ticket: "one",
+    subtype: "feature" as const,
+    size: "m",
+    brief: BRIEF,
+  };
+
+  test("an atomic ticket's failure retries once with the larger timeout and the failed output as context, then escalates", async () => {
+    const repo = makeRepo();
+    let attempts = 0;
+    const bus = stubBus((request) => {
+      attempts += 1;
+      if (request.agent === "loop-tdd-worker") {
+        // Partial work before the failure leaves a diff for the diagnosis.
+        write(join(repo, "README.md"), "# fixture\npartial work\n");
+        return { transport: { status: "failed", error: "worker crashed" } };
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      { ...INPUT, budgetMs: ticketBudgetMs("m") },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    const tddRequests = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    expect(tddRequests).toHaveLength(2);
+    expect(tddRequests.map((r) => r.nodeId)).toEqual(["tdd.one", "tdd-2.one"]);
+    // The retry raises the timeout by 50 percent.
+    expect(tddRequests[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
+    expect(tddRequests[1]!.timeoutMs).toBe(Math.round(ticketBudgetMs("m") * 1.5));
+    // The retry carries extra context pointing at the failed step's output.
+    expect(tddRequests[1]!.task).toContain("context:");
+    expect(tddRequests[1]!.task).toContain("failed step tdd.one");
+    expect(tddRequests[1]!.task).toContain("worker crashed");
+    // The diagnosis names the partial diff.
+    expect(result.diagnosis).toContain("README.md");
+    // The escalation carries the fixed question naming the ticket.
+    expect(result.question).toBe(
+      "Two retries for ticket one failed. Should I increase budgets further, relax constraints, or skip this ticket?",
+    );
+    expect(result.reason).toBe(result.question);
+    // Nothing landed and nothing was split.
+    expect(result.created).toBeUndefined();
+    expect(branches(repo)).toContain("ticket/one");
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  test("a non-atomic ticket splits through the ticket splitter on its first failure", async () => {
+    const repo = makeRepo({
+      ticketBody:
+        "## What to build\n\nTwo pieces.\n\n## Acceptance criteria\n\n- [ ] First piece works.\n- [ ] Second piece works.\n",
+    });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return { transport: { status: "failed", error: "too much for one pass" } };
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      { ...INPUT, budgetMs: ticketBudgetMs("m") },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("split");
+    // The original was never retried: the diagnosed split supersedes it.
+    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker")).toHaveLength(1);
+    expect(result.created).toEqual([
+      "docs/tasks/demo/tickets/one-1/ticket.md",
+      "docs/tasks/demo/tickets/one-2/ticket.md",
+    ]);
+    const original = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"), "utf-8");
+    expect(original).toContain("status: deprecated");
+    expect(original).toContain("workflow_state: done");
+    expect(original).toContain("one-1");
+    expect(original).toContain("one-2");
+    const first = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one-1", "ticket.md"), "utf-8");
+    const second = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one-2", "ticket.md"), "utf-8");
+    expect(first).toContain("subtype: feature");
+    expect(first).toContain("First piece works.");
+    expect(second).toContain("blocked_by:");
+    expect(second).toContain("- one-1");
+    expect(result.diagnosis).toContain("too much for one pass");
+  });
+});
+
+// ─── Verdict-gated steps are fail-closed ─────────────────────────────────────
+
+describe("the verdict gate", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+  const INPUT = {
+    effort: "demo",
+    ticket: "one",
+    subtype: "feature" as const,
+    size: "m",
+    brief: BRIEF,
+    budgetMs: ticketBudgetMs("m"),
+  };
+
+  test("a stated refusal is never retried and blocks landing", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) =>
+      request.agent === "loop-slice-verifier"
+        ? structured({ verdict: "refuse", findings: ["tests/one.test.ts failed"] })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("refused");
+    expect(result.step).toBe("verify");
+    expect(result.findings).toEqual(["tests/one.test.ts failed"]);
+    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier")).toHaveLength(1);
+    expect(bus.requests.map((r) => r.agent)).not.toContain("loop-land-worker");
+  });
+
+  test("a missing verdict marker gets one retry", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-slice-verifier") {
+        const verifyCount = bus.requests.filter((r) => r.agent === "loop-slice-verifier").length;
+        if (verifyCount === 1) {
+          // No verdict field at all: the schema refuses it as a missing marker.
+          return structured({ findings: [] });
+        }
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.outcome).toBe("landed");
+    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier").map((r) => r.nodeId)).toEqual([
+      "verify.one",
+      "verify-2.one",
+    ]);
+  });
+
+  test("a second missing verdict fails closed", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) =>
+      request.agent === "loop-slice-verifier"
+        ? structured({ findings: [] })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("verify");
+    expect(result.reason).toContain("no verdict");
+    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier")).toHaveLength(2);
+  });
+});
+
+// ─── Criterion 7: local tags are unsigned and never pushed ───────────────────
+
+describe("the chain's local tags", () => {
+  test("creates the start tag with --no-sign and runs no push", async () => {
+    const repo = makeRepo();
+    const gitCalls: string[][] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+    });
+
+    const report = await handler("demo", {});
+    expect(report.ok).toBe(true);
+
+    const tagCalls = gitCalls.filter((args) => args[0] === "tag");
+    expect(tagCalls).toEqual([["tag", "--no-sign", "loop/ticket-started/one"]]);
+    for (const args of tagCalls) expect(args).toContain("--no-sign");
+    // The chain never pushes; a push never carries tags (loop-git.test.ts).
+    expect(gitCalls.some((args) => args[0] === "push")).toBe(false);
+    expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+});
+
+// ─── Criterion 8: the chain position lives in memory only ────────────────────
+
+describe("the chain position", () => {
+  test("lives in the module, advances per run, and the tree carries no position record", async () => {
+    const runOnce = async () => {
+      const repo = makeRepo();
+      const before = snapshot(join(repo, "docs", "tasks"));
+      const bus = stubBus((request) => {
+        if (request.agent === "loop-tdd-worker") {
+          write(join(repo, "ticket-one.txt"), "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return happyResponder(repo)(request);
+      });
+      const handler = createLoopCommandHandler({
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+      });
+      const report = await handler("demo", {});
+      expect(report.ok).toBe(true);
+      return {
+        repo,
+        before,
+        after: snapshot(join(repo, "docs", "tasks")),
+        position: currentChainPosition(),
+      };
+    };
+
+    const first = await runOnce();
+    expect(first.position).not.toBeNull();
+    expect(first.position!.ticket).toBe("one");
+    expect(first.position!.step).toBe("land");
+    expect(first.position!.refs).toEqual({
+      tdd: "tdd.one",
+      verify: "verify.one",
+      deviation: "deviation.one",
+      land: "land.one",
+    });
+    // The only change under docs/tasks is the state pointer: no position file.
+    const before = new Map(first.before);
+    const changed = first.after
+      .filter(([path, body]) => before.get(path) !== body)
+      .map(([path]) => path);
+    expect(changed).toEqual(["state.yaml"]);
+    expect(first.after.length).toBe(first.before.length);
+    for (const [path, body] of first.after) {
+      if (path === "state.yaml") continue;
+      expect(body, path).not.toContain('"refs"');
+    }
+
+    // A second run in the same process continues the module-level run count.
+    const second = await runOnce();
+    expect(second.position!.run).toBe(first.position!.run + 1);
   });
 });
