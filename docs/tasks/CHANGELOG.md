@@ -82,6 +82,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, Split the loop command module and drop the repeated report literal (loop-command-module-split)
+
+`src/loop/command.ts` went from 950 lines to 265, as a move: the report shape and text live in `src/loop/report.ts`, the hand-back in `src/loop/handback.ts`, and the drive loop with the chain position and `chainBriefFor` in `src/loop/drive.ts`. Every name the command exported before is re-exported from `command.ts`, so no caller or test import path changed.
+
+The `LoopReport` literal is built once: `emptyReport` in `report.ts` is the only place it is written, and every refusal stop goes through `refuseReport` (with `markStopped` as `stopped` plus an operator-stop refusal) instead of repeating the sixteen-field object. The private renderer `describe` moved and was renamed `renderReport`.
+
+Report text and public behaviour are unchanged. Three new seam test files (`tests/loop-report.test.ts`, `tests/loop-handback-module.test.ts`, `tests/loop-drive.test.ts`, 19 tests) were added, no existing test was rewritten, and the architecture document's module layout, reuse section, and per-ticket contracts were corrected to name the new modules.
+
 ## 2026-12-20, One source for the loop agents' output schemas and their shared prose (loop-agent-schema-dedupe)
 
 The loop agents' `outputSchema` blocks and the procedure text each loop agent shares with its role counterpart now come from one source each. `src/agents/loop-agent-sources.ts` maps the twelve `agents/loop-*.md` files to their step fields schemas in `src/loop/steps.ts` and renders the frontmatter block through `envelopeSchema()`; the six shared procedures live once under `src/agents/procedures/` and render into both members of each pair between `shared:<id>` markers.
