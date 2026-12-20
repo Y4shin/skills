@@ -240,8 +240,8 @@ New modules, all under `src/loop/` except the two pure `src/core/` modules
   `ticketsCreatedAfterFirstReview`.
 - `src/core/review-severity.ts` (pure): the one home of
   `REVIEW_SEVERITIES = ["major", "minor", "nitpick"]` and `ReviewSeverity`;
-  `src/tools/effort.ts` and `src/loop/review-loop.ts` re-export both and
-  `src/loop/steps.ts` imports the list.
+  `src/tools/effort.ts` re-exports both, `src/loop/review-loop.ts` re-exports
+  the type, and `src/loop/steps.ts` imports the list.
 - `src/loop/git.ts` (impure, injected git runner): `createLoopGit(run)` over
   the `LoopGit` interface (`createBranch`, `checkout`, `push`, `add`, `commit`,
   `createTag`, `listTags`, `deleteTags`, `diff`), beside `tagName`,
@@ -301,9 +301,10 @@ New modules, all under `src/loop/` except the two pure `src/core/` modules
 - `src/loop/review-loop.ts` (impure, injected deps): `runReviewLoop(deps,
   input)`: the close reconcile record, the holistic effort review, triage and
   disposition, severity enforcement in code (`mapTriage`,
-  `isTaskTreeFinding`), ticket creation (`ticketSlugForTitle`), the budget
-  count, the follow-up stop and creation behind `operatorYes`, the loopback,
-  the accepted-for-archival marker write, and the tag deletion.
+  `isTaskTreeFinding`), the waived-finding stop, ticket creation
+  (`ticketSlugForTitle`) up to the budget's remaining allowance, the budget
+  count and stop, the follow-up stop and creation behind `operatorYes`, the
+  loopback, the accepted-for-archival marker write, and the tag deletion.
   `ReviewLoopResult` is a discriminated union on `outcome` (`loopback`,
   `accepted`, `stop`) over a shared base.
 - `src/loop/report.ts` (pure over its inputs): the loop's report shape and its
@@ -318,13 +319,13 @@ New modules, all under `src/loop/` except the two pure `src/core/` modules
   `EFFORT_LOOP_ENTRY`, `EFFORT_LOOP_SUMMARY_MESSAGE`, `EffortLoopEntryData`,
   `HandBackMessage`, `HandBackMessageOptions`, the `HandBackDeps` seam type,
   `activateCloseTools`, and `handBack(deps, report, live)`.
-- `src/loop/drive.ts` (impure, injected deps): `driveEffort(deps, report)` and
-  its helpers (`workTickets`, `runChainForTicket`, `chainBriefFor`,
-  `stopRequested`), the in-memory chain position (`ChainPosition`,
-  `currentChainPosition`), and the `DriveDeps` seam type: the ticket state
-  re-derived from a fresh scan each round, ticket driving through `chain` and
-  `closeout`, the level-close reconcile, the end-of-effort pass, the review
-  loop, the loopback, the accept stop, the operator stop, the operator's
+- `src/loop/drive.ts` (impure, injected deps): `driveEffort(deps, report)`,
+  `chainBriefFor`, and `stopRequested`, with the module-private helpers
+  `workTickets` and `runChainForTicket`, the in-memory chain position
+  (`ChainPosition`, `currentChainPosition`), and the `DriveDeps` seam type: the
+  ticket state re-derived from a fresh scan each round, ticket driving through
+  `chain` and `closeout`, the level-close reconcile, the end-of-effort pass, the
+  review loop, the loopback, the accept stop, the operator stop, the operator's
   follow-up yes and uncertainty resolution seams, and the refusals.
 - `src/loop/command.ts`: the `/effort-loop` command registration and handler:
   `LOOP_COMMAND`, `runLoopCommand` (the read-only derivation, which builds the
@@ -418,7 +419,9 @@ Modified files:
   `docs/engineering/implement-ticket.md`,
   `docs/engineering/finalize-effort.md`, and the two skills' `SKILL.md`
   descriptions. `package.json` gains the `agents:sync` script while `pi.skills`
-  is unchanged.
+  is unchanged. There is no separate docs page for `/effort-loop`: the command
+  is documented in `README.md` and `docs/engineering/task-workflow-overview.md`,
+  and the effort review dispositioned the absent page as informational.
 
 ## What to reuse, and not build twice
 
@@ -469,19 +472,26 @@ What the loop does not do:
   them instead of re-declaring them, and a deprecated ticket reads done
   everywhere.
 - A second severity list. `src/core/review-severity.ts` owns the values; the
-  tool module and `review-loop.ts` re-export them and `steps.ts` imports them,
-  with only the two loop review agents' generated `outputSchema` enums and the
-  prose mirroring the literals. `EffortPassFinding.severity` in
-  `src/loop/effort-pass.ts` is typed `string` rather than `ReviewSeverity`, so
-  the end-of-effort pass's own result type is not checked against the
-  vocabulary; `ReviewFinding` in `review-loop.ts` is typed `ReviewSeverity`.
+  tool module re-exports both, `review-loop.ts` re-exports the type and
+  `steps.ts` imports the list, with only the two loop review agents' generated
+  `outputSchema` enums and the prose mirroring the literals.
+  `EffortPassFinding.severity` in `src/loop/effort-pass.ts` is typed `string`
+  rather than `ReviewSeverity`, so the end-of-effort pass's own result type is
+  not checked against the vocabulary; `ReviewFinding` in `review-loop.ts` is
+  typed `ReviewSeverity`.
 - A second settings reader or an environment override for the budget.
 - A second archive, changeset, or landing path. The close tools the hand-back
   enables are the existing ones on the main thread.
-- A persisted chain position or a resume agent. The tags and the tree are the
-  durable record.
-- Edits to the existing `agents/*.md` verdict-marker agents. The loop's
-  children are new definitions with structured outputs.
+- A persisted chain position or a resume agent. The tree (`workflow_state`) is
+  what a later run resumes from; the local start and completion tags record
+  that work happened and are deleted at acceptance, and nothing reads them back
+  on resume.
+- Hand edits to the existing `agents/*.md` verdict-marker agents. The loop's
+  children are new definitions with structured outputs; six existing role
+  agents (`tdd-worker`, `slice-verifier`, `deviation-reporter`, `land-worker`,
+  `coherence-refactorer`, `test-runner`) gained a generated shared procedure
+  block from `src/agents/procedures/`, rendered into both files between the
+  `shared:<id>` markers by `npm run agents:sync`.
 - A spawn-guard call. `spawnVerdict` rides the `tool_call` hook for `subagent`
   and `subagent_launch`, and the loop dispatches on the delegation event bus, so
   the guard never sees a loop step key. The chain's branch step is the branch
@@ -522,12 +532,11 @@ tooling files directly. Both are read-only.
   channel, and the delegation's cancel event. The channel strings live as
   literal constants in `src/loop/delegation.ts`, mirrored from the probe, with
   no import of the peer's internals. The bus is the structural `on`/`emit` seam
-  `pi.events` exposes, so tests drive a stub bus. The cancel payload for an
-  in-flight node is `{ requestId, ownerRunId, nodeId }`; a cancel for a node
-  this process never dispatched carries no `requestId`, and the peer ignores
-  it. `delegate` takes an optional `AbortSignal`, emits the cancel itself, and
-  settles the pending delegation as `cancelled`; that abort listener is the
-  single cancel path.
+  `pi.events` exposes, so tests drive a stub bus. The cancel payload is
+  `{ requestId, ownerRunId, nodeId }`, emitted by `delegate`'s abort listener
+  when the optional `AbortSignal` aborts, and that listener settles the pending
+  delegation as `cancelled`. The abort listener is the single cancel path and
+  the module exports no separate cancel entry point.
 - **The git runner.** `pi.exec("git", ...)` wrapped by `src/loop/git.ts` so
   tests pass a fake runner and assert the argument lists. `push` is
   `git push origin <branch>` with no tags; every `git tag` call, create, list,
@@ -979,10 +988,11 @@ no. `ReviewLoopInput` is `{ effort, brief: { effortBranch, startingBranch? },
 context?, advisoryReviewPath? }`, the advisory path being how the pass's
 `reviewPath` reaches the reconcile and effort-review requests.
 `ReviewLoopResult` is a discriminated union on `outcome` (`loopback`,
-`accepted`, `stop`) over a shared base carrying `reconcile`,
-`reconcileSections`, `reconcileWholeBody`, `findings`, `effortClaim`,
-`dispositions`, `ticketsCreated`, `followUp`, `budgetCount`, `ticketBudget`,
-`reviewPath`, `steps`, `commits`, `tagsDeleted`, `ok`, and `reason`.
+`accepted`, `stop`) over a shared base carrying `ok`, `effort`, `reason`,
+`reconcile`, `reconcileSections`, `reconcileWholeBody`, `findings`,
+`effortClaim`, `dispositions`, `ticketsCreated`, `followUp`
+(`{ target, approved, created } | null`), `budgetCount`, `ticketBudget`,
+`reviewPath`, `steps`, `commits`, and `tagsDeleted`.
 
 It:
 
@@ -998,39 +1008,56 @@ It:
    effort-claim verdict;
 3. dispatches `loop-triage` over the findings, read through a transient
    `docs/tasks/<effort>/.work/effort-review.md` written by the loop and removed
-   after the dispatch. `mapTriage` enforces the rules in code: a nitpick is
-   informational; a finding whose text or evidence cites `docs/tasks/` (a match
-   at the start of the string or after whitespace, a quote, or a parenthesis)
-   is informational by construction; a major gets its own ticket; related
-   minors may combine. The second informational class, a documentary finding
-   whose subject is already true in code and tests, is agent judgment only. The
-   triage schema has no slug field and no dependency field: ticket slugs are
-   derived from proposal titles (`ticketSlugForTitle`, a 48-character cap,
-   `slugRejection` fallback to `review-fix`, `-2`/`-3` collision suffixes), and
-   "in dependency order" is creation order only, with no `blocked_by` edges
-   between the created tickets;
-4. writes the review through `tw_write_review` with the reconcile record and
-   every finding dispositioned (the triage dispositions joined onto the
-   reviewer's findings), committing `docs(review): record the effort review for
-   <effort>`;
-5. handles a follow-up candidate before any review write: the loop stops with
-   the proposal and creates nothing until the operator's yes. On no, no
-   `review.md` exists and the next invocation asks again. On yes, it creates the
-   follow-up through `tw_create_effort` with the title `Follow-up to <effort>`,
-   commits it (`docs(effort): create follow-up <target> from <effort>`), writes
-   the review with `follow_up`, and returns `stop` naming the created follow-up;
-   the command reports that stop as `report.ok = false` with the creation
-   sentence in `report.refusal`. A round producing both ticket and follow-up
-   dispositions creates the follow-up first, then the tickets, then stops;
-6. creates each ticket through `tw_add_ticket` with `review_created: true`,
-   committing them (`docs(ticket): create ... from the effort review`); a
-   sub-ticket later split from a review-created ticket through `tw_split_ticket`
-   is not marked, while the superseded original stays marked;
-7. counts `ticketsCreatedAfterFirstReview` against `readLoopSettings`'s budget
-   from a fresh scan after this round's tickets are created and before this
-   round's review write, compared only when the round created a ticket (`count
-   >= budget`). Reaching the budget stops to the operator instead of
-   continuing;
+   after the dispatch, including when the dispatch fails. `mapTriage` enforces
+   the rules in code and throws on malformed triage output, which stops the
+   loop: a nitpick is informational; a finding whose text or evidence cites
+   `docs/tasks/` (a match at the start of the string or after whitespace, a
+   quote, or a parenthesis) is informational by construction; a major gets its
+   own ticket and no proposal may group one with another finding; a ticket
+   disposition must be claimed by exactly one proposal, and a proposal's
+   findings are filtered to the ones dispositioned as tickets; a review names
+   at most one follow-up effort. An above-nitpick finding dispositioned
+   informational outside the `docs/tasks/` class is marked `waived`, keeping its
+   reason; the second informational class, a documentary finding whose subject
+   is already true in code and tests, is agent judgment only. The triage schema
+   has no slug field and no dependency field: ticket slugs are derived from
+   proposal titles (`ticketSlugForTitle`, a 48-character cap, `slugRejection`
+   fallback to `review-fix`, `-2`/`-3` collision suffixes), and "in dependency
+   order" is creation order only, with no `blocked_by` edges between the created
+   tickets;
+4. handles a follow-up candidate before any ticket is created and before any
+   review write: the loop stops with the proposal and creates nothing until the
+   operator's yes. On no, no `review.md` exists and the next invocation asks
+   again. On yes, it creates the follow-up through `tw_create_effort` with the
+   title `Follow-up to <effort>`, commits all of `docs/tasks/`
+   (`docs(effort): create follow-up <target> from <effort>`), and goes on to the
+   budget check and ticket creation, so a round producing both ticket and
+   follow-up dispositions creates the follow-up first, then the tickets, then
+   stops;
+5. reads the budget count from a fresh scan through
+   `ticketsCreatedAfterFirstReview` before creating any ticket: a count at or
+   above `readLoopSettings`'s `ticketBudget` stops to the operator at once,
+   creating nothing and writing no marker. Otherwise the round creates at most
+   `ticketBudget - count` proposals through `tw_add_ticket` with
+   `review_created: true`, committing them (`docs(ticket): create ... from the
+   effort review`); a sub-ticket later split from a review-created ticket
+   through `tw_split_ticket` is not marked, while the superseded original stays
+   marked. A round whose proposals exceed the allowance stops after the allowed
+   tickets and before the review write, because the uncreated proposals cannot
+   be dispositioned as tickets, naming the created follow-up when one was just
+   created; a round whose proposals all fit re-counts
+   `ticketsCreatedAfterFirstReview` from a fresh scan after creating them;
+6. writes the review through `tw_write_review` with the reconcile record, every
+   finding dispositioned with its severity and its ticket slug or follow-up
+   target, and `follow_up` when one was created, committing `docs(review):
+   record the effort review for <effort>`. A truncated round writes no review,
+   so its findings and dispositions live in the returned result and the report;
+7. returns `stop` after that write, in order: a follow-up was created; the
+   re-counted total reached the budget; any finding is `waived`, naming each
+   waived finding, its severity, and its reason. The budget stop names the
+   budget count and the budget, the command reports a stop as `report.ok =
+   false` with the sentence in `report.refusal`, and the accepted marker is left
+   unset;
 8. when tickets were created, returns `loopback` so the command returns to the
    ticket state. When nothing above a nitpick remains, writes the review again
    with `accepted_for_archival: true` (committing `docs(review): accept
@@ -1172,10 +1199,12 @@ Blocked by: 1.
   marker, follow-up) are local and never pushed, so after the last close-out
   push the effort branch carries unpushed commits until landing.
 - The budget count reads `review_created: true` with the first-review
-  disposition-target fallback, is computed after this round's tickets are
-  created, and is compared only when the round created a ticket, so it is a
-  stop-after-threshold check; a sub-ticket split from a review-created ticket is
-  not marked, though the superseded original stays marked and counted.
+  disposition-target fallback. It is compared before a round creates tickets (a
+  count already at the budget stops, and a round creates at most the remaining
+  allowance) and again after creation for the post-write stop; a round truncated
+  by the allowance stops before the review write, so the uncreated proposals
+  leave no record. A sub-ticket split from a review-created ticket is not
+  marked, though the superseded original stays marked and counted.
 - The planning-work, scope, and declined-uncertainty stops leave the ticket
   branch checked out and the start tag in place; a re-run re-uses both and
   re-dispatches the tdd step over whatever the interrupted run left in the
@@ -1199,6 +1228,10 @@ Blocked by: 1.
   about implementation code whose evidence cites a path under `docs/tasks/` is
   forced informational, even at `major`; the "documentary finding already true
   in code and tests" class is agent judgment only.
+- A `waived` above-nitpick informational disposition stops the loop after the
+  review write with the marker unset, naming the finding, its severity, and its
+  reason; the loop never accepts an effort with a waived finding. A nitpick and
+  a `docs/tasks/` finding stay informational without a waiver.
 - `TRIAGE_FIELDS_SCHEMA` has no slug and no dependency field, so ticket slugs
   come from titles and "in dependency order" is creation order with no
   `blocked_by` edges.
@@ -1223,3 +1256,7 @@ Blocked by: 1.
 - Direct `readFileSync`/`readdirSync`/`existsSync` reads in `closeout.ts` and
   `effort-pass.ts` (deviation reports, CI detection, testing guide, the
   uncertainty file) sit outside the scan.
+- The local loop tags are never read on resume: `listTags` runs only at
+  acceptance to delete them, and resume reads `workflow_state` and the tree, so
+  the specification's "a later run sees mechanically that work happened" is not
+  what a run does; the review dispositioned this informational.
