@@ -78,6 +78,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-20, The end-of-effort pass with its failure paths (loop-end-of-effort-pass)
+
+When no implementation ticket remains, the loop now runs the end-of-effort pass: an advisory whole-effort review recorded as the end-of-effort review, an architecture reconcile recorded through the architecture writer, a coherence refactor over the inconsistency list built from the deviation reports and review findings, and the suite gate from the testing guide.
+
+The failure paths are in place: a red suite re-runs coherence and the suite with the review steps off, a second red or a large, ambiguous, or API-surface failure goes to the operator, and a reconcile failure retries once before stopping. Three agents land beside the chain agents: `loop-advisory-reviewer`, `loop-coherence-refactorer`, `loop-test-runner`.
+
 ## 2026-12-20, Mechanical close-out, local tags, and the level-close reconcile (loop-mechanical-closeout)
 
 After a ticket lands, the loop now closes it out from code and continues to the next ready ticket in level order: CI gate with one fix-forward dispatch, knowledge harvest, changelog, done-marking, finalizable check, cleared state pointer with the ticket note, profile-rendered push, and a local `--no-sign` completion tag.
