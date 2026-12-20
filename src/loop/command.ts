@@ -703,6 +703,16 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
               run: shellRunner(exec),
             }
           : {}),
+        ...(ctx.hasUI === true && typeof ctx.ui?.confirm === "function"
+          ? {
+              operatorYes: (proposal: FollowUpProposal) =>
+                ctx.ui.confirm(
+                  "Create a follow-up effort?",
+                  `The effort review proposes follow-up effort '${proposal.target}': ` +
+                    (proposal.reason !== "" ? proposal.reason : proposal.findings.join("; ")),
+                ),
+            }
+          : {}),
         ...(typeof ctx.ui?.notify === "function"
           ? {
               notify: (message: string, level?: NotifyLevel) =>

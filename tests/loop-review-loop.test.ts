@@ -830,3 +830,78 @@ describe("the command's review loopback", () => {
     ]);
   });
 });
+
+describe("the command's follow-up stop", () => {
+  test("forwards the operator's yes and creates the follow-up only after it", async () => {
+    const repo = makeRepo({ tickets: [], origin: true });
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-advisory-reviewer":
+          return structured({ findings: [] });
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-coherence-refactorer":
+          return structured({ verdict: "refactored" });
+        case "loop-test-runner":
+          return structured({ verdict: "green" });
+        default:
+          return followUpResponder()(request);
+      }
+    });
+    const asked: string[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      operatorYes: (proposal) => {
+        asked.push(proposal.target);
+        return true;
+      },
+    });
+
+    const report = await handler("demo", {});
+
+    expect(asked).toEqual(["gate-follow-up"]);
+    expect(report.ok).toBe(false);
+    expect(report.refusal).toContain("created follow-up effort 'gate-follow-up'");
+    expect(existsSync(join(repo, "docs", "tasks", "gate-follow-up", "map.md"))).toBe(true);
+    expect(report.reviewLoops[0]!.followUp).toMatchObject({
+      target: "gate-follow-up",
+      approved: true,
+      created: true,
+    });
+  });
+
+  test("without the operator's yes the command stops with the proposal and creates nothing", async () => {
+    const repo = makeRepo({ tickets: [], origin: true });
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-advisory-reviewer":
+          return structured({ findings: [] });
+        case "loop-architecture-reconciler":
+          return structured({ sections: [] });
+        case "loop-coherence-refactorer":
+          return structured({ verdict: "refactored" });
+        case "loop-test-runner":
+          return structured({ verdict: "green" });
+        default:
+          return followUpResponder()(request);
+      }
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.refusal).toContain("needs the operator's yes");
+    expect(existsSync(join(repo, "docs", "tasks", "gate-follow-up"))).toBe(false);
+  });
+});
