@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: The /effort-loop command and the three-state derivation
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
