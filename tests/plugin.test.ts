@@ -2969,6 +2969,30 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("accepted_for_archival does not bypass the dispositioned flag or the archive gate", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    const out = await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. One.\n2. Two.",
+        findings: [
+          { finding: "One", severity: "major", disposition: "informational" },
+          { finding: "Two", severity: "minor" },
+        ],
+        accepted_for_archival: true,
+      },
+      ctx(t),
+    );
+    expect(out.details.dispositioned).toBe(false);
+    const doc = readReview(t);
+    expect(doc.data.dispositioned).toBe(false);
+    expect(doc.data.accepted_for_archival).toBe(true);
+    await expect(
+      tools.tw_archive_effort.execute({ selector: "review-effort" }, ctx(t)),
+    ).rejects.toThrow(/undispositioned findings/);
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(
