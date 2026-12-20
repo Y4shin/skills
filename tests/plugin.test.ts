@@ -2897,6 +2897,31 @@ describe("task-workflow tools: tw_write_review, the review artifact writer", () 
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("refuses an unknown severity with a named error and leaves the artifact unchanged", async () => {
+    const t = mkTmp(); seedReviewTree(t);
+    await tools.tw_write_review.execute(
+      {
+        selector: "review-effort",
+        content: "## Findings\n\n1. One.",
+        findings: [{ finding: "One", severity: "major", disposition: "informational" }],
+      },
+      ctx(t),
+    );
+    const before = readFileSync(reviewPath(t), "utf-8");
+    await expect(
+      tools.tw_write_review.execute(
+        {
+          selector: "review-effort",
+          content: "## Findings\n\n1. One.",
+          findings: [{ finding: "One", severity: "critical", disposition: "informational" }],
+        },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/invalid severity 'critical'/);
+    expect(readFileSync(reviewPath(t), "utf-8")).toBe(before);
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a partially triaged review stays undispositioned, and a rewrite replaces the disposition record", async () => {
     const t = mkTmp(); seedReviewTree(t);
     const first = await tools.tw_write_review.execute(
