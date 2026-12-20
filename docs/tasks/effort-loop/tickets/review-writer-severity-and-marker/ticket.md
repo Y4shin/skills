@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Review writer: per-finding severity and the accepted-for-archival marker"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
