@@ -330,6 +330,13 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
         );
       case "loop-architecture-reconciler":
         return structured({ sections: [] });
+      // The end-of-effort pass runs once every ticket is closed out.
+      case "loop-advisory-reviewer":
+        return structured({ findings: [] });
+      case "loop-coherence-refactorer":
+        return structured({ verdict: "refactored" });
+      case "loop-test-runner":
+        return structured({ verdict: "green" });
       default:
         return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
     }
@@ -406,9 +413,10 @@ describe("the inlined close-out", () => {
       ["push", "origin", "effort/demo"],
     ]);
     expect(remoteTags(origin)).toEqual([]);
-    // The pushed branch is the one carrying both landings.
+    // The pushed branch is the one carrying both landings; the end-of-effort
+    // pass then commits its own records locally after that last push.
     const remoteHead = runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0];
-    expect(remoteHead).toBe(runGit(repo, ["rev-parse", "HEAD"]).trim());
+    expect(runGit(repo, ["merge-base", "--is-ancestor", remoteHead, "HEAD"])).toBe("");
     expect(runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`])).toContain("(two)");
 
     // No ticket branch survives the landings.
