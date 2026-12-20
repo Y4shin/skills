@@ -4433,6 +4433,26 @@ describe("mechanical single homes (end-of-effort-reconciliation)", () => {
   });
 });
 
+// ─── One home for the review severity values (loop-shared-severity-values) ───
+//
+// The review found the three severities declared in the tool module, the loop's
+// review writer, and the step schemas. One module owns the values and the type
+// derived from them now, and these pins keep a second declaration from
+// returning.
+describe("the review severity vocabulary (loop-shared-severity-values)", () => {
+  const SEVERITY_MODULE = "src/core/review-severity.ts";
+  const LIST_PATTERN = /\[\s*"major"\s*,\s*"minor"\s*,\s*"nitpick"\s*\]/;
+
+  test("one module owns the severity values and the type derived from them", () => {
+    expect(existsSync(join(PROJECT, SEVERITY_MODULE))).toBe(true);
+    const holders = sourceFilesWith(LIST_PATTERN);
+    expect(holders.map((file) => file.rel)).toEqual([SEVERITY_MODULE]);
+    const module = SOURCE_CORPUS.find((file) => file.rel === SEVERITY_MODULE)!;
+    expect(module.text).toMatch(/export const REVIEW_SEVERITIES = \["major", "minor", "nitpick"\] as const;/);
+    expect(module.text).toMatch(/export type ReviewSeverity = \(typeof REVIEW_SEVERITIES\)\[number\];/);
+  });
+});
+
 // ─── The tool families (extract-tool-families) ──────────────────────────────
 //
 // The tools the factory returns used to be defined in the entry file, one 4500

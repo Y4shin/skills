@@ -12,6 +12,8 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { Type } from "typebox";
 import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
+import { REVIEW_SEVERITIES, type ReviewSeverity } from "../core/review-severity.js";
+export { REVIEW_SEVERITIES, type ReviewSeverity } from "../core/review-severity.js";
 import { slugRejection } from "../core/slug.js";
 import { oneLine } from "../core/shape.js";
 import { TYPE_LEAF, readMapSection, writeMapSection, effortDirOf, MAP_SECTION_NON_GOALS, MAP_SECTION_NON_NEGOTIABLE_FACTS, TASK_SUBTYPES, type Artifact } from "../core/art.js";
@@ -148,11 +150,6 @@ const REVIEW_DISPOSITIONS_SECTION = "Dispositions";
 const REVIEW_DISPOSITIONS = ["ticket", "follow-up", "informational"] as const;
 
 type ReviewDisposition = (typeof REVIEW_DISPOSITIONS)[number];
-
-/** The three severities a finding may carry; absent stays legal for older callers. */
-export const REVIEW_SEVERITIES = ["major", "minor", "nitpick"] as const;
-
-type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 
 /**
  * The close reconcile record's legal shapes. The reconcile step is prose
