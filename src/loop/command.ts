@@ -77,7 +77,7 @@ export function currentChainPosition(): ChainPosition | null {
     : { ...chainPosition, refs: { ...chainPosition.refs } };
 }
 
-/** The whole read-only answer the command produces. */
+/** The whole answer the command produces, including the chain outcome when one ran. */
 export interface LoopReport {
   ok: boolean;
   effort: string | null;
@@ -121,7 +121,8 @@ function preflightLine(code: PreflightHold): string {
 
 /**
  * Run the command's read-only derivation and build the report. Nothing is
- * written and nothing is dispatched.
+ * written and nothing is dispatched; the handler runs the chain afterwards
+ * when an eligible ticket and the delegation seams are present.
  */
 export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport {
   const root = findRoot(deps.cwd);
@@ -345,14 +346,15 @@ async function runChainForEligibleTicket(
   report.text = describe(report);
 }
 
-/**
- * Register `/effort-loop` on the extension API. The command registers in every
- * gate state, like the operator's effort view: it reads the tree and writes
- * nothing, so a gated repository still registers it.
- */
+/** The extension surface the command registration reads: command registration plus the seams. */
 export type LoopCommandApi = Pick<ExtensionAPI, "registerCommand"> &
   Partial<Pick<ExtensionAPI, "events" | "exec">>;
 
+/**
+ * Register `/effort-loop` on the extension API. The command registers in every
+ * gate state, like the operator's effort view, so a gated repository still
+ * registers it; the loop reads the artifact tree and acts only on a work repo.
+ */
 export function registerLoopCommand(pi: LoopCommandApi): void {
   pi.registerCommand(LOOP_COMMAND, {
     description:
