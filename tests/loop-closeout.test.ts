@@ -430,7 +430,9 @@ describe("the inlined close-out", () => {
 
     // No ticket branch survives the landings.
     expect(branches(repo)).toEqual(["effort/demo"]);
-  });
+    // Two ticket landings, their close-outs, and the pass drive many git
+    // subprocesses; the Windows runner needs more than the 5s default.
+  }, 60_000);
 });
 
 // ─── Criterion 2: the changelog lands before the done-marking ────────────────
