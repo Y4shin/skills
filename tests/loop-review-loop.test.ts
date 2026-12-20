@@ -442,3 +442,92 @@ describe("the severity-to-disposition mapping", () => {
     expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
   });
 });
+
+// ─── Criterion 3: a follow-up candidate stops the loop until the operator's yes ─
+
+function followUpResponder(): (request: DelegationRequest) => FakeAnswer {
+  return (request) => {
+    switch (request.agent) {
+      case "loop-architecture-reconciler":
+        return structured({ sections: [] });
+      case "loop-effort-reviewer":
+        return structured({
+          findings: [MINOR_ONE],
+          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        });
+      case "loop-triage":
+        return structured({
+          ticket_proposals: [],
+          dispositions: [
+            {
+              finding: MINOR_ONE.finding,
+              disposition: "follow-up",
+              target: "gate-follow-up",
+              reason: "fixing it in place would be large scope creep",
+            },
+          ],
+        });
+      default:
+        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    }
+  };
+}
+
+describe("a follow-up candidate", () => {
+  test("stops the loop with no creation until the operator's yes", async () => {
+    const repo = makeRepo({ tickets: [] });
+    const bus = stubBus(followUpResponder());
+
+    const result = await runReviewLoop(
+      { cwd: repo, events: bus, git: gitRunner(repo), settingsDeps: isolatedSettings(repo) },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.reason).toContain("gate-follow-up");
+    expect(result.reason).toContain("yes");
+    expect(result.ticketsCreated).toEqual([]);
+    // Nothing was created: neither the effort nor a review artifact.
+    expect(existsSync(join(repo, "docs", "tasks", "gate-follow-up"))).toBe(false);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+  });
+
+  test("creates the follow-up only after the operator's yes, carrying the origin effort as a field", async () => {
+    const repo = makeRepo({ tickets: [] });
+    const bus = stubBus(followUpResponder());
+    const proposals: Array<{ target: string; findings: string[] }> = [];
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+        operatorYes: (proposal) => {
+          proposals.push({ target: proposal.target, findings: proposal.findings });
+          return true;
+        },
+      },
+      { effort: "demo", brief: { effortBranch: "effort/demo", startingBranch: "main" } },
+    );
+
+    expect(proposals).toEqual([
+      { target: "gate-follow-up", findings: [MINOR_ONE.finding] },
+    ]);
+    expect(result.outcome).toBe("stop");
+    expect(result.followUp).toMatchObject({ target: "gate-follow-up", approved: true, created: true });
+    expect(result.ticketsCreated).toEqual([]);
+    const mapPath = join(repo, "docs", "tasks", "gate-follow-up", "map.md");
+    expect(existsSync(mapPath)).toBe(true);
+    expect(parse(read(mapPath)).data.origin_effort).toBe("demo");
+    // The origin's review records the follow-up disposition and names the child.
+    const review = read(join(repo, "docs", "tasks", "demo", "review.md"));
+    expect(review).toContain(`- ${MINOR_ONE.finding}: follow-up effort \`gate-follow-up\` (severity: minor)`);
+    expect(review).toContain("moved to the follow-up effort");
+    // The findings body moved into the child's own review artifact.
+    expect(existsSync(join(repo, "docs", "tasks", "gate-follow-up", "review.md"))).toBe(true);
+    expect(read(join(repo, "docs", "tasks", "gate-follow-up", "review.md"))).toContain(
+      MINOR_ONE.finding,
+    );
+  });
+});
