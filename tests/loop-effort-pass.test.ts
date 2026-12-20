@@ -346,7 +346,7 @@ describe("the end-of-effort pass", () => {
     expect(suiteRequest.task).toContain("testing_guide: docs/testing.md");
   });
 
-  test("runs after the loop finishes the last open ticket and reveals the ready-for-review state", async () => {
+  test("runs after the loop finishes the last open ticket and the review loop accepts the effort", async () => {
     const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
     writeDeviationReport(repo);
     const origin = tempDir("loop-effort-pass-origin");
@@ -381,6 +381,15 @@ describe("the end-of-effort pass", () => {
           ticket_note: "The close-out for one landed through the loop's own writers.",
         });
       }
+      if (request.agent === "loop-effort-reviewer") {
+        return structured({
+          findings: [],
+          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        });
+      }
+      if (request.agent === "loop-triage") {
+        return structured({ ticket_proposals: [], dispositions: [] });
+      }
       return passResponder({
         reconcile: (attempt) =>
           attempt === 1
@@ -400,9 +409,10 @@ describe("the end-of-effort pass", () => {
 
     expect(report.ok).toBe(true);
     expect(report.worked).toEqual(["one"]);
-    expect(report.state).toBe("ready-for-review");
+    expect(report.state).toBe("accepted-for-archival");
     expect(report.effortPass).not.toBeNull();
     expect(report.effortPass!.outcome).toBe("passed");
+    expect(report.reviewLoops.map((loop) => loop.outcome)).toEqual(["accepted"]);
     // The chain, the close-out, the level reconcile, and then the four pass steps.
     const passAgents = bus.requests
       .map((r) => r.agent)
@@ -419,6 +429,9 @@ describe("the end-of-effort pass", () => {
       "loop-test-runner",
     ]);
     expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
+    expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
+      "accepted_for_archival: true",
+    );
   });
 });
 
