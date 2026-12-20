@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Hand back to the main-thread agent with the close tools enabled
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - loop-review-triage-loopback
 size: s
