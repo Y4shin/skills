@@ -7,9 +7,7 @@
  * request with a structured envelope.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -28,20 +26,18 @@ import {
   type ReviewFinding,
 } from "../src/loop/review-loop.js";
 import { effortTools } from "../src/tools/effort.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  isolatedSettings,
+  makeLoopRepo,
+  runGit,
+  type LoopRepoOptions,
+} from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
-
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 beforeEach(() => {
   resetDelegationNodeIds();
@@ -52,117 +48,13 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, "utf-8");
 }
 
-function runGit(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Loop Test",
-      GIT_AUTHOR_EMAIL: "loop@example.com",
-      GIT_COMMITTER_NAME: "Loop Test",
-      GIT_COMMITTER_EMAIL: "loop@example.com",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
-}
-
-function gitRunner(cwd: string, calls?: string[][]) {
-  return async (args: string[]): Promise<string> => {
-    calls?.push([...args]);
-    return runGit(cwd, args);
-  };
-}
-
-interface TicketSeed {
-  slug: string;
-  title?: string;
-  subtype?: "feature" | "bug";
-  blocked_by?: string[];
-  workflow_state?: string;
-}
-
-interface RepoOptions {
-  profile?: "default" | "flat";
-  tickets?: TicketSeed[];
-  /** False omits architecture.md, the bug-only effort shape. */
-  architecture?: boolean;
-  /** An existing review artifact written before the loop runs. */
-  review?: { frontmatter: string; body: string } | null;
-  /** The project ticket budget setting, when named. */
-  budget?: number;
-  /** Create a bare origin and push the effort branch to it. */
-  origin?: boolean;
-}
-
-const DEFAULT_TICKET: TicketSeed = { slug: "one", workflow_state: "done" };
-
-/** A scratch git repository holding one schema-5 effort. */
-function makeRepo(options: RepoOptions = {}): string {
-  const repo = tempDir("loop-review-loop-repo");
-  const profile = options.profile ?? "default";
-  const tickets = options.tickets ?? [DEFAULT_TICKET];
-
-  write(
-    join(repo, ".pi", "settings.json"),
-    JSON.stringify({
-      taskWorkflow: {
-        git: { profile },
-        ...(options.budget !== undefined ? { loop: { ticketBudget: options.budget } } : {}),
-      },
-    }),
-  );
-  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
-  const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  if (options.architecture !== false) {
-    write(
-      join(dir, "architecture.md"),
-      "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n",
-    );
-  }
-  for (const ticket of tickets) {
-    const blocked = ticket.blocked_by ?? [];
-    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
-    write(
-      join(dir, "tickets", ticket.slug, "ticket.md"),
-      `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
-        `status: stable\nworkflow_state: ${ticket.workflow_state ?? "done"}\n` +
-        `blocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
-        "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n",
-    );
-  }
-  if (options.review !== null && options.review !== undefined) {
-    write(
-      join(dir, "review.md"),
-      `---\n${options.review.frontmatter}\n---\n\n${options.review.body}`,
-    );
-  }
-  write(
-    join(repo, "package.json"),
-    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
-  );
-  write(join(repo, "README.md"), "# fixture\n");
-
-  runGit(repo, ["init", "-q"]);
-  runGit(repo, ["config", "user.email", "loop@example.com"]);
-  runGit(repo, ["config", "user.name", "Loop Test"]);
-  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
-  runGit(repo, ["add", "-A"]);
-  runGit(repo, ["commit", "-q", "-m", "fixture"]);
-  if (options.origin === true) {
-    const origin = tempDir("loop-review-loop-origin");
-    runGit(origin, ["init", "--bare", "-q"]);
-    runGit(repo, ["remote", "add", "origin", origin]);
-    runGit(repo, ["push", "-q", "origin", "effort/demo"]);
-  }
-  return repo;
-}
-
-/** A settings deps object whose global file is absent, so the repo's own settings answer. */
-function isolatedSettings(repo: string) {
-  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+/** A scratch git repository holding one schema-5 effort with its ticket done. */
+function makeRepo(options: LoopRepoOptions = {}): string {
+  return makeLoopRepo({
+    prefix: "loop-review-loop",
+    ...options,
+    tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
+  }).repo;
 }
 
 function read(path: string): string {

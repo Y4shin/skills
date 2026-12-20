@@ -7,23 +7,15 @@
  * reports. No delegation is dispatched and nothing on disk changes.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
 import taskWorkflow from "../src/pi.js";
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
-
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -71,9 +63,7 @@ function snapshot(dir: string): Array<[string, string]> {
   return out;
 }
 
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 // ─── Registration ────────────────────────────────────────────────────────────
 

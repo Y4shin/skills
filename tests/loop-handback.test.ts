@@ -12,9 +12,7 @@
  * stop signal) are injected through the command deps.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -26,20 +24,18 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  isolatedSettings,
+  makeLoopRepo,
+  runGit,
+  type LoopRepoOptions,
+} from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
-
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 beforeEach(() => {
   resetDelegationNodeIds();
@@ -54,73 +50,14 @@ function read(path: string): string {
   return readFileSync(path, "utf-8");
 }
 
-function runGit(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Loop Test",
-      GIT_AUTHOR_EMAIL: "loop@example.com",
-      GIT_COMMITTER_NAME: "Loop Test",
-      GIT_COMMITTER_EMAIL: "loop@example.com",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
-}
-
-function gitRunner(cwd: string) {
-  return async (args: string[]): Promise<string> => runGit(cwd, args);
-}
-
-interface TicketSeed {
-  slug: string;
-  workflow_state?: string;
-}
-
 /** A scratch git repository holding one schema-5 effort. */
-function makeRepo(tickets: TicketSeed[] = [{ slug: "one", workflow_state: "done" }]): string {
-  const repo = tempDir("loop-handback-repo");
-  write(
-    join(repo, ".pi", "settings.json"),
-    JSON.stringify({ taskWorkflow: { git: { profile: "default" } } }),
-  );
-  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
-  const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  write(
-    join(dir, "architecture.md"),
-    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe shape.\n",
-  );
-  for (const ticket of tickets) {
-    write(
-      join(dir, "tickets", ticket.slug, "ticket.md"),
-      `---\ntype: ticket\nsubtype: feature\ntitle: Ticket ${ticket.slug}\nstatus: stable\n` +
-        `workflow_state: ${ticket.workflow_state ?? "ready"}\nblocked_by: []\nsize: m\n---\n\n` +
-        "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n",
-    );
-  }
-  write(
-    join(repo, "package.json"),
-    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
-  );
-  write(join(repo, "README.md"), "# fixture\n");
-  runGit(repo, ["init", "-q"]);
-  runGit(repo, ["config", "user.email", "loop@example.com"]);
-  runGit(repo, ["config", "user.name", "Loop Test"]);
-  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
-  runGit(repo, ["add", "-A"]);
-  runGit(repo, ["commit", "-q", "-m", "fixture"]);
-  const origin = tempDir("loop-handback-origin");
-  runGit(origin, ["init", "--bare", "-q"]);
-  runGit(repo, ["remote", "add", "origin", origin]);
-  runGit(repo, ["push", "-q", "origin", "effort/demo"]);
-  return repo;
-}
-
-function isolatedSettings(repo: string) {
-  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): string {
+  return makeLoopRepo({
+    prefix: "loop-handback",
+    ...options,
+    origin: true,
+    tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
+  }).repo;
 }
 
 // ─── Stubbed delegation peer ─────────────────────────────────────────────────
@@ -313,7 +250,7 @@ describe("the hand-back close tools", () => {
 
 describe("the live-session hand-back", () => {
   test("appends a timeline entry and sends a triggered summary naming state, what ran, what was created, and what needs the operator", async () => {
-    const repo = makeRepo([{ slug: "one", workflow_state: "ready" }]);
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
     const bus = stubBus(workedTicketResponder(repo));
     const entries: Array<{ customType: string; data: Record<string, unknown> }> = [];
     const messages: Array<{
@@ -422,7 +359,7 @@ describe("the print-mode hand-back", () => {
 
 describe("the operator stop", () => {
   test("cancels the in-flight delegation at the next step boundary, reports the stop, and leaves the tree re-derivable", async () => {
-    const repo = makeRepo([{ slug: "one", workflow_state: "ready" }]);
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
     const controller = new AbortController();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
@@ -466,7 +403,7 @@ describe("the operator stop", () => {
 
 describe("the hand-back after a review loopback", () => {
   test("names the tickets the loop created and worked in the entry and summary", async () => {
-    const repo = makeRepo([]);
+    const repo = makeRepo({ tickets: [] });
     let reviewRound = 0;
     let triageRound = 0;
     const major = {

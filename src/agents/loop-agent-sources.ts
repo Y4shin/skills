@@ -13,6 +13,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEVIATION_PLANNED_MARKER,
+  DEVIATION_SECTIONS,
+} from "../core/deviation-report.js";
 import { envelopeSchema, type JsonSchema } from "../loop/delegation.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
@@ -120,12 +124,26 @@ export const AGENT_SHARED_PROCEDURES: Readonly<Record<string, SharedProcedureId>
 
 const procedureFragments = new Map<SharedProcedureId, string>();
 
+/** The deviation report's shared prose tokens, filled from its one vocabulary. */
+const DEVIATION_PROCEDURE_TOKENS: Readonly<Record<string, string>> = {
+  "{{DEVIATION_SECTION_API_SURFACE}}": DEVIATION_SECTIONS.apiSurface,
+  "{{DEVIATION_SECTION_ABSTRACTION_USAGE}}": DEVIATION_SECTIONS.abstractionUsage,
+  "{{DEVIATION_SECTION_OUT_OF_SCOPE}}": DEVIATION_SECTIONS.outOfScope,
+  "{{DEVIATION_PLANNED_MARKER}}": DEVIATION_PLANNED_MARKER,
+};
+
+/** Fill the reported headings and marker into the deviation procedure template. */
+function renderProcedure(id: SharedProcedureId, text: string): string {
+  if (id !== "deviation-procedure") return text;
+  return text.replace(/\{\{[A-Z_]+\}\}/g, (token) => DEVIATION_PROCEDURE_TOKENS[token] ?? token);
+}
+
 /** Read one shared procedure fragment from its single source file. */
 export function readSharedProcedure(id: SharedProcedureId): string {
   const cached = procedureFragments.get(id);
   if (cached !== undefined) return cached;
   const path = fileURLToPath(new URL(`./procedures/${id}.md`, import.meta.url));
-  const text = readFileSync(path, "utf-8");
+  const text = renderProcedure(id, readFileSync(path, "utf-8"));
   procedureFragments.set(id, text);
   return text;
 }

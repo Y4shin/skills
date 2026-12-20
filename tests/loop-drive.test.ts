@@ -6,28 +6,18 @@
  * it keeps in memory and the profile-to-brief mapping ride beside it.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { chainBriefFor, currentChainPosition, driveEffort } from "../src/loop/drive.js";
 import { emptyReport } from "../src/loop/report.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
-
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });

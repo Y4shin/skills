@@ -404,6 +404,20 @@ export function isInside(dir: string, path: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
+/**
+ * The repo-relative `.work` directory beside a ticket's `ticket.md`: the home
+ * of the transient uncertainty and resolution files a ticket's tdd step reads
+ * and writes.
+ */
+export function ticketWorkDirOf(root: string, ticketPath: string): string {
+  return relPosix(root, join(dirname(ticketPath), ".work"));
+}
+
+/** The repo-relative path of the uncertainty file a ticket's tdd worker leaves behind. */
+export function uncertaintyPathOf(root: string, ticketPath: string): string {
+  return `${ticketWorkDirOf(root, ticketPath)}/uncertainty.md`;
+}
+
 // ─── Tool factory ──────────────────────────────────────────────────────────────
 
 export interface Tool {

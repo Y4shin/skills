@@ -12,7 +12,7 @@ import { slugRejection } from "../core/slug.js";
 import { readMapSection, writeMapSection, effortDirOf, TICKET_SUBTYPES, type Artifact } from "../core/art.js";
 import { effortGraphs } from "../core/graph.js";
 import { isPointerName, POINTER_NAMES } from "../core/state.js";
-import { OptBool, OptStr, ScanHit, Str, Tool, clearReadyForSpec, def, defStructured, directoryLeaf, findRoot, graphForPath, isDir, isFile, isInitialized, isInside, liveEffortDir, loadState, normalizedBody, outcome, parseArtifactFile, readText, relPosix, requireV4Shape, resolveArt, saveState, scanMemo, taskRoot } from "./support.js";
+import { OptBool, OptStr, ScanHit, Str, Tool, clearReadyForSpec, def, defStructured, directoryLeaf, findRoot, graphForPath, isDir, isFile, isInitialized, isInside, liveEffortDir, loadState, normalizedBody, outcome, parseArtifactFile, readText, relPosix, requireV4Shape, resolveArt, saveState, scanMemo, taskRoot, uncertaintyPathOf } from "./support.js";
 
 /**
  * The ticket half of the done-marking: the changelog entry lands before the
@@ -421,12 +421,12 @@ export function ticketTools(): Record<string, Tool> {
         const root = findRoot(ctx.directory);
         if (!p.resolution.trim()) throw new Error("resolution text is empty");
         const { path, art } = resolveArt(root, p.selector, "ticket");
-        const workDir = join(dirname(path), ".work");
-        const uncertaintyPath = join(workDir, "uncertainty.md");
+        const uncertaintyRel = uncertaintyPathOf(root, path);
+        const uncertaintyPath = join(root, uncertaintyRel);
         if (!isFile(uncertaintyPath)) {
-          throw new Error(`no uncertainty to resolve for ticket '${art.slug}': ${relPosix(root, uncertaintyPath)} does not exist`);
+          throw new Error(`no uncertainty to resolve for ticket '${art.slug}': ${uncertaintyRel} does not exist`);
         }
-        const resolutionPath = join(workDir, "resolution.md");
+        const resolutionPath = join(dirname(uncertaintyPath), "resolution.md");
         writeFileSync(resolutionPath, `${p.resolution.trim()}\n`, "utf-8");
         rmSync(uncertaintyPath);
         return relPosix(root, resolutionPath);

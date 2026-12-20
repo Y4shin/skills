@@ -4,20 +4,12 @@
  * default of 5, and a malformed value is one diagnostic that falls back.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { LOOP_SETTINGS_DEFAULTS, readLoopSettings } from "../src/core/repo-gate.js";
-
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 function writeSettings(path: string, settings: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -32,9 +24,7 @@ function settingsPair(): { globalPath: string; projectPath: string } {
   };
 }
 
-afterAll(() => {
-  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 describe("loop settings", () => {
   test("a repository that configures nothing gets the default budget of 5 with no diagnostic", () => {

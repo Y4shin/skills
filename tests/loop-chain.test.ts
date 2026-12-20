@@ -11,9 +11,7 @@
  * the child would have run.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -25,20 +23,18 @@ import {
 } from "../src/loop/delegation.js";
 import { currentChainPosition, createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
 import { runTicketChain, ticketBudgetMs } from "../src/loop/chain.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  isolatedSettings,
+  makeLoopRepo,
+  runGit,
+  tempDir,
+} from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
-
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 // A handler invocation resets the node-id sequences; direct chain tests do it here.
 beforeEach(() => {
@@ -50,29 +46,7 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, "utf-8");
 }
 
-function runGit(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Loop Test",
-      GIT_AUTHOR_EMAIL: "loop@example.com",
-      GIT_COMMITTER_NAME: "Loop Test",
-      GIT_COMMITTER_EMAIL: "loop@example.com",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
-}
-
-function gitRunner(cwd: string, calls?: string[][]) {
-  return async (args: string[]): Promise<string> => {
-    calls?.push([...args]);
-    return runGit(cwd, args);
-  };
-}
-
-interface RepoOptions {
+interface ChainRepoOptions {
   /** The git profile the project settings name; default is the bundled default profile. */
   profile?: "default" | "flat";
   subtype?: "feature" | "bug";
@@ -88,55 +62,24 @@ interface RepoOptions {
 }
 
 /** A scratch git repository holding one schema-5 effort with one ready ticket. */
-function makeRepo(options: RepoOptions = {}): string {
-  const repo = tempDir("loop-chain-repo");
-  const profile = options.profile ?? "default";
-  const subtype = options.subtype ?? "feature";
-  const size = options.size === undefined ? "m" : options.size;
-  const workflowState = options.workflowState ?? "ready";
-  const ticketExtra = options.ticketExtra ?? {};
-
-  write(
-    join(repo, ".pi", "settings.json"),
-    JSON.stringify({ taskWorkflow: { git: { profile } } }),
-  );
-  write(
-    join(repo, "docs", "tasks", "state.yaml"),
-    "schema_version: 5\nmap: demo\ntask: null\n",
-  );
-  const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  if (options.bugOnly !== true) {
-    write(
-      join(dir, "architecture.md"),
-      "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n",
-    );
-  }
-  const sizeLine = size === null ? "" : `size: ${size}\n`;
-  const extra = Object.entries(ticketExtra)
-    .map(([key, value]) => `${key}: ${value}\n`)
-    .join("");
-  write(
-    join(dir, "tickets", "one", "ticket.md"),
-    `---\ntype: ticket\nsubtype: ${subtype}\ntitle: One\nstatus: stable\nworkflow_state: ${workflowState}\nblocked_by: []\n${sizeLine}${extra}---\n\n${
-      options.ticketBody ?? "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n"
-    }`,
-  );
-  write(join(repo, "README.md"), "# fixture\n");
-
-  runGit(repo, ["init", "-q"]);
-  runGit(repo, ["config", "user.email", "loop@example.com"]);
-  runGit(repo, ["config", "user.name", "Loop Test"]);
-  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
-  runGit(repo, ["add", "-A"]);
-  runGit(repo, ["commit", "-q", "-m", "fixture"]);
-  return repo;
-}
-
-/** A settings deps object whose global file is absent, so the repo's own settings answer. */
-function isolatedSettings(repo: string) {
-  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+function makeRepo(options: ChainRepoOptions = {}): string {
+  return makeLoopRepo({
+    prefix: "loop-chain",
+    packageJson: false,
+    architecture: options.bugOnly !== true,
+    ...(options.profile !== undefined ? { profile: options.profile } : {}),
+    tickets: [
+      {
+        slug: "one",
+        title: "One",
+        ...(options.subtype !== undefined ? { subtype: options.subtype } : {}),
+        size: options.size === undefined ? "m" : options.size,
+        workflow_state: options.workflowState ?? "ready",
+        ...(options.ticketBody !== undefined ? { body: options.ticketBody } : {}),
+        ...(options.ticketExtra !== undefined ? { extra: options.ticketExtra } : {}),
+      },
+    ],
+  }).repo;
 }
 
 function currentBranch(repo: string): string {

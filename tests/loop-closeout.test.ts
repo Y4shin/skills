@@ -12,9 +12,7 @@
  * doc), performs the work the child would have done.
  */
 
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -26,20 +24,19 @@ import {
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
 import { closeOutTicket, detectCiCommand, reconcileLevel, type CommandRun } from "../src/loop/closeout.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  isolatedSettings,
+  makeLoopRepo,
+  runGit,
+  tempDir,
+  type LoopRepoOptions,
+} from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
-const roots: string[] = [];
-
-function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
-  roots.push(dir);
-  return dir;
-}
-
-afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupTempDirs);
 
 beforeEach(() => {
   resetDelegationNodeIds();
@@ -50,95 +47,10 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, "utf-8");
 }
 
-function runGit(cwd: string, args: string[]): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Loop Test",
-      GIT_AUTHOR_EMAIL: "loop@example.com",
-      GIT_COMMITTER_NAME: "Loop Test",
-      GIT_COMMITTER_EMAIL: "loop@example.com",
-      GIT_CONFIG_NOSYSTEM: "1",
-    },
-  });
-}
-
-function gitRunner(cwd: string, calls?: string[][]) {
-  return async (args: string[]): Promise<string> => {
-    calls?.push([...args]);
-    return runGit(cwd, args);
-  };
-}
-
-interface TicketSeed {
-  slug: string;
-  title?: string;
-  subtype?: "feature" | "bug";
-  blocked_by?: string[];
-  body?: string;
-  /** The ticket's workflow_state; ready unless a test seeds another. */
-  workflow_state?: string;
-}
-
-interface RepoOptions {
-  /** The git profile the project settings name; default is the bundled default profile. */
-  profile?: "default" | "flat";
-  tickets?: TicketSeed[];
-}
-
 /** A scratch git repository with a bare origin, holding one schema-5 effort. */
-function makeRepo(options: RepoOptions = {}): { repo: string; origin: string } {
-  const repo = tempDir("loop-closeout-repo");
-  const origin = tempDir("loop-closeout-origin");
-  const profile = options.profile ?? "default";
-  const tickets = options.tickets ?? [{ slug: "one" }];
-
-  write(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { git: { profile } } }));
-  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
-  const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  write(
-    join(dir, "architecture.md"),
-    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n\n# Architecture\n\n## Layout\n\nThe first shape.\n\n## Contracts\n\nUntouched contract.\n",
-  );
-  for (const ticket of tickets) {
-    const blocked = ticket.blocked_by ?? [];
-    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
-    write(
-      join(dir, "tickets", ticket.slug, "ticket.md"),
-      `---\ntype: ticket\nsubtype: ${ticket.subtype ?? "feature"}\ntitle: ${ticket.title ?? `Ticket ${ticket.slug}`}\n` +
-        `status: stable\nworkflow_state: ${ticket.workflow_state ?? "ready"}\n` +
-        `blocked_by: ${blockedYaml}\nsize: m\n---\n\n` +
-        `${ticket.body ?? "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n"}`,
-    );
-  }
-  // The project's CI command, detected from the package scripts.
-  write(
-    join(repo, "package.json"),
-    JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
-  );
-  write(join(repo, "README.md"), "# fixture\n");
-
-  runGit(repo, ["init", "-q"]);
-  runGit(repo, ["config", "user.email", "loop@example.com"]);
-  runGit(repo, ["config", "user.name", "Loop Test"]);
-  runGit(repo, ["checkout", "-q", "-b", "effort/demo"]);
-  runGit(repo, ["add", "-A"]);
-  runGit(repo, ["commit", "-q", "-m", "fixture"]);
-
-  // A bare origin the loop pushes the effort branch to.
-  runGit(origin, ["init", "--bare", "-q"]);
-  runGit(repo, ["remote", "add", "origin", origin]);
-  runGit(repo, ["push", "-q", "origin", "effort/demo"]);
-  return { repo, origin };
-}
-
-/** A settings deps object whose global file is absent, so the repo's own settings answer. */
-function isolatedSettings(repo: string) {
-  return { globalSettingsPath: join(repo, ".missing-global-settings.json") };
+function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): { repo: string; origin: string } {
+  const { repo, origin } = makeLoopRepo({ prefix: "loop-closeout", ...options, origin: true });
+  return { repo, origin: origin! };
 }
 
 function read(path: string): string {

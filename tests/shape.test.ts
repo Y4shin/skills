@@ -8,9 +8,10 @@
  * and a value that is not a string reads as empty.
  *
  * `cutTo` is the one truncation every bounded surface calls (the effort block,
- * a child goal, the status note), so its contract is pinned here once too: the
- * value is cut at the limit, the marker is drawn after it, and a value at the
- * limit is never marked.
+ * a child goal, the status note, the close-out excerpt, the chain split
+ * titles), so its contract is pinned here once too: the value is cut at the
+ * limit, the marker is drawn after it, and a value at the limit is never
+ * marked.
  */
 
 import { describe, expect, test } from "vitest";

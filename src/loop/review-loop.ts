@@ -28,6 +28,7 @@ import {
   type LoopFacts,
 } from "../core/loop-state.js";
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
+import { allTickets } from "../core/phase-state.js";
 import type { ReviewSeverity } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
 import { slugRejection } from "../core/slug.js";
@@ -497,8 +498,7 @@ export async function runReviewLoop(
   const baseRev = input.brief.startingBranch ?? input.brief.effortBranch ?? undefined;
 
   const facts = loopFacts(scanMemo(root)(), dir, false);
-  const ticketSlugs = [...facts.graph.tickets, ...facts.graph.deprecated.filter((a) => a.type === "ticket")]
-    .map((a) => a.slug);
+  const ticketSlugs = allTickets(facts).map((a) => a.slug);
 
   // ── 1. The close reconcile, before the review ──────────────────────────────
   if (facts.architecture === null) {
@@ -825,11 +825,7 @@ export async function runReviewLoop(
   }
   try {
     const latest = loopFacts(scanMemo(root)(), dir, false);
-    const known = new Set(
-      [...latest.graph.tickets, ...latest.graph.deprecated.filter((a) => a.type === "ticket")].map(
-        (a) => a.slug,
-      ),
-    );
+    const known = new Set(allTickets(latest).map((a) => a.slug));
     const tags = await git.listTags();
     const mine = tags.filter((tag) => {
       const cut = tag.lastIndexOf("/");

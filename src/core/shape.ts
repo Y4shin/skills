@@ -21,8 +21,9 @@
  * loop's step request lines, the end-of-effort pass's inconsistency list, and
  * the review loop's disposition mapping. It replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
- * the effort block, the child goals, and the status note all cut through them,
- * so a cut value is marked one way wherever a surface is bounded.
+ * the effort block, the child goals, the status note, the close-out excerpt,
+ * and the chain split titles all cut through them, so a cut value is marked
+ * one way wherever a surface is bounded.
  */
 
 /** The trimmed string a value carries, or "" when the value is not a string. */

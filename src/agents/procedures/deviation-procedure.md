@@ -29,15 +29,15 @@ and this body:
 ```markdown
 ## Deviation report: <slug>
 
-### API surface changes
-- **Planned:** <what the spec said>
+### {{DEVIATION_SECTION_API_SURFACE}}
+- {{DEVIATION_PLANNED_MARKER}} <what the spec said>
 - **Actual:** <what was built>
 - **Impact:** <on dependent tickets>
 
-### Abstraction usage
+### {{DEVIATION_SECTION_ABSTRACTION_USAGE}}
 - Used/was specified: <yes/no>
 
-### Out-of-scope changes
+### {{DEVIATION_SECTION_OUT_OF_SCOPE}}
 - <any additions or removals>
 
 ### Ticket doc update needed?

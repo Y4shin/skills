@@ -22,13 +22,14 @@ import { join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
 import { messageOf } from "../core/err.js";
+import { cutTo, ELLIPSIS } from "../core/shape.js";
 import {
   loopRoot,
   preflightHolds,
   type LoopRoot,
   type PreflightHold,
 } from "../core/loop-state.js";
-import { isInside, findRoot, liveEffortDir, loadState, scanMemo } from "../tools/support.js";
+import { isInside, findRoot, liveEffortDir, loadState, scanMemo, uncertaintyPathOf } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import {
   dispatchStep,
@@ -301,6 +302,9 @@ export function acceptanceCriteriaOf(body: string): string[] {
   return items;
 }
 
+/** The most characters a split sub-ticket title carries, marker included. */
+const SPLIT_TITLE_LIMIT = 120;
+
 /** The size of one split part: one step smaller than the ticket, never below s. */
 function partSize(size: string | null): string {
   switch (size) {
@@ -327,7 +331,7 @@ export function splitSeedsFor(slug: string, size: string | null, body: string): 
     const subSlug = `${slug}-${index + 1}`;
     return {
       slug: subSlug,
-      title: criterion.length > 120 ? `${criterion.slice(0, 117)}...` : criterion,
+      title: cutTo(criterion, SPLIT_TITLE_LIMIT - ELLIPSIS.length),
       size: partSize(size),
       blocked_by: index === 0 ? [] : [`${slug}-${index}`],
       content: `## What to build\n\n${criterion}\n`,
@@ -390,8 +394,8 @@ export async function runTicketChain(
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
   const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
   const architectureRel = `docs/tasks/${effort}/architecture.md`;
-  const uncertaintyRel = `docs/tasks/${effort}/tickets/${ticket}/.work/uncertainty.md`;
-  const uncertaintyAbs = join(root, "docs", "tasks", effort, "tickets", ticket, ".work", "uncertainty.md");
+  const uncertaintyRel = uncertaintyPathOf(root, join(root, ticketDocRel));
+  const uncertaintyAbs = join(root, uncertaintyRel);
 
   let resolutionPath: string | undefined;
 

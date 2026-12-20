@@ -16,6 +16,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { DEVIATION_PLANNED_MARKER, DEVIATION_SECTION_HEADINGS } from "../core/deviation-report.js";
 import type { GitRun } from "../core/git-profile.js";
 import { messageOf } from "../core/err.js";
 import { loopFacts } from "../core/loop-state.js";
@@ -221,11 +222,7 @@ export function suiteFailureVerdict(failingTests: readonly string[]): SuiteFailu
 
 // ─── The inconsistency list ───────────────────────────────────────────────────
 
-const DIVERGENCE_SECTIONS = [
-  "api surface changes",
-  "abstraction usage",
-  "out-of-scope changes",
-];
+const DIVERGENCE_SECTIONS = DEVIATION_SECTION_HEADINGS.map((name) => name.toLowerCase());
 
 /**
  * The concrete divergence lines of one deviation report: the bullets of its
@@ -256,7 +253,7 @@ export function deviationLines(markdown: string): string[] {
     const bullet = /^[-*]\s+(.*)$/.exec(line);
     if (bullet === null) continue;
     let item = bullet[1]!.trim();
-    if (/^\*\*Planned:\*\*/i.test(item)) continue;
+    if (item.toLowerCase().startsWith(DEVIATION_PLANNED_MARKER.toLowerCase())) continue;
     item = item.replace(/\*\*(Actual|Impact):\*\*/gi, "$1:");
     item = oneLine(item);
     if (item === "" || /^(none|no|n\/a|n\.a\.)\.?$/i.test(item)) continue;

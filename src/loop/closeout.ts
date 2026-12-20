@@ -20,6 +20,7 @@ import { join } from "node:path";
 
 import { messageOf } from "../core/err.js";
 import type { GitRun } from "../core/git-profile.js";
+import { cutTo } from "../core/shape.js";
 import { artifactTools } from "../tools/artifacts.js";
 import { effortTools } from "../tools/effort.js";
 import { findRoot, relPosix } from "../tools/support.js";
@@ -295,7 +296,7 @@ export interface ReconcileFields {
 /** An output excerpt short enough to ride one pointer line. */
 function excerpt(outcome: CommandOutcome, limit = 1200): string {
   const text = `${outcome.stderr}\n${outcome.stdout}`.trim();
-  return text.length > limit ? `...${text.slice(-limit)}` : text;
+  return cutTo(text, limit);
 }
 
 /**
