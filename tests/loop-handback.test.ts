@@ -372,3 +372,45 @@ describe("the live-session hand-back", () => {
     expect(summary).toContain("land");
   });
 });
+
+// ─── Criterion 3: print mode returns the summary and triggers no turn ────────
+
+describe("the print-mode hand-back", () => {
+  test("returns the summary as the command's output, activates nothing, and triggers no turn", async () => {
+    const repo = makeRepo();
+    const bus = stubBus(acceptedResponder);
+    let setCalls = 0;
+    const entries: unknown[] = [];
+    const messages: unknown[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: false,
+      getActiveTools: () => ["read"],
+      setActiveTools: () => {
+        setCalls += 1;
+      },
+      appendEntry: (_customType, data) => entries.push(data),
+      sendMessage: (message) => messages.push(message),
+    });
+
+    const report = await handler("demo", { hasUI: false });
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(report.summary).toContain("accepted-for-archival");
+    expect(report.summary).toContain("ran:");
+    expect(report.summary).toContain("created:");
+    expect(report.summary).toContain("needs the operator:");
+    expect(report.summary).toContain("changesets");
+    expect(report.summary).toContain("archive");
+    expect(report.summary).toContain("land");
+    expect(report.text).toContain(report.summary);
+    expect(setCalls).toBe(0);
+    expect(entries).toHaveLength(0);
+    expect(messages).toHaveLength(0);
+  });
+});

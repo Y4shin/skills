@@ -168,6 +168,8 @@ export interface LoopReport {
   effortPass: EffortPassResult | null;
   /** One review-loop result per review round that ran, in the order they ran. */
   reviewLoops: ReviewLoopResult[];
+  /** The hand-back summary when the loop reached the accepted hand-back. */
+  summary: string;
   text: string;
 }
 
@@ -230,6 +232,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       reconciles: [],
       effortPass: null,
       reviewLoops: [],
+      summary: "",
     });
     return {
       ok: false,
@@ -247,6 +250,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       reconciles: [],
       effortPass: null,
       reviewLoops: [],
+      summary: "",
       text,
     };
   }
@@ -278,6 +282,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
     reconciles: [],
     effortPass: null,
     reviewLoops: [],
+    summary: "",
     text: "",
   };
   report.text = describe(report);
@@ -300,6 +305,7 @@ function describe(report: {
   reconciles: LevelReconcileResult[];
   effortPass: EffortPassResult | null;
   reviewLoops: ReviewLoopResult[];
+  summary: string;
 }): string {
   const lines: string[] = [];
   if (report.effort === null || report.state === null) {
@@ -333,6 +339,9 @@ function describe(report: {
   lines.push(`  budget: ${report.ticketBudget}`);
   for (const diagnostic of report.budgetDiagnostics) {
     lines.push(`  diagnostic: ${diagnostic}`);
+  }
+  if (report.summary !== "") {
+    lines.push(report.summary);
   }
   return lines.join("\n");
 }
@@ -550,7 +559,8 @@ export function createLoopCommandHandler(
     }
     if (report.ok && report.state === "accepted-for-archival" && report.effort !== null) {
       const live = deps.hasUI ?? (ctx as { hasUI?: unknown } | undefined)?.hasUI === true;
-      await handBack(deps, report, live);
+      report.summary = await handBack(deps, report, live);
+      report.text = describe(report);
     }
     const notify =
       deps.notify ??
