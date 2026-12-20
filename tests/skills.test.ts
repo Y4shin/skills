@@ -4131,6 +4131,66 @@ describe("documentation re-sync (docs-resync)", () => {
   });
 });
 
+// ─── The loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context) ───────
+//
+// The loop ships a vocabulary of its own, and CONTEXT.md declares itself the
+// ubiquitous language of the package. These pins hold the five new entries to
+// the file's glossary shape and to the meaning the code and README give them.
+
+describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () => {
+  const context = readFile("CONTEXT.md");
+  const entries = new Map(languageEntries(context).map((entry) => [entry.term, entry.body]));
+  const LOOP_TERMS = ["Effort loop", "Loop state", "Ticket budget", "Hand-back", "Accepted for archival"];
+
+  test("CONTEXT.md defines each loop term, each with an _Avoid_ line", () => {
+    for (const term of LOOP_TERMS) {
+      const entry = entries.get(term);
+      expect(entry, `CONTEXT.md is missing the term '${term}'`).toBeDefined();
+      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain("_Avoid_:");
+    }
+  });
+
+  const flatOf = (term: string): string => (entries.get(term) ?? "").replace(/\s+/g, " ");
+
+  test("the effort loop entry names the command, the derived state, and what it never performs", () => {
+    const flat = flatOf("Effort loop");
+    expect(flat).toContain("/effort-loop");
+    expect(flat).toContain("artifact tree");
+    expect(flat).toMatch(/never (?:archives|writes)/i);
+  });
+
+  test("the loop state entry names all three states and their derivation", () => {
+    const flat = flatOf("Loop state");
+    for (const state of ["open tickets", "ready for review", "accepted for archival"]) {
+      expect(flat, `the Loop state entry never names '${state}'`).toContain(state);
+    }
+    expect(flat).toContain("artifact tree");
+    expect(flat).toContain("state.yaml");
+  });
+
+  test("the ticket budget entry names the setting, its default, and what it counts", () => {
+    const flat = flatOf("Ticket budget");
+    expect(flat).toContain("taskWorkflow.loop.ticketBudget");
+    expect(flat).toContain("5");
+    expect(flat).toMatch(/first (?:effort )?review/i);
+  });
+
+  test("the hand-back entry states the live and print-mode behavior and the operator's yes", () => {
+    const flat = flatOf("Hand-back");
+    expect(flat).toContain("live session");
+    expect(flat).toContain("print mode");
+    expect(flat).toContain("close tools");
+    expect(flat).toMatch(/operator'?s yes/i);
+  });
+
+  test("the accepted for archival entry names the review marker and separates it from dispositioned", () => {
+    const flat = flatOf("Accepted for archival");
+    expect(flat).toContain("accepted_for_archival");
+    expect(flat).toContain("tw_write_review");
+    expect(flat).toContain("dispositioned");
+  });
+});
+
 // ─── End-of-effort reconciliation (end-of-effort-reconciliation) ─────────────
 //
 // The end-of-effort review found claims the shipped code does not support. The
