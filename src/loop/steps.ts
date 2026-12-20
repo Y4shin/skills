@@ -13,8 +13,8 @@
  * response through `checkEnvelope(value, fields)` before reading anything.
  */
 
+import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
-import { REVIEW_SEVERITIES } from "../tools/effort.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────

@@ -4451,6 +4451,21 @@ describe("the review severity vocabulary (loop-shared-severity-values)", () => {
     expect(module.text).toMatch(/export const REVIEW_SEVERITIES = \["major", "minor", "nitpick"\] as const;/);
     expect(module.text).toMatch(/export type ReviewSeverity = \(typeof REVIEW_SEVERITIES\)\[number\];/);
   });
+
+  test("the writer, triage mapping, step schemas, and tool schema all read the one module", () => {
+    const importers = SOURCE_CORPUS.filter((file) =>
+      /from "[^"]*review-severity\.js"/.test(file.text),
+    )
+      .map((file) => file.rel)
+      .sort();
+    expect(importers).toEqual([
+      "src/loop/review-loop.ts",
+      "src/loop/steps.ts",
+      "src/tools/effort.ts",
+    ]);
+    // Neither the loop nor the writer derives a second severity type.
+    expect(countInSource(/type\s+ReviewSeverity\s*=/)).toBe(1);
+  });
 });
 
 // ─── The tool families (extract-tool-families) ──────────────────────────────

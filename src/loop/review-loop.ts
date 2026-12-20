@@ -26,9 +26,10 @@ import {
   type LoopFacts,
 } from "../core/loop-state.js";
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
+import type { ReviewSeverity } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
 import { slugRejection } from "../core/slug.js";
-import { effortTools, REVIEW_SEVERITIES } from "../tools/effort.js";
+import { effortTools } from "../tools/effort.js";
 import { ticketTools } from "../tools/tickets.js";
 import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
 import {
@@ -60,9 +61,9 @@ export const REVIEW_LOOP_STEP_TIMEOUT_MS = 15 * 60 * 1000;
 /** The derived slug's cap, below the core slug cap so a suffix always fits. */
 const TICKET_SLUG_LIMIT = 48;
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+export type { ReviewSeverity } from "../core/review-severity.js";
 
-export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface ReviewFinding {
   finding: string;
