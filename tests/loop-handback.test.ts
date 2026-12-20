@@ -414,3 +414,47 @@ describe("the print-mode hand-back", () => {
     expect(messages).toHaveLength(0);
   });
 });
+
+// ─── Criterion 4: an operator stop cancels the in-flight delegation ──────────
+
+describe("the operator stop", () => {
+  test("cancels the in-flight delegation at the next step boundary, reports the stop, and leaves the tree re-derivable", async () => {
+    const repo = makeRepo([{ slug: "one", workflow_state: "ready" }]);
+    const controller = new AbortController();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        controller.abort();
+        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false });
+      }
+      return acceptedResponder(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: false,
+      stop: controller.signal,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.stopped).toBe(true);
+    expect(report.refusal ?? "").toContain("stop");
+    // Only the in-flight step was dispatched; no later step started after the stop.
+    expect(bus.requests.map((request) => request.agent)).toEqual(["loop-tdd-worker"]);
+    expect(bus.cancels).toHaveLength(1);
+    expect(bus.cancels[0]).toMatchObject({ nodeId: "tdd.one" });
+    expect(typeof bus.cancels[0]!.requestId).toBe("string");
+
+    // The tree stays derivable: the ticket is still open and eligible, and no
+    // partial review artifact was written.
+    const derived = runLoopCommand({ cwd: repo, settingsDeps: isolatedSettings(repo) }, "demo");
+    expect(derived.state).toBe("open-tickets");
+    expect(derived.eligible).toBe("one");
+    expect(derived.preflightHolds).toEqual([]);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+  });
+});

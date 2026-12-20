@@ -83,6 +83,13 @@ export interface DelegateDeps {
   ownerRunId?: string;
   /** The leaf timeout when a request carries none. */
   defaultTimeoutMs?: number;
+  /**
+   * The operator stop signal. When it aborts, the in-flight delegation is
+   * cancelled through the delegation cancel event and settles as cancelled,
+   * and a delegation that has not been emitted yet settles cancelled without
+   * emitting a request.
+   */
+  signal?: AbortSignal;
 }
 
 export interface DelegateRequest {
@@ -473,6 +480,14 @@ export function delegate<T = unknown>(
   const ownerRunId = deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID;
   const requestId = randomUUID();
   const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
+  const signal = deps.signal;
+
+  // An already-stopped run dispatches nothing: the next step boundary halts.
+  if (signal?.aborted) {
+    return Promise.resolve(
+      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+    );
+  }
 
   const key = inFlightKey(ownerRunId, request.nodeId);
 
@@ -480,12 +495,14 @@ export function delegate<T = unknown>(
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let off: (() => void) | void;
+    let abortOff: (() => void) | void;
 
     const settle = (result: DelegationResult<T>): void => {
       if (settled) return;
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
       if (typeof off === "function") off();
+      if (typeof abortOff === "function") abortOff();
       const entry = inFlight.get(key);
       if (entry?.requestId === requestId) inFlight.delete(key);
       resolve(result);
@@ -494,6 +511,23 @@ export function delegate<T = unknown>(
     const onResponse = (payload: unknown): void => {
       if (!isObject(payload) || payload.requestId !== requestId) return;
       settle(resultFromResponse<T>(payload, request.nodeId, request.schema));
+    };
+
+    const onAbort = (): void => {
+      // The operator stop aborts the in-flight child through the delegation
+      // cancel event, then settles the await at this step boundary.
+      try {
+        deps.events.emit(DELEGATION_CANCEL_EVENT, {
+          requestId,
+          ownerRunId,
+          nodeId: request.nodeId,
+        });
+      } catch {
+        // A cancel that cannot reach the bus still halts the loop.
+      }
+      settle(
+        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+      );
     };
 
     off = deps.events.on(DELEGATION_RESPONSE_EVENT, onResponse);
@@ -516,6 +550,15 @@ export function delegate<T = unknown>(
       );
     }, timeoutMs);
     (timer as { unref?: () => void }).unref?.();
+
+    if (signal !== undefined) {
+      signal.addEventListener("abort", onAbort, { once: true });
+      abortOff = () => signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+    }
 
     const wireRequest = {
       requestId,

@@ -125,7 +125,16 @@ export interface LoopCommandDeps {
   ) => void | Promise<void>;
   /** Whether the session is live (dialog-capable UI); absent or false is print mode. */
   hasUI?: boolean;
+  /**
+   * The operator stop signal. When it aborts, the in-flight delegation is
+   * cancelled through the delegation cancel event and the loop halts at the
+   * next step boundary, reports the stop, and leaves the tree re-derivable.
+   */
+  stop?: AbortSignal;
 }
+
+/** The refusal text an operator stop reports. */
+export const OPERATOR_STOP_REASON = "operator stop: the run was cancelled";
 
 /** The in-memory position inside one ticket's chain; never written to the tree. */
 export interface ChainPosition {
@@ -168,6 +177,8 @@ export interface LoopReport {
   effortPass: EffortPassResult | null;
   /** One review-loop result per review round that ran, in the order they ran. */
   reviewLoops: ReviewLoopResult[];
+  /** True when an operator stop ended the run. */
+  stopped: boolean;
   /** The hand-back summary when the loop reached the accepted hand-back. */
   summary: string;
   text: string;
@@ -232,6 +243,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       reconciles: [],
       effortPass: null,
       reviewLoops: [],
+      stopped: false,
       summary: "",
     });
     return {
@@ -250,6 +262,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
       reconciles: [],
       effortPass: null,
       reviewLoops: [],
+      stopped: false,
       summary: "",
       text,
     };
@@ -282,6 +295,7 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
     reconciles: [],
     effortPass: null,
     reviewLoops: [],
+    stopped: false,
     summary: "",
     text: "",
   };
@@ -305,6 +319,7 @@ function describe(report: {
   reconciles: LevelReconcileResult[];
   effortPass: EffortPassResult | null;
   reviewLoops: ReviewLoopResult[];
+  stopped: boolean;
   summary: string;
 }): string {
   const lines: string[] = [];
@@ -548,28 +563,45 @@ export function createLoopCommandHandler(
 ): (args: string, ctx?: unknown) => Promise<LoopReport> {
   return async (args: string, ctx?: unknown) => {
     resetDelegationNodeIds();
-    const report = runLoopCommand(deps, args);
+    const context = ctx as
+      | { hasUI?: unknown; signal?: AbortSignal; ui?: { notify?: (message: string, level?: NotifyLevel) => void } }
+      | undefined;
+    const stop = deps.stop ?? context?.signal;
+    const effectiveDeps: LoopCommandDeps =
+      stop !== undefined && stop !== deps.stop ? { ...deps, stop } : deps;
+    const report = runLoopCommand(effectiveDeps, args);
     if (
       report.ok &&
       report.effort !== null &&
-      deps.events !== undefined &&
-      deps.git !== undefined
+      effectiveDeps.events !== undefined &&
+      effectiveDeps.git !== undefined
     ) {
-      await driveEffort(deps, report);
+      await driveEffort(effectiveDeps, report);
     }
-    if (report.ok && report.state === "accepted-for-archival" && report.effort !== null) {
-      const live = deps.hasUI ?? (ctx as { hasUI?: unknown } | undefined)?.hasUI === true;
-      report.summary = await handBack(deps, report, live);
+    if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
+      const live = effectiveDeps.hasUI ?? context?.hasUI === true;
+      report.summary = await handBack(effectiveDeps, report, live);
       report.text = describe(report);
     }
-    const notify =
-      deps.notify ??
-      (ctx as { ui?: { notify?: (message: string, level?: NotifyLevel) => void } } | undefined)?.ui?.notify;
+    const notify = effectiveDeps.notify ?? context?.ui?.notify;
     if (typeof notify === "function") {
       notify(report.text, report.ok ? "info" : "warning");
     }
     return report;
   };
+}
+
+/** True when the operator stop signal has fired. */
+function stopRequested(deps: LoopCommandDeps): boolean {
+  return deps.stop?.aborted === true;
+}
+
+/** Mark the report as an operator stop and re-render its text. */
+function markStopped(report: LoopReport): void {
+  report.stopped = true;
+  report.ok = false;
+  report.refusal = OPERATOR_STOP_REASON;
+  report.text = describe(report);
 }
 
 /**
@@ -590,8 +622,13 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
   if (effort === null || events === undefined || git === undefined) return;
   const root = findRoot(deps.cwd);
   const settingsDeps = deps.settingsDeps ?? {};
+  const signal = deps.stop;
 
   for (;;) {
+    if (stopRequested(deps)) {
+      markStopped(report);
+      return;
+    }
     const resolution = resolveEffort(root, effort);
     if (resolution.kind === "refused") return;
     const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
@@ -612,10 +649,17 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
 
     const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
     const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
-    const pass = await runEndOfEffortPass({ cwd: root, events, git }, { effort, brief });
+    const pass = await runEndOfEffortPass(
+      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
+      { effort, brief },
+    );
     report.effortPass = pass;
     report.text = describe(report);
     if (!pass.ok) {
+      if (stopRequested(deps)) {
+        markStopped(report);
+        return;
+      }
       report.ok = false;
       report.refusal = pass.reason;
       report.text = describe(report);
@@ -629,6 +673,7 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
         events,
         git,
         settingsDeps,
+        ...(signal !== undefined ? { signal } : {}),
         ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
       },
       { effort, brief, advisoryReviewPath: pass.reviewPath },
@@ -640,6 +685,10 @@ async function driveEffort(deps: LoopCommandDeps, report: LoopReport): Promise<v
       report.state = loopStateOf(after);
       report.stateHolds = loopStateHolds(after);
       report.text = describe(report);
+      return;
+    }
+    if (stopRequested(deps)) {
+      markStopped(report);
       return;
     }
     if (loop.outcome === "loopback") {
@@ -675,8 +724,13 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
   const run = deps.run;
   const root = findRoot(deps.cwd);
   const settingsDeps = deps.settingsDeps ?? {};
+  const signal = deps.stop;
 
   for (;;) {
+    if (stopRequested(deps)) {
+      markStopped(report);
+      return;
+    }
     const resolution = resolveEffort(root, effort);
     if (resolution.kind === "refused") return;
     const index = scanMemo(root)();
@@ -710,6 +764,10 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
       brief,
     );
     report.chain = chain;
+    if (stopRequested(deps)) {
+      markStopped(report);
+      break;
+    }
     if (!chain.ok) {
       report.ok = false;
       report.refusal = chain.reason;
@@ -717,12 +775,20 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
     }
     report.worked.push(ticket.slug);
     if (run === undefined) break;
+    if (stopRequested(deps)) {
+      markStopped(report);
+      break;
+    }
 
     const closeout = await closeOutTicket(
-      { cwd: root, events, git, run },
+      { cwd: root, events, git, run, ...(signal !== undefined ? { signal } : {}) },
       { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
     );
     report.closeouts.push(closeout);
+    if (stopRequested(deps)) {
+      markStopped(report);
+      break;
+    }
     if (!closeout.ok) {
       report.ok = false;
       report.refusal = closeout.reason;
@@ -731,6 +797,10 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
 
     // The level-close reconcile: the level is re-read from a fresh scan so the
     // boundary reads what landed, not what this run intended.
+    if (stopRequested(deps)) {
+      markStopped(report);
+      break;
+    }
     const after = loopFacts(scanMemo(root)(), resolution.dir, false);
     const level = closedLevelOf(after, ticket.slug);
     if (level === null) continue;
@@ -739,10 +809,14 @@ async function workTickets(deps: LoopCommandDeps, report: LoopReport): Promise<v
       .filter((t): t is NonNullable<typeof t> => t !== undefined)
       .map((t) => ({ slug: t.slug, subtype: t.subtype }));
     const reconciled = await reconcileLevel(
-      { cwd: root, events, git },
+      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
       { effort, level: level.index, tickets: members, brief },
     );
     report.reconciles.push(reconciled);
+    if (stopRequested(deps)) {
+      markStopped(report);
+      break;
+    }
     if (!reconciled.ok) {
       report.ok = false;
       report.refusal = reconciled.reason;
@@ -773,6 +847,7 @@ async function runChainForTicket(
       cwd: root,
       events,
       git,
+      ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
       onPosition: ({ step, refs }) => {
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },
@@ -796,7 +871,12 @@ function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>): CommandRun {
 
 /** The extension surface the command registration reads: command registration plus the seams. */
 export type LoopCommandApi = Pick<ExtensionAPI, "registerCommand"> &
-  Partial<Pick<ExtensionAPI, "events" | "exec">>;
+  Partial<
+    Pick<
+      ExtensionAPI,
+      "events" | "exec" | "getActiveTools" | "setActiveTools" | "sendMessage" | "appendEntry"
+    >
+  >;
 
 /**
  * Register `/effort-loop` on the extension API. The command registers in every
@@ -809,8 +889,32 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
       "Work an effort through the loop: report its loop state and preflight, or work the next ready ticket through its chain and close-out",
     handler: async (args, ctx) => {
       const exec = pi.exec;
+      const getActive = pi.getActiveTools;
+      const setActive = pi.setActiveTools;
+      const appendEntry = pi.appendEntry;
+      const sendMessage = pi.sendMessage;
       const handler = createLoopCommandHandler({
         cwd: ctx.cwd,
+        hasUI: ctx.hasUI,
+        ...(ctx.signal !== undefined ? { stop: ctx.signal } : {}),
+        ...(typeof getActive === "function" && typeof setActive === "function"
+          ? {
+              getActiveTools: () => pi.getActiveTools(),
+              setActiveTools: (names: string[]) => pi.setActiveTools(names),
+            }
+          : {}),
+        ...(typeof appendEntry === "function"
+          ? {
+              appendEntry: (customType: string, data?: unknown) =>
+                pi.appendEntry(customType, data),
+            }
+          : {}),
+        ...(typeof sendMessage === "function"
+          ? {
+              sendMessage: (message: HandBackMessage, options?: HandBackMessageOptions) =>
+                pi.sendMessage(message, options),
+            }
+          : {}),
         ...(pi.events !== undefined ? { events: pi.events } : {}),
         ...(typeof exec === "function"
           ? {

@@ -144,6 +144,8 @@ export interface ReviewLoopDeps {
   git: GitRun;
   ownerRunId?: string;
   timeoutMs?: number;
+  /** The operator stop signal: an aborted run halts at the next step boundary. */
+  signal?: AbortSignal;
   /** Explicit settings paths, for tests; production reads the default seam. */
   settingsDeps?: ReadGateConfigDeps;
   /**

@@ -72,6 +72,8 @@ export interface EffortPassDeps {
   ownerRunId?: string;
   /** The timeout each agent step gets; the default is EFFORT_PASS_STEP_TIMEOUT_MS. */
   timeoutMs?: number;
+  /** The operator stop signal: an aborted run halts at the next step boundary. */
+  signal?: AbortSignal;
 }
 
 export interface EffortPassInput {
