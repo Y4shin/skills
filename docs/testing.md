@@ -212,6 +212,15 @@ byte-order mark.
   exemption set for the historical-record class. Guard the wildcard form too
   (`<prefix>*`), not only exact identifiers. See the `tool prefix rename`
   block in `tests/skills.test.ts`.
+- **A prose-guidance corpus sweep must exempt the implementation's own
+  records.** The sweep that requires every file giving `kind` guidance to name
+  `tw_feedback` tripped on a fresh deviation report describing how the new
+  `kind` field is derived: a deviation report records what a ticket built, not
+  a call a phase is told to make. Exempt `deviation-reports/` from the guidance
+  half while the `submit_feedback` bypass half still sweeps them, and expect a
+  later ticket's deviation report to carry whatever field vocabulary it
+  introduced. See the `workflow feedback routes through tw_feedback` block in
+  `tests/skills.test.ts`.
 - **A fixture patched to make a new check pass can violate the schema the
   suite stands for.** When a new status-based check landed, the v3 fixture
   was patched to carry the new field (`workflow_state: done`) on top of
