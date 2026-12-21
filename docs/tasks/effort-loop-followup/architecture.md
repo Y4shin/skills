@@ -341,16 +341,19 @@ Existing modules, and what this effort does to each:
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; `spendSegment` is one more source, and `src/pi.ts`'s
   session-start handler calls `resetSpendTotals()` beside
-  `resetStatusDiagnosticMemory()`.
+  `resetStatusDiagnosticMemory()` and `resetDeprecationAnswers()`.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
   (`ToolExec`, `ToolExecResult`), `sendMessage` (`WarningMessage`,
   `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
-- `src/tools/gates.ts` owns `tw_open`, the phase briefs and the deprecation
-  question; the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
-  `src/disclosure.ts`. It gains the yes/no deprecation question (ticket 15) and
-  nothing else for this effort: the `/wayfinder` command opens the wayfinder
-  phase by calling `gateTools(false).tw_open` in process, so the opener stays a
-  closure inside `gateTools`, which remains the module's only export.
+- `src/tools/gates.ts` owns `tw_open`, the phase briefs and the opener's gates;
+  the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
+  `src/disclosure.ts`. Ticket 15 adds four private helpers (`deprecationGate`,
+  `recordDeprecationOutcome`, `deprecationRefusal` and the `tw_open` call) and
+  keeps `gateTools` as the module's only export; the `/wayfinder` command opens
+  the wayfinder phase by calling `gateTools(false).tw_open` in process, so the
+  opener stays a closure inside `gateTools`. The deprecation question, its route
+  table, its per-session answer memory and its feedback row live in
+  `src/tools/deprecation.ts`.
 - `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
   calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
   `ProviderCommandRun` adapter. It takes `{ effort }` alone: it derives the
@@ -423,6 +426,11 @@ New modules this effort adds:
   `LOOP_PROGRESS_PREFIX` and `progressLine`;
 - `src/loop/stop-feedback.ts`, the stop feedback row and its emitter;
 - `src/warning.ts`, the one warning seam;
+- `src/tools/deprecation.ts`, the deprecation acknowledgement module:
+  `DEPRECATION_ROUTES`, `deprecationCommandFor`, `deprecationQuestion`,
+  `deprecationFeedbackRow`, `deprecationAnswerFor`, `rememberDeprecationAnswer`,
+  `answeredDeprecationSkills`, `resetDeprecationAnswers`, and the types
+  `DeprecationQuestion`, `DeprecationOutcome` and `DeprecationFeedbackRow`;
 - a provider module (`src/loop/provider.ts`: host detection, the push-policy
   gate, the `gh` invocation, the printed instruction, the short pull-request
   body composer, the body-writer preparation with its body and title files, and
@@ -1063,15 +1071,45 @@ New modules this effort adds:
     at info level. State lives in memory only; no journal and no `.work/`
     directory is created. A `tw_open` made in process by this command carries no
     ui or hasUI; because the command is already the normal route, ticket 15
-    skips the deprecation question or the feedback row for a command-originated
-    open.
-15. **Deprecation acknowledgement.** Exports the open-time question keyed by
-    skill, the per-session answered set and the feedback row. It names
-    `/wayfinder` and `/effort-loop`. A `tw_open` made in process by
-    `/wayfinder` (no ui, no hasUI) is the command route, not a skill-route open:
-    ticket 15 skips the deprecation question or records no feedback row for a
-    command-originated open, so `/wayfinder` invocations write no deprecation
-    row.
+    skips the deprecation question, writes no feedback row and consumes no
+    session answer for a command-originated open.
+15. **Deprecation acknowledgement.** Shipped as `src/tools/deprecation.ts`:
+    exports `DEPRECATION_ROUTES` (`wayfinder` to `/wayfinder`, and
+    `implement-ticket` and `finalize-effort` to `/effort-loop`),
+    `deprecationCommandFor(skill)`, `deprecationQuestion(skill)` (returning
+    `DeprecationQuestion` `{ skill, command, title, message }` or null),
+    `DeprecationOutcome` (`"continued" | "refused" | "unanswered"`),
+    `DeprecationFeedbackRow`, `deprecationFeedbackRow(skill, outcome)`,
+    the in-memory answer store behind `deprecationAnswerFor(skill)`,
+    `rememberDeprecationAnswer(skill, outcome)`, `answeredDeprecationSkills()`
+    and `resetDeprecationAnswers()`. The question title is `Continue on the
+    <skill> skill route?` and its message names the skill as deprecated, the
+    command as the normal route and asks whether to continue on the skill route
+    anyway. `src/tools/gates.ts` keeps `gateTools` as its only export and adds
+    four private helpers (`deprecationGate`, `recordDeprecationOutcome`,
+    `deprecationRefusal` and the `tw_open` call); `tw_open` asks the question
+    after the gated-restriction check, `validateOpenArgs`, the duplicate and
+    conflict checks, the tree precondition and the branch gate, before toolset
+    disclosure, so an open those earlier checks refuse asks nothing, records
+    nothing and consumes no session answer. Yes opens and records `continued`;
+    no refuses with a `GateRefusal` whose `legal_next` is `[question.command]`
+    and records `refused`; a session with no UI, no `hasUI`, or a `confirm` that
+    returns nothing opens and records `unanswered`; a remembered refusal refuses
+    subsequent opens of that skill in the same session without re-asking or a
+    second row, and a remembered `continued` or `unanswered` opens without
+    re-asking, so one row is written per skill per session rather than per open
+    attempt. The feedback row uses kind `"friction"` with data
+    `{ event: "deprecation-acknowledgement", skill, command, outcome }` through
+    `sendWorkflowFeedback` (source `"workflow"`), best effort: the outcome is
+    remembered even when the session exposes no `executeTool` seam, and no row
+    is written then, while every session where the feedback route is reachable
+    records exactly one row. `src/pi.ts`'s session-start handler calls
+    `resetDeprecationAnswers()` beside `resetSpendTotals()` and
+    `resetStatusDiagnosticMemory()`, so a fresh session asks again. A
+    command-originated open is detected by the in-process context having no
+    `hasUI`, no `confirm` and no `executeTool`: it skips the question, writes no
+    feedback row and consumes no session answer, so `/wayfinder` invocations
+    write no deprecation row and a later skill-route open still asks.
 16. **Documentation sync.** Updates the wayfinder docs page, the settings
     documentation for the two new keys and the ladder settings (nested at
     `taskWorkflow.loop.ladder.*`, beside the ticket budget, with the per-role
