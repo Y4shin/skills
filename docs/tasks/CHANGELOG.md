@@ -111,6 +111,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Live-line spend segment (live-line-spend-segment)
+
+The live line gains one spend segment: `spendSegment(totals: SpendTotals): LiveSegment | null` in `src/core/status-line.ts`, re-exported from `src/live-line.ts`, rendered as `$<effort> effort · $<ticket> ticket` (two decimals, four then six below a cent) and read at draw time from ticket 7's `spendTotals(state.effort, root)` through the new `LiveSegmentSources.spend` seam, so it changes at the next refresh with no timer. The segment returns null only when the effort cost is zero and no ticket is named (a zero-cost-only journal still draws `$0.00`), and it is pushed after the derived facts and before `children` and the note, so `LiveSegment.priority` (`SPEND_SEGMENT_PRIORITY = 15`) is documentation rather than a comparator. `src/pi.ts` now calls `resetSpendTotals()` at `session_start` beside `resetStatusDiagnosticMemory()`, and docs/testing.md records the seam, the positional ordering convention and the no-timer test pattern.
+
 ## 2026-12-21, Gate results advertised to the reviewing agents (gate-record-to-reviewers)
 
 Landed the gate record in every post-gate reviewing brief: the chain renders `gateBrief(gate, gateWarningsList())` onto `StepPointers.gate` for the verify, deviation and land briefs, and the drive renders the last ticket chain's `ChainResult.gate` once through `effortGateBrief` into the new optional `gate` field on `EffortPassInput` and `ReviewLoopInput` for the advisory and effort reviewers.

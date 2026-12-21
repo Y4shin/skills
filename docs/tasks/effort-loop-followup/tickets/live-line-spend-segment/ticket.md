@@ -3,8 +3,9 @@ type: ticket
 subtype: feature
 title: Live-line spend segment
 status: stable
-workflow_state: ready
-blocked_by: [run-journal-and-spend-rows]
+workflow_state: done
+blocked_by:
+- run-journal-and-spend-rows
 size: s
 ---
 
@@ -24,3 +25,7 @@ when a dispatch finishes, with no timer or polling redraw.
 ## Blocked by
 
 - `run-journal-and-spend-rows`
+
+## Implementation notes
+
+The live line gains one spend segment: `spendSegment(totals: SpendTotals): LiveSegment | null` in `src/core/status-line.ts`, re-exported from `src/live-line.ts`, rendered as `$<effort> effort · $<ticket> ticket` (two decimals, four then six below a cent) and read at draw time from ticket 7's `spendTotals(state.effort, root)` through the new `LiveSegmentSources.spend` seam, so it changes at the next refresh with no timer. The segment returns null only when the effort cost is zero and no ticket is named (a zero-cost-only journal still draws `$0.00`), and it is pushed after the derived facts and before `children` and the note, so `LiveSegment.priority` (`SPEND_SEGMENT_PRIORITY = 15`) is documentation rather than a comparator. `src/pi.ts` now calls `resetSpendTotals()` at `session_start` beside `resetStatusDiagnosticMemory()`, and docs/testing.md records the seam, the positional ordering convention and the no-timer test pattern.
