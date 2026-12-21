@@ -20,7 +20,8 @@
  * rows, the changesets refusals, the effort tools' reconcile record, the
  * loop's step request lines, the layered prompt blocks, the main-thread
  * prompt builder's pointer lines, the end-of-effort
- * pass's inconsistency list, the review loop's disposition mapping, and the
+ * pass's inconsistency list, the review loop's disposition mapping, the
+ * pull-request body file's title, and the
  * command gate's brief. It
  * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:

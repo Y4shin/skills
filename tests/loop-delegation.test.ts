@@ -306,7 +306,7 @@ async function dispatchedRequest(
   >;
 }
 
-/** The twelve loop roles the workflow dispatches itself, by agent name. */
+/** The thirteen loop roles the workflow dispatches itself, by agent name. */
 const LOOP_ROLE_NAMES = [
   "loop-tdd-worker",
   "loop-slice-verifier",
@@ -320,6 +320,7 @@ const LOOP_ROLE_NAMES = [
   "loop-test-runner",
   "loop-effort-reviewer",
   "loop-triage",
+  "loop-pr-writer",
 ] as const;
 
 describe("the per-role model map", () => {

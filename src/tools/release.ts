@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import { applyRelease, planRelease, proposeEntries, writeEntries, type ChangeLevel, type ChangesetEntry, type ChangesetsRefusalCode, type ReleaseRead, type ReleaseRefusalCode, type ReleaseWrite } from "../core/changesets.js";
 import { phaseBrief } from "../core/git-profile.js";
 import { readOriginRemote } from "../core/repo-gate.js";
-import { landEffort, shortPullRequestBody } from "../loop/provider.js";
+import { detectProvider, ghReady, landEffort, preparePullRequestBody, pushNamesCommand, shortPullRequestBody } from "../loop/provider.js";
 import { Tool, defStructured, findRoot, isDir, isFile, outcome, readArtifactTitle, refusedOuttext } from "./support.js";
 
 /**
@@ -257,12 +257,16 @@ export function releaseTools(): Record<string, Tool> {
     tw_land_effort: defStructured(
       "Land the finished effort branch per the profile's trunk-merge mode, from the effort close's landing step. " +
         "In `handoff` mode it pushes the effort branch when the push policy names a push command, and when the " +
-        "normalised origin host is exactly github.com and the gh CLI is installed and authenticated it opens a " +
-        "pull request from the effort branch into the trunk with gh pr create and reports the URL. In every other " +
-        "case (an unrecognised host, a missing or unauthenticated gh, a failed call, a push policy that names no " +
-        "push command) it prints today's pull request instruction instead. `local` mode is untouched: the tool " +
-        "opens nothing and leaves the local merge to the phase. It never merges or deletes the effort branch, " +
-        "and approval and merge stay the operator's acts.",
+        "normalised origin host is exactly github.com and the gh CLI is installed and authenticated it dispatches " +
+        "the loop-pr-writer agent with the pr skill attached, writes the returned body to pr-body.md and the title to " +
+        "pr-title.txt under the archived effort's .work/, opens a pull request from the effort branch into the trunk with " +
+        "gh pr create --title and --body-file, and reports the URL. A written pr-body.md and pr-title.txt are reused on a " +
+        "rerun without dispatching again, and a failed dispatch falls back to a short body composed from the effort " +
+        "title and the landed " +
+        "tickets. In every other case (an unrecognised host, a missing or unauthenticated gh, a failed call, a push " +
+        "policy that names no push command) it prints today's pull request instruction instead. `local` mode is " +
+        "untouched: the tool opens nothing and leaves the local merge to the phase. It never merges or deletes the " +
+        "effort branch, and approval and merge stay the operator's acts.",
       Type.Object({
         effort: Type.String({ description: "The effort being closed" }),
       }),
@@ -275,7 +279,7 @@ export function releaseTools(): Record<string, Tool> {
           { name: "finalize-effort", effort },
           ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir },
         );
-        const { title, body } = effortLandingContent(root, effort);
+        const content = effortLandingContent(root, effort);
         const origin = readOriginRemote(root);
         const exec = ctx.exec;
         const run = async (command: string, args: string[], cwd: string) => {
@@ -289,19 +293,59 @@ export function releaseTools(): Record<string, Tool> {
           }
           await ctx.git(["push", "origin", branch]);
         };
+
+        // The body writer runs only when the landing is going to open a pull
+        // request: in local mode, without a push command, on an unrecognised
+        // host, or without an authenticated gh, nothing is dispatched and the
+        // landing answers exactly as it did before.
+        const branch = brief.branch;
+        const willOpen =
+          brief.trunkMerge === "handoff" &&
+          branch !== null &&
+          pushNamesCommand(brief.push) &&
+          detectProvider(origin) !== null &&
+          (await ghReady(run, root)) === null;
+        let title = content.title;
+        let body = content.body;
+        let bodyFile: string | undefined;
+        let bodyNote = "";
+        if (willOpen && branch !== null) {
+          const prepared = await preparePullRequestBody(
+            {
+              cwd: root,
+              ...(ctx.events !== undefined ? { events: ctx.events } : {}),
+              ...(ctx.git !== undefined ? { git: ctx.git } : {}),
+            },
+            {
+              effort,
+              effortBranch: branch,
+              trunk: brief.trunk,
+              fallbackTitle: content.title,
+              fallbackBody: content.body,
+            },
+          );
+          title = prepared.title;
+          body = prepared.body;
+          if (prepared.bodyFile !== null) bodyFile = prepared.bodyFile;
+          if (prepared.source === "fallback" && prepared.reason !== "") {
+            bodyNote = `\nThe pull-request body writer fell back to the short body: ${prepared.reason}`;
+          }
+        }
+
         const landed = await landEffort(
           { cwd: root, run, push },
           {
-            effortBranch: brief.branch,
+            effortBranch: branch,
             trunk: brief.trunk,
             trunkMerge: brief.trunkMerge,
             pushPolicy: brief.push,
             origin,
             title,
             body,
+            ...(bodyFile !== undefined ? { bodyFile } : {}),
           },
         );
-        return outcome(landed.text, {
+        return outcome(`${landed.text}${bodyNote}`, {
           effort,
           mode: brief.trunkMerge,
           profile: brief.profile,

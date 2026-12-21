@@ -528,6 +528,10 @@ export default function (pi: ExtensionAPI) {
                 ) => pi.exec(command, commandArgs, { cwd: options?.cwd ?? ctx.cwd }),
               }
             : {}),
+          // The session's event bus: the landing tool dispatches the
+          // pull-request body writer over it through the loop's structured
+          // delegation contract.
+          ...(pi.events !== undefined ? { events: pi.events } : {}),
           ...(ctx.executeTool ? { executeTool: (n: string, a: unknown) => ctx.executeTool(n, a) } : {}),
           ...(Array.isArray(ctx.tools) ? { tools: ctx.tools } : {}),
           ...(typeof ctx.hasUI === "boolean" ? { hasUI: ctx.hasUI } : {}),

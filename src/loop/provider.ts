@@ -8,10 +8,26 @@
  * failed call, or a push policy that names no push command ends at the printed
  * instruction, which is today's handoff behaviour. The landing never merges or
  * deletes the effort branch: approval and merge stay the operator's acts.
+ *
+ * The module also owns the pull-request body: `preparePullRequestBody`
+ * dispatches the `loop-pr-writer` agent with the `pr` skill attached, given
+ * the effort branch's diff against the trunk and the changeset entries the
+ * close wrote, writes the returned title and body to `pr-body.md` and
+ * `pr-title.txt` under the effort's `.work/` directory (reused by a rerun),
+ * and falls back to the short composed body when the dispatch fails.
  */
 
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { readStagedEntries, readWorkspace } from "../core/changesets.js";
 import { messageOf } from "../core/err.js";
-import { normalizeRemote, type TrunkMergeMode } from "../core/repo-gate.js";
+import type { GitRun } from "../core/git-profile.js";
+import { normalizeRemote, type ReadGateConfigDeps, type TrunkMergeMode } from "../core/repo-gate.js";
+import { oneLine } from "../core/shape.js";
+import { isDir, isFile, readText, relPosix } from "../tools/support.js";
+import { dispatchStep, type DelegationEventBus } from "./delegation.js";
+import { PR_WRITER_FIELDS_SCHEMA, prWriterRequest } from "./steps.js";
 
 /** The only host recognised today: the host of the normalised origin. */
 export const GITHUB_HOST = "github.com";
@@ -304,5 +320,234 @@ export async function landEffort(
     branch: input.effortBranch,
     trunk: input.trunk,
     text: `Opened a pull request from ${input.effortBranch} into ${input.trunk}: ${opened.url}`,
+  };
+}
+
+// ─── The pull-request body file and the body writer ──────────────────────────
+
+/** The body file the landing writes under the effort's `.work/` directory. */
+export const PR_BODY_FILE_NAME = "pr-body.md";
+
+/** The title file beside the body file: the title stays out of the body. */
+export const PR_TITLE_FILE_NAME = "pr-title.txt";
+
+/** The diff file the body writer's request points at, beside the body file. */
+export const PR_DIFF_FILE_NAME = "pr-diff.patch";
+
+/** The timeout the body writer dispatch gets when a caller names none. */
+export const PR_WRITER_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * The effort's directory: the archived one when it exists, else the live one.
+ * The landing runs after the archive, so an archived effort is the normal case.
+ */
+export function effortBaseDir(root: string, effort: string): string {
+  const archived = join(root, "docs", "tasks", "archive", effort);
+  if (isDir(archived)) return archived;
+  const live = join(root, "docs", "tasks", effort);
+  if (isDir(live)) return live;
+  return archived;
+}
+
+/** The pull-request body file the landing writes and a rerun reuses. */
+export function prBodyPath(root: string, effort: string): string {
+  return join(effortBaseDir(root, effort), ".work", PR_BODY_FILE_NAME);
+}
+
+/**
+ * The body file's content: the trimmed body plus a trailing newline. The title
+ * lives in `pr-title.txt`, so the posted body does not repeat the title as a
+ * leading heading.
+ */
+export function renderPullRequestBody(body: string): string {
+  return `${body.trim()}\n`;
+}
+
+/** The title file's content: the one-line title plus a trailing newline. */
+export function renderPullRequestTitle(title: string): string {
+  return `${oneLine(title)}\n`;
+}
+
+/** The changeset entries the close wrote, as one line; "" when none are readable. */
+async function changesetEntriesLine(cwd: string): Promise<string> {
+  const read = await readWorkspace(cwd);
+  if (read.workspace === null) return "";
+  const staged = await readStagedEntries(read.workspace);
+  if (staged.refusal !== null) return "";
+  return staged.entries
+    .map((entry) => `${entry.package} ${entry.level}: ${oneLine(entry.summary)}`)
+    .join("; ");
+}
+
+/** The fields the body writer returns: the pull request's title and body. */
+export interface PrWriterFields {
+  title: string;
+  body: string;
+}
+
+/** The seams the body writer runs through: the bus, the git diff, and settings. */
+export interface PullRequestBodyDeps {
+  cwd: string;
+  events?: DelegationEventBus;
+  git?: GitRun;
+  settingsDeps?: ReadGateConfigDeps;
+  ownerRunId?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/** What the body writer is asked about: the effort, its branch, and the fallback. */
+export interface PullRequestBodyInput {
+  effort: string;
+  effortBranch: string;
+  trunk: string;
+  /** The title the short fallback body carries: the effort title. */
+  fallbackTitle: string;
+  /** The short body composed from the effort title and the landed ticket list. */
+  fallbackBody: string;
+}
+
+/** Where the landing's title and body came from: a written file, a dispatch, or the fallback. */
+export type PullRequestBodySource = "reused" | "written" | "fallback";
+
+/** What preparing the body answered: the title, the body, and the file when one is used. */
+export interface PullRequestBodyResult {
+  title: string;
+  /** The inline body the landing passes when no body file is written. */
+  body: string;
+  /** The repo-relative body file path when one was written or reused. */
+  bodyFile: string | null;
+  source: PullRequestBodySource;
+  /** Why the fallback ran; "" otherwise. */
+  reason: string;
+  /** The dispatch node id when the writer ran; null otherwise. */
+  nodeId: string | null;
+}
+
+/**
+ * Prepare the pull-request title and body before the landing opens a pull
+ * request. A written `pr-body.md` under the effort's `.work/` is reused with
+ * no dispatch, so a rerun reuses the first run's body; its title comes from the
+ * `pr-title.txt` beside it, falling back to the effort title when that file is
+ * missing or empty. Otherwise the body writer is dispatched with the `pr` skill
+ * attached, its request pointing at the written diff of the effort branch
+ * against the trunk and carrying the changeset entries the close wrote; its
+ * answer is written to `pr-body.md` and `pr-title.txt`. A failed dispatch falls
+ * back to the short composed body. Never throws.
+ */
+export async function preparePullRequestBody(
+  deps: PullRequestBodyDeps,
+  input: PullRequestBodyInput,
+): Promise<PullRequestBodyResult> {
+  const workDir = join(effortBaseDir(deps.cwd, input.effort), ".work");
+  const bodyPath = join(workDir, PR_BODY_FILE_NAME);
+  const titlePath = join(workDir, PR_TITLE_FILE_NAME);
+  const bodyFileRel = relPosix(deps.cwd, bodyPath);
+  const fallback = (reason: string, nodeId: string | null = null): PullRequestBodyResult => ({
+    title: input.fallbackTitle,
+    body: input.fallbackBody,
+    bodyFile: null,
+    source: "fallback",
+    reason,
+    nodeId,
+  });
+
+  // A written body file stands on a rerun: the dispatch does not run again,
+  // the body comes from `pr-body.md` and the title from `pr-title.txt` beside
+  // it (or the effort title when that file is missing or empty).
+  if (isFile(bodyPath)) {
+    try {
+      readText(bodyPath);
+    } catch (error) {
+      return fallback(`the written pull-request body could not be read: ${messageOf(error)}`);
+    }
+    let title = input.fallbackTitle;
+    if (isFile(titlePath)) {
+      try {
+        const written = oneLine(readText(titlePath));
+        if (written !== "") title = written;
+      } catch {
+        // An unreadable title file falls back to the effort title; the body is
+        // still reused.
+      }
+    }
+    return {
+      title,
+      body: "",
+      bodyFile: bodyFileRel,
+      source: "reused",
+      reason: "",
+      nodeId: null,
+    };
+  }
+
+  if (deps.events === undefined) {
+    return fallback("the session offered no delegation bus for the body writer");
+  }
+
+  // The effort branch's diff against the trunk is written beside the body so
+  // the request can point at it: the task layer carries one line per pointer.
+  let diffRel: string | null = null;
+  if (deps.git !== undefined) {
+    let diff = "";
+    try {
+      diff = await deps.git(["diff", `${input.trunk}...${input.effortBranch}`]);
+    } catch {
+      // A diff that cannot be read never fails the landing: the writer still
+      // runs with the changeset entries it has.
+    }
+    if (diff.trim() !== "") {
+      try {
+        mkdirSync(workDir, { recursive: true });
+        writeFileSync(join(workDir, PR_DIFF_FILE_NAME), diff, "utf-8");
+        diffRel = relPosix(deps.cwd, join(workDir, PR_DIFF_FILE_NAME));
+      } catch {
+        diffRel = null;
+      }
+    }
+  }
+
+  const changesets = await changesetEntriesLine(deps.cwd);
+  const dispatched = await dispatchStep<PrWriterFields>(
+    {
+      cwd: deps.cwd,
+      events: deps.events,
+      ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
+      ...(deps.ownerRunId !== undefined ? { ownerRunId: deps.ownerRunId } : {}),
+      ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
+    },
+    prWriterRequest({
+      effort: input.effort,
+      pointers: {
+        ...(changesets !== "" ? { changesets } : {}),
+        ...(diffRel !== null ? { diff: diffRel } : {}),
+      },
+    }),
+    PR_WRITER_FIELDS_SCHEMA,
+    deps.timeoutMs ?? PR_WRITER_TIMEOUT_MS,
+  );
+  if (!dispatched.ok) return fallback(dispatched.detail, dispatched.nodeId);
+  const title = oneLine(dispatched.fields.title) || input.fallbackTitle;
+  const body = dispatched.fields.body.trim();
+  try {
+    mkdirSync(workDir, { recursive: true });
+    // The title is written first and the body last, so the body file's
+    // presence stays the sign that both files are written.
+    writeFileSync(titlePath, renderPullRequestTitle(title), "utf-8");
+    writeFileSync(bodyPath, renderPullRequestBody(body), "utf-8");
+  } catch (error) {
+    rmSync(titlePath, { force: true });
+    return fallback(
+      `the pull-request body file could not be written: ${messageOf(error)}`,
+      dispatched.nodeId,
+    );
+  }
+  return {
+    title,
+    body: "",
+    bodyFile: bodyFileRel,
+    source: "written",
+    reason: "",
+    nodeId: dispatched.nodeId,
   };
 }

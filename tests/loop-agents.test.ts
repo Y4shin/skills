@@ -25,6 +25,7 @@ import {
   EFFORT_REVIEW_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
+  PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
@@ -48,6 +49,7 @@ const AGENTS: Array<[string, unknown]> = [
   ["loop-test-runner", SUITE_GATE_FIELDS_SCHEMA],
   ["loop-effort-reviewer", EFFORT_REVIEW_FIELDS_SCHEMA],
   ["loop-triage", TRIAGE_FIELDS_SCHEMA],
+  ["loop-pr-writer", PR_WRITER_FIELDS_SCHEMA],
 ];
 
 function readAgent(name: string): string {
