@@ -347,8 +347,10 @@ Existing modules, and what this effort does to each:
   `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
 - `src/tools/gates.ts` owns `tw_open`, the phase briefs and the deprecation
   question; the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
-  `src/disclosure.ts`. It gains the yes/no question and the phase open the
-  `/wayfinder` command calls.
+  `src/disclosure.ts`. It gains the yes/no deprecation question (ticket 15) and
+  nothing else for this effort: the `/wayfinder` command opens the wayfinder
+  phase by calling `gateTools(false).tw_open` in process, so the opener stays a
+  closure inside `gateTools`, which remains the module's only export.
 - `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
   calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
   `ProviderCommandRun` adapter. It takes `{ effort }` alone: it derives the
@@ -388,7 +390,8 @@ New modules this effort adds:
   `RungRow`, `NoteRow`, `SpendTotals`, `JournalUsage` and `ModelPricing` types;
 - `src/loop/ladder.ts`, the escalation ladder module: the rung constants
   `FIRST_RUNG` (1), `SECOND_RUNG` (2), `DIAGNOSTIC_RUNG` (3) and `REDEPLOY_RUNG`
-  (4), `LADDER_DEFAULTS`, `LadderState` and `ladderState`, `rungBudgetMs`,
+  (4), `LADDER_DEFAULTS` (an alias of the repo gate's
+  `LADDER_SETTINGS_DEFAULTS`), `LadderState` and `ladderState`, `rungBudgetMs`,
   `clampRedeployPercent`, `redeployBudgetMs`, `writeRungStart` and
   `writeRungEnd`, `ticketRungRows`, `ladderAttempts`, `ladderHistoryText`,
   `lastFailureOf`, `escalationSummary`, `escalationMenu` and
@@ -400,7 +403,18 @@ New modules this effort adds:
   carry `rung` and optional `budgetMs`; end rows carry `rung` and `outcome`
   with optional `reason`, `step`, `detail`, `created`, `proposal` and
   `nextBudgetMs`; both are written through `appendJournalRow`, and a journal
-  write failure never breaks the attempt;
+  write failure never breaks the attempt. Every attempt writes both rows: a
+  landed rung ends `outcome: "landed"`, a climbing failure `outcome: "failed"`
+  with its `step`, `reason` and `detail` (which is what `lastFailureOf` reads),
+  a non-climbing stop its chain outcome kind, and the diagnostic rung
+  `redeploy` with `nextBudgetMs`, `escalated`, `split` or `cancelled`.
+  `ladderAttempts` pairs one ticket's rows by rung and keeps a `start` row with
+  no `end` row as a `running` attempt, so a resumed rung's aborted `start` reads
+  back as `running` beside its restart: the chain's diagnostic pointer filters
+  `running` attempts out of the evidence while `escalationSummary` and
+  `report.ts`'s `escalationLines` render them. The three menu item ids are
+  `redeploy`, `split` and `planning`, and `escalationMenu()` answers fresh
+  copies so a caller cannot mutate `ESCALATION_MENU_ITEMS`;
 - `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
   builder: `createMainThreadPromptBuilder`, `injectEffort` and
   `loadInstructionFile`;
@@ -413,8 +427,44 @@ New modules this effort adds:
   gate, the `gh` invocation, the printed instruction, the short pull-request
   body composer, the body-writer preparation with its body and title files, and
   the landing step that pushes then opens or falls back);
-- the wayfinder command module (state machine, child results, write-back,
-  reconciliation hand-off).
+- `src/loop/wayfinder-command.ts`, the wayfinder command module (state machine,
+  child results, write-back, reconciliation hand-off):
+  `registerWayfinderCommand`, `createWayfinderCommandHandler`,
+  `parseWayfinderArgs`, `wayfinderResourcePath`, `wayfinderChildRequest`, the
+  constants `WAYFINDER_COMMAND` (`"wayfinder"`), `WAYFINDER_MESSAGE`
+  (`"task-workflow.wayfinder"`), `WAYFINDER_PHASE` (`"wayfinder"`),
+  `WAYFINDER_USAGE` (`"/wayfinder <effort> [argument]"`),
+  `WAYFINDER_DECISIONS_SECTION` (`"Decisions so far"`),
+  `WAYFINDER_CHILD_TIMEOUT_MS` (30 minutes), `WAYFINDER_CHILD_AGENT`
+  (`"worker"`) and `WAYFINDER_CHILD_FIELDS_SCHEMA` (`{ notes, map_statement }`),
+  with the types `WayfinderCommandDeps`, `WayfinderHandler`, `WayfinderResult`,
+  `WayfinderMessage`, `WayfinderMessageOptions`, `WayfinderNotifyLevel`,
+  `WayfinderOutcome`, `WayfinderFailure`, `WayfinderChildFields`,
+  `WayfinderChildInput`, `WayfinderChildSubtype`, `WayfinderResourceName` and
+  `WayfinderCommandApi`. One invocation is one pass and it writes no journal and
+  creates no `.work/` directory: the handler resets the shared delegation node
+  ids, refuses a missing effort, an unresolved effort, an archived effort and
+  an effort with no map, answers the no-op for a map with no open tasks,
+  `ready_for_spec: true` and no argument, refuses a missing message seam and a
+  failed phase open, dispatches every ready research and prototype task as a
+  parallel background child (agent `worker`, the subtype as `skill`, no
+  `effort` field, so no journal row), runs at most one ready grilling (else
+  manual) task on the main thread with its resource file as `instructionFile`,
+  waits for the children, applies each child's result in process (notes, the
+  `Decisions so far` line, then the done-marking, one child at a time), and
+  then always injects `reconcile.md` and ends. The no-op check runs before the
+  missing-message-seam refusal and before the phase open, so a fully planned
+  map with no argument answers `outcome: "no-op"` with an info notification
+  without either seam, and never opens the phase. The phase open is
+  `gateTools(false).tw_open` called in process, and an already-open wayfinder
+  phase is accepted (a refusal whose reason is `duplicateReason("wayfinder")`);
+  the in-process `ToolContext` carries no `ui`, `hasUI`, `confirm` or
+  `executeTool`, so the open asks no deprecation question, records no feedback
+  row and no `telemetry_skill_context` row, and the phase is left open for the
+  main thread's write-back. Its main-thread blocks take the task subtype
+  (`grilling`, `manual`, `reconcile`) as the block's `role`, and its background
+  children render the `wayfinder` entry of `PHASE_INSTRUCTIONS` through
+  `subagentPrompt` with their subtype (`research`, `prototype`).
 
 ## Existing abstractions to stand on
 
@@ -570,11 +620,18 @@ New modules this effort adds:
   archived effort's when the live directory is gone. `unfinishedTicket(effort,
   root?)` and `startingRung(effort, ticket, root?)` derive the resume state.
   The trailing `root` is a test seam defaulting to the process directory. A
-  missing file is an empty journal, never an error. Ticket 10 consumes
-  `unfinishedTicket` and `startingRung`; the ladder's `writeRungStart` and
-  `writeRungEnd` in `src/loop/ladder.ts` write the `rung` rows through
-  `appendJournalRow` and catch a write failure so a local record never breaks an
-  attempt.
+  missing file is an empty journal, never an error. `unfinishedTicket` answers
+  the last rung row's ticket only while that row is an unterminated `start`
+  row, and `startingRung` answers that row's rung while it is unterminated and
+  the next rung once it is an `end` row. Ticket 10 consumes `unfinishedTicket`
+  and `startingRung`; the ladder's `writeRungStart` and `writeRungEnd` in
+  `src/loop/ladder.ts` write the `rung` rows through `appendJournalRow` and
+  catch a write failure so a local record never breaks an attempt.
+  `ladderAttempts` pairs one ticket's rung rows by rung and keeps a `start` row
+  with no `end` row as a `running` attempt, so a resumed rung's aborted `start`
+  reads back as `running` beside its restart: the chain's diagnostic pointer
+  filters `running` attempts out of the evidence, while `escalationSummary`
+  carries them and `report.ts`'s `escalationLines` renders them.
 - **Live-line seam.** The totals live beside the journal as `spendTotals(effort,
   root?)`, returning `SpendTotals` (`{ effortCost, ticketCost, currentTicket }`):
   seeded once from the journal on first read, then updated by every
@@ -610,32 +667,60 @@ New modules this effort adds:
   the byte-stable phase instruction the background children's `subagentPrompt`
   fallback renders; the main-thread command always passes its resource file as
   `instructionFile`, which wins over the fallback. A block's `role` is a display
-  label (`implementer`, `verifier`, and the thirteen others), not an agent
-  preset name, and nothing keys on it. Both builders read the library; the
-  main-thread builder orders its own pointers through `taskBlock` (the ordered
-  pointer list is built by `composeTask`, private to `src/loop/steps.ts`) and
-  keeps a per-session set of the block ids it has already sent. The main-thread
-  side lives in `src/loop/main-thread-prompt.ts`:
-  `createMainThreadPromptBuilder()` answers a `MainThreadPromptBuilder`
-  (`compose`, `sentBlocks`, `reset`), with `injectEffort(text, values)` and
-  `loadInstructionFile(path, values)` for the instruction files. `compose` takes
-  `{ effort, phase, role, instruction?, instructionFile?, ticket?, pointers? }`,
-  `instructionFile` winning over `instruction`, and records only the two stable
-  layer ids as sent, so the task block is always re-emitted. The injected
-  placeholders are `<effort>` and `<effort-slug>` (the effort slug) and
-  `<task-slug>` (the task slug), literal replacements, each left as written
-  when its value is absent. Its stable-key set (`architecture`, `effort_branch`,
-  `map`, `merge_flag`, `spec`, `testing_guide`) and its pointer renderer are
-  private copies of `src/loop/steps.ts`'s, kept in step by hand.
+  label, not an agent preset name: the loop's own composers pass the fifteen
+  role labels contract 2 names (`implementer`, `verifier`, and the thirteen
+  others), and the `/wayfinder` command passes the task subtype instead
+  (`research` and `prototype` for the background children, `grilling`, `manual`
+  and `reconcile` for the main-thread injections). Nothing reads a role label
+  back, but the block id embeds it, so a distinct subtype is a distinct
+  sent-block id: the main-thread builder re-emits the wayfinder phase block per
+  subtype, which is what lets the reconcile injection carry its own resource
+  file. Both builders read the library; the main-thread builder orders its own
+  pointers through `taskBlock` (the ordered pointer list is built by
+  `composeTask`, private to `src/loop/steps.ts`) and keeps a per-session set of
+  the block ids it has already sent. The main-thread side lives in
+  `src/loop/main-thread-prompt.ts`: `createMainThreadPromptBuilder()` answers a
+  `MainThreadPromptBuilder` (`compose`, `sentBlocks`, `reset`), with
+  `injectEffort(text, values)` and `loadInstructionFile(path, values)` for the
+  instruction files. `compose` takes `{ effort, phase, role, instruction?,
+  instructionFile?, ticket?, pointers? }`, `instructionFile` winning over
+  `instruction`, and records only the two stable layer ids as sent, so the task
+  block is always re-emitted. The injected placeholders are `<effort>` and
+  `<effort-slug>` (the effort slug) and `<task-slug>` (the task slug), literal
+  replacements, each left as written when its value is absent. Its stable-key
+  set (`architecture`, `effort_branch`, `map`, `merge_flag`, `spec`,
+  `testing_guide`) and its pointer renderer are private copies of
+  `src/loop/steps.ts`'s, kept in step by hand.
 - **Phase tool disclosure.** The phase toolsets and `HAND_BACK_CLOSE_TOOLS`
   live in `src/disclosure.ts`, which `src/tools/gates.ts` reads. A new tool is
   disclosed by the phase that needs it: the landing tool by finalize-effort
   (and it stays out of the always-declared set), and `HAND_BACK_CLOSE_TOOLS`
   also names `tw_land_effort` so the loop's hand-back grants it; the wayfinder
-  word by nothing (the command opens the existing wayfinder phase).
+  word by nothing (the command opens the existing wayfinder phase). The
+  opener stays a closure inside `gateTools`, which remains `src/tools/gates.ts`'s
+  only export: the `/wayfinder` command opens the phase by calling
+  `gateTools(false).tw_open` in process, and treats a refusal whose reason is
+  `duplicateReason("wayfinder")` from `src/disclosure.ts` as success.
 - **Command registration.** `/wayfinder` registers through the same
-  `pi.registerCommand` path as `/effort-loop` and takes an effort slug plus an
-  optional argument string.
+  `pi.registerCommand` path as `/effort-loop`, immediately after
+  `registerLoopCommand(pi)` in `src/pi.ts`, and takes an effort slug plus an
+  optional argument string. `registerWayfinderCommand(pi)` builds one
+  `MainThreadPromptBuilder` per registration (one per session, so the
+  sent-block set is the session's) and wires the session seams the handler
+  takes: `pi.exec` adapted to the `GitRun` shape with a non-zero exit throwing,
+  as the loop's adapter does, `pi.events`, `pi.sendMessage`,
+  `pi.getActiveTools` and `pi.setActiveTools`, `ctx.waitForIdle`,
+  `pi.on("agent_end", ...)` for `nextAgentEnd`, `ctx.ui.notify`, and
+  `ctx.hasUI === true` as `live`. `WayfinderCommandApi` is `registerCommand`
+  plus the optional `events`, `exec`, `getActiveTools`, `setActiveTools`,
+  `sendMessage` and `on` picks, and `WayfinderCommandDeps` carries those
+  session seams plus the four additive option fields `resourcesDir`, `builder`,
+  `settingsDeps` and `childTimeoutMs`. The registration passes none of
+  `resourcesDir`, `builder` or `settingsDeps`, so a child's model resolves
+  through `roleModelFor(deps.cwd, "worker", {})` over the default settings
+  paths, which is the `taskWorkflow.models.worker` lookup contract 6 names. The
+  handler's returned `WayfinderResult` is awaited and discarded, as
+  `/effort-loop` does.
 - **Stop feedback seam.** `src/loop/stop-feedback.ts` exports
   `stopFeedbackRow(report)` returning `{ kind, data }`, `recordStopFeedback(bus,
   report)` returning whether it emitted, and the two supporting types
