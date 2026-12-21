@@ -231,9 +231,17 @@ Existing modules, and what this effort does to each:
   normalised remote, and the ladder's light settings beside
   `GIT_SETTINGS_DEFAULTS`.
 - `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
-  and `delegationNodeId`. The request type gains optional `model` and `skill`,
-  forwarded on the delegation request event; `dispatchStep` gains the per-role
-  model resolution and the journal row on completion.
+  and `delegationNodeId`, and now the per-role model map: `roleModelFor(cwd,
+  role, deps)` and the `MODELS_SETTINGS_KEY` constant (`"models"`), applied in
+  `dispatchStep` as `composed.model ?? roleModelFor(deps.cwd, composed.agent,
+  deps.settingsDeps ?? {})`, so the key is the agent preset name. The request
+  types gain optional `model` and `skill`, forwarded on the delegation request
+  event; `dispatchStep` writes the journal row on completion. `DelegationResult`
+  carries a required `meta` on both its ok and failure branches
+  (`DelegationMeta`: `{ requestId, runId?, model?, usage? }`, the counters typed
+  by `DelegationUsage`), `DelegateDeps` gains `settingsDeps` and
+  `modelsStorePath` (the price-lookup fallback), and `DispatchableRequest` gains
+  `model` and `skill`.
 - `src/loop/steps.ts` owns the step composers, `composeTask` and the
   module-private `EFFORT_STABLE_POINTERS` set. `composeTask` now returns
   `TaskPointer[]`, ordering `effort:`, the effort-stable keys, `ticket:`, then
@@ -241,18 +249,29 @@ Existing modules, and what this effort does to each:
   private to that module. The composers move onto the layered prompt builder,
   each naming a fixed `{ phase, role }` with `StepRequestInput.phase`
   overriding the phase for a step that runs in more than one; `StepRequest`
-  gains an optional `skill`, forwarded by `dispatchStep` to `delegate`, and
-  `StepPointers` gains `changesets` and `diff` for the body writer's task
-  layer; new composers arrive for the ladder's diagnostic and split agents and
-  for `loop-pr-writer`.
+  gains an optional `skill`, the dispatch's `effort` and the journal row's
+  `level` and `rung`, forwarded by `dispatchStep` to `delegate`, and
+  `StepPointers` gains `gate`, `changesets` and `diff` for the task layer; new
+  composers arrive for the ladder's diagnostic and split agents and for
+  `loop-pr-writer` (`prWriterRequest`, its field schema exported as
+  `PR_WRITER_FIELDS_SCHEMA`).
 - `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES`,
   `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
-  step lands between tdd and verify; the budget becomes a mutable remaining
-  budget shared by implementation and gate; the ladder replaces the retry path.
-  `ChainBrief` keeps its four fields (`ticketBranch`, `effortBranch`,
-  `mergeFlag`, `pushPolicy`).
+  step lands between tdd and verify; the budget becomes one mutable remaining
+  value shared by the tdd dispatch and the gate, spent down around each tdd
+  dispatch and each command run, while verify, deviation and land still
+  receive the full `input.budgetMs`; the ladder replaces the retry path.
+  `ChainResult` gains `gate`, `gate_warnings`, `gate_diagnostics` and
+  `recommended_commands`, `ChainStepName` gains `command-gate`,
+  `ChainOutcomeKind` gains `command-config`, and `TicketChainInput` gains
+  `level` and `rung` for the journal row. `ChainBrief` keeps its four fields
+  (`ticketBranch`, `effortBranch`, `mergeFlag`, `pushPolicy`).
 - `src/loop/closeout.ts` owns `detectCiCommand` and `closeOutTicket`. The CI
-  gate reads the command config first and falls back to the heuristic.
+  gate reads the command config first and falls back to the heuristic;
+  `CiSource` gains `"commands"`, `CloseoutDeps` gains `settingsDeps` and
+  `CloseoutInput` gains `level`, and the module re-exports the shared
+  `CommandRun` and `CommandOutcome` from the command-gate module so the
+  close-out and the chain run one seam.
 - `src/loop/git.ts` owns the loop's local git operations (`createLoopGit`,
   `LoopGit`, the local loop tags). `LoopGit` gains `branchExists(branch)`,
   answered with `git rev-parse --verify --quiet refs/heads/<branch>` where a
@@ -265,14 +284,22 @@ Existing modules, and what this effort does to each:
   resolution `chainBriefFor` reads. Resume reads the journal before the tree's
   selection. The command handler hands every non-accepted ending to the
   main-thread agent and records the stop feedback row. The hand-back gains the
-  ladder menu.
+  ladder menu. `DriveDeps.run` and `DriveDeps.runCommand` are the timeout-arg
+  `CommandRun` the close-out and the chain's gate read through (the gate runner
+  defaults to `run`), and `command.ts` builds it with `shellRunner(exec,
+  findRoot(ctx.cwd))`, closing over the directory the runner no longer takes.
+  The drive derives each ticket's dependency level through `ticketLevels(facts)`
+  for the journal row and threads `settingsDeps` into the chain, the close-out,
+  the end-of-effort pass and the level reconcile.
 - `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
   report text. The report renders `chain.findings` for a verification refusal,
   and the hand-back carries the stop hand-off, `stopHandOff`, for every ending
   that is not the accepted one, with the `EFFORT_LOOP_STOP_MESSAGE` and
   `STOP_HAND_OFF_INSTRUCTION` constants that `src/loop/command.ts` re-exports;
   the stop path appends the same `EFFORT_LOOP_ENTRY` timeline entry with
-  `accepted: false`.
+  `accepted: false`. The report renders the gate through `gateBrief` and
+  `gateDetailLines`, with `gate warning:` and `gate diagnostic:` lines and a
+  `command config` chain line.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; the spend segment is one more source.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
@@ -307,18 +334,28 @@ New modules this effort adds:
 
 - `src/loop/prompt-layers.ts`, the prompt-layer module shared by both prompt
   builders (the block library and the stateless sub-agent builder);
+- `src/loop/command-gate.ts`, the command-config module: `readCommandConfig`
+  over the shared map reader, `runCommandGate` over the `CommandRun` seam, the
+  `GateRecord` with its `gateBrief` and `gateDetailLines` rendering, the
+  long-output path `gateOutputFilePath`, and the absent-config stop with
+  `absentCommandConfigReason`, `recommendedCommands`, `RECOMMENDED_COMMANDS`
+  and `CONVENTIONAL_COMMANDS`;
+- `src/loop/journal.ts`, the journal module: `appendJournalRow`, `readJournal`,
+  `dispatchRow`, `journalPath`, `unfinishedTicket`, `startingRung`, the
+  in-memory `spendTotals` and `resetSpendTotals`, and the `DispatchRow`,
+  `RungRow`, `NoteRow`, `SpendTotals`, `JournalUsage` and `ModelPricing` types;
+- `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
+  builder: `createMainThreadPromptBuilder`, `injectEffort` and
+  `loadInstructionFile`;
 - `src/loop/stop-feedback.ts`, the stop feedback row and its emitter;
 - `src/warning.ts`, the one warning seam;
-- a command-config module (config reading, gate runner, gate record);
-- a journal module (append, read, unfinished ticket, rung position);
 - a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
 - a provider module (`src/loop/provider.ts`: host detection, the push-policy
   gate, the `gh` invocation, the printed instruction, the short pull-request
   body composer, the body-writer preparation with its body and title files, and
   the landing step that pushes then opens or falls back);
 - the wayfinder command module (state machine, child results, write-back,
-  reconciliation hand-off);
-- the main-thread prompt builder.
+  reconciliation hand-off).
 
 ## Existing abstractions to stand on
 
@@ -382,54 +419,94 @@ New modules this effort adds:
   `src/core/repo-gate.ts` returns `{ entries: { name, value: unknown }[],
   diagnostics: string[] }` for a map-valued key under `taskWorkflow` (`key` is
   the bare name; a `taskWorkflow.<key>` prefix reads the same). The return
-  shape is also exported as the interfaces `SettingsMapEntry` and
-  `SettingsMap`. Callers know nothing of files. Entries come back in merge
-  order: the project file's entries in the project file's key order, then the
-  entries only the global file names in the global file's key order; a name
-  both files name appears once, at the project's position, with the project's
-  value. Project settings beat global settings with no guard, and a malformed
-  project entry is diagnosed and skipped while still shadowing the global
-  entry of the same name. A block that is not an object, `null` included, is
-  diagnosed as not an object and reads as absent, reading
-  `taskWorkflow.<key> is not an object in <scope> settings, ignoring` (the
-  sibling block readers end theirs `using defaults`; a map-valued key has no
-  default to fall back on), and the entry diagnostics reuse
-  `UNKNOWN_VALUE_MARKER`. "Integer-like" means a canonical array index (`0` to
-  `4294967294`), which `JSON.parse` reorders; `01`, `-1`, and `1.5` are
-  ordinary names. Entry values stay raw (`unknown`): a string, `null`, or a
-  plain entry object; any other value is malformed, diagnosed and skipped.
-- **Command runner seams.** The chain gains `runCommand(line, timeoutMs)` that
-  returns exit status, combined output, and duration, with a written file path
-  when the output is long; the gate and the close-out CI gate run through it.
-  The provider landing tool is called from the main-thread finalize-effort
-  phase rather than from the chain, so it runs `gh` through the tool context's
-  argv seam instead: `ToolContext.exec` (`ToolExec`, `ToolExecResult` in
-  `src/tools/support.ts`, `ProviderCommandRun` in `src/loop/provider.ts`),
-  wired to `pi.exec` in `src/pi.ts` (only when `typeof pi.exec === "function"`)
-  and paralleling `ToolContext.git`. The two seam types do not match: `ToolExec`
-  takes an options bag (`(command, args, options?: { cwd?: string })`) while
-  `ProviderCommandRun` takes `cwd` positionally, so the `tw_land_effort`
-  handler in `src/tools/release.ts` carries a small adapter closure between
-  them. Nothing shells out directly, and a missing exec seam ends at the
-  printed instruction.
-- **Gate record.** `{ commands: [{ name, ok, exitCode, output?, outputFile? }],
-  line: string }` is produced by the gate step. The brief composers render
-  `line` first and the details after it, in the task layer.
+  shape is also exported as the interfaces `SettingsMapEntry` and `SettingsMap`.
+  Callers know nothing of files. Entries come back in merge order: the project
+  file's entries in the project file's key order, then the entries only the
+  global file names in the global file's key order; a name both files name
+  appears once, at the project's position, with the project's value. Project
+  settings beat global settings with no guard, and a malformed project entry is
+  diagnosed and skipped while still shadowing the global entry of the same
+  name. A block that is not an object, `null` included, is diagnosed as not an
+  object and reads as absent, reading `taskWorkflow.<key> is not an object in
+  <scope> settings, ignoring` (the sibling block readers end theirs `using
+  defaults`; a map-valued key has no default to fall back on), and the entry
+  diagnostics reuse `UNKNOWN_VALUE_MARKER`. "Integer-like" means a canonical
+  array index (`0` to `4294967294`), which `JSON.parse` reorders; `01`, `-1`,
+  and `1.5` are ordinary names. Entry values stay raw (`unknown`): a string,
+  `null`, or a plain entry object; any other value is malformed, diagnosed and
+  skipped.
+- **Command runner seams.** One seam serves both the chain's gate and the
+  close-out CI gate: `CommandRun = (command: string, timeoutMs: number) =>
+  Promise<CommandOutcome>` with `CommandOutcome` (`{ code, output, durationMs,
+  outputFile? }`; stderr merged into `output`), defined in the command-gate
+  module and re-exported from `src/loop/closeout.ts`, whose older cwd-arg
+  `CommandRun` and `{ code, stdout, stderr }` `CommandOutcome` are gone.
+  `TicketChainDeps.runCommand` and `DriveDeps.runCommand` take it, the chain's
+  runner defaulting to `DriveDeps.run`, and `src/loop/command.ts` builds it as
+  `shellRunner(exec, findRoot(ctx.cwd))` so the directory is closed over rather
+  than passed per call. A chain run with no runner seam stops at the gate as
+  `failed`. A long command output is written by the gate, not the runner, to
+  `gateOutputFilePath`'s
+  `tmpdir()/task-workflow-gate/<effort>/<ticket>/<name>.log` (1200-character
+  inline limit, 12 kept lines, 800-character head); a runner that reports its
+  own `outputFile` has that path used instead. The file lives in the OS temp
+  directory, not under the effort's `.work/`, so it is not archived with the
+  effort. The provider landing tool is called from the main-thread
+  finalize-effort phase rather than from the chain, so it runs `gh` through the
+  tool context's argv seam instead: `ToolContext.exec` (`ToolExec`,
+  `ToolExecResult` in `src/tools/support.ts`, `ProviderCommandRun` in
+  `src/loop/provider.ts`), wired to `pi.exec` in `src/pi.ts` (only when
+  `typeof pi.exec === "function"`) and paralleling `ToolContext.git`. The two
+  seam types do not match: `ToolExec` takes an options bag (`(command, args,
+  options?: { cwd?: string })`) while `ProviderCommandRun` takes `cwd`
+  positionally, so the `tw_land_effort` handler in `src/tools/release.ts`
+  carries a small adapter closure between them. Nothing shells out directly,
+  and a missing exec seam ends at the printed instruction.
+- **Gate record.** `GateRecord` is `{ commands: [{ name, ok, exitCode, output?,
+  outputFile? }], line }`, produced by the gate step and carried on
+  `ChainResult.gate`. `gateBrief(record, warnings?)` renders it for a brief and
+  `gateDetailLines(record)` the per-command details; the brief composers render
+  `line` first and the details after it, in the task layer, through
+  `StepPointers.gate`. The tdd composer already carries it; ticket 5 renders the
+  same `gateBrief` into the verify, deviation, land and effort-reviewer briefs
+  and adds no second rendering. The record is absent (`chain.gate` undefined) on
+  the gate's pre-run escalation, which returns `outcome: "escalated"` with a
+  `question` and `diagnosis`. `readCommandConfig` answers `{ entries, warnings,
+  diagnostics }`, whose warnings and diagnostics ride `ChainResult.gate_warnings`
+  and `gate_diagnostics`; a string entry is the command line and an object
+  entry is `{ command, timeout? }` with the timeout in seconds.
 - **Dispatch request.** `DelegateRequest` and `DispatchableRequest` gain
   `model?: string` and `skill?: string | string[]`; `dispatchStep` forwards both
   to `delegate`. The response's `model`, `runId` and `usage` are read for the
   journal row. Absent values are omitted from the forwarded request, not sent
-  as null. `ToolContext.events` (`DelegationEventBus` in
+  as null. `DelegationResult` carries `meta` (`DelegationMeta`:
+  `{ requestId, runId?, model?, usage? }`, the counters typed by
+  `DelegationUsage`) on both branches, and `DelegateDeps` gains
+  `modelsStorePath` for the price lookup and `settingsDeps` for the per-role
+  model map. `ToolContext.events` (`DelegationEventBus` in
   `src/tools/support.ts`, wired from `pi.events` in `src/pi.ts`) is the
   main-thread tool's path to that contract: the landing tool dispatches the
   pull-request body writer over it, and a session without it falls back to the
   short body.
-- **Journal seam.** `appendJournalRow(effort, row)` appends one line; `readJournal(effort)`
-  parses it, tolerating a truncated final line; `unfinishedTicket(effort)` and
-  `startingRung(effort, ticket)` derive the resume state. A missing file is an
-  empty journal, never an error.
+- **Journal seam.** `src/loop/journal.ts` owns it: `appendJournalRow(effort,
+  row, root?)` appends one line (prepending a newline when the file does not end
+  in one), `readJournal(effort, root?)` parses it, skipping any line that does
+  not parse or carries no known `kind` (a truncated final line included),
+  `dispatchRow(input)` builds a `dispatch` row, and `journalPath(root, effort)`
+  answers the file, which is the live effort's `.work/journal.jsonl` and the
+  archived effort's when the live directory is gone. `unfinishedTicket(effort,
+  root?)` and `startingRung(effort, ticket, root?)` derive the resume state.
+  The trailing `root` is a test seam defaulting to the process directory. A
+  missing file is an empty journal, never an error. Ticket 10 consumes
+  `unfinishedTicket` and `startingRung`; no rung-row writer ships yet, so
+  ticket 9 writes its `rung` rows through `appendJournalRow`.
 - **Live-line seam.** A segment source returns `{ text, priority }` from the
-  in-memory totals; it is refreshed when the journal append happens.
+  in-memory totals; it is refreshed when the journal append happens. The totals
+  live beside the journal as `spendTotals(effort, root?)`, returning
+  `SpendTotals` (`{ effortCost, ticketCost, currentTicket }`): seeded once from
+  the journal on first read, then updated by every `appendJournalRow` of a
+  `dispatch` row, with no timer and no redraw, and `resetSpendTotals()` clears
+  them for a fresh session. Ticket 8 builds the spend segment on that shape.
 - **Prompt builder seam.** `src/loop/prompt-layers.ts` is the block library:
   `effortBlock(effort)`, `phaseRoleBlock({ phase, role, instruction? })` and
   `taskBlock(pointers)`, each returning `{ id, text }`, plus `composePrompt`,
@@ -445,7 +522,19 @@ New modules this effort adds:
   name, and nothing keys on it. Both builders read the library; the main-thread
   builder orders its own pointers through `taskBlock` (the ordered pointer list
   is built by `composeTask`, private to `src/loop/steps.ts`) and keeps a
-  per-session set of the block ids it has already sent.
+  per-session set of the block ids it has already sent. The main-thread side
+  lives in `src/loop/main-thread-prompt.ts`: `createMainThreadPromptBuilder()`
+  answers a `MainThreadPromptBuilder` (`compose`, `sentBlocks`, `reset`), with
+  `injectEffort(text, values)` and `loadInstructionFile(path, values)` for the
+  instruction files. `compose` takes `{ effort, phase, role, instruction?,
+  instructionFile?, ticket?, pointers? }`, `instructionFile` winning over
+  `instruction`, and records only the two stable layer ids as sent, so the task
+  block is always re-emitted. The injected placeholders are `<effort>` and
+  `<effort-slug>` (the effort slug) and `<task-slug>` (the task slug), literal
+  replacements, each left as written when its value is absent. Its stable-key
+  set (`architecture`, `effort_branch`, `map`, `merge_flag`, `spec`,
+  `testing_guide`) and its pointer renderer are private copies of
+  `src/loop/steps.ts`'s, kept in step by hand.
 - **Phase tool disclosure.** The phase toolsets and `HAND_BACK_CLOSE_TOOLS`
   live in `src/disclosure.ts`, which `src/tools/gates.ts` reads. A new tool is
   disclosed by the phase that needs it: the landing tool by finalize-effort
@@ -519,19 +608,57 @@ New modules this effort adds:
    verbatim, and the skill sentence naming `/wayfinder`; the skill's reconcile
    section is a summary plus a relative link to the resource. Ticket 14 reads
    that file by name; the wayfinder docs page prose stays ticket 16's.
-4. **Command gate.** Exports the command config reader, the gate runner through
-   the command runner seam, the gate record, and the absent-config stop; the
-   chain's remaining budget is a single mutable value handed to both the
-   implementation dispatch and the gate. Ticket 5 consumes the record.
-5. **Gate record to reviewing agents.** Exports the brief rendering of the gate
-   record; every later step composer calls it.
-6. **Per-role model map.** Exports the role-to-model lookup used by
-   `dispatchStep`; ticket 12 and the ladder's new roles resolve through it.
-7. **Run journal and spend rows.** Exports the journal writer, reader and the
-   dispatch row builder; the `dispatch` row's fields are the settled list.
-   Tickets 8, 9 and 10 consume it.
-8. **Live-line spend segment.** Exports the spend segment source and the
-   in-memory totals the journal append updates.
+4. **Command gate.** Shipped as `src/loop/command-gate.ts`:
+   `readCommandConfig(cwd, deps)` answering `{ entries, warnings, diagnostics }`
+   (a string entry is the command line, an object entry is `{ command,
+   timeout? }` with the timeout in seconds, `null` runs nothing and silences the
+   name's warning, anything else is diagnosed and skipped), `runCommandGate`
+   over the `CommandRun` seam, the `GateRecord` with `gateBrief` and
+   `gateDetailLines`, `gateOutputFilePath` (the long-output file under
+   `tmpdir()/task-workflow-gate/<effort>/<ticket>/<name>.log`, not under
+   `.work/`), and the absent-config stop with `absentCommandConfigReason` and
+   `recommendedCommands`. The chain's remaining budget is a single mutable value
+   handed to the implementation dispatch and the gate only, spent down around
+   each tdd dispatch and each command run. `ChainResult` carries `gate`,
+   `gate_warnings`, `gate_diagnostics` and `recommended_commands`, and a
+   missing `runCommand` seam stops the chain at the gate as `failed`. The
+   stop fires on zero runnable entries, so an all-`null` config stops the chain
+   while the close-out CI gate falls back to its heuristic. A budget already
+   spent before the first command escalates with a `question` and `diagnosis`
+   and no `gate` record. Ticket 5 consumes the record and renders `gateBrief`
+   from `chain.gate`; ticket 9 replaces the retry path.
+5. **Gate record to reviewing agents.** The rendering ships in the command-gate
+   module as `gateBrief(record, warnings?)` and `gateDetailLines(record)`, and
+   the tdd composer already carries it through `StepPointers.gate`. Ticket 5
+   wires the same rendering into the verify, deviation, land and effort-reviewer
+   briefs from `chain.gate`, with no second rendering and no gate value outside
+   the task layer.
+6. **Per-role model map.** Exports `roleModelFor(cwd, role, deps)` and
+   `MODELS_SETTINGS_KEY` (`"models"`) from `src/loop/delegation.ts`, applied by
+   `dispatchStep` to the composed request's agent name; an explicit composed
+   `model` wins over the map, and a non-string entry (`null`, a blank string, an
+   entry object) resolves as no entry with the shared reader's diagnostics
+   dropped. `settingsDeps` on `DelegateDeps`, `EffortPassDeps` and
+   `LevelReconcileDeps` is the settings seam, threaded from the drive. Ticket 12
+   and the ladder's new roles resolve through `roleModelFor` by agent name.
+7. **Run journal and spend rows.** Shipped as `src/loop/journal.ts`:
+   `appendJournalRow(effort, row, root?)`, `readJournal(effort, root?)`,
+   `dispatchRow(input)`, `journalPath(root, effort)`, `unfinishedTicket(effort,
+   root?)`, `startingRung(effort, ticket, root?)`, `spendTotals(effort, root?)`
+   and `resetSpendTotals()`, with the `DispatchRow` (`kind: "dispatch"` plus the
+   settled eighteen fields), `RungRow`, `NoteRow`, `SpendTotals` (`{ effortCost,
+   ticketCost, currentTicket }`), `JournalUsage` and `ModelPricing` types. The
+   row is written by `dispatchStep` after `delegate` settles, so a failed or
+   timed-out dispatch still gets one with zero tokens, `cost: 0` and
+   `priced: false`; `provider` and `model` are split from the response's `model`
+   at the first `/`; the journal appends to the archived effort's `.work/` when
+   the live effort directory is gone. Tickets 8 and 10 consume it: 8 renders the
+   live line's segment from `spendTotals`, which the append updates and the
+   first read seeds from the journal, and 10 uses `unfinishedTicket` and
+   `startingRung`.
+8. **Live-line spend segment.** Exports the spend segment source over
+   `SpendTotals` from `src/loop/journal.ts`, the in-memory totals the journal
+   append updates, with `resetSpendTotals()` as the fresh-session seam.
 9. **Escalation ladder.** Exports the ladder state (ticket, rung, remaining
    budget), the rung progression with its journal `rung` rows, the two new
    agent presets and their envelopes, and the hand-back menu items. Ticket 10
@@ -539,7 +666,10 @@ New modules this effort adds:
    and `STOP_HAND_OFF_INSTRUCTION` are where the final hand-back's message can
    be refined, and `stopHandOff` does not special-case an escalation stop.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
-    starting rung) used by the drive loop before its tree selection.
+    starting rung) used by the drive loop before its tree selection. The two
+    halves already exist as `unfinishedTicket(effort, root?)` and
+    `startingRung(effort, ticket, root?)` in `src/loop/journal.ts`; the drive
+    wiring is what remains.
 11. **Provider-aware landing.** Exports `src/loop/provider.ts`:
     `ProviderCommandRun`, `remoteHost`, `detectProvider`, `pushNamesCommand`,
     `pullRequestInstruction`, `ghPullRequestArgs`, `ghReady`,
@@ -576,7 +706,9 @@ New modules this effort adds:
     passes it through `LandEffortInput.bodyFile`, which the landing already
     accepts and which wins over the inline `body` when present.
 12. **Pull request body writer.** Exports the `loop-pr-writer` preset with its
-    output schema (title, body), the request composer `prWriterRequest` with
+    output schema (title, body, exported as `PR_WRITER_FIELDS_SCHEMA` and
+    registered in `LOOP_AGENTS`), the request composer `prWriterRequest` (step
+    `pr-body`, phase `finalize-effort`, role label `pull request writer`) with
     `skill: pr` and the `changesets` and `diff` task pointers, and in
     `src/loop/provider.ts` `preparePullRequestBody`, `prBodyPath`,
     `effortBaseDir`, `renderPullRequestBody`, `renderPullRequestTitle`,
@@ -589,29 +721,44 @@ New modules this effort adds:
     open a pull request (`handoff`, a named effort branch, a push command, a
     `github.com` origin, an authenticated `gh`), so `local` mode, an
     unrecognised host and a missing `gh` dispatch nothing and write no file.
-    The writer's request points at `pr-diff.patch` (the effort branch's diff
-    against the trunk) and carries the changeset entries the close wrote. Under
-    `.work/`, `pr-body.md` carries the body alone, rendered by
-    `renderPullRequestBody(body)` as the trimmed body plus a trailing newline;
-    `pr-title.txt` carries the title, rendered by `renderPullRequestTitle(title)`
-    as the one-line title plus a trailing newline; `pr-diff.patch` carries the
-    diff. The landing passes `--title` and `--body-file pr-body.md` to
-    `gh pr create`, so the posted body does not repeat the title heading, and a
-    rerun reuses the written body and title with no dispatch (a missing or
-    empty `pr-title.txt` falls back to `fallbackTitle`). The directory is
-    `effortBaseDir`'s answer: the archived effort's when it exists, else the
-    live `docs/tasks/<effort>`. The writer dispatch defaults to
-    `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable through `timeoutMs`,
-    because the main-thread landing has no wall-clock budget to hand the
-    dispatch. The short-body fallback is the composer from ticket 11, not a
-    second one, used when the dispatch fails, the events seam is absent, or the
-    file cannot be read or written.
-13. **Context-aware main-thread prompt builder.** Exports the builder with its
-    per-session sent-block set and the effort injection into loaded instruction
-    files. It reads the landed block library's `effortBlock`, `phaseRoleBlock`,
-    `taskBlock` and `composePrompt`, and orders its own task pointers
-    `effort:` first, then the effort-stable keys, then `ticket:`, then the
-    volatile ones. Ticket 14 composes every injection through it.
+    `preparePullRequestBody` never throws and answers `title`, `body`,
+    `bodyFile` (`null` when no file is used), `source` (`"reused"`,
+    `"written"` or `"fallback"`), `reason` and `nodeId`. The writer's request
+    points at `pr-diff.patch` (the effort branch's diff against the trunk) and
+    carries the changeset entries the close wrote. Under `.work/`, `pr-body.md`
+    carries the body alone, rendered by `renderPullRequestBody(body)` as the
+    trimmed body plus a trailing newline; `pr-title.txt` carries the title,
+    rendered by `renderPullRequestTitle(title)` as the one-line title plus a
+    trailing newline; `pr-diff.patch` carries the diff. The landing passes
+    `--title` and `--body-file pr-body.md` to `gh pr create`, so the posted
+    body does not repeat the title heading, and a rerun reuses the written body
+    and title with no dispatch (a missing or empty `pr-title.txt` falls back to
+    `fallbackTitle`). The directory is `effortBaseDir`'s answer: the archived
+    effort's when it exists, else the live `docs/tasks/<effort>`. The writer
+    dispatch defaults to `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable
+    through `timeoutMs`, because the main-thread landing has no wall-clock
+    budget to hand the dispatch. The short-body fallback is the composer from
+    ticket 11, not a second one, used when the dispatch fails, the events seam
+    is absent, or the file cannot be read or written.
+13. **Context-aware main-thread prompt builder.** Shipped as
+    `src/loop/main-thread-prompt.ts`, exporting `createMainThreadPromptBuilder()`
+    (a `MainThreadPromptBuilder`: `compose`, `sentBlocks`, `reset`),
+    `injectEffort(text, values)`, `loadInstructionFile(path, values)` and the
+    types `MainThreadPromptInput`, `MainThreadPointers`,
+    `MainThreadPointerValue`, `InstructionValues`. It reads the landed block
+    library's `effortBlock`, `phaseRoleBlock`, `taskBlock` and `composePrompt`,
+    orders its own task pointers `effort:` first, then the effort-stable keys
+    (`architecture`, `effort_branch`, `map`, `merge_flag`, `spec`,
+    `testing_guide`, sorted), then `ticket:`, then the volatile ones, ignores an
+    `effort` or `ticket` key handed in the pointer bag, and records only the two
+    stable layer ids in its per-session sent-block set so the task block is
+    always re-emitted. `instructionFile` wins over `instruction` and substitutes
+    three tokens, `<effort>` and `<effort-slug>` (the effort slug) and
+    `<task-slug>` (the task slug), each left as written when its value is
+    absent. Its stable-key set and pointer renderer are private copies of
+    `src/loop/steps.ts`'s, kept in step by hand. Ticket 14 composes every
+    injection through it with one builder per session, passing the resource file
+    as `instructionFile` and the task slug as `ticket`.
 14. **The `/wayfinder` command.** Exports the command registration, the state
     machine, the child result envelopes (notes body and map write-back
     sentence), the in-process writer calls, the phase open, the reconciliation
