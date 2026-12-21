@@ -148,6 +148,25 @@ byte-order mark.
   refusal text through a fake `ExtensionAPI` whose `ui` object records calls,
   and assert the context half (appends nothing, starts no turn) through the
   real session. See `tests/effort-status-command.test.ts`.
+- **One warning seam, and info-level notifications stay notifications:** every
+  warning the package raises goes through `warn(deps, message, options?)` in
+  `src/warning.ts`: it notifies the operator at `"warning"` and, only when
+  `deps.live === true` and a `sendMessage` seam is present, sends a custom
+  message with `{ triggerTurn: true }` to the main-thread agent. A new warning
+  call site routes through that seam (`src/pi.ts` has a module-private
+  `sessionWarning` wrapper that builds `WarningDeps` from `ctx.ui.notify`,
+  `pi.sendMessage` when present, and `ctx.hasUI === true`), never a bare
+  `ctx.ui.notify(..., "warning")`. Info-level and error-level notifications
+  stay plain `ctx.ui.notify` calls and send no model message: the spawn-guard
+  pass-through diagnostics are the case that slipped through once and needed a
+  follow-up fix, so `tests/warnings-invoke-main-thread.test.ts` pins that an
+  info-level notification sends no message. An operator stop is not a warning
+  to hand to the model: it notifies at warning level and records the stop with
+  no message. Test the seam by injecting `WarningDeps` directly: assert the
+  notification always fires, the message carries `{ triggerTurn: true }` in a
+  live session, and print mode (`live` false or absent) or a missing
+  `sendMessage` keeps the notification only. See
+  `tests/warnings-invoke-main-thread.test.ts`.
 - **Parity between a shared predicate and the tool that enforces it:** when a
   completion or gate decision moves out of a tool into a pure module, test both
   answers over the same fixture states and drive the real tool (`tw_open`, and
