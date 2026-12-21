@@ -628,6 +628,18 @@ function taskWorkflowKey(key: string): string {
 }
 
 /**
+ * Whether a key name is a canonical array index. `JSON.parse` moves such keys
+ * to the front of the object in numeric order, so a map entry named this way
+ * does not keep the file's key order. Names like `01`, `-1`, and `1.5` are
+ * ordinary string keys and keep their place.
+ */
+function isIntegerLikeKey(name: string): boolean {
+  if (!/^(0|[1-9]\d*)$/.test(name)) return false;
+  const value = Number(name);
+  return value >= 0 && value <= 4294967294;
+}
+
+/**
  * The map block of one settings file for `key` under `taskWorkflow`, or an
  * empty block. A block that is not an object is a diagnostic, not a crash: the
  * block reads as absent, through the same failure shape the other blocks use.
@@ -679,14 +691,26 @@ export function readSettingsMap(
   );
 
   const entries: SettingsMapEntry[] = [];
-  for (const [entryName, value] of Object.entries(project)) {
-    entries.push({ name: entryName, value });
-  }
-  const seen = new Set(entries.map((entry) => entry.name));
-  for (const [entryName, value] of Object.entries(global)) {
-    if (seen.has(entryName)) continue;
-    entries.push({ name: entryName, value });
-  }
+  const seen = new Set<string>();
+  const label = `taskWorkflow.${name}`;
+  const append = (
+    scope: "project" | "global",
+    block: Record<string, unknown>,
+  ): void => {
+    for (const [entryName, value] of Object.entries(block)) {
+      if (scope === "global" && seen.has(entryName)) continue;
+      if (isIntegerLikeKey(entryName)) {
+        diagnostics.push(
+          `${label}.${entryName} is an integer-like key name in ${scope} settings, ` +
+            `so the file's key order is not preserved for it`,
+        );
+      }
+      entries.push({ name: entryName, value });
+      seen.add(entryName);
+    }
+  };
+  append("project", project);
+  append("global", global);
   return { entries, diagnostics };
 }
 

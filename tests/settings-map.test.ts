@@ -70,6 +70,28 @@ describe("the shared settings map reader", () => {
     expect(map.diagnostics).toEqual([]);
   });
 
+  test("an integer-like key name is diagnosed, naming the key", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: { "10": "ten", test: "npm test" } },
+    });
+    const map = read("commands", paths);
+    expect(map.entries.map((entry) => entry.name)).toEqual(["10", "test"]);
+    expect(map.diagnostics).toHaveLength(1);
+    expect(map.diagnostics[0]).toContain("taskWorkflow.commands.10");
+    expect(map.diagnostics[0]).toContain("integer-like");
+  });
+
+  test("names that are not integer-like are not diagnosed", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: { "01": "leading", "1.5": "decimal", "-1": "negative", test: "npm test" } },
+    });
+    const map = read("commands", paths);
+    expect(map.entries.map((entry) => entry.name)).toEqual(["01", "1.5", "-1", "test"]);
+    expect(map.diagnostics).toEqual([]);
+  });
+
   test("the models key reads through the same reader with the same shape", () => {
     const paths = settingsPair();
     writeSettings(paths.globalPath, {
