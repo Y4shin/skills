@@ -433,11 +433,14 @@ suite normally; do not exclude this file.
   by default, so a key belongs above `ticket:` only when it joins
   `EFFORT_STABLE_POINTERS` in `steps.ts` and the test's
   `EFFORT_STABLE_KEYS`/`VOLATILE_KEYS` sets. A phase's instruction text lives
-  in `PHASE_INSTRUCTIONS`, which holds entries for `implement-ticket` and
-  `finalize-effort` only (`phaseInstruction` answers `""` for the rest), so
-  add an entry there rather than passing text from a step. The layer's `role`
-  is a display label (`implementer`, `verifier`, and the rest), not the agent
-  preset name.
+  in `PHASE_INSTRUCTIONS`, which holds entries for `implement-ticket`,
+  `finalize-effort` and `wayfinder` only (`phaseInstruction` answers `""` for
+  the rest), so add an entry there rather than passing text from a step. The
+  `wayfinder` entry is the byte-stable fallback the `/wayfinder` command's
+  background children render through `subagentPrompt`; the command's
+  main-thread injections always pass a resource file as `instructionFile`,
+  which wins over it. The layer's `role` is a display label (`implementer`,
+  `verifier`, and the rest), not the agent preset name.
 - **Context-aware main-thread prompts (`src/loop/main-thread-prompt.ts`):** the
   main-thread counterpart to `subagentPrompt` composes the same three library
   blocks but keeps a per-session sent-block set. `createMainThreadPromptBuilder()`
@@ -461,10 +464,60 @@ suite normally; do not exclude this file.
   `<task-path>`, and the rest) are prose for the model and stay untouched; the
   suite loads the real `skills/engineering/wayfinder/resources/grilling.md`, so
   dropping one of the three tokens from a resource fails it. The `/wayfinder`
-  command composes every injection through this builder, passing the resource
-  path as `instructionFile` and the resource stem (`grilling`, `reconcile`) as
-  `role` so the block id stays stable per task type. See
-  `tests/main-thread-prompt.test.ts`.
+  command composes every main-thread injection through this builder, passing
+  the resource path as `instructionFile` and the task subtype (`grilling`,
+  `manual`, `reconcile`) as `role`, so the block id
+  (`phase:wayfinder:<subtype>`) stays stable per task type; the background
+  children use `subagentPrompt` instead, with their subtype
+  (`research`/`prototype`) as `role`. Those role labels sit outside the
+  fifteen loop labels because nothing reads a role label back, and the
+  per-subtype ids are what let the reconcile injection re-emit its own phase
+  block. See `tests/main-thread-prompt.test.ts` and
+  `tests/wayfinder-command.test.ts`.
+- **The `/wayfinder` command is driven through its handler over stub session
+  seams, not through a Pi session.** `createWayfinderCommandHandler(deps)` in
+  `src/loop/wayfinder-command.ts` takes every session seam on
+  `WayfinderCommandDeps`: `events` (a fake `DelegationEventBus` that records
+  `prompt-template:subagent:request` payloads and answers on
+  `DELEGATION_RESPONSE_EVENT`), `sendMessage`, `waitForIdle` and
+  `nextAgentEnd` (return deferred promises so a test can assert ordering:
+  the reconcile injection goes out only after the foreground turn settled and
+  every child answered), `getActiveTools`/`setActiveTools` (the phase open
+  goes through `gateTools(false).tw_open` in process, so start the fixture
+  from a tool set that can switch, such as `["read", "bash"]`, and expect the
+  wayfinder toolset plus the existing tools after the open), `notify` (assert
+  the level), and `live`. One test still drives `registerWayfinderCommand`
+  with a fake `ExtensionAPI` plus a fake `ctx` to pin the seam wiring. Three
+  things a fixture must know: the handler builds one `MainThreadPromptBuilder`
+  per handler (one per session), so a session's sent-block set survives
+  invocations and passing `builder` on the deps lets a test observe it; every
+  background child request sets `agent: worker`, `skill: <subtype>` and no
+  `effort` field, and the missing `effort` is what suppresses `dispatchStep`'s
+  journal row, so a wayfinder fixture needs no `.work/` gitignore and can
+  assert no journal and no `.work/` exists; and the no-op check runs before
+  the missing-message-seam refusal and the phase open, so a ready map with
+  nothing open and no argument answers `outcome: "no-op"` with an info
+  notification even with no message seam and needs none of those seams in the
+  test. For parallelism, wait until the bus holds every request before
+  answering any. Answer with `envelopeSchema(WAYFINDER_CHILD_FIELDS_SCHEMA)`
+  fields (`notes`, `map_statement`) and assert the command wrote the notes,
+  appended the `Decisions so far` line and marked the task done, in that
+  order. The six
+  refusals (missing effort, unresolved effort, archived effort, no map,
+  missing message seam, failed phase open) route through `warn`, so assert a
+  warning-level notify and, in a live session, one
+  `task-workflow.warning` triggered-turn message, while the no-op and the
+  one-line pass summary notify at `info` with no message. An already-open
+  wayfinder phase (a duplicate refusal equal to
+  `duplicateReason("wayfinder")`) is accepted as success, and the in-process
+  open ctx carries no `ui`, `hasUI`, `confirm` or `executeTool`, which is what
+  keeps the deprecation question, the feedback row and the skill-context
+  telemetry row off a command-originated open. The handler calls
+  `resetDelegationNodeIds()` at invocation start; that shares a module-global
+  attempt counter with `/effort-loop`, so a future change that runs both in
+  one process needs that reset scoped per run. See
+  `tests/wayfinder-command.test.ts` (one `describe` per acceptance criterion,
+  plus one for the registered command's wiring).
 - **A new `oneLine` consumer edits the shape docstring:** the module docstring
   of `src/core/shape.ts` names every module that imports it and every surface
   that collapses through `oneLine` or cuts through `cutTo`, and the
