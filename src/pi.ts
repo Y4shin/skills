@@ -618,7 +618,8 @@ export default function (pi: ExtensionAPI) {
   // The wayfinder planning command registers beside it: it derives the planning
   // frontier from the tree, delegates ready research and prototype tasks, runs
   // one human-facing task on the main thread, and always ends in the reconcile.
-  registerWayfinderCommand(pi);
+  // It registers in both gate states and respects the gate at the phase open.
+  registerWayfinderCommand(pi, { gated: gate.active });
   // The child segment's source: the client's last asked-for fleet, read at
   // draw time. The client's own change callback redraws the footer, so a
   // status reply that arrives after a refresh still reaches the line.

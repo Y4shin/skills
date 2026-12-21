@@ -250,11 +250,14 @@ Existing modules, and what this effort does to each:
   by `DelegationUsage`), `DelegateDeps` gains `settingsDeps` and
   `modelsStorePath` (the price-lookup fallback), and `DispatchableRequest` gains
   `model` and `skill`.
-- `src/loop/steps.ts` owns the step composers, `composeTask` and the
-  module-private `EFFORT_STABLE_POINTERS` set. `composeTask` now returns
-  `TaskPointer[]`, ordering `effort:`, the effort-stable keys, `ticket:`, then
-  the volatile keys, so a new pointer key defaults to volatile; it stays
-  private to that module. The composers move onto the layered prompt builder,
+- `src/loop/steps.ts` owns the step composers and `composeTask`. `composeTask`
+  now returns `TaskPointer[]`, ordering `effort:`, the effort-stable keys,
+  `ticket:`, then the volatile keys, so a new pointer key defaults to volatile;
+  it stays private to that module. The effort-stable key set
+  (`EFFORT_STABLE_POINTERS`) and the pointer renderer (`renderPointer`) live in
+  the shared block library, `src/loop/prompt-layers.ts`, so both prompt
+  builders order and render the task layer through one copy. The composers
+  move onto the layered prompt builder,
   each naming a fixed `{ phase, role }` with `StepRequestInput.phase`
   overriding the phase for a step that runs in more than one; `StepRequest`
   gains an optional `skill`, the dispatch's `effort` and the journal row's
@@ -320,7 +323,9 @@ Existing modules, and what this effort does to each:
   ticket or marks it done (`itemDone`), and then asks `startingRung` for the
   rung; the rung rule applies to every selection (`resumed?.rung ??
   startingRung(effort, ticket.slug, root)`), so a ticket the tree picks whose
-  journal rows end in a finished rung starts at the next rung, and the rung
+  journal rows end in an advancing outcome (a failed attempt, a diagnostic
+  redeploy or a diagnostic escalation) starts at the next rung while a
+  non-climbing stop restarts the same rung, and the rung
   reaches the chain through `runChainForTicket`'s trailing argument into
   `TicketChainInput.rung`. The command handler hands every non-accepted ending
   to the main-thread agent and records the stop feedback row. The hand-back
@@ -370,9 +375,10 @@ Existing modules, and what this effort does to each:
   and the toolset disclosure, so an open the earlier checks refuse asks
   nothing, records nothing and consumes no session answer; it keeps `gateTools`
   as the module's only export, and the `/wayfinder` command opens the wayfinder
-  phase by calling `gateTools(false).tw_open` in process, so the opener stays a
-  closure inside `gateTools`. The deprecation question, its route table, its
-  per-session answer memory and its feedback row live in
+  phase by calling `gateTools(gated).tw_open` in process with the repository's
+  gate state, so the opener stays a closure inside `gateTools` and a gated work
+  repo refuses the phase open there too. The deprecation question, its route
+  table, its per-session answer memory and its feedback row live in
   `src/tools/deprecation.ts`.
 - `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
   calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
@@ -441,8 +447,10 @@ New modules this effort adds:
   write failure never breaks the attempt. Every attempt writes both rows: a
   landed rung ends `outcome: "landed"`, a climbing failure `outcome: "failed"`
   with its `step`, `reason` and `detail` (which is what `lastFailureOf` reads),
-  a non-climbing stop its chain outcome kind, and the diagnostic rung
-  `redeploy` with `nextBudgetMs`, `escalated`, `split` or `cancelled`.
+  a non-climbing stop its chain outcome kind (or `stopped` when its chain
+  result is `failed`, so it never reads as the climbing `failed`), and the
+  diagnostic rung `redeploy` with `nextBudgetMs`, `escalated`, `split` or
+  `cancelled`.
   `ladderAttempts` pairs one ticket's rows by rung and keeps a `start` row with
   no `end` row as a `running` attempt, so a resumed rung's aborted `start` reads
   back as `running` beside its restart: the chain's diagnostic pointer filters
@@ -496,7 +504,9 @@ New modules this effort adds:
   missing-message-seam refusal and before the phase open, so a fully planned
   map with no argument answers `outcome: "no-op"` with an info notification
   without either seam, and never opens the phase. The phase open is
-  `gateTools(false).tw_open` called in process, and an already-open wayfinder
+  `gateTools(gated).tw_open` called in process with the repository's gate
+  state (the registration hands `gate.active` in, so a gated work repo refuses
+  the phase like the opener does), and an already-open wayfinder
   phase is accepted (a refusal whose reason is `duplicateReason("wayfinder")`);
   the in-process `ToolContext` carries no `ui`, `hasUI`, `confirm` or
   `executeTool`, so the open asks no deprecation question, records no feedback
@@ -663,8 +673,11 @@ New modules this effort adds:
   missing file is an empty journal, never an error. `unfinishedTicket` answers
   the last rung row's ticket only while that row is an unterminated `start`
   row, and `startingRung` answers that row's rung while it is unterminated and
-  the next rung once it is an `end` row. Ticket 10 consumes `unfinishedTicket`
-  and `startingRung`; the ladder's `writeRungStart` and `writeRungEnd` in
+  the next rung once it is an `end` row whose outcome advanced the ladder (a
+  climbing `failed`, a diagnostic `redeploy` or a diagnostic `escalated`); an
+  end row for a non-climbing stop restarts the same rung. Ticket 10 consumes
+  `unfinishedTicket` and `startingRung`; the ladder's `writeRungStart` and
+  `writeRungEnd` in
   `src/loop/ladder.ts` write the `rung` rows through `appendJournalRow` and
   catch a write failure so a local record never breaks an attempt.
   `ladderAttempts` pairs one ticket's rung rows by rung and keeps a `start` row
@@ -696,7 +709,8 @@ New modules this effort adds:
 - **Prompt builder seam.** `src/loop/prompt-layers.ts` is the block library:
   `effortBlock(effort)`, `phaseRoleBlock({ phase, role, instruction? })` and
   `taskBlock(pointers)`, each returning `{ id, text }`, plus `composePrompt`,
-  `subagentPrompt`, `PHASE_INSTRUCTIONS`, `phaseInstruction` and the types
+  `subagentPrompt`, `PHASE_INSTRUCTIONS`, `phaseInstruction`, the shared
+  `EFFORT_STABLE_POINTERS` set and `renderPointer`, and the types
   `PromptBlock`, `TaskPointer`, `PhaseRoleInput` and `SubagentPromptInput`. The
   block ids are `effort:<slug>`, `phase:<phase>:<role>` and `task`, so the
   effort block's id is per effort rather than one shared id. `subagentPrompt`
@@ -728,9 +742,9 @@ New modules this effort adds:
   block is always re-emitted. The injected placeholders are `<effort>` and
   `<effort-slug>` (the effort slug) and `<task-slug>` (the task slug), literal
   replacements, each left as written when its value is absent. Its stable-key
-  set (`architecture`, `effort_branch`, `map`, `merge_flag`, `spec`,
-  `testing_guide`) and its pointer renderer are private copies of
-  `src/loop/steps.ts`'s, kept in step by hand.
+  set and pointer renderer are the shared block library's
+  (`EFFORT_STABLE_POINTERS` and `renderPointer`), the same ones
+  `src/loop/steps.ts` uses.
 - **Phase tool disclosure.** The phase toolsets and `HAND_BACK_CLOSE_TOOLS`
   live in `src/disclosure.ts`, which `src/tools/gates.ts` reads. A new tool is
   disclosed by the phase that needs it: the landing tool by finalize-effort
@@ -739,7 +753,8 @@ New modules this effort adds:
   word by nothing (the command opens the existing wayfinder phase). The
   opener stays a closure inside `gateTools`, which remains `src/tools/gates.ts`'s
   only export: the `/wayfinder` command opens the phase by calling
-  `gateTools(false).tw_open` in process, and treats a refusal whose reason is
+  `gateTools(gated).tw_open` in process with the repository's gate state, and
+  treats a refusal whose reason is
   `duplicateReason("wayfinder")` from `src/disclosure.ts` as success.
 - **Command registration.** `/wayfinder` registers through the same
   `pi.registerCommand` path as `/effort-loop`, immediately after
@@ -754,8 +769,11 @@ New modules this effort adds:
   `ctx.hasUI === true` as `live`. `WayfinderCommandApi` is `registerCommand`
   plus the optional `events`, `exec`, `getActiveTools`, `setActiveTools`,
   `sendMessage` and `on` picks, and `WayfinderCommandDeps` carries those
-  session seams plus the four additive option fields `resourcesDir`, `builder`,
-  `settingsDeps` and `childTimeoutMs`. The registration passes none of
+  session seams plus the additive option fields `resourcesDir`, `builder`,
+  `settingsDeps`, `childTimeoutMs`, `foregroundTimeoutMs` and `gated`.
+  `registerWayfinderCommand(pi, options?)` takes the repository's gate state
+  as `{ gated }`, which `src/pi.ts` passes as `gate.active`; the registration
+  passes none of
   `resourcesDir`, `builder` or `settingsDeps`, so a child's model resolves
   through `roleModelFor(deps.cwd, "worker", {})` over the default settings
   paths, which is the `taskWorkflow.models.worker` lookup contract 6 names. The
@@ -1060,8 +1078,9 @@ New modules this effort adds:
     always re-emitted. `instructionFile` wins over `instruction` and substitutes
     three tokens, `<effort>` and `<effort-slug>` (the effort slug) and
     `<task-slug>` (the task slug), each left as written when its value is
-    absent. Its stable-key set and pointer renderer are private copies of
-    `src/loop/steps.ts`'s, kept in step by hand. Ticket 14 composes every
+    absent. Its stable-key set and pointer renderer are the shared block
+    library's (`EFFORT_STABLE_POINTERS` and `renderPointer`), the same ones
+    `src/loop/steps.ts` uses. Ticket 14 composes every
     injection through it with one builder per session, passing the resource file
     as `instructionFile` and the task slug as `ticket`.
 14. **The `/wayfinder` command.** Shipped as `src/loop/wayfinder-command.ts`,
@@ -1092,7 +1111,9 @@ New modules this effort adds:
     phase instruction; runs at most one ready grilling (else manual) foreground
     task on the main thread through `sendMessage` and `waitForIdle`, and in a
     live session keeps waiting on `agent_end` turns through `nextAgentEnd` until
-    the grilling task is done or blocked; waits for every background child;
+    the grilling task is done or blocked or the foreground wait limit
+    (`foregroundTimeoutMs`, 30 minutes by default) passes, after which the pass
+    reconciles with the task still unsettled; waits for every background child;
     applies each child result in process in the order notes
     (`tw_write_task_note`), the `Decisions so far` map line
     (`tw_write_section`), then `tw_mark_done`; then always injects the reconcile

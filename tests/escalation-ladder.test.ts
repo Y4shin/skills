@@ -28,7 +28,7 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { readJournal, type RungRow } from "../src/loop/journal.js";
+import { readJournal, startingRung, type RungRow } from "../src/loop/journal.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -420,6 +420,7 @@ describe("failures that do not climb the ladder", () => {
       "loop-slice-verifier",
     ]);
     expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(startingRung("demo", "one", repo)).toBe(1);
   });
 
   test("a scope stop does not climb: no second rung and no diagnostic dispatch", async () => {
@@ -449,6 +450,28 @@ describe("failures that do not climb the ladder", () => {
       "loop-deviation-reporter",
     ]);
     expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(startingRung("demo", "one", repo)).toBe(1);
+  });
+
+  test("a verify dispatch with no verdict is a stop, not a climb: the next run restarts rung 1", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return tddOk();
+      if (request.agent === "loop-slice-verifier") {
+        return structured({ findings: [] });
+      }
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+
+    const result = await runChainWith(repo, bus);
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("failed");
+    expect(result.step).toBe("verify");
+    const rows = rungRows(repo);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rows[1]!.outcome).toBe("stopped");
+    expect(startingRung("demo", "one", repo)).toBe(1);
   });
 });
 

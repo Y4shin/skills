@@ -1204,8 +1204,12 @@ export async function runTicketChain(
       return attempt.result;
     }
     if (attempt.kind === "stop") {
+      // A non-climbing stop never writes the climbing `failed` outcome: a stop
+      // whose chain result is `failed` (a verify dispatch with no verdict, a
+      // gate with no runner seam) ends the rung as `stopped`, so the resume
+      // rule restarts this same rung instead of climbing past it.
       writeRungEnd(effort, ticket, rung, root, {
-        outcome: attempt.result.outcome,
+        outcome: attempt.result.outcome === "failed" ? "stopped" : attempt.result.outcome,
         step: attempt.result.step,
         reason: attempt.result.reason,
       });

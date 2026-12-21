@@ -135,10 +135,15 @@ Only `implement-ticket`, in its inlined close-out, after the chains land.
 The chain never marks the ticket done itself; that marking has one owner.
 
 **The ticket turned out too big. What now?**
-The failure toolbelt splits it through `tw_split_ticket`: sub-tickets
-registered in the effort under `docs/tasks/<effort>/tickets/`, inheriting
-the subtype, with the superseded original left deprecated and done. No
-ad-hoc off-graph files, and hand edits are refused by the write guard.
+On the `/effort-loop` route the escalation ladder decides: rung 2 runs at 1.5
+times the budget, rung 3 dispatches the diagnostic agent (redeploy, escalate,
+or split), a redeploy runs at a clamped 100 to 150 percent of the original
+budget, and the split is carried out by the split agent through
+`tw_split_ticket`. On this deprecated skill route the failure toolbelt splits
+it through `tw_split_ticket`: sub-tickets registered in the effort under
+`docs/tasks/<effort>/tickets/`, inheriting the subtype, with the superseded
+original left deprecated and done. No ad-hoc off-graph files, and hand edits
+are refused by the write guard.
 
 **Why fresh context per ticket?**
 The ticket document is the contract. A fresh dispatch reads the ticket, the

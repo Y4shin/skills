@@ -21,8 +21,10 @@ import { oneLine } from "../core/shape.js";
 import {
   composePrompt,
   effortBlock,
+  EFFORT_STABLE_POINTERS,
   phaseInstruction,
   phaseRoleBlock,
+  renderPointer,
   taskBlock,
   type PromptBlock,
   type TaskPointer,
@@ -85,37 +87,11 @@ export interface MainThreadPromptBuilder {
 // ─── Task-layer pointers ──────────────────────────────────────────────────────
 
 /**
- * The pointers that are stable across an effort: the effort's own documents
- * and the profile-resolved names that do not change from task to task. Every
- * other key is volatile and sits behind `ticket:`.
- */
-const EFFORT_STABLE_POINTERS: ReadonlySet<string> = new Set<string>([
-  "architecture",
-  "effort_branch",
-  "map",
-  "merge_flag",
-  "spec",
-  "testing_guide",
-]);
-
-/** Render one pointer value as the single line the task layer carries. */
-function renderPointer(value: unknown): string {
-  if (typeof value === "string") return oneLine(value);
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => (typeof item === "string" ? oneLine(item) : String(item)))
-      .filter((item) => item !== "")
-      .join(", ");
-  }
-  return "";
-}
-
-/**
  * The ordered task-layer pointers: `effort:` first, the effort-stable pointers
  * follow, then `ticket:`, and the volatile pointers come last. Each group
  * stays in key order. `effort` and `ticket` come from the identity fields, not
- * from the pointer bag.
+ * from the pointer bag. The stable-key set and the renderer are the shared
+ * block library's, so the two task layers cannot drift apart.
  */
 function orderTaskPointers(
   identity: { effort: string; ticket: string },

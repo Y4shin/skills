@@ -225,6 +225,32 @@ describe("the scope stops in the report", () => {
   });
 });
 
+// ─── The absent command config stop ──────────────────────────────────────────
+
+describe("the absent command config stop in the report", () => {
+  test("the chain line renders the structured recommended commands", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "command-config",
+      ticket: "one",
+      step: "command-gate",
+      refs: {},
+      reason: "no taskWorkflow.commands config in the project settings",
+      recommended_commands: ["typecheck: npm run typecheck", "test: npm test"],
+    };
+    const chainLine = renderReport(report)
+      .split("\n")
+      .find((line) => line.trimStart().startsWith("chain: command config"));
+    expect(chainLine).toBe(
+      "  chain: command config one: recommended commands: typecheck: npm run typecheck, test: npm test",
+    );
+  });
+});
+
 // ─── The planning-work stop names Wayfinder ─────────────────────────────────
 
 describe("the planning-work stop in the report", () => {

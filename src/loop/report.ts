@@ -215,9 +215,15 @@ function chainLines(chain: ChainResult): string[] {
         `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
       );
       break;
-    case "command-config":
-      lines.push(`  chain: command config ${chain.ticket}: ${chain.reason}`);
+    case "command-config": {
+      const recommended = chain.recommended_commands ?? [];
+      lines.push(
+        recommended.length > 0
+          ? `  chain: command config ${chain.ticket}: recommended commands: ${recommended.join(", ")}`
+          : `  chain: command config ${chain.ticket}: ${chain.reason}`,
+      );
       break;
+    }
     case "scope-stop":
       lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
       break;

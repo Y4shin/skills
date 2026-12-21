@@ -17,7 +17,7 @@ import type { PhaseKind } from "../core/phase-state.js";
 import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
-import { subagentPrompt, type TaskPointer } from "./prompt-layers.js";
+import { subagentPrompt, EFFORT_STABLE_POINTERS, renderPointer, type TaskPointer } from "./prompt-layers.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────
 
@@ -382,32 +382,6 @@ export interface StepRequest {
   /** The escalation ladder's rung, when the dispatch carries one. */
   rung?: number | null;
 }
-
-function renderPointer(value: unknown): string {
-  if (typeof value === "string") return oneLine(value);
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => (typeof item === "string" ? oneLine(item) : String(item)))
-      .filter((item) => item !== "")
-      .join(", ");
-  }
-  return "";
-}
-
-/**
- * The pointers that are stable across an effort for a step: the effort's own
- * documents and the profile-resolved names that do not change from ticket to
- * ticket. Every other pointer is volatile and sits behind `ticket:`.
- */
-const EFFORT_STABLE_POINTERS: ReadonlySet<StepPointerKey> = new Set<StepPointerKey>([
-  "architecture",
-  "effort_branch",
-  "map",
-  "merge_flag",
-  "spec",
-  "testing_guide",
-]);
 
 /**
  * The ordered task-layer pointers, keeping only the step's allowlisted keys.

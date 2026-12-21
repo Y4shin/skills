@@ -528,6 +528,21 @@ function rungNumberOf(row: RungRow): number {
   return typeof row.rung === "number" && Number.isFinite(row.rung) ? row.rung : 1;
 }
 
+function rungOutcomeOf(row: RungRow): string {
+  return typeof row.outcome === "string" ? row.outcome.trim() : "";
+}
+
+/**
+ * The end-row outcomes that move a resumed ticket past the rung it ended on: a
+ * climbing failure ends `failed`, the diagnostic rung's `redeploy` opens rung
+ * 4, and the diagnostic rung's `escalated` ending keeps the next run on the
+ * ladder's already-ended path instead of dispatching the diagnostic again.
+ * Every other outcome is a stop that restarts the same rung (a verifier
+ * refusal, a scope stop, an uncertainty stop, planning work, the
+ * absent-command-config stop or a cancelled diagnostic).
+ */
+const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set(["failed", "redeploy", "escalated"]);
+
 /**
  * The ticket a resumed run continues first: the ticket of the journal's last
  * rung row when that row is an unterminated start row. An ended rung is not an
@@ -545,8 +560,10 @@ export function unfinishedTicket(effort: string, root: string = defaultRoot()): 
 
 /**
  * The rung a resumed ticket starts at: an unterminated rung restarts at that
- * rung with its full budget, an ended rung advances to the next, and no rows
- * means rung 1.
+ * rung with its full budget, a rung that ended in an advancing outcome (a
+ * failed attempt, a diagnostic redeploy or a diagnostic escalation) starts at
+ * the next rung, and any other ended rung (a non-climbing stop) restarts at
+ * the same rung. No rows means rung 1.
  */
 export function startingRung(
   effort: string,
@@ -558,5 +575,6 @@ export function startingRung(
   if (rows.length === 0) return 1;
   const last = rows[rows.length - 1]!;
   const rung = rungNumberOf(last);
-  return isTerminalRung(last) ? rung + 1 : rung;
+  if (!isTerminalRung(last)) return rung;
+  return ADVANCING_RUNG_OUTCOMES.has(rungOutcomeOf(last)) ? rung + 1 : rung;
 }

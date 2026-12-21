@@ -185,6 +185,10 @@ interface SessionOptions {
   nextAgentEnd?: () => Promise<void>;
   /** Omit the sendMessage seam, as a session with no message seam does. */
   noMessageSeam?: boolean;
+  /** Mark the repository as gated, as a work repo is. */
+  gated?: boolean;
+  /** Override the live foreground wait's limit. */
+  foregroundTimeoutMs?: number;
 }
 
 interface Session {
@@ -211,6 +215,10 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
   const deps: WayfinderCommandDeps = {
     cwd: root,
     live: options.live ?? true,
+    ...(options.gated !== undefined ? { gated: options.gated } : {}),
+    ...(options.foregroundTimeoutMs !== undefined
+      ? { foregroundTimeoutMs: options.foregroundTimeoutMs }
+      : {}),
     getActiveTools: () => [...active],
     setActiveTools: (names) => {
       active = [...names];
@@ -695,6 +703,23 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
     expect(result.foreground).toBe("grill-one");
     expect(session.sent.length).toBeGreaterThanOrEqual(1);
   });
+
+  test("a gated repository refuses the phase open instead of bypassing the opener's gate", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root, { gated: true, active: ["tw_open", "tw_close"] });
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("refused");
+    expect(result.text).toContain("gated");
+    expect(result.text).toContain("wayfinder");
+    expectWarningRefusal(session, result);
+    // Nothing opened, no wayfinder instruction sent, no child dispatched.
+    expect(session.active).toEqual(["tw_open", "tw_close"]);
+    expect(session.sent.filter((record) => record.message.customType === WAYFINDER_MESSAGE)).toHaveLength(0);
+    expect(session.bus.requests).toHaveLength(0);
+  });
 });
 
 // ─── AC5: the reconcile pass waits for the foreground and every child ────────
@@ -820,6 +845,29 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     const result = await run;
     expect(result.reconciled).toBe(true);
     expect(nextCalls).toBe(1);
+  });
+
+  test("a foreground task that never settles hits the wait limit and the reconcile still runs", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    let nextCalls = 0;
+    const session = fakeSession(root, {
+      live: true,
+      foregroundTimeoutMs: 10,
+      nextAgentEnd: () => {
+        nextCalls++;
+        return new Promise<void>(() => {});
+      },
+    });
+
+    const result = await session.handler("demo");
+
+    expect(nextCalls).toBe(1);
+    expect(result.outcome).toBe("pass");
+    expect(result.reconciled).toBe(true);
+    // The unsettled grilling is not reported as worked, and the reconcile ran.
+    expect(result.foreground).toBe("grill-one");
+    expect(reconcileMessage(session)?.message.content).not.toContain("worked: grill-one");
   });
 
   test("still runs the reconciliation pass when a child failed", async () => {

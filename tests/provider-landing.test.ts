@@ -204,6 +204,9 @@ describe("handoff on GitHub opens a pull request", () => {
     // The branch is pushed once, then gh pr create runs with the branch, the
     // trunk, the archived map's title, and a body naming the landed ticket.
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+    // One landing runs the gh readiness check once, not once per layer.
+    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "--version")).toHaveLength(1);
+    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "auth")).toHaveLength(1);
     const prCall = exec.calls.find((call) => call.command === "gh" && call.args[0] === "pr");
     expect(prCall).toBeDefined();
     expect(prCall!.args).toEqual(
@@ -307,6 +310,7 @@ describe("every fallback ends at the printed instruction", () => {
     expect(result.text).toContain(INSTRUCTION);
     expect(result.details.opened).toBe(false);
     expect(result.details.reason).toContain("not installed");
+    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "--version")).toHaveLength(1);
     expect(exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr")).toBe(false);
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
   });

@@ -204,6 +204,12 @@ export interface LandEffortInput {
   body: string;
   /** A written body file, preferred over the inline body when present. */
   bodyFile?: string;
+  /**
+   * The `gh` readiness answer the caller already read: null when ready, the
+   * reason otherwise. Absent reads readiness here; passing the answer keeps a
+   * landing to one readiness check instead of two.
+   */
+  ghNotReady?: string | null;
 }
 
 /** The seams the landing runs through: the command runner and the git push. */
@@ -301,7 +307,8 @@ export async function landEffort(
         : `the origin host '${remoteHost(input.origin) ?? "unknown"}' is not recognised`,
     );
   }
-  const notReady = await ghReady(deps.run, deps.cwd);
+  const notReady =
+    input.ghNotReady !== undefined ? input.ghNotReady : await ghReady(deps.run, deps.cwd);
   if (notReady !== null) return fallback(notReady);
   const opened = await openPullRequest(deps.run, deps.cwd, {
     branch: input.effortBranch,

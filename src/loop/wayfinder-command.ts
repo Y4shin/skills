@@ -82,6 +82,12 @@ export const WAYFINDER_USAGE = "/wayfinder <effort> [argument]";
 /** The timeout one background child gets when the caller names none. */
 export const WAYFINDER_CHILD_TIMEOUT_MS = 30 * 60 * 1000;
 
+/**
+ * The longest a live invocation waits on the operator's turns for the one
+ * foreground task to settle before it gives up and reconciles.
+ */
+const FOREGROUND_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
+
 /** The wayfinder instruction resources the command injects, by resource stem. */
 export type WayfinderResourceName = "research" | "prototype" | "grilling" | "manual" | "reconcile";
 
@@ -245,6 +251,18 @@ export interface WayfinderCommandDeps {
   settingsDeps?: ReadGateConfigDeps;
   /** The background child timeout; `WAYFINDER_CHILD_TIMEOUT_MS` by default. */
   childTimeoutMs?: number;
+  /**
+   * The longest the live foreground wait runs before the pass reconciles with
+   * the foreground task still unsettled; `FOREGROUND_WAIT_TIMEOUT_MS` by
+   * default.
+   */
+  foregroundTimeoutMs?: number;
+  /**
+   * True when the repository gate is active (a work repo). The command
+   * registers in both gate states, but it respects the gate at the phase
+   * open: a gated repo refuses the wayfinder phase like any other opener.
+   */
+  gated?: boolean;
 }
 
 /** One invocation's callable: the registered command wraps it with the session's seams. */
@@ -364,6 +382,54 @@ function taskSettled(taskPath: string): boolean {
   }
 }
 
+/**
+ * Await one promise at most `ms`: true when it settled first, false when the
+ * limit passed. The timer is cleared on settlement, so no wait leaves a timer
+ * behind.
+ */
+function waitAtMost(promise: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(false);
+    }, ms);
+    timer.unref?.();
+    promise.then(
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Wait on the main thread's turns until a foreground task settles or the
+ * wait's time limit passes, so a grilling nobody finishes cannot leave the
+ * command unresolved.
+ */
+async function waitForForeground(deps: WayfinderCommandDeps, taskPath: string): Promise<void> {
+  if (deps.live !== true || deps.nextAgentEnd === undefined) return;
+  const limit = deps.foregroundTimeoutMs ?? FOREGROUND_WAIT_TIMEOUT_MS;
+  const deadline = Date.now() + limit;
+  while (!taskSettled(taskPath)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return;
+    const ended = await waitAtMost(deps.nextAgentEnd(), remaining);
+    if (!ended) return;
+  }
+}
+
 // ─── The phase open ───────────────────────────────────────────────────────────
 
 /**
@@ -385,7 +451,7 @@ async function openWayfinderPhase(
     ...(deps.git !== undefined ? { git: deps.git } : {}),
   };
   try {
-    const outcome = await gateTools(false).tw_open.execute(
+    const outcome = await gateTools(deps.gated === true).tw_open.execute(
       { skill: WAYFINDER_PHASE, effort },
       ctx,
     );
@@ -547,11 +613,9 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       });
       await sendMainThread(deps, prompt);
       // A grilling spans the operator's turns: keep waiting until the task is
-      // settled (done or blocked), re-reading the tree after each turn ends.
-      if (deps.live === true && foreground.path !== undefined && deps.nextAgentEnd !== undefined) {
-        while (!taskSettled(foreground.path)) {
-          await deps.nextAgentEnd();
-        }
+      // settled (done or blocked) or the foreground wait's limit passes.
+      if (deps.live === true && foreground.path !== undefined) {
+        await waitForForeground(deps, foreground.path);
       }
     }
 
@@ -625,7 +689,10 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
 // ─── Registration ─────────────────────────────────────────────────────────────
 
 /** Register `/wayfinder` on the extension API, beside `/effort-loop`. */
-export function registerWayfinderCommand(pi: WayfinderCommandApi): void {
+export function registerWayfinderCommand(
+  pi: WayfinderCommandApi,
+  options: { gated?: boolean } = {},
+): void {
   const builder = createMainThreadPromptBuilder();
   pi.registerCommand(WAYFINDER_COMMAND, {
     description:
@@ -635,6 +702,7 @@ export function registerWayfinderCommand(pi: WayfinderCommandApi): void {
         cwd: ctx.cwd,
         builder,
         live: ctx.hasUI === true,
+        gated: options.gated === true,
         ...(typeof pi.getActiveTools === "function"
           ? { getActiveTools: () => pi.getActiveTools!() }
           : {}),

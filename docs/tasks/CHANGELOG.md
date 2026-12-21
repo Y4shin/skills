@@ -67,56 +67,6 @@ title: Task Changelog
   skill-review skill, wired into skill-creator phase 7. Adds a 'Cut meta-level
   narrative' core principle. 28 promoted skills.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ## 2026-12-21, Documentation sync for the new command, settings and question (wayfinder-command-docs-sync)
 
 Documentation sync landed: a new `docs/workflow-settings.md` page (listed in `package.json` `files` and README's "Where to read next") documents `taskWorkflow.commands` with the conventional names and their one-line warning, `taskWorkflow.models`, and the ladder settings nested under `taskWorkflow.loop.ladder` beside the ticket budget. `docs/engineering/wayfinder.md` now covers `/wayfinder <effort> [argument]`, the reconcile resource and the open-time acknowledgement, and the wayfinder, implement-ticket and finalize-effort skills and docs pages name their command and the yes/no question. `tests/wayfinder-command-docs-sync.test.ts` pins the four criteria over the prose, reading the fifteen role names from `LOOP_AGENTS` rather than a copied literal. A later pass naming the command everywhere must still sweep the remaining `/skill:wayfinder` next-step pointers in the intake, wayfinder and finalize-effort report resources and `src/loop/chain.ts`.

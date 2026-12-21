@@ -297,14 +297,16 @@ export function releaseTools(): Record<string, Tool> {
         // The body writer runs only when the landing is going to open a pull
         // request: in local mode, without a push command, on an unrecognised
         // host, or without an authenticated gh, nothing is dispatched and the
-        // landing answers exactly as it did before.
+        // landing answers exactly as it did before. Readiness is checked once
+        // here and handed to the landing, so one landing runs one check.
         const branch = brief.branch;
-        const willOpen =
+        const landingCanOpen =
           brief.trunkMerge === "handoff" &&
           branch !== null &&
           pushNamesCommand(brief.push) &&
-          detectProvider(origin) !== null &&
-          (await ghReady(run, root)) === null;
+          detectProvider(origin) !== null;
+        const ghNotReady = landingCanOpen ? await ghReady(run, root) : undefined;
+        const willOpen = ghNotReady === null;
         let title = content.title;
         let body = content.body;
         let bodyFile: string | undefined;
@@ -343,6 +345,7 @@ export function releaseTools(): Record<string, Tool> {
             title,
             body,
             ...(bodyFile !== undefined ? { bodyFile } : {}),
+            ...(ghNotReady !== undefined ? { ghNotReady } : {}),
           },
         );
         return outcome(`${landed.text}${bodyNote}`, {

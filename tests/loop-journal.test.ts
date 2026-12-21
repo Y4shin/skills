@@ -646,6 +646,39 @@ describe("the resume state the journal derives", () => {
     expect(unfinishedTicket("demo", repo)).toBe("one");
     expect(startingRung("demo", "one", repo)).toBe(2);
   });
+
+  test("a non-climbing stop restarts the same rung instead of advancing", () => {
+    for (const outcome of ["scope-stop", "refused", "uncertainty", "command-config", "stopped"]) {
+      const repo = tempDir(`loop-journal-resume-stop-${outcome}`);
+      mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
+      rung(repo, "one", 1, "start");
+      rung(repo, "one", 1, "end", outcome);
+      expect(unfinishedTicket("demo", repo), outcome).toBeNull();
+      expect(startingRung("demo", "one", repo), outcome).toBe(1);
+    }
+  });
+
+  test("a diagnostic redeploy advances to rung 4 and an escalation advances past it", () => {
+    const redeploy = tempDir("loop-journal-resume-redeploy");
+    mkdirSync(join(redeploy, "docs", "tasks", "demo"), { recursive: true });
+    rung(redeploy, "one", 1, "start");
+    rung(redeploy, "one", 1, "end", "failed");
+    rung(redeploy, "one", 2, "start");
+    rung(redeploy, "one", 2, "end", "failed");
+    rung(redeploy, "one", 3, "start");
+    rung(redeploy, "one", 3, "end", "redeploy");
+    expect(startingRung("demo", "one", redeploy)).toBe(4);
+
+    const escalated = tempDir("loop-journal-resume-escalated");
+    mkdirSync(join(escalated, "docs", "tasks", "demo"), { recursive: true });
+    rung(escalated, "one", 1, "start");
+    rung(escalated, "one", 1, "end", "failed");
+    rung(escalated, "one", 2, "start");
+    rung(escalated, "one", 2, "end", "failed");
+    rung(escalated, "one", 3, "start");
+    rung(escalated, "one", 3, "end", "escalated");
+    expect(startingRung("demo", "one", escalated)).toBe(4);
+  });
 });
 
 // ─── The in-memory totals the live-line segment reads ────────────────────────

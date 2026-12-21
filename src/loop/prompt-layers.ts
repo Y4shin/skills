@@ -131,7 +131,8 @@ export function phaseRoleBlock(input: PhaseRoleInput): PromptBlock {
 
 /**
  * The task layer: the ordered pointer list as `key: value` lines, one per
- * pointer. The first line is `effort:`; the caller owns the order behind it.
+ * pointer. The first line is `effort:`; the caller owns the order behind it,
+ * using `EFFORT_STABLE_POINTERS` and `renderPointer` below.
  */
 export function taskBlock(pointers: readonly TaskPointer[]): PromptBlock {
   return {
@@ -140,6 +141,37 @@ export function taskBlock(pointers: readonly TaskPointer[]): PromptBlock {
       .map((pointer) => `${oneLine(pointer.key)}: ${oneLine(pointer.value)}`)
       .join("\n"),
   };
+}
+
+// ─── Task-layer pointer ordering ──────────────────────────────────────────────
+
+/**
+ * The pointers that are stable across an effort: the effort's own documents
+ * and the profile-resolved names that do not change from task to task. Every
+ * other key is volatile and sits behind `ticket:`. Both prompt builders order
+ * their task pointers through this one set and `renderPointer`, so the two
+ * task layers cannot drift apart.
+ */
+export const EFFORT_STABLE_POINTERS: ReadonlySet<string> = new Set<string>([
+  "architecture",
+  "effort_branch",
+  "map",
+  "merge_flag",
+  "spec",
+  "testing_guide",
+]);
+
+/** Render one pointer value as the single line the task layer carries. */
+export function renderPointer(value: unknown): string {
+  if (typeof value === "string") return oneLine(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === "string" ? oneLine(item) : String(item)))
+      .filter((item) => item !== "")
+      .join(", ");
+  }
+  return "";
 }
 
 // ─── Composition ──────────────────────────────────────────────────────────────
