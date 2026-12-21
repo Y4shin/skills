@@ -167,6 +167,31 @@ byte-order mark.
   live session, and print mode (`live` false or absent) or a missing
   `sendMessage` keeps the notification only. See
   `tests/warnings-invoke-main-thread.test.ts`.
+- **The loop's progress seam is optional everywhere and info-level only.**
+  `DriveDeps.progress` and `TicketChainDeps.progress` take a `LoopProgress`
+  callback (`src/loop/progress.ts`); a run with no seam emits nothing and
+  behaves as before, so a loop fixture that does not care about progress needs
+  no wiring. `createLoopCommandHandler` wires `progress` to the resolved notify
+  seam (`deps.notify ?? ctx.ui.notify`) at `"info"` only, and only when the
+  caller supplied no `progress` of its own, so a command test that observes the
+  events in process passes `progress` and gets no notify wiring, while a
+  deps-supplied `notify` receives the progress lines beside the hand-back text.
+  `progressLine(event)` renders `effort-loop: effort <slug>: <kind>[: ticket
+  <slug>][: step <step>][: <detail>]` through `src/core/shape.ts`'s `oneLine`,
+  so a multi-line detail collapses to one line and an absent or empty ticket,
+  step or detail is omitted; nothing reads a progress event back, and a future
+  parser would need to pin the `: ` separator and the `effort`/`ticket`/`step`
+  labels. `level-reconciled` carries the ticket and `level <index>`,
+  `effort-pass` the pass outcome with step and reason on a failure, `review`
+  the outcome with the reason on a stop, and `effort-start`, `ticket-start`,
+  `ticket-closed` and the chain's `step` events carry no detail. The chain
+  emits `step` from its existing `position` closure behind a `lastStep` guard,
+  so one event fires per change of position across all twelve steps and a
+  re-entry into the same step (rung 2 back to `tdd`, say) does not repeat; a
+  new step reports only if it calls that closure. Progress never routes through
+  `warn`, sends no `sendMessage` and no triggered-turn message: assert on a
+  command run that the only triggered-turn message is the hand-back summary and
+  that no progress line reaches it. See `tests/loop-progress.test.ts`.
 - **Parity between a shared predicate and the tool that enforces it:** when a
   completion or gate decision moves out of a tool into a pure module, test both
   answers over the same fixture states and drive the real tool (`tw_open`, and
