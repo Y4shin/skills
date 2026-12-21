@@ -63,14 +63,14 @@ what is missing through `tw_write_section`, and sets the ready flag through
 `tw_finalize_map`, the flag's only setter. `to-spec` then checks only that
 flag.
 
-Opening the skill route through `tw_open` asks a yes/no question first: the
-skill is deprecated and the normal route is the `/wayfinder` command, so the
-question asks whether to continue on the skill route anyway. Yes opens the
-phase; no refuses the open and names `/wayfinder` as the legal next call; a
-session with no operator able to answer (print mode, no UI, a sub-agent)
-opens. The question is asked once per session per skill, and each outcome is
-recorded as one workflow feedback row. A `/wayfinder` command invocation
-skips the question because the command is the normal route.
+Opening the skill route through `tw_open` asks a yes/no question before the
+phase opens: the skill is deprecated and the normal route is the `/wayfinder`
+command, so the question asks whether to continue on the skill route anyway.
+Yes opens the phase; no refuses the open and names `/wayfinder` as the legal
+next call; a session with no operator able to answer (print mode, no UI, a
+sub-agent) opens. The question is asked once per session per skill, and each
+outcome is recorded as one workflow feedback row. A `/wayfinder` command
+invocation skips the question because the command is the normal route.
 
 ## When to reach for it
 

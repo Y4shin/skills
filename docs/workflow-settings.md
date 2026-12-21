@@ -63,8 +63,9 @@ budget climbs the escalation ladder. A short output rides in the brief; a
 longer one keeps its first lines inline and writes the full output to a file
 under the OS temporary directory
 (`task-workflow-gate/<effort>/<ticket>/<name>.log`), not under the effort's
-`.work/`. The gate's results are carried into the brief of every reviewing
-agent the chain dispatches after the gate, so they know the commands ran and
+`.work/`. The gate's results are carried into the briefs of the agents the
+chain dispatches after the gate (verify, deviation and landing) and of the
+advisory reviewer and the effort reviewer, so they know the commands ran and
 do not re-run them. The close-out CI gate reads the same config when it
 exists, and falls back to its single-command heuristic when it does not.
 
