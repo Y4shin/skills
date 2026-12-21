@@ -206,6 +206,15 @@ function chainLines(chain: ChainResult): string[] {
     case "scope-stop":
       lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
       break;
+    case "refused":
+      lines.push(`  chain: refused ${chain.ticket}: ${chain.reason}`);
+      if (chain.findings !== undefined && chain.findings.length > 0) {
+        lines.push("  verifier findings:");
+        for (const finding of chain.findings) {
+          lines.push(`    - ${finding}`);
+        }
+      }
+      break;
     case "split":
       lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
       break;

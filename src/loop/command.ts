@@ -37,6 +37,7 @@ import {
 } from "./drive.js";
 import {
   handBack,
+  stopHandOff,
   type HandBackDeps,
   type HandBackMessage,
   type HandBackMessageOptions,
@@ -55,7 +56,9 @@ export type { LoopReport } from "./report.js";
 export { OPERATOR_STOP_REASON } from "./report.js";
 export {
   EFFORT_LOOP_ENTRY,
+  EFFORT_LOOP_STOP_MESSAGE,
   EFFORT_LOOP_SUMMARY_MESSAGE,
+  STOP_HAND_OFF_INSTRUCTION,
   type EffortLoopEntryData,
   type HandBackMessage,
   type HandBackMessageOptions,
@@ -151,10 +154,13 @@ export function createLoopCommandHandler(
       await driveEffort(effectiveDeps, report);
     }
     if (stopRequested(effectiveDeps) && !report.stopped) markStopped(report);
+    const live = effectiveDeps.hasUI ?? context?.hasUI === true;
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
-      const live = effectiveDeps.hasUI ?? context?.hasUI === true;
       report.summary = await handBack(effectiveDeps, report, live);
       report.text = renderReport(report);
+    } else {
+      report.text = renderReport(report);
+      await stopHandOff(effectiveDeps, report, live);
     }
     const notify = effectiveDeps.notify ?? context?.ui?.notify;
     if (typeof notify === "function") {

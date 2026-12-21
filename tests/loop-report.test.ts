@@ -291,6 +291,54 @@ describe("the uncertainty stop in the report", () => {
   });
 });
 
+// ─── A verification refusal names the verifier's findings ────────────────────
+
+describe("a verification refusal in the report", () => {
+  test("renders the verifier's findings under the refused chain line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+      findings: ["tests/one.test.ts failed", "the README does not document the flag"],
+    };
+
+    const text = renderReport(report);
+
+    expect(text).toContain("  chain: refused one: verification refused");
+    expect(text).toContain("  verifier findings:");
+    expect(text).toContain("    - tests/one.test.ts failed");
+    expect(text).toContain("    - the README does not document the flag");
+  });
+
+  test("a refusal with no findings keeps the bare refused line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+      findings: [],
+    };
+
+    const text = renderReport(report);
+
+    expect(text).toContain("  chain: refused one: verification refused");
+    expect(text).not.toContain("verifier findings");
+  });
+});
+
 // ─── The preflight refusal prose ─────────────────────────────────────────────
 
 describe("the preflight refusal prose", () => {
