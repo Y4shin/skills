@@ -260,7 +260,8 @@ Existing modules, and what this effort does to each:
   landing tool's disclosure in the finalize-effort phase, and the phase open
   the `/wayfinder` command calls.
 - `src/pi.ts` owns the extension registration and the command registrations
-  (`/effort-loop` is the precedent). `/wayfinder` registers beside it.
+  (`/effort-loop` is the precedent). `/wayfinder` registers beside it. The tool
+  context gains the `exec` seam wired to `pi.exec`.
 - `agents/` holds the agent presets (`loop-*.md`, `tdd-worker.md`, and the
   rest). New presets: the ladder's diagnostic agent and split agent, and
   `loop-pr-writer`.
@@ -273,8 +274,9 @@ New modules this effort adds:
 - a command-config module (config reading, gate runner, gate record);
 - a journal module (append, read, unfinished ticket, rung position);
 - a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
-- a provider module (host detection, push-policy gate, `gh` invocation, URL
-  reporting);
+- a provider module (`src/loop/provider.ts`: host detection, the push-policy
+  gate, the `gh` invocation, the printed instruction, the short pull-request
+  body composer, and the landing step that pushes then opens or falls back);
 - the wayfinder command module (state machine, child results, write-back,
   reconciliation hand-off);
 - the main-thread prompt builder.
@@ -339,10 +341,15 @@ New modules this effort adds:
   order (`{ name, value, line? }[]`) plus diagnostics (an integer-like name, a
   malformed value). Callers know nothing of files. Project settings beat global
   settings; no guard distinguishes the two.
-- **Command runner seam.** The chain gains `runCommand(line, timeoutMs)` that
+- **Command runner seams.** The chain gains `runCommand(line, timeoutMs)` that
   returns exit status, combined output, and duration, with a written file path
-  when the output is long. The gate, the close-out CI gate, and the provider
-  landing tool all run through it; nothing shells out directly.
+  when the output is long; the gate and the close-out CI gate run through it.
+  The provider landing tool is called from the main-thread finalize-effort
+  phase rather than from the chain, so it runs `gh` through the tool context's
+  argv seam instead: `ToolContext.exec` (`ToolExec`, `ToolExecResult` in
+  `src/tools/support.ts`, `ProviderCommandRun` in `src/loop/provider.ts`),
+  wired to `pi.exec` in `src/pi.ts` and paralleling `ToolContext.git`. Nothing
+  shells out directly, and a missing exec seam ends at the printed instruction.
 - **Gate record.** `{ commands: [{ name, ok, exitCode, output?, outputFile? }],
   line: string }` is produced by the gate step. The brief composers render
   `line` first and the details after it, in the task layer.
@@ -361,8 +368,9 @@ New modules this effort adds:
   it; the main-thread builder keeps a per-session set of block ids it has
   already sent.
 - **Phase tool disclosure.** A new tool is disclosed by the phase that needs
-  it: the landing tool by finalize-effort, the wayfinder word by nothing (the
-  command opens the existing wayfinder phase).
+  it: the landing tool by finalize-effort, and `HAND_BACK_CLOSE_TOOLS` also
+  names `tw_land_effort` so the loop's hand-back grants it; the wayfinder word
+  by nothing (the command opens the existing wayfinder phase).
 - **Command registration.** `/wayfinder` registers through the same
   `pi.registerCommand` path as `/effort-loop` and takes an effort slug plus an
   optional argument string.
@@ -397,13 +405,32 @@ New modules this effort adds:
    reads the rung rows.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
     starting rung) used by the drive loop before its tree selection.
-11. **Provider-aware landing.** Exports the provider detection (host from the
-    normalised origin), the push-policy gate and the `gh` invocation; the tool
-    `tw_land_effort` is disclosed by the finalize-effort phase. Ticket 12 plugs
-    the body writer in.
+11. **Provider-aware landing.** Exports `src/loop/provider.ts`:
+    `ProviderCommandRun`, `remoteHost`, `detectProvider`, `pushNamesCommand`,
+    `pullRequestInstruction`, `ghPullRequestArgs`, `ghReady`,
+    `openPullRequest`, `shortPullRequestBody`, `LandedTicket`,
+    `LandEffortInput`, `LandEffortDeps`, `LandEffortResult` and `landEffort`.
+    Exports the `tw_land_effort` tool, disclosed by the finalize-effort phase
+    and named in `HAND_BACK_CLOSE_TOOLS`, and the `ToolContext.exec` argv seam
+    (`ToolExec`, `ToolExecResult` in `src/tools/support.ts`) wired to `pi.exec`
+    in `src/pi.ts`; the chain's `runCommand` seam is not used because the
+    landing tool is called from the main-thread phase. In `handoff`, the
+    landing pushes the effort branch when the push policy is `always`, then
+    opens a pull request when the origin host is exactly `github.com` and `gh`
+    is installed and authenticated; every other case (an unrecognised host, a
+    missing or unauthenticated `gh`, a failed call, an absent exec or git seam,
+    a push policy that names no push command, or a failed push) ends at the
+    printed instruction. The landing never merges or deletes the effort branch,
+    and returns an additive structured envelope (`effort`, `mode`, `profile`,
+    `branch`, `trunk`, `push`, `opened`, `url`, `provider`, `reason`,
+    `instruction`, `merged: false`, `deleted: false`, `diagnostics`). The short
+    pull-request body composer ships here; ticket 12 reuses it, writes
+    `pr-body.md`, and passes it through `LandEffortInput.bodyFile`.
 12. **Pull request body writer.** Exports the `loop-pr-writer` preset with its
     output schema (title, body), the request composer with `skill: pr`, the
-    body-file write and the short-body fallback.
+    body-file write, and the pass-through of a written `pr-body.md` as
+    `tw_land_effort`'s body file; the short-body fallback is the composer from
+    ticket 11, not a second one.
 13. **Context-aware main-thread prompt builder.** Exports the builder with its
     per-session sent-block set and the effort injection into loaded instruction
     files. Ticket 14 composes every injection through it.
