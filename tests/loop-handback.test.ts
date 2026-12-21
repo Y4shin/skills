@@ -505,7 +505,7 @@ describe("the stop hand-off", () => {
     expect(content).toContain("explicit permission");
   });
 
-  test("an operator stop sends the stop hand-off", async () => {
+  test("an operator stop sends no model message", async () => {
     const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
     const controller = new AbortController();
     const bus = stubBus((request) => {
@@ -531,12 +531,10 @@ describe("the stop hand-off", () => {
 
     const report = await handler("demo", { hasUI: true });
 
+    // An operator stop is not a warning to hand to the model: nothing starts a
+    // turn on the main thread.
     expect(report.stopped).toBe(true);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]!.options?.triggerTurn).toBe(true);
-    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
-    expect(messages[0]!.message.content ?? "").toContain("operator stop");
-    expect(messages[0]!.message.content ?? "").toContain("explicit permission");
+    expect(messages).toEqual([]);
   });
 
   test("a non-accepted end state sends the stop hand-off", async () => {

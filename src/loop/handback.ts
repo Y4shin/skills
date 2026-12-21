@@ -10,6 +10,7 @@
 
 import { HAND_BACK_CLOSE_TOOLS } from "../disclosure.js";
 import type { LoopState } from "../core/loop-state.js";
+import { warn, type NotifyLevel } from "../warning.js";
 import type { LoopReport } from "./report.js";
 
 /** The custom entry type the hand-back appends for the run's timeline. */
@@ -60,6 +61,8 @@ export interface HandBackDeps {
     message: HandBackMessage,
     options?: HandBackMessageOptions,
   ) => void | Promise<void>;
+  /** The operator notification seam the stop hand-off warns through. */
+  notify?: (message: string, level?: NotifyLevel) => void;
 }
 
 /** Add the close tools to the session's active set without dropping what is already active. */
@@ -135,11 +138,14 @@ export async function handBack(
 }
 
 /**
- * The stop hand-off: whenever the loop ends without the accepted hand-back, a
- * live session gets a timeline entry and a triggered message to the main-thread
- * agent carrying the rendered report and one instruction to investigate the
- * cause and propose a fix, changing nothing until the operator allows it. In
- * print mode nothing is appended or sent: the report text stays the output.
+ * The stop hand-off: whenever the loop ends without the accepted hand-back, the
+ * warning seam notifies the operator and, in a live session, sends the
+ * main-thread agent a triggered message carrying the rendered report and one
+ * instruction to investigate the cause and propose a fix, changing nothing
+ * until the operator allows it. A live session also appends the timeline entry;
+ * print mode appends nothing and sends no message, keeping the notification
+ * only. An operator stop is not a warning to hand to the model: the operator is
+ * notified and the timeline records the stop, and no turn starts.
  */
 export async function stopHandOff(
   deps: HandBackDeps,
@@ -147,12 +153,22 @@ export async function stopHandOff(
   live: boolean,
 ): Promise<string> {
   const text = [report.text, "", STOP_HAND_OFF_INSTRUCTION].join("\n");
-  if (!live) return text;
-  const { entry } = handBackData(report);
-  deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);
-  await deps.sendMessage?.(
-    { customType: EFFORT_LOOP_STOP_MESSAGE, content: text, display: true },
-    { triggerTurn: true },
+  if (live) {
+    const { entry } = handBackData(report);
+    deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);
+  }
+  if (report.stopped) {
+    deps.notify?.(report.text, "warning");
+    return text;
+  }
+  await warn(
+    {
+      ...(deps.notify !== undefined ? { notify: deps.notify } : {}),
+      ...(deps.sendMessage !== undefined ? { sendMessage: deps.sendMessage } : {}),
+      live,
+    },
+    report.text,
+    { customType: EFFORT_LOOP_STOP_MESSAGE, content: text },
   );
   return text;
 }
