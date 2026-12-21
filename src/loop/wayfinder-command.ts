@@ -16,9 +16,11 @@
  * The wayfinder phase is opened through the opener (`tw_open`) so the model's
  * write-back has the phase's toolset, and the read-only wayfinder skill text
  * is never injected: the resources under `skills/engineering/wayfinder/
- * resources/` are the instruction source. The invocation's state (the frontier
- * it picked) lives in memory only; wayfinder writes no journal and keeps no
- * pass state between invocations.
+ * resources/` are the instruction source. The phase stays open after the pass
+ * for the main thread's continuation; a later invocation treats an already-open
+ * phase as open. The invocation's state (the frontier it picked) lives in
+ * memory only; wayfinder writes no journal and keeps no pass state between
+ * invocations.
  */
 
 import { join } from "node:path";
@@ -121,17 +123,12 @@ export const WAYFINDER_CHILD_FIELDS_SCHEMA: JsonSchema = {
 };
 
 /**
- * The agent and skill one delegated planning subtype runs on. The workflow
- * ships no wayfinder child preset: `worker` carries the repository's read,
- * search, and write tools and the task type's own skill owns the method, while
+ * The pi-subagents agent every background planning child runs as. The workflow
+ * ships no wayfinder child preset: this generic child carries the repository's
+ * read, search, and write tools, the task type's own skill owns the method, and
  * the command performs every workflow write in process.
  */
-export const WAYFINDER_CHILD_AGENTS: Readonly<
-  Record<WayfinderChildSubtype, { readonly agent: string; readonly skill: string }>
-> = {
-  research: { agent: "worker", skill: "research" },
-  prototype: { agent: "worker", skill: "prototype" },
-};
+export const WAYFINDER_CHILD_AGENT = "worker";
 
 /** One child request's inputs. */
 export interface WayfinderChildInput {
@@ -148,12 +145,11 @@ export interface WayfinderChildInput {
  * dispatch seam writes no journal row for a wayfinder child.
  */
 export function wayfinderChildRequest(input: WayfinderChildInput): DispatchableRequest {
-  const choice = WAYFINDER_CHILD_AGENTS[input.subtype];
   return {
     step: input.subtype,
     ticketSlug: input.slug,
-    agent: choice.agent,
-    skill: choice.skill,
+    agent: WAYFINDER_CHILD_AGENT,
+    skill: input.subtype,
     task: subagentPrompt({
       effort: input.effort,
       phase: WAYFINDER_PHASE,
@@ -430,7 +426,15 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     const index = scanMemo(root)();
     const facts = effortFacts(index, resolution.dir, resolution.archived);
     const mapPath = facts.graph.map?.path ?? null;
-    const mapRel = mapPath === null ? "" : relPosix(root, mapPath);
+    if (mapPath === null) {
+      const result = refusedResult(
+        effort,
+        `wayfinder: no map in effort '${effort}': the map is the effort's anchor, and intake creates it`,
+      );
+      deps.notify?.(result.text, "warning");
+      return result;
+    }
+    const mapRel = relPosix(root, mapPath);
     const ready = effortFrontier(facts.graph).filter((a) => a.type === "task");
     const delegated = ready.filter(
       (a): a is typeof a & { subtype: WayfinderChildSubtype } =>
@@ -528,7 +532,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         instructionFile: resourcePath(deps, subtype),
         ticket: foreground.slug,
         pointers: {
-          ...(mapRel !== "" ? { map: mapRel } : {}),
+          map: mapRel,
           ...(foreground.path !== undefined ? { context: [relPosix(root, foreground.path)] } : {}),
           ...(argument !== "" ? { argument } : {}),
         },
@@ -551,13 +555,6 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         result.failed.push({ slug: task.slug, reason: `${answer.status}: ${answer.detail}` });
         continue;
       }
-      if (mapPath === null) {
-        result.failed.push({
-          slug: task.slug,
-          reason: "the effort has no map to write the result into",
-        });
-        continue;
-      }
       try {
         await applyChildResult(root, mapPath, task.slug, answer.fields);
         result.completed.push(task.slug);
@@ -575,7 +572,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       ...result.completed,
     ];
     const contextPaths: string[] = [];
-    if (settledForeground && foreground?.path !== undefined) {
+    if (foreground?.path !== undefined) {
       contextPaths.push(relPosix(root, foreground.path));
     }
     for (const task of delegated) {
@@ -589,7 +586,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       role: "reconcile",
       instructionFile: resourcePath(deps, "reconcile"),
       pointers: {
-        ...(mapRel !== "" ? { map: mapRel } : {}),
+        map: mapRel,
         ...(argument !== "" ? { argument } : {}),
         ...(contextPaths.length > 0 ? { context: contextPaths } : {}),
         ...(workedSlugs.length > 0 ? { worked: workedSlugs.join(", ") } : {}),
@@ -634,6 +631,19 @@ export function registerWayfinderCommand(pi: WayfinderCommandApi): void {
           ? { setActiveTools: (names: string[]) => pi.setActiveTools!(names) }
           : {}),
         ...(pi.events !== undefined ? { events: pi.events } : {}),
+        ...(typeof pi.exec === "function"
+          ? {
+              git: async (gitArgs: string[]) => {
+                const ran = await pi.exec!("git", gitArgs, { cwd: ctx.cwd });
+                if (ran.code !== 0) {
+                  throw new Error(
+                    ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`,
+                  );
+                }
+                return ran.stdout;
+              },
+            }
+          : {}),
         ...(typeof pi.sendMessage === "function"
           ? {
               sendMessage: (message: WayfinderMessage, options?: WayfinderMessageOptions) =>
@@ -641,6 +651,17 @@ export function registerWayfinderCommand(pi: WayfinderCommandApi): void {
             }
           : {}),
         ...(typeof ctx.waitForIdle === "function" ? { waitForIdle: () => ctx.waitForIdle() } : {}),
+        ...(typeof pi.on === "function"
+          ? {
+              nextAgentEnd: () =>
+                new Promise<void>((resolve) => {
+                  const off = pi.on!("agent_end", () => {
+                    if (typeof off === "function") off();
+                    resolve();
+                  });
+                }),
+            }
+          : {}),
         ...(typeof ctx.ui?.notify === "function"
           ? {
               notify: (message: string, level?: WayfinderNotifyLevel) =>

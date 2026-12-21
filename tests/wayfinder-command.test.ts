@@ -18,8 +18,9 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { journalPath, spendTotals } from "../src/loop/journal.js";
+import { PHASE_INSTRUCTIONS } from "../src/loop/prompt-layers.js";
 import {
-  WAYFINDER_CHILD_AGENTS,
+  WAYFINDER_CHILD_AGENT,
   WAYFINDER_CHILD_FIELDS_SCHEMA,
   WAYFINDER_COMMAND,
   WAYFINDER_MESSAGE,
@@ -28,6 +29,8 @@ import {
   registerWayfinderCommand,
   wayfinderResourcePath,
   type WayfinderCommandDeps,
+  type WayfinderMessage,
+  type WayfinderMessageOptions,
   type WayfinderResult,
 } from "../src/loop/wayfinder-command.js";
 import taskWorkflow from "../src/pi.js";
@@ -179,8 +182,6 @@ interface SessionOptions {
   live?: boolean;
   waitForIdle?: () => Promise<void>;
   nextAgentEnd?: () => Promise<void>;
-  /** Runs after each recorded send, so a test can snapshot state at send time. */
-  onSend?: (record: SentRecord) => void;
 }
 
 interface Session {
@@ -213,9 +214,7 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
     },
     events: bus,
     sendMessage: (message, opts) => {
-      const record: SentRecord = { message, options: opts, active: [...active] };
-      sent.push(record);
-      options.onSend?.(record);
+      sent.push({ message, options: opts, active: [...active] });
     },
     waitForIdle: () => idleImpl(),
     ...(options.nextAgentEnd !== undefined ? { nextAgentEnd: () => nextImpl!() } : {}),
@@ -369,6 +368,25 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
     expect(session.bus.requests).toHaveLength(0);
     expect(session.active).toEqual([]);
   });
+
+  test("an archived effort and an effort with no map are refused before any turn", async () => {
+    const root = seedRepo();
+    writeFileAt(join(root, "docs", "tasks", "archive", "old", "map.md"), "---\ntype: map\ntitle: Old\nstatus: deprecated\n---\n");
+    mkdirSync(join(root, "docs", "tasks", "empty"), { recursive: true });
+    const archived = fakeSession(root);
+    const archivedResult = await archived.handler("old");
+    expect(archivedResult.outcome).toBe("refused");
+    expect(archivedResult.text).toContain("archived");
+    expect(archived.sent).toHaveLength(0);
+    expect(archived.active).toEqual([]);
+
+    const mapLess = fakeSession(root);
+    const mapLessResult = await mapLess.handler("empty");
+    expect(mapLessResult.outcome).toBe("refused");
+    expect(mapLessResult.text).toContain("no map in effort 'empty'");
+    expect(mapLess.sent).toHaveLength(0);
+    expect(mapLess.active).toEqual([]);
+  });
 });
 
 // ─── AC2: parallel research and prototype children, command writes back ──────
@@ -408,10 +426,10 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
 
     const research = session.bus.requests[requestIndex(session, "research.ask-docs")]!;
     const prototype = session.bus.requests[requestIndex(session, "prototype.proto-x")]!;
-    expect(research.agent).toBe(WAYFINDER_CHILD_AGENTS.research.agent);
-    expect(research.skill).toBe(WAYFINDER_CHILD_AGENTS.research.skill);
-    expect(prototype.agent).toBe(WAYFINDER_CHILD_AGENTS.prototype.agent);
-    expect(prototype.skill).toBe(WAYFINDER_CHILD_AGENTS.prototype.skill);
+    expect(research.agent).toBe(WAYFINDER_CHILD_AGENT);
+    expect(research.skill).toBe("research");
+    expect(prototype.agent).toBe(WAYFINDER_CHILD_AGENT);
+    expect(prototype.skill).toBe("prototype");
     for (const request of [research, prototype]) {
       expect(request.result).toEqual({
         kind: "structured",
@@ -419,6 +437,7 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
       });
       expect(request.task).toContain("## Effort");
       expect(request.task).toContain("phase: wayfinder");
+      expect(request.task).toContain(PHASE_INSTRUCTIONS.wayfinder!);
       expect(request.task).toContain("effort: demo");
       expect(request.task).not.toContain("tw_write");
       expect(request.task).not.toContain("tw_mark_done");
@@ -932,5 +951,73 @@ describe("criterion 7: wayfinder keeps no journal and no state between invocatio
     expect(result4.reconciled).toBe(true);
     expect(fresh.bus.requests).toHaveLength(0);
     expect(reconcileMessage(fresh)).toBeDefined();
+  });
+});
+
+// ─── The registered command's session wiring ─────────────────────────────────
+
+describe("the registered command wires the session's own seams", () => {
+  test("triggers the main-thread turns, waits for idle, and waits for agent_end across a grilling", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const bus = new FakeBus();
+    const sent: Array<{ message: WayfinderMessage; options?: WayfinderMessageOptions }> = [];
+    const agentEnd: Array<() => void> = [];
+    const notifies: Array<{ message: string; level?: string }> = [];
+    let active: string[] = [];
+    let idleCalls = 0;
+    const commands = new Map<string, { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
+
+    registerWayfinderCommand({
+      registerCommand: (name: string, options: { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }) =>
+        commands.set(name, options),
+      events: bus,
+      getActiveTools: () => [...active],
+      setActiveTools: (names: string[]) => {
+        active = [...names];
+      },
+      sendMessage: (message: WayfinderMessage, options?: WayfinderMessageOptions) => {
+        sent.push({ message, options });
+      },
+      on: (event: string, handler: () => void) => {
+        if (event === "agent_end") agentEnd.push(handler);
+        return () => {
+          const index = agentEnd.indexOf(handler);
+          if (index !== -1) agentEnd.splice(index, 1);
+        };
+      },
+    } as unknown as Parameters<typeof registerWayfinderCommand>[0]);
+
+    const run = commands.get(WAYFINDER_COMMAND)!.handler("demo", {
+      cwd: root,
+      hasUI: true,
+      waitForIdle: async () => {
+        idleCalls++;
+      },
+      ui: { notify: (message: string, level?: string) => notifies.push({ message, level }) },
+    });
+
+    await waitFor(() => sent.length === 1 && agentEnd.length === 1);
+    expect(sent[0]!.options).toEqual({ triggerTurn: true });
+    expect(sent[0]!.message.customType).toBe(WAYFINDER_MESSAGE);
+    for (const tool of wayfinderToolset()) expect(active, tool).toContain(tool);
+
+    // The operator's grilling settles the task; the turn ends and the
+    // registered command's agent_end seam resumes the state machine.
+    const taskPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+    writeFileSync(
+      taskPath,
+      readFileSync(taskPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+    );
+    for (const handler of [...agentEnd]) handler();
+
+    await waitFor(() => sent.length === 2);
+    await run;
+    expect(agentEnd).toHaveLength(0);
+    expect(idleCalls).toBe(2);
+    expect(sent[1]!.message.content).toContain("role: reconcile");
+    expect(sent[1]!.options).toEqual({ triggerTurn: true });
+    // A completed pass notifies nothing: the model's turns end the invocation.
+    expect(notifies).toEqual([]);
   });
 });
