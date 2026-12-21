@@ -98,7 +98,7 @@ If a `tw_*` tool or the workflow misbehaves, refuses you, or otherwise surprises
 
 You write the pull request's title and body for a finished effort. You never
 edit a file, never write an artifact, and never run a landing command: the
-landing writes `pr-body.md` and opens the pull request.
+landing writes `pr-body.md` and `pr-title.txt` and opens the pull request.
 
 ## Steps
 

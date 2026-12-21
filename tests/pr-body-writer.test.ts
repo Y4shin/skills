@@ -21,6 +21,11 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import {
+  PR_TITLE_FILE_NAME,
+  renderPullRequestBody,
+  renderPullRequestTitle,
+} from "../src/loop/provider.js";
+import {
   PR_WRITER_FIELDS_SCHEMA,
   prWriterRequest,
   tddRequest,
@@ -307,6 +312,23 @@ describe("the body writer's request", () => {
   });
 });
 
+// ─── The body and title file helpers ─────────────────────────────────────────
+
+describe("the body and title file renderers", () => {
+  test("the body file holds the trimmed body plus a trailing newline, with no title heading", () => {
+    expect(renderPullRequestBody("\n## Summary\n\nThe widget toggles.\n\n")).toBe(
+      "## Summary\n\nThe widget toggles.\n",
+    );
+    expect(renderPullRequestBody("## Summary\n\nThe widget toggles.")).not.toContain("# Add");
+  });
+
+  test("the title file holds the one-line title plus a trailing newline", () => {
+    expect(renderPullRequestTitle("Add the widget toggle")).toBe("Add the widget toggle\n");
+    expect(renderPullRequestTitle("  Add\nthe widget  ")).toBe("Add the widget\n");
+    expect(PR_TITLE_FILE_NAME).toBe("pr-title.txt");
+  });
+});
+
 // ─── Criterion 3: pr-body.md under the archived effort's .work/ ──────────────
 
 describe("the written pull-request body file", () => {
@@ -324,10 +346,13 @@ describe("the written pull-request body file", () => {
       { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
     );
 
-    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
-    expect(readFileSync(bodyPath, "utf-8")).toBe(
-      "# Add the widget toggle\n\n## Summary\n\nThe widget toggles.\n",
-    );
+    const workDir = join(repo, "docs", "tasks", "archive", "demo", ".work");
+    const bodyPath = join(workDir, "pr-body.md");
+    // The posted body file starts with the body alone: the title heading is
+    // not repeated as the first line of the pull-request body.
+    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nThe widget toggles.\n");
+    expect(readFileSync(bodyPath, "utf-8").startsWith("## Summary")).toBe(true);
+    expect(readFileSync(join(workDir, "pr-title.txt"), "utf-8")).toBe("Add the widget toggle\n");
     expect(flagValue(exec.calls, "--title")).toBe("Add the widget toggle");
     expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
     // The file wins over the inline body: gh is never given both.
@@ -349,6 +374,7 @@ describe("the written pull-request body file", () => {
     expect(localBus.requests).toEqual([]);
     expect(localGit.calls).toEqual([]);
     expect(existsSync(join(localRepo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
+    expect(existsSync(join(localRepo, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt"))).toBe(false);
 
     const otherHost = landingRepo({
       settings: { git: { trunkMerge: "handoff" } },
@@ -361,19 +387,24 @@ describe("the written pull-request body file", () => {
     );
     expect(otherBus.requests).toEqual([]);
     expect(existsSync(join(otherHost, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
+    expect(existsSync(join(otherHost, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt"))).toBe(false);
   });
 });
 
 // ─── Criterion 4: a rerun reuses the written body file ──────────────────────
 
 describe("a rerun", () => {
-  const WRITTEN = "# First run title\n\n## Summary\n\nWritten on the first run.\n";
+  const WRITTEN_BODY = "## Summary\n\nWritten on the first run.\n";
+  const WRITTEN_TITLE = "First run title\n";
 
-  test("reuses the written body file without dispatching the body writer again", async () => {
+  test("reuses both the written body and title files without dispatching the body writer again", async () => {
     resetDelegationNodeIds();
     const repo = landingRepo();
-    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
-    writeText(bodyPath, WRITTEN);
+    const workDir = join(repo, "docs", "tasks", "archive", "demo", ".work");
+    const bodyPath = join(workDir, "pr-body.md");
+    const titlePath = join(workDir, "pr-title.txt");
+    writeText(bodyPath, WRITTEN_BODY);
+    writeText(titlePath, WRITTEN_TITLE);
     const bus = stubBus(() => ({
       status: "ok",
       fields: { title: "Second title", body: "Second body" },
@@ -386,12 +417,13 @@ describe("a rerun", () => {
     );
 
     expect(bus.requests).toEqual([]);
-    expect(readFileSync(bodyPath, "utf-8")).toBe(WRITTEN);
+    expect(readFileSync(bodyPath, "utf-8")).toBe(WRITTEN_BODY);
+    expect(readFileSync(titlePath, "utf-8")).toBe(WRITTEN_TITLE);
     expect(flagValue(exec.calls, "--title")).toBe("First run title");
     expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
   });
 
-  test("a written file with no heading keeps the effort title and is still reused", async () => {
+  test("a missing title file falls back to the effort title and still reuses the written body", async () => {
     resetDelegationNodeIds();
     const repo = landingRepo();
     const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
@@ -405,6 +437,28 @@ describe("a rerun", () => {
     );
 
     expect(bus.requests).toEqual([]);
+    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nA hand-written body.\n");
+    expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
+    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+  });
+
+  test("an empty title file falls back to the effort title and still reuses the written body", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const workDir = join(repo, "docs", "tasks", "archive", "demo", ".work");
+    const bodyPath = join(workDir, "pr-body.md");
+    writeText(bodyPath, "## Summary\n\nA hand-written body.\n");
+    writeText(join(workDir, "pr-title.txt"), "\n\n");
+    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const exec = ghExec();
+
+    await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(bus.requests).toEqual([]);
+    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nA hand-written body.\n");
     expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
     expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
   });
@@ -435,6 +489,9 @@ describe("a failed body dispatch", () => {
     expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
     expect(
       existsSync(join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md")),
+    ).toBe(false);
+    expect(
+      existsSync(join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt")),
     ).toBe(false);
     expect(result.text).toContain("fell back to the short body");
   });

@@ -12,12 +12,12 @@
  * The module also owns the pull-request body: `preparePullRequestBody`
  * dispatches the `loop-pr-writer` agent with the `pr` skill attached, given
  * the effort branch's diff against the trunk and the changeset entries the
- * close wrote, writes the returned title and body to `pr-body.md` under the
- * effort's `.work/` directory (reused by a rerun), and falls back to the short
- * composed body when the dispatch fails.
+ * close wrote, writes the returned title and body to `pr-body.md` and
+ * `pr-title.txt` under the effort's `.work/` directory (reused by a rerun),
+ * and falls back to the short composed body when the dispatch fails.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readStagedEntries, readWorkspace } from "../core/changesets.js";
@@ -328,6 +328,9 @@ export async function landEffort(
 /** The body file the landing writes under the effort's `.work/` directory. */
 export const PR_BODY_FILE_NAME = "pr-body.md";
 
+/** The title file beside the body file: the title stays out of the body. */
+export const PR_TITLE_FILE_NAME = "pr-title.txt";
+
 /** The diff file the body writer's request points at, beside the body file. */
 export const PR_DIFF_FILE_NAME = "pr-diff.patch";
 
@@ -352,18 +355,17 @@ export function prBodyPath(root: string, effort: string): string {
 }
 
 /**
- * The body file's content: the title as the first markdown heading, then the
- * body. One file carries both, so a rerun reuses the title and the body alike.
+ * The body file's content: the trimmed body plus a trailing newline. The title
+ * lives in `pr-title.txt`, so the posted body does not repeat the title as a
+ * leading heading.
  */
-export function renderPullRequestBody(title: string, body: string): string {
-  return `# ${oneLine(title)}\n\n${body.trim()}\n`;
+export function renderPullRequestBody(body: string): string {
+  return `${body.trim()}\n`;
 }
 
-/** The title written as the body file's first heading, or null when it has none. */
-export function pullRequestTitleOf(content: string): string | null {
-  const first = content.split(/\r?\n/, 1)[0] ?? "";
-  const match = /^#\s+(.+?)\s*$/.exec(first);
-  return match === null ? null : match[1];
+/** The title file's content: the one-line title plus a trailing newline. */
+export function renderPullRequestTitle(title: string): string {
+  return `${oneLine(title)}\n`;
 }
 
 /** The changeset entries the close wrote, as one line; "" when none are readable. */
@@ -425,11 +427,13 @@ export interface PullRequestBodyResult {
 /**
  * Prepare the pull-request title and body before the landing opens a pull
  * request. A written `pr-body.md` under the effort's `.work/` is reused with
- * no dispatch, so a rerun reuses the first run's title and body. Otherwise the
- * body writer is dispatched with the `pr` skill attached, its request pointing
- * at the written diff of the effort branch against the trunk and carrying the
- * changeset entries the close wrote; its answer is written to `pr-body.md`.
- * A failed dispatch falls back to the short composed body. Never throws.
+ * no dispatch, so a rerun reuses the first run's body; its title comes from the
+ * `pr-title.txt` beside it, falling back to the effort title when that file is
+ * missing or empty. Otherwise the body writer is dispatched with the `pr` skill
+ * attached, its request pointing at the written diff of the effort branch
+ * against the trunk and carrying the changeset entries the close wrote; its
+ * answer is written to `pr-body.md` and `pr-title.txt`. A failed dispatch falls
+ * back to the short composed body. Never throws.
  */
 export async function preparePullRequestBody(
   deps: PullRequestBodyDeps,
@@ -437,6 +441,7 @@ export async function preparePullRequestBody(
 ): Promise<PullRequestBodyResult> {
   const workDir = join(effortBaseDir(deps.cwd, input.effort), ".work");
   const bodyPath = join(workDir, PR_BODY_FILE_NAME);
+  const titlePath = join(workDir, PR_TITLE_FILE_NAME);
   const bodyFileRel = relPosix(deps.cwd, bodyPath);
   const fallback = (reason: string, nodeId: string | null = null): PullRequestBodyResult => ({
     title: input.fallbackTitle,
@@ -448,16 +453,26 @@ export async function preparePullRequestBody(
   });
 
   // A written body file stands on a rerun: the dispatch does not run again,
-  // and the title and the body both come from the file the first run wrote.
+  // the body comes from `pr-body.md` and the title from `pr-title.txt` beside
+  // it (or the effort title when that file is missing or empty).
   if (isFile(bodyPath)) {
-    let written = "";
     try {
-      written = readText(bodyPath);
+      readText(bodyPath);
     } catch (error) {
       return fallback(`the written pull-request body could not be read: ${messageOf(error)}`);
     }
+    let title = input.fallbackTitle;
+    if (isFile(titlePath)) {
+      try {
+        const written = oneLine(readText(titlePath));
+        if (written !== "") title = written;
+      } catch {
+        // An unreadable title file falls back to the effort title; the body is
+        // still reused.
+      }
+    }
     return {
-      title: pullRequestTitleOf(written) ?? input.fallbackTitle,
+      title,
       body: "",
       bodyFile: bodyFileRel,
       source: "reused",
@@ -516,8 +531,12 @@ export async function preparePullRequestBody(
   const body = dispatched.fields.body.trim();
   try {
     mkdirSync(workDir, { recursive: true });
-    writeFileSync(bodyPath, renderPullRequestBody(title, body), "utf-8");
+    // The title is written first and the body last, so the body file's
+    // presence stays the sign that both files are written.
+    writeFileSync(titlePath, renderPullRequestTitle(title), "utf-8");
+    writeFileSync(bodyPath, renderPullRequestBody(body), "utf-8");
   } catch (error) {
+    rmSync(titlePath, { force: true });
     return fallback(
       `the pull-request body file could not be written: ${messageOf(error)}`,
       dispatched.nodeId,

@@ -258,10 +258,11 @@ export function releaseTools(): Record<string, Tool> {
       "Land the finished effort branch per the profile's trunk-merge mode, from the effort close's landing step. " +
         "In `handoff` mode it pushes the effort branch when the push policy names a push command, and when the " +
         "normalised origin host is exactly github.com and the gh CLI is installed and authenticated it dispatches " +
-        "the loop-pr-writer agent with the pr skill attached, writes the returned title and body to pr-body.md under " +
-        "the archived effort's .work/, opens a pull request from the effort branch into the trunk with gh pr create " +
-        "--title and --body-file, and reports the URL. A written pr-body.md is reused on a rerun without dispatching " +
-        "again, and a failed dispatch falls back to a short body composed from the effort title and the landed " +
+        "the loop-pr-writer agent with the pr skill attached, writes the returned body to pr-body.md and the title to " +
+        "pr-title.txt under the archived effort's .work/, opens a pull request from the effort branch into the trunk with " +
+        "gh pr create --title and --body-file, and reports the URL. A written pr-body.md and pr-title.txt are reused on a " +
+        "rerun without dispatching again, and a failed dispatch falls back to a short body composed from the effort " +
+        "title and the landed " +
         "tickets. In every other case (an unrecognised host, a missing or unauthenticated gh, a failed call, a push " +
         "policy that names no push command) it prints today's pull request instruction instead. `local` mode is " +
         "untouched: the tool opens nothing and leaves the local merge to the phase. It never merges or deletes the " +
