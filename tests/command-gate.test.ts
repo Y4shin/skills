@@ -564,6 +564,62 @@ describe("the gate record reaches the post-gate reviewing agents", () => {
   });
 });
 
+describe("the post-gate briefs carry readable command output", () => {
+  const POST_GATE_AGENTS = ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"];
+
+  test("a short passing command output rides inline in every post-gate brief", async () => {
+    const { repo } = makeRepo({
+      commands: { ...SILENT_COMMANDS, check: "npm run check" },
+    });
+    const bus = stubBus(happyResponder(repo));
+    const { run } = scriptedRun(() => ({ code: 0, output: "short passing gate output", durationMs: 1 }));
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      chainInput(),
+    );
+
+    expect(result.ok).toBe(true);
+    for (const agent of POST_GATE_AGENTS) {
+      const request = bus.requests.find((entry) => entry.agent === agent);
+      expect(request, agent).toBeDefined();
+      expect(request!.task, agent).toContain("short passing gate output");
+      expect(request!.task, agent).not.toContain("full output:");
+    }
+  });
+
+  test("a long passing command output rides as its first lines plus the written file path", async () => {
+    const { repo } = makeRepo({
+      commands: { ...SILENT_COMMANDS, check: "npm run check" },
+    });
+    const longOutput = [
+      "FIRST LINE MARKER",
+      ...Array.from({ length: 60 }, (_, index) => `filler line ${index} ${"x".repeat(30)}`),
+      "TAIL LINE MARKER",
+    ].join("\n");
+    const bus = stubBus(happyResponder(repo));
+    const { run } = scriptedRun(() => ({ code: 0, output: longOutput, durationMs: 1 }));
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      chainInput(),
+    );
+
+    expect(result.ok).toBe(true);
+    const file = gateOutputFilePath("demo", "one", "check");
+    expect(existsSync(file)).toBe(true);
+    expect(readFileSync(file, "utf-8")).toBe(longOutput);
+    for (const agent of POST_GATE_AGENTS) {
+      const request = bus.requests.find((entry) => entry.agent === agent);
+      expect(request, agent).toBeDefined();
+      expect(request!.task, agent).toContain("FIRST LINE MARKER");
+      expect(request!.task, agent).toContain(file);
+      expect(request!.task, agent).not.toContain("TAIL LINE MARKER");
+    }
+    rmSync(file, { force: true });
+  });
+});
+
 // ─── Criterion 5: a missing conventional name warns and null silences it ─────
 
 describe("conventional command name warnings", () => {
