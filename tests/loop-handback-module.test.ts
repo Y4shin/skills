@@ -11,12 +11,15 @@ import { describe, expect, test } from "vitest";
 import { HAND_BACK_CLOSE_TOOLS } from "../src/disclosure.js";
 import {
   EFFORT_LOOP_ENTRY,
+  EFFORT_LOOP_STOP_MESSAGE,
   EFFORT_LOOP_SUMMARY_MESSAGE,
+  STOP_HAND_OFF_INSTRUCTION,
   activateCloseTools,
   handBack,
+  stopHandOff,
   type EffortLoopEntryData,
 } from "../src/loop/handback.js";
-import { emptyReport, type LoopReport } from "../src/loop/report.js";
+import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
 import type { ReviewLoopResult } from "../src/loop/review-loop.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -30,6 +33,24 @@ function acceptedReport(): LoopReport {
   report.stateHolds = [];
   report.worked = ["one", "two"];
   return report;
+}
+
+/** A report for a verification refusal: the refusal reason and the verifier's findings. */
+function refusedReport(): LoopReport {
+  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+  report.effort = "demo";
+  report.state = "open-tickets";
+  report.stateHolds = ["tickets-unfinished"];
+  report.chain = {
+    ok: false,
+    outcome: "refused",
+    ticket: "one",
+    step: "verify",
+    refs: {},
+    reason: "verification refused",
+    findings: ["tests/one.test.ts failed"],
+  };
+  return refuseReport(report, "verification refused");
 }
 
 /** The ran, worked, created, and needs-the-operator lines the summary carries. */
@@ -156,6 +177,70 @@ describe("the hand-back in a live session", () => {
       "2 effort review round(s)",
     ]);
     expect(text).toContain("created: fix-a, fix-b.");
+  });
+});
+
+// ─── The stop hand-off ───────────────────────────────────────────────────────
+
+describe("the stop hand-off in print mode", () => {
+  test("returns the report text with the instruction and leaves the session alone", async () => {
+    const report = refusedReport();
+    const entries: unknown[] = [];
+    const messages: unknown[] = [];
+    const text = await stopHandOff(
+      {
+        appendEntry: (_customType, data) => entries.push(data),
+        sendMessage: (message) => {
+          messages.push(message);
+        },
+      },
+      report,
+      false,
+    );
+
+    expect(text).toContain(report.text);
+    expect(text).toContain(STOP_HAND_OFF_INSTRUCTION);
+    expect(entries).toEqual([]);
+    expect(messages).toEqual([]);
+  });
+});
+
+describe("the stop hand-off in a live session", () => {
+  test("sends a triggered message with the report text, the refusal reason, the findings, and the instruction", async () => {
+    const report = refusedReport();
+    const entries: Array<{ customType: string; data: unknown }> = [];
+    const messages: Array<{ message: unknown; options: unknown }> = [];
+    const text = await stopHandOff(
+      {
+        appendEntry: (customType, data) => entries.push({ customType, data }),
+        sendMessage: (message, options) => {
+          messages.push({ message, options });
+        },
+      },
+      report,
+      true,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options).toEqual({ triggerTurn: true });
+    expect(messages[0]!.message).toEqual({
+      customType: EFFORT_LOOP_STOP_MESSAGE,
+      content: text,
+      display: true,
+    });
+    expect(messages[0]!.message).toMatchObject({ customType: "task-workflow.effort-loop-stop" });
+    expect(text).toContain(report.text);
+    expect(text).toContain("verification refused");
+    expect(text).toContain("tests/one.test.ts failed");
+    expect(text).toContain("Investigate the cause and propose a fix");
+    expect(text).toContain("Change nothing");
+    expect(text).toContain("no code, no branch, no loop rerun");
+    expect(text).toContain("explicit permission");
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.customType).toBe(EFFORT_LOOP_ENTRY);
+    expect((entries[0]!.data as EffortLoopEntryData).accepted).toBe(false);
+    expect((entries[0]!.data as EffortLoopEntryData).needsOperator).toContain("verification refused");
   });
 });
 

@@ -18,6 +18,14 @@ export const EFFORT_LOOP_ENTRY = "task-workflow.effort-loop";
 /** The custom message type the hand-back sends to the main-thread agent. */
 export const EFFORT_LOOP_SUMMARY_MESSAGE = "task-workflow.effort-loop-summary";
 
+/** The custom message type the stop hand-off sends to the main-thread agent. */
+export const EFFORT_LOOP_STOP_MESSAGE = "task-workflow.effort-loop-stop";
+
+/** The one instruction the stop hand-off carries: investigate and propose, change nothing. */
+export const STOP_HAND_OFF_INSTRUCTION =
+  "Investigate the cause and propose a fix to the operator. " +
+  "Change nothing (no code, no branch, no loop rerun) until the operator gives explicit permission.";
+
 /** What the hand-back's timeline entry records: state, what ran, what was created, and what needs a decision. */
 export interface EffortLoopEntryData {
   effort: string;
@@ -121,6 +129,29 @@ export async function handBack(
   deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);
   await deps.sendMessage?.(
     { customType: EFFORT_LOOP_SUMMARY_MESSAGE, content: text, display: true },
+    { triggerTurn: true },
+  );
+  return text;
+}
+
+/**
+ * The stop hand-off: whenever the loop ends without the accepted hand-back, a
+ * live session gets a timeline entry and a triggered message to the main-thread
+ * agent carrying the rendered report and one instruction to investigate the
+ * cause and propose a fix, changing nothing until the operator allows it. In
+ * print mode nothing is appended or sent: the report text stays the output.
+ */
+export async function stopHandOff(
+  deps: HandBackDeps,
+  report: LoopReport,
+  live: boolean,
+): Promise<string> {
+  const text = [report.text, "", STOP_HAND_OFF_INSTRUCTION].join("\n");
+  if (!live) return text;
+  const { entry } = handBackData(report);
+  deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);
+  await deps.sendMessage?.(
+    { customType: EFFORT_LOOP_STOP_MESSAGE, content: text, display: true },
     { triggerTurn: true },
   );
   return text;
