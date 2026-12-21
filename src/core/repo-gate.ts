@@ -667,7 +667,6 @@ function settingsMapBlockOf(
   const taskWorkflow = getTaskWorkflow(settings);
   if (!taskWorkflow || !(key in taskWorkflow)) return {};
   const block = taskWorkflow[key];
-  if (block === null) return {};
   if (isPlainObject(block)) return block;
   diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
   return {};
@@ -718,6 +717,9 @@ export function readSettingsMap(
           `${label}.${entryName}${UNKNOWN_VALUE_MARKER}${JSON.stringify(value)} in ${scope} settings, ` +
             `skipping the entry`,
         );
+        // The first scope that carries the key decides: a malformed project
+        // entry still shadows the global entry of the same name.
+        seen.add(entryName);
         continue;
       }
       if (isIntegerLikeKey(entryName)) {

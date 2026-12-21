@@ -139,6 +139,31 @@ describe("the shared settings map reader", () => {
     expect(map.diagnostics[0]).toContain("taskWorkflow.commands");
   });
 
+  test("a null map block is diagnosed as not an object and reads as absent", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, { taskWorkflow: { commands: null } });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([]);
+    expect(map.diagnostics).toHaveLength(1);
+    expect(map.diagnostics[0]).toContain("taskWorkflow.commands is not an object");
+    expect(map.diagnostics[0]).toContain("project");
+  });
+
+  test("a malformed project entry shadows the global entry of the same name", () => {
+    const paths = settingsPair();
+    writeSettings(paths.globalPath, {
+      taskWorkflow: { commands: { test: "global test", lint: "global lint" } },
+    });
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: { test: 42 } },
+    });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([{ name: "lint", value: "global lint" }]);
+    expect(map.diagnostics).toHaveLength(1);
+    expect(map.diagnostics[0]).toContain("taskWorkflow.commands.test");
+    expect(map.diagnostics[0]).toContain("project");
+  });
+
   test("a repository that sets neither key reads as an empty map with no diagnostic", () => {
     const paths = settingsPair();
     const absent = read("commands", paths);
