@@ -13,11 +13,13 @@
  * the loop.
  */
 
+import type { Artifact } from "../core/art.js";
 import {
   phaseBrief,
   ticketBrief as resolveTicketBrief,
   type GitRun,
 } from "../core/git-profile.js";
+import { itemDone } from "../core/graph.js";
 import {
   closedLevelOf,
   loopFacts,
@@ -27,7 +29,9 @@ import {
   nextTicket,
   preflightHolds,
   ticketLevels,
+  type LoopFacts,
 } from "../core/loop-state.js";
+import { allTickets } from "../core/phase-state.js";
 import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
 import {
@@ -42,7 +46,7 @@ import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
 import { createLoopGit } from "./git.js";
-import { startingRung } from "./journal.js";
+import { startingRung, unfinishedTicket } from "./journal.js";
 import type { LoopProgress } from "./progress.js";
 import { runReviewLoop, type FollowUpProposal } from "./review-loop.js";
 import {
@@ -211,6 +215,24 @@ export async function ensureEffortBranch(
   return { ok: true, created: true, branch, base, reason: "" };
 }
 
+/**
+ * The ticket a resumed run works before the tree's selection: the journal's
+ * last unterminated rung row names it, and the tree only has to hold the
+ * ticket and not mark it done. Without the journal, or for a ticket the tree
+ * marks done or no longer holds, the tree's selection decides.
+ */
+function journalResumeFor(
+  root: string,
+  effort: string,
+  facts: LoopFacts,
+): { ticket: Artifact; rung: number } | null {
+  const unfinished = unfinishedTicket(effort, root);
+  if (unfinished === null) return null;
+  const ticket = allTickets(facts).find((entry) => entry.slug === unfinished);
+  if (ticket === undefined || itemDone(ticket)) return null;
+  return { ticket, rung: startingRung(effort, unfinished, root) };
+}
+
 /** The last ticket chain's gate brief, rendered once through `gateBrief`. */
 function effortGateBrief(chain: ChainResult | null): string | undefined {
   if (chain === null || chain.gate === undefined) return undefined;
@@ -377,7 +399,8 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     if (resolution.kind === "refused") return;
     const index = scanMemo(root)();
     const facts = loopFacts(index, resolution.dir, resolution.archived);
-    const ticket = nextTicket(facts);
+    const resumed = journalResumeFor(root, effort, facts);
+    const ticket = resumed?.ticket ?? nextTicket(facts);
     if (ticket === null) break;
 
     const state = loadState(root);
@@ -397,8 +420,8 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
-    const rung = startingRung(effort, ticket.slug, root);
-    if (rung > 1) report.resume = { ticket: ticket.slug, rung };
+    const rung = resumed?.rung ?? startingRung(effort, ticket.slug, root);
+    if (resumed !== null || rung > 1) report.resume = { ticket: ticket.slug, rung };
     deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,
