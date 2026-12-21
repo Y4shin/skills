@@ -43,3 +43,11 @@ the base it was created off, not raw git stderr.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+- `effortBranchFor(root, effort, settingsDeps, ticket?)` in `src/loop/drive.ts` is the one effort-branch resolution: the implement-ticket phase's branch, else the profile's effort-level template the ticket brief resolves as its base. `chainBriefFor` and `ensureEffortBranch` both read it, so the branch ensured and the branch the chain uses cannot drift for a custom profile.
+- `ensureEffortBranch(root, effort, settingsDeps, git, ticket?)` leaves an existing branch untouched, does nothing when the profile names no branch, creates a missing branch off `PhaseBrief.trunk` with `git branch` (no checkout), and on failure returns `the effort branch '<branch>' could not be created off '<base>'`, which stops the drive through `refuseReport`.
+- `LoopGit.branchExists(branch)` in `src/loop/git.ts` answers with `git rev-parse --verify --quiet refs/heads/<branch>`, a runner failure answering false.
+- The ensure runs once per drive run, before the first ticket chain, the end-of-effort pass, or the review loop; it is not repeated per round.
+- `ChainBrief` is unchanged: the `What to build` sentence asking to thread the base through it is superseded, because the field had no consumer inside the chain and the architecture contract says the brief gains none.
