@@ -366,8 +366,67 @@ describe("the two stable layers", () => {
   });
 });
 
-// Keep the imported source walker and readFileSync used once AC5 lands.
-void readFileSync;
-void readdirSync;
-void statSync;
-void join;
+// ─── AC5: both builders read their block text from one library ──────────────
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
+    else if (name.endsWith(".ts")) out.push(path);
+  }
+  return out;
+}
+
+function parseTaskLayer(task: string): TaskPointer[] {
+  return task.split("\n").map((line) => {
+    const at = line.indexOf(": ");
+    return { key: line.slice(0, at), value: line.slice(at + 2) };
+  });
+}
+
+describe("the shared block library", () => {
+  test("each block carries a stable id for a session's sent-block set", () => {
+    expect(effortBlock("effort-one").id).toBe("effort:effort-one");
+    expect(phaseRoleBlock({ phase: "implement-ticket", role: "implementer" }).id).toBe(
+      "phase:implement-ticket:implementer",
+    );
+    expect(taskBlock([{ key: "effort", value: "effort-one" }]).id).toBe("task");
+  });
+
+  test("every step composer renders the library's blocks through the sub-agent builder", () => {
+    for (const entry of COMPOSERS) {
+      const composed = composeOf(entry);
+      const task = taskLayerOf(composed.task);
+      const stable = stableLayersOf(composed.task, task);
+      const phase = /^phase: (.+)$/m.exec(stable)?.[1] ?? "";
+      const role = /^role: (.+)$/m.exec(stable)?.[1] ?? "";
+      const rebuilt = subagentPrompt({
+        effort: "effort-one",
+        phase,
+        role,
+        instruction: PHASE_INSTRUCTIONS[phase],
+        pointers: parseTaskLayer(task),
+      });
+      expect(rebuilt, entry.step).toBe(composed.task);
+      expect(composed.task.startsWith(effortBlock("effort-one").text), entry.step).toBe(true);
+    }
+  });
+
+  test("the block text lives in the library alone, so no second copy can drift", () => {
+    const files = sourceFiles(join(process.cwd(), "src"));
+    const phrases = [
+      "This prompt works the effort",
+      "architecture document are the authority",
+      "## Phase and role",
+      "Carry this dispatch's part of the ticket's chain",
+      "Carry this dispatch's part of the effort's close",
+    ];
+    for (const phrase of phrases) {
+      const owners = files
+        .filter((file) => readFileSync(file, "utf-8").includes(phrase))
+        .map((file) => file.slice(process.cwd().length + 1).replaceAll("\\", "/"));
+      expect(owners, phrase).toEqual(["src/loop/prompt-layers.ts"]);
+    }
+  });
+});
