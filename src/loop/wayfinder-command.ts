@@ -331,6 +331,44 @@ async function applyChildResult(
   await tickets.tw_mark_done.execute({ selector: slug }, ctx);
 }
 
+// ─── The phase open ───────────────────────────────────────────────────────────
+
+/**
+ * Open the wayfinder phase through the opener (`tw_open`), so the model's
+ * write-back has the phase's toolset. An already-open wayfinder phase is
+ * accepted: the opener's duplicate refusal means the toolset is already there.
+ */
+async function openWayfinderPhase(
+  deps: WayfinderCommandDeps,
+  effort: string,
+): Promise<{ ok: boolean; reason: string }> {
+  if (deps.getActiveTools === undefined || deps.setActiveTools === undefined) {
+    return { ok: false, reason: "the session has no active tool set to open the wayfinder phase" };
+  }
+  const ctx: ToolContext = {
+    directory: deps.cwd,
+    getActiveTools: deps.getActiveTools,
+    setActiveTools: deps.setActiveTools,
+    ...(deps.git !== undefined ? { git: deps.git } : {}),
+  };
+  try {
+    const outcome = await gateTools(false).tw_open.execute(
+      { skill: WAYFINDER_PHASE, effort },
+      ctx,
+    );
+    if (typeof outcome === "string") return { ok: false, reason: outcome };
+    const details = outcome.details as { opened?: unknown; reason?: unknown };
+    if (details.opened === true) return { ok: true, reason: "" };
+    if (details.reason === duplicateReason(WAYFINDER_PHASE)) return { ok: true, reason: "" };
+    return {
+      ok: false,
+      reason: typeof details.reason === "string" ? details.reason : outcome.text,
+    };
+  } catch (error) {
+    return { ok: false, reason: messageOf(error) };
+  }
+}
+
 // ─── The command handler ──────────────────────────────────────────────────────
 
 /**
@@ -385,6 +423,18 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       const refused = refusedResult(
         effort,
         "wayfinder: the session has no message seam to inject the main-thread instruction",
+      );
+      deps.notify?.(refused.text, "warning");
+      return refused;
+    }
+
+    // The opener is the one path that activates a phase's toolset; a refusal
+    // stops the pass before any child is dispatched or any instruction sent.
+    const opened = await openWayfinderPhase(deps, effort);
+    if (!opened.ok) {
+      const refused = refusedResult(
+        effort,
+        `wayfinder: cannot open the wayfinder phase: ${opened.reason}`,
       );
       deps.notify?.(refused.text, "warning");
       return refused;

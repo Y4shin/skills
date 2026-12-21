@@ -546,3 +546,83 @@ describe("criterion 3: at most one human-facing task runs on the main thread wit
     expect(content).not.toContain("grill-later");
   });
 });
+
+// ─── AC4: the phase opens; the read-only skill text is never injected ────────
+
+function wayfinderToolset(): string[] {
+  return SKILL_REGISTRY.find((entry) => entry.name === "wayfinder")!.toolset;
+}
+
+describe("criterion 4: the wayfinder phase opens and the skill text is never injected", () => {
+  test("opens the wayfinder phase so the model's write-back has the toolset", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root, { active: ["read", "bash"] });
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("pass");
+    const injection = humanInjection(session)!;
+    expect(injection).toBeDefined();
+    // The phase was open when the instruction was injected.
+    for (const tool of wayfinderToolset()) {
+      expect(injection.active, tool).toContain(tool);
+    }
+    expect(injection.active).toContain("tw_close");
+    expect(injection.active).toContain("read");
+    expect(injection.active).toContain("bash");
+    for (const tool of wayfinderToolset()) {
+      expect(session.active, tool).toContain(tool);
+    }
+  });
+
+  test("never injects the read-only wayfinder skill text, only the task resources", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root);
+
+    await session.handler("demo");
+
+    const injected = session.sent.map((record) => record.message.content).join("\n");
+    for (const phrase of [
+      "## Open first",
+      "## Plan, don't do",
+      "## The bounded pass",
+      "Wayfinder is the single planning-phase skill",
+      "Never mark an implementation ticket complete from Wayfinder",
+    ]) {
+      expect(injected, phrase).not.toContain(phrase);
+    }
+    const source = readFileSync(join(process.cwd(), "src/loop/wayfinder-command.ts"), "utf-8");
+    expect(source).not.toContain("SKILL.md");
+  });
+
+  test("a refused phase open stops the pass before any child or instruction", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research");
+    writeTask(root, "demo", "grill-one", "grilling");
+    const intakeTools = SKILL_REGISTRY.find((entry) => entry.name === "intake")!.toolset;
+    const session = fakeSession(root, { active: [...intakeTools] });
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("refused");
+    expect(result.text).toContain("conflicts");
+    expect(result.text).toContain("intake");
+    expect(session.bus.requests).toHaveLength(0);
+    expect(session.sent).toHaveLength(0);
+    expect(session.active).toEqual([...intakeTools]);
+  });
+
+  test("an already-open wayfinder phase is accepted instead of stopping the pass", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root, { active: [...wayfinderToolset(), "tw_close"] });
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("pass");
+    expect(result.foreground).toBe("grill-one");
+    expect(session.sent.length).toBeGreaterThanOrEqual(1);
+  });
+});
