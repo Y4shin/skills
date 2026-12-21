@@ -256,6 +256,47 @@ describe("the task layer's order", () => {
   });
 });
 
+// ─── AC3: two tickets of one effort share the prompt up to ticket: ──────────
+
+describe("two tickets of one effort", () => {
+  const perTicketPointers = (ticket: string, branch: string, budget: number): StepPointers => ({
+    ...ALL_POINTERS,
+    branch,
+    budget,
+    context: [`docs/tasks/effort-one/tickets/${ticket}/.work/note.md`],
+    ticket_doc: `docs/tasks/effort-one/tickets/${ticket}/ticket.md`,
+  });
+
+  test("share the whole prompt up to ticket: across every ticket-scoped composer", () => {
+    const marker = "\nticket: ";
+    for (const entry of COMPOSERS.filter((c) => c.ticketScoped)) {
+      const one = entry.composer({
+        effort: "effort-one",
+        ticket: "one",
+        pointers: perTicketPointers("one", "ticket/one", 600000),
+      }).task;
+      const two = entry.composer({
+        effort: "effort-one",
+        ticket: "two",
+        pointers: perTicketPointers("two", "ticket/two", 900000),
+      }).task;
+
+      const atOne = one.indexOf(marker);
+      const atTwo = two.indexOf(marker);
+      expect(atOne, entry.step).toBeGreaterThan(0);
+      expect(atTwo, entry.step).toBe(atOne);
+      // Every byte before the ticket line is shared: the effort layer, the
+      // phase-and-role layer, the effort line, and the stable pointers.
+      expect(one.slice(0, atOne), entry.step).toBe(two.slice(0, atTwo));
+      expect(one.slice(0, atOne), entry.step).toContain("## Effort");
+      expect(one.slice(0, atOne), entry.step).toContain("## Phase and role");
+      expect(one.slice(0, atOne), entry.step).toContain("effort: effort-one");
+      expect(one.slice(atOne), entry.step).toMatch(/^\nticket: one\n/);
+      expect(two.slice(atTwo), entry.step).toMatch(/^\nticket: two\n/);
+    }
+  });
+});
+
 // Keep the imported source walker and readFileSync used once AC5 lands.
 void readFileSync;
 void readdirSync;
