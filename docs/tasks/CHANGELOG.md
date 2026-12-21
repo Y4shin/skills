@@ -114,6 +114,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Deprecation acknowledgement at open time (deprecation-acknowledgement)
+
+Landed the open-time deprecation acknowledgement: `src/tools/deprecation.ts` holds the route table, question, per-session answer memory and feedback row, and `src/tools/gates.ts` asks it from `tw_open` after the branch gate and before toolset disclosure, keeping `gateTools` as its only export. The decision that mattered is the in-process detection: a context with no `hasUI`, no `confirm` and no `executeTool` is the `/wayfinder` command's route, so it skips the question, writes no row and consumes no session answer, while a print-mode context with `executeTool` records `unanswered`. Any fixture that opens wayfinder, implement-ticket or finalize-effort now needs `resetDeprecationAnswers()` in `beforeEach`, a title-aware `confirm` stub and feedback assertions filtered past the `deprecation-acknowledgement` row, which docs/testing.md records beside the opener-gate adjustments. Docs pages for the affected skills stay with the documentation sync ticket.
+
 ## 2026-12-21, The /wayfinder command (wayfinder-slash-command)
 
 `/wayfinder` landed as `src/loop/wayfinder-command.ts` and registers in `src/pi.ts` beside `/effort-loop`: one invocation parses `<effort> [argument]`, refuses six paths through `warn`, opens the wayfinder phase through in-process `tw_open`, dispatches every ready research/prototype task as a parallel `worker` child with `skill: research|prototype` and no `effort` field, runs at most one grilling (else manual) foreground task on the main thread, applies each child result in order notes (`tw_write_task_note`), `Decisions so far` line (`tw_write_section`), `tw_mark_done`, then always injects the reconcile resource and notifies its one-line summary at info level.
