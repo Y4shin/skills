@@ -74,6 +74,7 @@ import {
   writeRungStart,
   type EscalationSummary,
 } from "./ladder.js";
+import type { LoopProgress } from "./progress.js";
 import {
   DEVIATION_FIELDS_SCHEMA,
   DIAGNOSTIC_FIELDS_SCHEMA,
@@ -252,6 +253,8 @@ export interface TicketChainDeps {
   operatorResolution?: OperatorResolution;
   /** Called at every step boundary; the command keeps the position in memory. */
   onPosition?: (position: { step: ChainStepName; refs: ChainRefs }) => void;
+  /** The progress sink; absent emits nothing. */
+  progress?: LoopProgress;
 }
 
 interface TddFields {
@@ -464,8 +467,13 @@ export async function runTicketChain(
     rung,
   });
 
+  let lastStep: ChainStepName | null = null;
   const position = (step: ChainStepName): void => {
     deps.onPosition?.({ step, refs: { ...refs } });
+    if (step !== lastStep) {
+      lastStep = step;
+      deps.progress?.({ kind: "step", effort, ticket, step });
+    }
   };
 
   const stop = (

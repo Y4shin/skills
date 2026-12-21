@@ -50,6 +50,7 @@ import {
   renderReport,
   type LoopReport,
 } from "./report.js";
+import { progressLine } from "./progress.js";
 import type { FollowUpProposal } from "./review-loop.js";
 import { recordStopFeedback } from "./stop-feedback.js";
 
@@ -150,28 +151,35 @@ export function createLoopCommandHandler(
       typeof notify === "function" && notify !== baseDeps.notify
         ? { ...baseDeps, notify }
         : baseDeps;
-    const report = runLoopCommand(effectiveDeps, args);
+    // The operator sees one info-level line per transition through the same
+    // notify seam the hand-back uses; a caller's own progress seam wins and a
+    // session without notify keeps the loop silent.
+    const withProgress: LoopCommandDeps =
+      effectiveDeps.progress !== undefined || typeof notify !== "function"
+        ? effectiveDeps
+        : { ...effectiveDeps, progress: (event) => notify(progressLine(event), "info") };
+    const report = runLoopCommand(withProgress, args);
     if (
       report.ok &&
       report.effort !== null &&
-      effectiveDeps.events !== undefined &&
-      effectiveDeps.git !== undefined
+      withProgress.events !== undefined &&
+      withProgress.git !== undefined
     ) {
-      await driveEffort(effectiveDeps, report);
+      await driveEffort(withProgress, report);
     }
-    if (stopRequested(effectiveDeps) && !report.stopped) markStopped(report);
-    const live = effectiveDeps.hasUI ?? context?.hasUI === true;
+    if (stopRequested(withProgress) && !report.stopped) markStopped(report);
+    const live = withProgress.hasUI ?? context?.hasUI === true;
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
-      report.summary = await handBack(effectiveDeps, report, live);
+      report.summary = await handBack(withProgress, report, live);
       report.text = renderReport(report);
       notify?.(report.text, "info");
     } else {
       report.text = renderReport(report);
-      recordStopFeedback(effectiveDeps.events, report);
+      recordStopFeedback(withProgress.events, report);
       // The stop hand-off routes a warning through the warning seam, which
       // notifies the operator and hands it to the model in a live session; an
       // operator stop is not a warning to hand to the model.
-      await stopHandOff(effectiveDeps, report, live);
+      await stopHandOff(withProgress, report, live);
     }
     return report;
   };
