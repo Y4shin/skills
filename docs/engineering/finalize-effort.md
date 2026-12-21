@@ -102,12 +102,19 @@ and pushes the trunk when the brief's push step names a command. Under
 branch when the brief's push step names a command, and when the origin host is
 `github.com`, `gh` is installed and authenticated, and the push policy names a
 push command it opens a pull request from the effort branch into the trunk and
-reports the URL. Every other case (an unrecognised host, a missing or
-unauthenticated `gh`, a failed call, or a push policy that names no push
-command) ends at the pull-request instruction, with both names filled in from
-the brief. The push step is composed from the profile's push policy, so a
-`never` policy renders none and nothing is pushed; the trunk-merge mode decides
-which branch a local landing pushes. A profile that carries no merge flag has
+reports the URL. The pull request's title and body come from a
+`loop-pr-writer` sub-agent, dispatched with the `pr` skill attached and given
+the effort branch's diff and the changeset entries the close wrote. The landing
+writes three files under the archived effort's `.work/` directory: `pr-body.md`
+holds the body alone, `pr-title.txt` holds the title, and `pr-diff.patch` holds
+the diff the writer's request names. A rerun reuses the written body and title
+without dispatching again, and a failed dispatch falls back to a short body made
+from the effort title and the landed tickets. Every other case (an unrecognised
+host, a missing or unauthenticated `gh`, a failed call, or a push policy that
+names no push command) ends at the pull-request instruction, with both names
+filled in from the brief. The push step is composed from the profile's push
+policy, so a `never` policy renders none and nothing is pushed; the trunk-merge
+mode decides which branch a local landing pushes. A profile that carries no merge flag has
 no landing step.
 
 ## When to reach for it

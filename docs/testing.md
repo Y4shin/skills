@@ -371,7 +371,7 @@ suite normally; do not exclude this file.
   in `tests/skills.test.ts`.
 - **Generated agent files:** part of every agent definition is generated, so
   a hand edit there either gets overwritten or fails a test. The frontmatter
-  `outputSchema` block of the twelve `agents/loop-*.md` files is rendered from
+  `outputSchema` block of the thirteen `agents/loop-*.md` files is rendered from
   the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
   (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
   shares with its `loop-*` counterpart lives once under
@@ -388,7 +388,7 @@ suite normally; do not exclude this file.
 - **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
   three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
   phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
-  pins that shape across all twelve step composers in `src/loop/steps.ts`: the
+  pins that shape across all thirteen step composers in `src/loop/steps.ts`: the
   layers render in order, the task layer puts `effort:` first, then the
   effort-stable pointers (`architecture`, `effort_branch`, `map`,
   `merge_flag`, `spec`, `testing_guide`), then `ticket:`, then the volatile
@@ -456,6 +456,38 @@ suite normally; do not exclude this file.
   `PI_CODING_AGENT_DIR` pointed at an empty temp directory so the machine's
   own global settings never answer. See `tests/provider-landing.test.ts`; the
   agent-dir isolation also appears in `tests/branch-gate.test.ts`.
+- **A landing that writes files before an external call: the written file is
+  the rerun's key.** `tw_land_effort` prepares the pull-request title and body
+  through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
+  `gh`, and that function never throws: it answers `source` `"reused"`,
+  `"written"` or `"fallback"`, with `bodyFile: null` on the fallback, so the
+  handler needs no `try`. Reuse keys on `pr-body.md` existing alone, with
+  `pr-title.txt` beside it optional (a missing or empty title file falls back to
+  the effort title while the body is still reused); the write order is title
+  first, body last with the title removed if the body write throws, so the body
+  file's presence stays the sign that both were written, and a fourth file must
+  keep that order. The body file carries the body alone (`renderPullRequestBody`
+  is the trimmed body plus a trailing newline) because `gh pr create` gets
+  `--title` and `--body-file` separately: a title heading inside `pr-body.md`
+  posts twice, so assert the written body file starts with the body, not a
+  heading. `bodyFile` wins over
+  the inline `body` in `ghPullRequestArgs`, so assert `--body` is absent
+  whenever `--body-file` is present. The handler dispatches the writer only when
+  the landing will open a pull request (`handoff`, a named effort branch, a push
+  command, a `github.com` origin, an authenticated `gh`), so `local` mode, an
+  unrecognised host and a missing `gh` dispatch nothing and write no file; that
+  predicate costs a second `gh` probe, because `landEffort` probes again. The
+  handler passes no `settingsDeps`, so the writer's per-role model resolves
+  against the repo's own settings paths: a test that sets `taskWorkflow.models`
+  for `loop-pr-writer` writes it into the scratch repo's `.pi/settings.json`.
+  The writer's request points at `pr-diff.patch` under the effort's `.work/`
+  instead of carrying the diff inline, because a task-layer pointer is one line.
+  Tests drive the registered tool through `createTools()` with the stub event bus
+  (it records requests and answers on `DELEGATION_RESPONSE_EVENT`), a fake git
+  seam that records its argument lists, the fake `gh` exec, and
+  `resetDelegationNodeIds()` so the node id is `pr-body`, over a scratch repo
+  holding the archived effort, the origin remote and a written changeset entry.
+  See `tests/pr-body-writer.test.ts`.
 - **Map-valued settings tests inject both settings paths, not the
   environment:** `readSettingsMap` and every settings reader take
   `globalSettingsPath` and `projectSettingsPath` on `ReadGateConfigDeps`, so a
@@ -492,7 +524,7 @@ suite normally; do not exclude this file.
   `models` block or a non-string entry dispatches as today with nothing shown
   to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
   does not). The "no default model ids ship" claim is pinned twice: over an
-  empty map each of the twelve loop role names sends no `model` key at all, and
+  empty map each of the thirteen loop role names sends no `model` key at all, and
   a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
   frontmatter line, so a new preset that carries one fails it. See
   `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the

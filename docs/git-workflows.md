@@ -166,3 +166,18 @@ push policy that names no push command) ends at the printed pull-request
 instruction. Approval and merge stay with you: the landing never merges or
 deletes the effort branch. The push step decides whether anything is pushed;
 the trunk-merge mode decides which branch a `local` landing pushes.
+
+Before it calls `gh`, the landing asks the `loop-pr-writer` agent for a title and
+a body, dispatching it with the `pr` skill attached, given the effort branch's
+diff against the trunk and the changeset entries the close wrote. Three files
+sit under the effort's `.work/` directory, which is the archived effort's once
+the close has archived it: `pr-body.md` holds the body alone, `pr-title.txt`
+holds the one-line title, and `pr-diff.patch` holds the diff the writer's request
+names (the request points at the file because a prompt pointer is one line). The
+body file goes to `gh pr create --body-file` and the title to `--title`, so the
+posted body never repeats its title as a heading. A rerun reuses both written
+files and dispatches nothing, so a hand-edited `pr-body.md` is what gets posted:
+delete it to have the writer run again. When the dispatch fails, or the session
+offers no delegation bus, the landing falls back to a short body composed from
+the effort title and the landed tickets, posts it inline, and writes no file; no
+mode dispatches the writer unless the landing is going to open a pull request.
