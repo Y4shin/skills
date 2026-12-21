@@ -302,22 +302,42 @@ function renderPointer(value: unknown): string {
 }
 
 /**
+ * The pointers that are stable across an effort for a step: the effort's own
+ * documents and the profile-resolved names that do not change from ticket to
+ * ticket. Every other pointer is volatile and sits behind `ticket:`.
+ */
+const EFFORT_STABLE_POINTERS: ReadonlySet<StepPointerKey> = new Set<StepPointerKey>([
+  "architecture",
+  "effort_branch",
+  "map",
+  "merge_flag",
+  "spec",
+  "testing_guide",
+]);
+
+/**
  * The ordered task-layer pointers, keeping only the step's allowlisted keys.
- * `effort:` is first and `ticket:` follows the effort-stable pointers; the
- * volatile pointers come last.
+ * `effort:` is first, the effort-stable pointers follow, then `ticket:`, and
+ * the volatile pointers come last. Each group stays in key order.
  */
 function composeTask(
   identity: { effort: string; ticket: string },
   pointers: StepPointers,
   allowed: readonly StepPointerKey[],
 ): TaskPointer[] {
-  const ordered: TaskPointer[] = [{ key: "effort", value: oneLine(identity.effort) }];
-  if (identity.ticket !== "") ordered.push({ key: "ticket", value: identity.ticket });
+  const stable: TaskPointer[] = [];
+  const volatile: TaskPointer[] = [];
   for (const key of [...allowed].sort()) {
     const rendered = renderPointer(pointers[key]);
     if (rendered === "") continue;
-    ordered.push({ key, value: rendered });
+    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({ key, value: rendered });
   }
+  const ordered: TaskPointer[] = [
+    { key: "effort", value: oneLine(identity.effort) },
+    ...stable,
+    ...(identity.ticket === "" ? [] : [{ key: "ticket", value: identity.ticket }]),
+    ...volatile,
+  ];
   return ordered;
 }
 

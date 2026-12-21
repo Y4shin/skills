@@ -166,6 +166,96 @@ describe("the three-layer prompt layout", () => {
   });
 });
 
+// ─── AC2: the task layer's order ─────────────────────────────────────────────
+
+const EFFORT_STABLE_KEYS = new Set([
+  "architecture",
+  "effort_branch",
+  "map",
+  "merge_flag",
+  "spec",
+  "testing_guide",
+]);
+
+const VOLATILE_KEYS = new Set([
+  "base",
+  "branch",
+  "budget",
+  "context",
+  "deviation_reports",
+  "failing_tests",
+  "inconsistencies",
+  "review",
+  "ticket_doc",
+]);
+
+describe("the task layer's order", () => {
+  test("effort: is the first task-layer line, the effort-stable pointers follow, ticket: comes after them, and volatile values are last", () => {
+    const tdd = tddRequest({ effort: "effort-one", ticket: "one", pointers: ALL_POINTERS });
+    expect(taskLayerOf(tdd.task)).toBe(
+      [
+        "effort: effort-one",
+        "architecture: docs/tasks/effort-one/architecture.md",
+        "ticket: one",
+        "branch: ticket/one",
+        "budget: 1800000",
+        "context: docs/context/a.md, docs/context/b.md",
+        "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
+      ].join("\n"),
+    );
+
+    const land = landRequest({ effort: "effort-one", ticket: "one", pointers: ALL_POINTERS });
+    expect(taskLayerOf(land.task)).toBe(
+      [
+        "effort: effort-one",
+        "effort_branch: effort/effort-one",
+        "merge_flag: --no-ff",
+        "ticket: one",
+        "branch: ticket/one",
+        "context: docs/context/a.md, docs/context/b.md",
+        "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
+      ].join("\n"),
+    );
+
+    const suite = suiteGateRequest({ effort: "effort-one", pointers: ALL_POINTERS });
+    expect(taskLayerOf(suite.task)).toBe(
+      [
+        "effort: effort-one",
+        "testing_guide: docs/testing.md",
+        "context: docs/context/a.md, docs/context/b.md",
+      ].join("\n"),
+    );
+  });
+
+  test("every composer keeps its effort-stable pointers before ticket: and its volatile pointers after", () => {
+    for (const entry of COMPOSERS) {
+      const lines = taskLayerOf(composeOf(entry).task).split("\n");
+      const keys = lines.map((line) => line.slice(0, line.indexOf(": ")));
+      expect(keys[0], entry.step).toBe("effort");
+      const ticketAt = keys.indexOf("ticket");
+      expect(ticketAt >= 0, entry.step).toBe(entry.ticketScoped);
+      let seenVolatile = false;
+      for (const key of keys.slice(1)) {
+        if (key === "ticket") {
+          expect(seenVolatile, entry.step).toBe(false);
+          continue;
+        }
+        if (EFFORT_STABLE_KEYS.has(key)) {
+          expect(seenVolatile, `${entry.step}: stable ${key} after a volatile pointer`).toBe(false);
+        } else {
+          expect(VOLATILE_KEYS.has(key), `${entry.step}: ${key}`).toBe(true);
+          seenVolatile = true;
+        }
+        if (ticketAt >= 0) {
+          expect(keys.indexOf(key) < ticketAt, entry.step).toBe(EFFORT_STABLE_KEYS.has(key));
+        }
+      }
+      // Every allowlisted key the fixture sets appears exactly once.
+      expect(new Set(keys).size, entry.step).toBe(keys.length);
+    }
+  });
+});
+
 // Keep the imported source walker and readFileSync used once AC5 lands.
 void readFileSync;
 void readdirSync;
