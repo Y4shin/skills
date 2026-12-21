@@ -4,7 +4,9 @@ subtype: feature
 title: Escalation ladder for stuck tickets
 status: stable
 workflow_state: ready
-blocked_by: [prompt-layers, run-journal-and-spend-rows]
+blocked_by:
+- prompt-layers
+- run-journal-and-spend-rows
 size: l
 ---
 
@@ -44,3 +46,7 @@ agent's proposal, leaves the ticket in progress, and stops the loop.
 
 - `prompt-layers`
 - `run-journal-and-spend-rows`
+
+## Implementation notes
+
+Reviewed against the updated architecture after the first scope stop: all reported deviations are blessed and recorded, so no code change is needed on the next run; keep the current implementation and tests, verify, and let the deviation step re-check against the updated architecture. Recorded: the ladder settings live nested at `taskWorkflow.loop.ladder.{rungTwoMultiplier, redeployMinPercent, redeployMaxPercent, sizeMinutes.{s,m,l,xl}}` via `readLadderSettings`/`LoopSettings.ladder` with `LADDER_SETTINGS_DEFAULTS` beside `LOOP_SETTINGS_DEFAULTS` and the non-object, non-positive/non-finite and min-greater-than-max diagnostics; the ladder module is `src/loop/ladder.ts` with its full export list; the redeploy run is rung 4 (`REDEPLOY_RUNG`) and `rungBudgetMs` answers the original budget for rung 1 and every rung past 2 and the multiplier for rung 2; start rows carry `budgetMs` and end rows carry `outcome`, `reason`, `step`, `detail`, `created`, `proposal` and `nextBudgetMs`; `ChainStepName` gains `diagnostic`, `ChainResult` gains `escalation`, `TicketChainInput.rung` is the starting rung, `ticketBudgetMs(size, settings?)` takes the ladder settings, `StepPointers` gains `attempts`, `last_failure` and `proposal`, and `steps.ts` exports the diagnostic and split schemas and composers; `splitSeedsFor`, `acceptanceCriteriaOf` and `RETRY_TIMEOUT_FACTOR` are removed; the loop now dispatches fifteen agents (`loop-diagnostic` and `loop-split` join `LOOP_AGENTS` and resolve through `roleModelFor`); a cancelled diagnostic or split dispatch returns a refused stop while any other failure settles into an escalation stop; and the final hand-back is the exported menu data plus `escalationLines` report text, with `handback.ts` untouched.
