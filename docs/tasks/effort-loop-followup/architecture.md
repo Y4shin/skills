@@ -883,10 +883,13 @@ New modules this effort adds:
    `gate_warnings`, `gate_diagnostics` and `recommended_commands`, and a
    missing `runCommand` seam stops the chain at the gate as `failed`. The
    stop fires on zero runnable entries, so an all-`null` config stops the chain
-   while the close-out CI gate falls back to its heuristic. A budget already
-   spent before the first command escalates with a `question` and `diagnosis`
-   and no `gate` record. Ticket 5 consumes the record and renders `gateBrief`
-   from `chain.gate`; ticket 9 replaces the retry path.
+   while the close-out CI gate falls back to its heuristic. The report's
+   `command config` chain line renders `recommended_commands` when the stop
+   carries them and falls back to `chain.reason` when it does not, so the
+   recommended list has a reader in production. A budget already spent before
+   the first command escalates with a `question` and `diagnosis` and no `gate`
+   record. Ticket 5 consumes the record and renders `gateBrief` from
+   `chain.gate`; ticket 9 replaces the retry path.
 5. **Gate record to reviewing agents.** Shipped as `gateBrief(record,
    warnings?)` and `gateDetailLines(record)` in `src/loop/command-gate.ts`, and
    the tdd composer already carries it through `StepPointers.gate`. Ticket 5
@@ -1044,25 +1047,30 @@ New modules this effort adds:
     open a pull request (`handoff`, a named effort branch, a push command, a
     `github.com` origin, an authenticated `gh`), so `local` mode, an
     unrecognised host and a missing `gh` dispatch nothing and write no file.
-    `preparePullRequestBody` never throws and answers `title`, `body`,
-    `bodyFile` (`null` when no file is used), `source` (`"reused"`,
-    `"written"` or `"fallback"`), `reason` and `nodeId`. The writer's request
-    points at `pr-diff.patch` (the effort branch's diff against the trunk) and
-    carries the changeset entries the close wrote. Under `.work/`, `pr-body.md`
-    carries the body alone, rendered by `renderPullRequestBody(body)` as the
-    trimmed body plus a trailing newline; `pr-title.txt` carries the title,
-    rendered by `renderPullRequestTitle(title)` as the one-line title plus a
-    trailing newline; `pr-diff.patch` carries the diff. The landing passes
-    `--title` and `--body-file pr-body.md` to `gh pr create`, so the posted
-    body does not repeat the title heading, and a rerun reuses the written body
-    and title with no dispatch (a missing or empty `pr-title.txt` falls back to
-    `fallbackTitle`). The directory is `effortBaseDir`'s answer: the archived
-    effort's when it exists, else the live `docs/tasks/<effort>`. The writer
-    dispatch defaults to `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable
-    through `timeoutMs`, because the main-thread landing has no wall-clock
-    budget to hand the dispatch. The short-body fallback is the composer from
-    ticket 11, not a second one, used when the dispatch fails, the events seam
-    is absent, or the file cannot be read or written.
+    It reads `ghReady` once and hands that answer to `landEffort` through
+    `LandEffortInput.ghNotReady` (`null` when ready, the reason otherwise), so
+    one landing runs one readiness check and the writer decision and the
+    landing's own gate read the same answer; an absent `ghNotReady` makes the
+    landing read readiness itself. `preparePullRequestBody` never throws and
+    answers `title`, `body`, `bodyFile` (`null` when no file is used), `source`
+    (`"reused"`, `"written"` or `"fallback"`), `reason` and `nodeId`. The
+    writer's request points at `pr-diff.patch` (the effort branch's diff against
+    the trunk) and carries the changeset entries the close wrote. Under `.work/`,
+    `pr-body.md` carries the body alone, rendered by
+    `renderPullRequestBody(body)` as the trimmed body plus a trailing newline;
+    `pr-title.txt` carries the title, rendered by `renderPullRequestTitle(title)`
+    as the one-line title plus a trailing newline; `pr-diff.patch` carries the
+    diff. The landing passes `--title` and `--body-file pr-body.md` to `gh pr
+    create`, so the posted body does not repeat the title heading, and a rerun
+    reuses the written body and title with no dispatch (a missing or empty
+    `pr-title.txt` falls back to `fallbackTitle`). The directory is
+    `effortBaseDir`'s answer: the archived effort's when it exists, else the live
+    `docs/tasks/<effort>`. The writer dispatch defaults to
+    `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable through `timeoutMs`, because
+    the main-thread landing has no wall-clock budget to hand the dispatch. The
+    short-body fallback is the composer from ticket 11, not a second one, used
+    when the dispatch fails, the events seam is absent, or the file cannot be
+    read or written.
 13. **Context-aware main-thread prompt builder.** Shipped as
     `src/loop/main-thread-prompt.ts`, exporting `createMainThreadPromptBuilder()`
     (a `MainThreadPromptBuilder`: `compose`, `sentBlocks`, `reset`),
@@ -1139,8 +1147,9 @@ New modules this effort adds:
     <skill> skill route?` and its message names the skill as deprecated, the
     command as the normal route and asks whether to continue on the skill route
     anyway. `src/tools/gates.ts` keeps `gateTools` as its only export and adds
-    four private helpers (`deprecationGate`, `recordDeprecationOutcome`,
-    `deprecationRefusal` and the `tw_open` call); `tw_open` asks the question
+    three private helpers (`deprecationGate`, `recordDeprecationOutcome` and
+    `deprecationRefusal`) and the `deprecationGate` call in the `tw_open`
+    handler; `tw_open` asks the question
     after the gated-restriction check, `validateOpenArgs`, the duplicate and
     conflict checks, the tree precondition and the branch gate, before toolset
     disclosure, so an open those earlier checks refuse asks nothing, records
@@ -1167,7 +1176,10 @@ New modules this effort adds:
     documentation for the two new keys and the ladder settings (nested at
     `taskWorkflow.loop.ladder.*`, beside the ticket budget, with the per-role
     model map naming all fifteen loop agents), and the affected skill prose; no
-    code export.
+    code export. The implement-ticket skill and its docs page also name the
+    escalation ladder as the failure route for tickets the `/effort-loop`
+    command works, and mark the failure toolbelt the skill describes as the
+    deprecated skill route's.
 17. **The loop creates a missing effort branch.** Exports
     `effortBranchFor(root, effort, settingsDeps, ticket?)` and
     `ensureEffortBranch(root, effort, settingsDeps, git, ticket?)` in
