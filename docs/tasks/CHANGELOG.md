@@ -107,6 +107,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Pull request body writer agent (pr-body-writer)
+
+Landed the `loop-pr-writer` preset (title-and-body schema, `pr` skill attached via `StepRequest.skill`) plus `prWriterRequest` and `preparePullRequestBody` in `src/loop/provider.ts`, and `tw_land_effort` now keeps `{ effort }` alone: it derives the path, dispatches the writer over `ToolContext.events` only when the landing will open a pull request, writes the files and passes `LandEffortInput.bodyFile`. The body lives under the effort's `.work/` as `pr-body.md` (body alone), `pr-title.txt` (title) and `pr-diff.patch` (the diff the request's `diff:` pointer names); `gh pr create` gets `--title` and `--body-file`, and `bodyFile` wins over inline `body`. A rerun keys on `pr-body.md` existing and reuses both files with no dispatch (a missing or empty title file falls back to `fallbackTitle`), and a failed dispatch or absent bus falls back to ticket 11's `shortPullRequestBody`. Keep the title-then-body write order so the body file stays the sign both were written.
+
 ## 2026-12-21, Apply the per-role model map to the loop's dispatches (per-role-model-map)
 
 `taskWorkflow.models` lands as the per-role model map: `roleModelFor(cwd, role, deps)` in `src/loop/delegation.ts` reads it through `readSettingsMap`, and `dispatchStep` applies it as `composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {})`, keyed by the agent preset name the dispatch already uses, so all twelve loop roles get the map with no per-caller wiring and an unconfigured role leaves `model` off the wire. An explicit `model` on the composed request would win over the map entry (no composer sets one today). `settingsDeps?: ReadGateConfigDeps` is now on `DelegateDeps`, `EffortPassDeps` and `LevelReconcileDeps` and threaded from the drive, closing the last two dispatch sites that read the machine's real settings. `roleModelFor` drops the reader's diagnostics for the `models` key, so a malformed entry dispatches as today with nothing shown to the operator: ticket 16's settings documentation must not promise a warning unless a surface is added. No default model ids ship, and a test walks every `agents/*.md` preset for a `model:` frontmatter line, so a new preset must not carry one.
