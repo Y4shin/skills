@@ -839,6 +839,24 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     expect(reconcile.message.content).toContain("failed: bad");
     expect(session.sent).toHaveLength(1);
   });
+
+  test("a completed pass notifies its one-line summary at info level", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, OK_FIELDS("ask-docs"));
+    const result = await run;
+
+    expect(result.outcome).toBe("pass");
+    expect(result.text).toContain("wayfinder: demo");
+    expect(result.text).not.toContain("\n");
+    expect(session.notifies).toEqual([{ message: result.text, level: "info" }]);
+    // Info-level stays a notification: no triggered-turn warning reaches the model.
+    expect(warningsSent(session)).toHaveLength(0);
+  });
 });
 
 // ─── AC6: the ready-map no-op, and the argument as operator input ────────────
@@ -1064,7 +1082,10 @@ describe("the registered command wires the session's own seams", () => {
     expect(idleCalls).toBe(2);
     expect(sent[1]!.message.content).toContain("role: reconcile");
     expect(sent[1]!.options).toEqual({ triggerTurn: true });
-    // A completed pass notifies nothing: the model's turns end the invocation.
-    expect(notifies).toEqual([]);
+    // The completed pass notifies its one-line summary at info level.
+    expect(notifies).toHaveLength(1);
+    expect(notifies[0]!.level).toBe("info");
+    expect(notifies[0]!.message).toContain("wayfinder: demo");
+    expect(notifies[0]!.message).toContain("reconciled the map");
   });
 });

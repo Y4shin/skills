@@ -615,6 +615,9 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     if (result.failed.length > 0) parts.push(`failed: ${result.failed.map((f) => f.slug).join(", ")}`);
     parts.push("reconciled the map");
     result.text = `wayfinder: ${effort} ${parts.join("; ")}`;
+    // The pass summary is an info-level notification, like `/effort-loop`'s
+    // accepted report: it stays a notification and sends no model message.
+    deps.notify?.(result.text, "info");
     return result;
   };
 }
