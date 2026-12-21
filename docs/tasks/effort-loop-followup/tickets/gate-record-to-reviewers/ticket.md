@@ -4,7 +4,8 @@ subtype: feature
 title: Gate results advertised to the reviewing agents
 status: stable
 workflow_state: ready
-blocked_by: [command-gate]
+blocked_by:
+- command-gate
 size: s
 ---
 
@@ -29,3 +30,7 @@ effort or the phase-and-role layer.
 ## Blocked by
 
 - `command-gate`
+
+## Implementation notes
+
+Reviewed against the updated architecture after the first scope stop: the reported API additions are blessed and recorded, so no code change is needed on the next run; keep the implementation and tests, verify, and let the deviation step re-check against the updated architecture. Recorded: the chain's verify, deviation and land steps carry the gate brief through `StepPointers.gate`; the effort reviewers receive it through the additive optional `gate` field on `EffortPassInput` and `ReviewLoopInput`, with `advisoryReviewRequest` and `effortReviewRequest` allowlisting the `gate` pointer; `drive.ts` renders the last ticket chain's `ChainResult.gate` once through its private `effortGateBrief` and hands the same string to both the end-of-effort pass and the review loop, so the effort reviewers see the last ticket's record rather than a roll-up across the effort; `effortGateBrief` unions `gate_warnings` and `gate_diagnostics` as the warnings argument, matching the chain's `gateWarningsList()`; an absent gate renders no pointer.
