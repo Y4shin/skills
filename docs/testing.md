@@ -621,6 +621,24 @@ suite normally; do not exclude this file.
   (provider-reported, store price, unpriced at zero) and that a truncated final
   line leaves the earlier rows readable while a later append starts its own
   line. See `tests/loop-journal.test.ts`.
+- **The live line's spend segment reads the journal's in-memory totals, and
+  segment order is positional.** `spendSegment(totals: SpendTotals)` in
+  `src/core/status-line.ts` (re-exported from `src/live-line.ts`) renders
+  `$<effort> effort · $<ticket> ticket`, two decimals with four then six below
+  a cent, and answers `null` only when the effort total is zero and no ticket
+  is named, so a journal holding only zero-cost dispatch rows still draws
+  `$0.00 effort · $0.00 ticket`. `refreshLiveLine` reads the segment from
+  `spendTotals(state.effort, root)` when `LiveSegmentSources.spend` is not
+  supplied, so a live-line test that seeds a journal through `appendJournalRow`
+  draws a segment without naming a source, and `resetSpendTotals()` in
+  `beforeEach` keeps one test's append out of the next (the extension also
+  calls it at `session_start` beside `resetStatusDiagnosticMemory()`).
+  `LiveSegment.priority` (`SPEND_SEGMENT_PRIORITY = 15`) is documentation, not
+  a mechanism: `composeLiveLine` takes pre-rendered strings and pushes `spend`
+  after the derived facts and before `children` and `note`, so a segment that
+  must sort against another is a change to `composeLiveLine` rather than a new
+  priority number. Prove the no-timer criterion by spying on `setTimeout`
+  across the append and the refresh. See `tests/live-line-spend.test.ts`.
 - **The escalation ladder climbs on a transport failure, and chain fixtures
   isolate the ladder settings.** `runTicketChain` reads
   `taskWorkflow.loop.ladder` itself through `deps.settingsDeps` (there is no
