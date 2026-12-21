@@ -32,3 +32,15 @@ absent. Today's dispatches send neither and behave as before.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Settled shape, now named in the architecture:
+- `readSettingsMap(cwd, key, deps = {})` in `src/core/repo-gate.ts` returns `{ entries: { name, value: unknown }[], diagnostics: string[] }`; `value` is raw (a string, `null`, or a plain object) and entries carry no line number. `key` is the bare name; a `taskWorkflow.<key>` prefix is trimmed and reads the same.
+- Merge order: project entries first in the project file's key order, then the entries only the global file names in the global file's key order; a name both files name appears once, at the project's position.
+- An integer-like name is a canonical array index (0 to 4294967294); `01`, `-1`, and `1.5` are ordinary names.
+- `DispatchableRequest` carries the same `model?: string` and `skill?: string | string[]` as `DelegateRequest`; `delegate` and `dispatchStep` forward each only when present.
+
+Two fixes to make before the deviation step is rerun:
+- `taskWorkflow.<key>: null` must be diagnosed as not an object and read as absent, like the sibling block readers (`git`, `loop`, `status`): drop the silent null exemption in `settingsMapBlockOf`.
+- A malformed project entry must shadow the global entry of the same name: diagnose and skip the project entry, and still record the name as seen so the global entry is not appended (the first scope that carries the key decides, as `pickSetting` does for every other key).
