@@ -6,10 +6,11 @@
  * it keeps in memory and the profile-to-brief mapping ride beside it.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
+import { loopFacts, nextTicket } from "../src/core/loop-state.js";
 import { chainBriefFor, currentChainPosition, driveEffort, ensureEffortBranch } from "../src/loop/drive.js";
 import { emptyReport } from "../src/loop/report.js";
 import {
@@ -17,6 +18,14 @@ import {
   DELEGATION_RESPONSE_EVENT,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
+import {
+  appendJournalRow,
+  journalPath,
+  readJournal,
+  type DispatchRow,
+  type RungRow,
+} from "../src/loop/journal.js";
+import { scanMemo } from "../src/tools/support.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -423,5 +432,347 @@ describe("ensuring the effort branch exists", () => {
     expect(result.branch).toBe("effort/demo");
     expect(result.base).toBe("main");
     expect(branchNames(repo)).toContain("effort/demo");
+  });
+});
+
+// ─── Journal-driven resume ───────────────────────────────────────────────────
+
+/** The m-sized rung 1 budget and its 1.5x rung 2 budget, in milliseconds. */
+const M_BUDGET_MS = 30 * 60 * 1000;
+const M_RUNG_TWO_MS = Math.round(M_BUDGET_MS * 1.5);
+
+interface RecordedRequest {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  agent: string;
+  task: string;
+  timeoutMs?: number;
+}
+
+/** A delegation bus that records every request and answers with one structured value. */
+function recordingBus(responder: (request: RecordedRequest) => unknown): {
+  bus: DelegationEventBus;
+  requests: RecordedRequest[];
+} {
+  const handlers = new Map<string, Set<(data: unknown) => void>>();
+  const requests: RecordedRequest[] = [];
+  const deliver = (event: string, data: unknown): void => {
+    for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
+  };
+  return {
+    requests,
+    bus: {
+      on(event, handler) {
+        const set = handlers.get(event) ?? new Set<(data: unknown) => void>();
+        set.add(handler);
+        handlers.set(event, set);
+        return () => {
+          set.delete(handler);
+        };
+      },
+      emit(event, data) {
+        if (event !== DELEGATION_REQUEST_EVENT) {
+          deliver(event, data);
+          return;
+        }
+        const request = data as RecordedRequest;
+        requests.push(request);
+        const value = responder(request);
+        queueMicrotask(() =>
+          deliver(DELEGATION_RESPONSE_EVENT, {
+            requestId: request.requestId,
+            ownerRunId: request.ownerRunId,
+            nodeId: request.nodeId,
+            status: "completed",
+            result: { kind: "structured", value: { status: "ok", fields: value } },
+          }),
+        );
+      },
+    },
+  };
+}
+
+/** The happy-path answers for one feature ticket, with the land worker merging for real. */
+function responderForSlug(repo: string, slug: string) {
+  return (request: { agent: string }): unknown => {
+    switch (request.agent) {
+      case "loop-tdd-worker":
+        write(join(repo, `ticket-${slug}.txt`), `${slug}\n`);
+        runGit(repo, ["add", `ticket-${slug}.txt`]);
+        runGit(repo, ["commit", "-q", "-m", `wip: ${slug}`]);
+        return {
+          changed_paths: [`ticket-${slug}.txt`],
+          test_files: [`tests/${slug}.test.ts`],
+          uncertainty_stop: false,
+          planning_work: "",
+        };
+      case "loop-slice-verifier":
+        return { verdict: "pass", findings: [] };
+      case "loop-deviation-reporter":
+        return { divergences: [], out_of_scope: false, api_surface_changed: false };
+      case "loop-land-worker":
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        runGit(repo, ["merge", "--no-ff", `ticket/${slug}`, "-m", `ticket(${slug}): ${slug}`]);
+        runGit(repo, ["branch", "-d", `ticket/${slug}`]);
+        return { merged: true, branch_deleted: true };
+      default:
+        throw new Error(`unexpected agent ${request.agent}`);
+    }
+  };
+}
+
+function seedRung(
+  repo: string,
+  ticket: string,
+  rung: number,
+  event: "start" | "end",
+  outcome?: string,
+): void {
+  appendJournalRow(
+    "demo",
+    {
+      kind: "rung",
+      event,
+      ticket,
+      rung,
+      ...(outcome !== undefined ? { outcome } : {}),
+    },
+    repo,
+  );
+}
+
+function rungRows(repo: string): RungRow[] {
+  return readJournal("demo", repo).filter((row): row is RungRow => row.kind === "rung");
+}
+
+function dispatchRows(repo: string): DispatchRow[] {
+  return readJournal("demo", repo).filter((row): row is DispatchRow => row.kind === "dispatch");
+}
+
+describe("journal-driven resume", () => {
+  test("an unfinished ticket in the journal is worked first, whatever the tree's selection would pick", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-first",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+      tickets: [
+        { slug: "one", workflow_state: "in-progress" },
+        { slug: "two", workflow_state: "ready" },
+      ],
+    });
+    // The tree alone would pick the in-progress ticket.
+    const facts = loopFacts(scanMemo(repo)(), join(repo, "docs", "tasks", "demo"), false);
+    expect(nextTicket(facts)?.slug).toBe("one");
+
+    seedRung(repo, "two", 1, "start");
+    const { bus } = recordingBus(responderForSlug(repo, "two"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(report.chain?.ticket).toBe("two");
+    expect(report.worked).toEqual(["two"]);
+    expect(report.resume).toEqual({ ticket: "two", rung: 1 });
+    expect(report.text).toContain("resume: two at rung 1");
+  });
+
+  test("an unterminated rung restarts at that rung with its full budget", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-unterminated",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+    });
+    // A rung 2 that started and never ended: the run crashed mid-attempt.
+    seedRung(repo, "one", 2, "start");
+    const { bus, requests } = recordingBus(responderForSlug(repo, "one"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(1);
+    expect(tdd[0]!.timeoutMs).toBe(M_RUNG_TWO_MS);
+    const rows = rungRows(repo);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:2",
+      "start:2",
+      "end:2",
+    ]);
+    expect(rows[1]!.budgetMs).toBe(M_RUNG_TWO_MS);
+    expect(dispatchRows(repo).every((row) => row.rung === 2)).toBe(true);
+  });
+
+  test("an unterminated rung 1 restarts at rung 1 with the full size budget", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-rung-one",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+    });
+    seedRung(repo, "one", 1, "start");
+    const { bus, requests } = recordingBus(responderForSlug(repo, "one"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
+    expect(rungRows(repo).every((row) => row.rung === 1)).toBe(true);
+  });
+
+  test("an ended rung advances to the next rung", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-ended",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+    });
+    seedRung(repo, "one", 1, "start");
+    seedRung(repo, "one", 1, "end", "failed");
+    const { bus, requests } = recordingBus(responderForSlug(repo, "one"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(1);
+    expect(tdd[0]!.timeoutMs).toBe(M_RUNG_TWO_MS);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+      "start:2",
+      "end:2",
+    ]);
+  });
+
+  test("without a journal the tree's selection and rung 1 stay in charge", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-absent",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+      tickets: [
+        { slug: "one", workflow_state: "in-progress" },
+        { slug: "two", workflow_state: "ready" },
+      ],
+    });
+    expect(existsSync(journalPath(repo, "demo"))).toBe(false);
+    const { bus, requests } = recordingBus(responderForSlug(repo, "one"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.chain?.ticket).toBe("one");
+    expect(report.worked).toEqual(["one"]);
+    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
+    expect(dispatchRows(repo).every((row) => row.rung === 1)).toBe(true);
+    expect(report.resume).toBeNull();
+  });
+
+  test("the report names the ticket and the rung the resume used", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-report",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+    });
+    seedRung(repo, "one", 2, "start");
+    const { bus } = recordingBus(responderForSlug(repo, "one"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.resume).toEqual({ ticket: "one", rung: 2 });
+    expect(report.text).toContain("resume: one at rung 2");
+  });
+
+  test("a ticket done in the tree is never resumed from the journal", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "journal-resume-done",
+      packageJson: false,
+      commands: DRIVE_COMMANDS,
+      tickets: [
+        { slug: "one", workflow_state: "done" },
+        { slug: "two", workflow_state: "ready" },
+      ],
+    });
+    // The journal still carries an unfinished rung for the done ticket.
+    seedRung(repo, "one", 2, "start");
+    const { bus, requests } = recordingBus(responderForSlug(repo, "two"));
+    const report = derivedReport();
+
+    await driveEffort(
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: PASSING_RUN,
+      },
+      report,
+    );
+
+    expect(report.chain?.ticket).toBe("two");
+    expect(report.worked).toEqual(["two"]);
+    expect(report.resume).toBeNull();
+    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
   });
 });

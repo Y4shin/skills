@@ -42,6 +42,7 @@ import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
 import { createLoopGit } from "./git.js";
+import { startingRung } from "./journal.js";
 import type { LoopProgress } from "./progress.js";
 import { runReviewLoop, type FollowUpProposal } from "./review-loop.js";
 import {
@@ -396,6 +397,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
+    const rung = startingRung(effort, ticket.slug, root);
     deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,
@@ -407,6 +409,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       size,
       brief,
       ticketLevel,
+      rung,
     );
     report.chain = chain;
     if (stopRequested(deps)) {
@@ -493,6 +496,7 @@ async function runChainForTicket(
   size: string | null,
   brief: ChainBrief,
   level: number | null,
+  rung: number,
 ): Promise<ChainResult> {
   const root = findRoot(deps.cwd);
   const ladderSettings = readLoopSettings(root, deps.settingsDeps ?? {}).ladder;
@@ -520,6 +524,6 @@ async function runChainForTicket(
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },
     },
-    { effort, ticket, subtype, size, brief, budgetMs, level },
+    { effort, ticket, subtype, size, brief, budgetMs, level, rung },
   );
 }
