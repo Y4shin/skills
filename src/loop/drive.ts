@@ -42,6 +42,7 @@ import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
 import { createLoopGit } from "./git.js";
+import type { LoopProgress } from "./progress.js";
 import { runReviewLoop, type FollowUpProposal } from "./review-loop.js";
 import {
   markStopped,
@@ -108,6 +109,8 @@ export interface DriveDeps {
    * next step boundary, reports the stop, and leaves the tree re-derivable.
    */
   stop?: AbortSignal;
+  /** The progress sink; absent emits nothing. */
+  progress?: LoopProgress;
 }
 
 /** True when the operator stop signal has fired. */
@@ -234,6 +237,7 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
   const settingsDeps = deps.settingsDeps ?? {};
   const signal = deps.stop;
   let effortEnsured = false;
+  deps.progress?.({ kind: "effort-start", effort });
 
   for (;;) {
     if (stopRequested(deps)) {
@@ -282,6 +286,11 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
       { effort, brief, ...(gate !== undefined ? { gate } : {}) },
     );
     report.effortPass = pass;
+    deps.progress?.({
+      kind: "effort-pass",
+      effort,
+      detail: pass.ok ? pass.outcome : `${pass.outcome} (${pass.step}): ${pass.reason}`,
+    });
     report.text = renderReport(report);
     if (!pass.ok) {
       if (stopRequested(deps)) {
@@ -310,6 +319,11 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
       },
     );
     report.reviewLoops.push(loop);
+    deps.progress?.({
+      kind: "review",
+      effort,
+      detail: loop.outcome === "stop" ? `${loop.outcome}: ${loop.reason}` : loop.outcome,
+    });
     report.text = renderReport(report);
     if (loop.outcome === "accepted") {
       const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
@@ -382,6 +396,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
+    deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,
       events,
@@ -429,6 +444,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       refuseReport(report, closeout.reason);
       break;
     }
+    deps.progress?.({ kind: "ticket-closed", effort, ticket: ticket.slug });
 
     // The level-close reconcile: the level is re-read from a fresh scan so the
     // boundary reads what landed, not what this run intended.
@@ -456,6 +472,12 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       refuseReport(report, reconciled.reason);
       break;
     }
+    deps.progress?.({
+      kind: "level-reconciled",
+      effort,
+      ticket: ticket.slug,
+      detail: `level ${level.index}`,
+    });
   }
   report.text = renderReport(report);
 }
@@ -493,6 +515,7 @@ async function runChainForTicket(
       ...(deps.operatorResolution !== undefined
         ? { operatorResolution: deps.operatorResolution }
         : {}),
+      ...(deps.progress !== undefined ? { progress: deps.progress } : {}),
       onPosition: ({ step, refs }) => {
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },
