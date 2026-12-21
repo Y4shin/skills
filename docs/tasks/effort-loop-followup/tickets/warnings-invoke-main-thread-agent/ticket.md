@@ -40,3 +40,9 @@ notification only. An operator stop is not a warning to hand to the model.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Implemented as reviewed: `src/warning.ts` exports `warn(deps, message, options?)`, `WARNING_MESSAGE` (`task-workflow.warning`), `NotifyLevel`, `WarningMessage`, `WarningMessageOptions`, `WarningDeps`, `WarningOptions`; `warn` notifies the operator at warning level and, when `deps.live === true` and a `sendMessage` seam is present, sends a display message with `{ triggerTurn: true }`, with `options.customType`/`options.content` overrides (the stop hand-off uses `task-workflow.effort-loop-stop` and the instruction text). `ToolContext.sendMessage` is wired to `pi.sendMessage` in `src/pi.ts`; `HandBackDeps.notify` feeds the operator notification. The loop command notifies info only on the accepted hand-back; every other ending goes through `stopHandOff` (warning-level notify; `warn` unless an operator stop, which appends the timeline entry and sends no model message). Routing covers the stop hand-off, the manifest diagnostics, missing subagent/submit_feedback warnings, gated skill and skill-strip warnings in src/pi.ts, the gate refusal in src/tools/gates.ts, and the /effort-status refusal in src/status.ts. `WarningMessage`/`WarningMessageOptions` mirror the hand-back message types structurally, and the seam is per-call with no de-duplication.
+
+One fix on the next chain run: the spawn-guard pass-through diagnostics in `guardSpawn` (`src/pi.ts`) must stay info-level notifications via `ctx.ui.notify(..., "info")` and must not route through the warning seam; they were info-level before and info-level notifications stay notifications. Update `tests/warnings-invoke-main-thread.test.ts` (and any test asserting the spawn-guard diagnostics warn) to assert the info-level notification only.
