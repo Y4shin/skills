@@ -15,8 +15,13 @@ import { afterAll, describe, expect, test } from "vitest";
 import { createLoopCommandHandler } from "../src/loop/command.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
 import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
-import { stopFeedbackRow } from "../src/loop/stop-feedback.js";
-import { cleanupTempDirs, isolatedSettings, makeLoopRepo } from "./lib/loop-fixtures.js";
+import { recordStopFeedback, stopFeedbackRow } from "../src/loop/stop-feedback.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  isolatedSettings,
+  makeLoopRepo,
+} from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
 
@@ -246,5 +251,70 @@ describe("the stop feedback data", () => {
       reviewLoop: null,
       worked: [],
     });
+  });
+});
+
+// ─── Criterion 4: accepted and `ok` runs emit no feedback row ────────────────
+
+describe("runs that record nothing", () => {
+  test("an ok report records nothing even when a bus is present", () => {
+    const bus = recordingBus();
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.ok = true;
+    report.effort = "demo";
+    report.state = "accepted-for-archival";
+
+    expect(recordStopFeedback(bus, report)).toBe(false);
+    expect(bus.emitted).toEqual([]);
+  });
+
+  test("an accepted effort through the command emits no feedback row", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "loop-stop-feedback",
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      review: {
+        frontmatter:
+          "type: review\ntitle: Review\naccepted_for_archival: true\ndispositioned: true",
+        body: "",
+      },
+    });
+    const bus = recordingBus();
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      hasUI: false,
+      sendMessage: () => {},
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    expect(bus.emitted).toEqual([]);
+  });
+
+  test("an ok run that reaches the stop branch emits no feedback row", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "loop-stop-feedback",
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const bus = recordingBus();
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      hasUI: true,
+      appendEntry: () => {},
+      sendMessage: () => {},
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    // No git seam, so the drive never ran and the report stayed ok.
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("open-tickets");
+    expect(bus.emitted).toEqual([]);
   });
 });

@@ -85,6 +85,7 @@ export function stopFeedbackRow(report: LoopReport): StopFeedbackRow {
 
 /** Emit the stop feedback row on the events bus; true when it emitted. */
 export function recordStopFeedback(bus: DelegationEventBus, report: LoopReport): boolean {
+  if (report.ok) return false;
   const row = stopFeedbackRow(report);
   bus.emit(STOP_FEEDBACK_EVENT, { source: "workflow", kind: row.kind, data: row.data });
   return true;
