@@ -401,6 +401,17 @@ New modules this effort adds:
   `step`, `outcome`, `reason`, or null), `effortPass` (`step`, `outcome`,
   `reason`, or null), `reviewLoop` (the last review round's `outcome`,
   `reason`, or null), and `worked`.
+- **Warning seam.** `src/warning.ts` exports `warn(deps, message, options?)`,
+  `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
+  `WarningMessage`, `WarningMessageOptions`, `WarningDeps` and
+  `WarningOptions`. `warn` notifies the operator at warning level and, when
+  `deps.live === true` and a `sendMessage` seam is present, sends a display
+  message with `{ triggerTurn: true }`; `options.customType` and
+  `options.content` override the message's type and text (the stop hand-off
+  passes `task-workflow.effort-loop-stop` and its instruction text).
+  `ToolContext.sendMessage`, wired to `pi.sendMessage` in `src/pi.ts`, and
+  `HandBackDeps.notify` are the seams it reads. Info-level notifications and
+  the spawn-guard pass-through diagnostics stay plain notifications.
 
 ## Per-ticket contracts
 
@@ -496,11 +507,33 @@ New modules this effort adds:
     refusal reason, the verifier's findings for a verification refusal, and one
     instruction to investigate and propose a fix, changing nothing without the
     operator's explicit permission. `report.ts` renders `chain.findings` for a
-    verification refusal. Print mode sends no message, and the accepted
-    hand-back keeps its shape.
+    verification refusal. An operator stop is not a warning to hand to the
+    model: it notifies the operator at warning level and appends the timeline
+    entry, and sends no triggered-turn message. Print mode sends no message,
+    and the accepted hand-back keeps its shape.
 19. **Stop feedback row.** Exports `stopFeedbackRow(report)` and
     `recordStopFeedback(bus, report)` in `src/loop/stop-feedback.ts`. The
     command handler calls `recordStopFeedback` once for every report with
     `ok === false`, before the stop hand-off; accepted and `ok` runs record
     nothing. An operator stop is kind `"expected"`, every other stop `"bad"`.
     The emitted event and the data fields are the stop feedback seam's list.
+20. **Warning seam.** Exports `src/warning.ts`: `warn(deps, message, options?)`,
+    `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
+    `WarningMessage`, `WarningMessageOptions`, `WarningDeps` and
+    `WarningOptions`. `warn` notifies the operator at warning level and, when
+    `deps.live === true` and a `sendMessage` seam is present, sends a display
+    message with `{ triggerTurn: true }`; callers may override `customType` and
+    `content` (the stop hand-off passes `task-workflow.effort-loop-stop` and
+    the instruction text). `ToolContext` gains optional `sendMessage`
+    (`WarningMessage`, `WarningMessageOptions`), wired to `pi.sendMessage` in
+    `src/pi.ts`; `HandBackDeps` gains optional `notify`. The loop command
+    notifies at `"info"` only on the accepted hand-back; every other ending
+    goes through `stopHandOff`, which notifies at `"warning"` and, except an
+    operator stop, calls `warn`. Every warning call site routes through `warn`:
+    the stop hand-off, the manifest diagnostics, the missing `subagent` and
+    `submit_feedback` warnings, the gated skill invocation and skill-strip
+    warnings in `src/pi.ts`, the gate refusal in `src/tools/gates.ts`, and the
+    `/effort-status` refusal in `src/status.ts`. Info-level notifications stay
+    notifications, and the spawn-guard pass-through diagnostics stay info-level
+    notifications, not warnings. Print mode and a session with no message seam
+    send no message.
