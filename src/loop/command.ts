@@ -51,6 +51,7 @@ import {
   type LoopReport,
 } from "./report.js";
 import type { FollowUpProposal } from "./review-loop.js";
+import { recordStopFeedback } from "./stop-feedback.js";
 
 export type { LoopReport } from "./report.js";
 export { OPERATOR_STOP_REASON } from "./report.js";
@@ -160,6 +161,7 @@ export function createLoopCommandHandler(
       report.text = renderReport(report);
     } else {
       report.text = renderReport(report);
+      if (effectiveDeps.events !== undefined) recordStopFeedback(effectiveDeps.events, report);
       await stopHandOff(effectiveDeps, report, live);
     }
     const notify = effectiveDeps.notify ?? context?.ui?.notify;
