@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Main-thread hand-off for every loop stop
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -49,3 +49,7 @@ escalation stop; every other stop keeps this hand-off.
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Every loop ending that is not the accepted hand-back now hands off to the main-thread agent: `stopHandOff(deps, report, live)` in `src/loop/handback.ts` sends `report.text` plus one instruction with `{ triggerTurn: true }` over the existing `sendMessage` seam and appends the existing `EFFORT_LOOP_ENTRY` timeline entry with `accepted: false` (no new entry type). `src/loop/command.ts` renders `report.text` once and calls it in the `else` arm of the accepted-hand-back check, so the operator's warning, the returned report, and the model's message are one string; print mode appends and sends nothing. `STOP_HAND_OFF_INSTRUCTION` and `EFFORT_LOOP_STOP_MESSAGE` (`task-workflow.effort-loop-stop`) are exported from `handback.ts` and re-exported from `command.ts`. `report.ts`'s `chainLines` gained an explicit `refused` case that keeps the old refused line byte-identical and appends a `verifier findings:` block under it. A later ticket adds a loop ending by routing it through `stopHandOff`, never `notify` alone; the escalation ladder refines the escalation-stop message in `stopHandOff` and those constants rather than adding a second send path. The README's effort-loop section now states the hand-off, and the instruction is deliberately kept out of print-mode output.
