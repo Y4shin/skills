@@ -394,3 +394,32 @@ describe("every fallback ends at the printed instruction", () => {
     expect(exec.calls).toEqual([]);
   });
 });
+
+// ─── Criterion 3: local mode is untouched ────────────────────────────────────
+
+describe("local mode behaves exactly as today", () => {
+  test("the tool opens nothing, touches no branch, and leaves the local landing to the phase", async () => {
+    const repo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
+    const exec = fakeExec(ghOpens());
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.details).toMatchObject({
+      effort: "demo",
+      mode: "local",
+      opened: false,
+      url: null,
+      instruction: null,
+      merged: false,
+      deleted: false,
+    });
+    expect(result.text).toMatch(/local/i);
+    expect(result.text).not.toContain("Open a pull request");
+    expect(gitRun.calls).toEqual([]);
+    expect(exec.calls).toEqual([]);
+  });
+});

@@ -229,7 +229,18 @@ export async function landEffort(
   deps: LandEffortDeps,
   input: LandEffortInput,
 ): Promise<LandEffortResult> {
-  if (input.trunkMerge !== "handoff") throw new Error("not implemented");
+  if (input.trunkMerge !== "handoff") {
+    // Local mode is untouched: the phase performs the merge and branch
+    // deletion itself, so the landing tool opens nothing and touches no
+    // branch.
+    return {
+      kind: "local",
+      text:
+        `trunkMerge is '${input.trunkMerge}': no pull request is opened and the effort branch is ` +
+        `left untouched; the phase performs the local landing (merge with the profile's merge flag, ` +
+        `delete the effort branch, and push per the push step).`,
+    };
+  }
 
   const fallback = (reason: string): LandEffortResult => {
     if (input.effortBranch === null) {
