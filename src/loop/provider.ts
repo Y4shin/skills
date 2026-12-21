@@ -230,12 +230,52 @@ export async function landEffort(
   input: LandEffortInput,
 ): Promise<LandEffortResult> {
   if (input.trunkMerge !== "handoff") throw new Error("not implemented");
-  if (input.effortBranch === null) throw new Error("not implemented");
-  if (!pushNamesCommand(input.pushPolicy)) throw new Error("not implemented");
-  if (detectProvider(input.origin) === null) throw new Error("not implemented");
-  await deps.push(input.effortBranch);
+
+  const fallback = (reason: string): LandEffortResult => {
+    if (input.effortBranch === null) {
+      return {
+        kind: "instruction",
+        reason,
+        branch: null,
+        trunk: input.trunk,
+        instruction: "",
+        text: `No pull request was opened (${reason}); the profile names no effort branch to open one from.`,
+      };
+    }
+    const instruction = pullRequestInstruction(input.effortBranch, input.trunk);
+    return {
+      kind: "instruction",
+      reason,
+      branch: input.effortBranch,
+      trunk: input.trunk,
+      instruction,
+      text: `No pull request was opened (${reason}). ${instruction}`,
+    };
+  };
+
+  if (input.effortBranch === null) return fallback("the profile names no effort branch");
+  // The push-policy gate: a pull request needs the branch pushed, so a policy
+  // that names no push command goes no further.
+  if (!pushNamesCommand(input.pushPolicy)) {
+    return fallback(`the push policy '${input.pushPolicy ?? "never"}' names no push command`);
+  }
+  // Today's handoff pushes the effort branch when the push step names a
+  // command, whether or not a pull request follows: the push comes first.
+  try {
+    await deps.push(input.effortBranch);
+  } catch (error) {
+    return fallback(`the push of '${input.effortBranch}' failed: ${messageOf(error)}`);
+  }
+  const provider = detectProvider(input.origin);
+  if (provider === null) {
+    return fallback(
+      input.origin === null
+        ? "no origin remote was found"
+        : `the origin host '${remoteHost(input.origin) ?? "unknown"}' is not recognised`,
+    );
+  }
   const notReady = await ghReady(deps.run, deps.cwd);
-  if (notReady !== null) throw new Error("not implemented");
+  if (notReady !== null) return fallback(notReady);
   const opened = await openPullRequest(deps.run, deps.cwd, {
     branch: input.effortBranch,
     trunk: input.trunk,
@@ -243,10 +283,12 @@ export async function landEffort(
     body: input.body,
     ...(input.bodyFile !== undefined ? { bodyFile: input.bodyFile } : {}),
   });
-  if (!opened.ok || opened.url === null) throw new Error("not implemented");
+  if (!opened.ok || opened.url === null) {
+    return fallback(opened.reason || "gh pr create reported no pull request URL");
+  }
   return {
     kind: "opened",
-    provider: "github",
+    provider,
     url: opened.url,
     branch: input.effortBranch,
     trunk: input.trunk,

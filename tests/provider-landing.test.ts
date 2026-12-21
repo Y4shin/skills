@@ -10,6 +10,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import {
+  detectProvider,
+  pullRequestInstruction,
+  pushNamesCommand,
+  remoteHost,
+} from "../src/loop/provider.js";
 import { createTools } from "../src/pi.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -126,6 +132,22 @@ function fakeGit(
   return { git, calls };
 }
 
+/** Write one custom git profile into a temp profiles directory, and return the directory. */
+function profilesWith(profile: Record<string, unknown>): string {
+  const dir = tempDir("landing-profiles");
+  writeText(join(dir, `${String(profile.name)}.json`), JSON.stringify(profile));
+  return dir;
+}
+
+/** A handoff profile whose push policy names no push command. */
+const NO_PUSH_PROFILE = {
+  name: "handoff-nopush",
+  merge: "--no-ff",
+  push: "never",
+  phases: { "finalize-effort": { branch: "effort/{effort}" } },
+  agents: {},
+};
+
 /** Drive the registered tool with the given context. */
 async function land(
   args: Record<string, unknown>,
@@ -210,5 +232,165 @@ describe("handoff on GitHub opens a pull request", () => {
     // The only git operation is the push: approval and merge stay the
     // operator's acts.
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+  });
+});
+
+// ─── Criterion 2: every other case ends at the printed instruction ──────────
+
+describe("provider detection and the push-policy gate", () => {
+  test("the host comes from the normalised origin and only exactly github.com is recognised", () => {
+    expect(remoteHost("https://github.com/acme/demo.git")).toBe("github.com");
+    expect(remoteHost("git@github.com:acme/demo.git")).toBe("github.com");
+    expect(remoteHost("ssh://git@GitHub.com:22/acme/demo.git")).toBe("github.com");
+    expect(detectProvider("https://github.com/acme/demo.git")).toBe("github");
+    expect(detectProvider("git@github.com:acme/demo.git")).toBe("github");
+    // Another host, a self-hosted instance, and a look-alike host are all
+    // unrecognised: the host must be exactly github.com.
+    expect(detectProvider("https://codeberg.org/acme/demo.git")).toBeNull();
+    expect(detectProvider("ssh://git@github.example.com:22/acme/demo.git")).toBeNull();
+    expect(detectProvider("https://github.com.example.com/acme/demo.git")).toBeNull();
+    expect(detectProvider(null)).toBeNull();
+    expect(remoteHost(null)).toBeNull();
+  });
+
+  test("only a push policy that names a push command passes the gate", () => {
+    expect(pushNamesCommand("always")).toBe(true);
+    expect(pushNamesCommand("never")).toBe(false);
+    expect(pushNamesCommand(null)).toBe(false);
+  });
+
+  test("the printed instruction is today's pull-request instruction with both names filled in", () => {
+    expect(pullRequestInstruction("effort/demo", "main")).toBe(
+      "Open a pull request from `effort/demo` into `main`: the effort's tickets are landed, reviewed, and archived.",
+    );
+  });
+});
+
+describe("every fallback ends at the printed instruction", () => {
+  const INSTRUCTION = pullRequestInstruction("effort/demo", "main");
+
+  test("an unrecognised host ends at the instruction and calls no gh", async () => {
+    const repo = landingRepo({
+      settings: { git: { trunkMerge: "handoff" } },
+      origin: "https://codeberg.org/acme/demo.git",
+    });
+    const exec = fakeExec(ghOpens());
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details).toMatchObject({ opened: false, url: null, provider: null, merged: false, deleted: false });
+    expect(result.details.reason).toContain("codeberg.org");
+    expect(exec.calls).toEqual([]);
+    // Today's handoff still pushes when the push policy names a command.
+    expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+  });
+
+  test("a missing gh ends at the instruction", async () => {
+    const repo = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const exec = fakeExec((command, args) => {
+      if (command === "gh" && args[0] === "--version") return "throw";
+      return ghOpens()(command, args);
+    });
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details.opened).toBe(false);
+    expect(result.details.reason).toContain("not installed");
+    expect(exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr")).toBe(false);
+    expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+  });
+
+  test("an unauthenticated gh ends at the instruction", async () => {
+    const repo = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const exec = fakeExec((command, args) => {
+      if (command === "gh" && args[0] === "--version") {
+        return { code: 0, stdout: "gh version 2.106.1\n", stderr: "" };
+      }
+      if (command === "gh" && args[0] === "auth") {
+        return { code: 1, stdout: "", stderr: "You are not logged into any GitHub hosts.\n" };
+      }
+      return ghOpens()(command, args);
+    });
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details.opened).toBe(false);
+    expect(result.details.reason).toContain("not authenticated");
+    expect(exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr")).toBe(false);
+    expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+  });
+
+  test("a failed gh pr create call ends at the instruction", async () => {
+    const repo = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const exec = fakeExec((command, args) => {
+      if (command === "gh" && args[0] === "pr") {
+        return { code: 1, stdout: "", stderr: "GraphQL: Resource not accessible by integration\n" };
+      }
+      return ghOpens()(command, args);
+    });
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details.opened).toBe(false);
+    expect(result.details.reason).toContain("gh pr create failed");
+    expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
+  });
+
+  test("a gh pr create call that throws ends at the instruction", async () => {
+    const repo = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const exec = fakeExec((command, args) => {
+      if (command === "gh" && args[0] === "pr") return "throw";
+      return ghOpens()(command, args);
+    });
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details.opened).toBe(false);
+    expect(result.details.reason).toContain("gh pr create could not run");
+  });
+
+  test("a push policy that names no push command ends at the instruction with no push and no gh", async () => {
+    const profilesDir = profilesWith(NO_PUSH_PROFILE);
+    const repo = landingRepo({
+      settings: { git: { profile: "handoff-nopush", trunkMerge: "handoff" } },
+    });
+    const exec = fakeExec(ghOpens());
+    const gitRun = fakeGit();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitRun.git, exec: exec.exec, profilesDir },
+    );
+
+    expect(result.text).toContain(INSTRUCTION);
+    expect(result.details.opened).toBe(false);
+    expect(result.details.reason).toContain("no push command");
+    expect(gitRun.calls).toEqual([]);
+    expect(exec.calls).toEqual([]);
   });
 });
