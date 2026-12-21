@@ -11,6 +11,7 @@
 
 import { randomUUID } from "node:crypto";
 import { messageOf } from "../core/err.js";
+import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { isObject } from "../core/shape.js";
 import { KEY_SEPARATOR } from "../core/spawn-guard.js";
 
@@ -91,6 +92,11 @@ export interface DelegateDeps {
    * emitting a request.
    */
   signal?: AbortSignal;
+  /**
+   * Explicit settings paths for the per-role model map, for tests; production
+   * reads the default settings seam.
+   */
+  settingsDeps?: ReadGateConfigDeps;
 }
 
 export interface DelegateRequest {
@@ -575,10 +581,37 @@ export type DispatchResult<T> =
       detail: string;
     };
 
+/** The settings key the per-role model map lives under, under `taskWorkflow`. */
+export const MODELS_SETTINGS_KEY = "models";
+
+/**
+ * The model id `taskWorkflow.models` names for one role, keyed by the exact
+ * agent name the dispatch already uses, read through the shared settings map
+ * reader (project beats global, file key order). A role with no entry, a
+ * `null` entry, a blank string, or a non-string entry resolves to `undefined`,
+ * so the dispatch behaves as it does today and the peer keeps its per-agent
+ * override resolution. No defaults ship.
+ */
+export function roleModelFor(
+  cwd: string,
+  role: string,
+  deps: ReadGateConfigDeps = {},
+): string | undefined {
+  const name = role.trim();
+  if (name === "") return undefined;
+  const map = readSettingsMap(cwd, MODELS_SETTINGS_KEY, deps);
+  const entry = map.entries.find((candidate) => candidate.name === name);
+  if (entry === undefined || typeof entry.value !== "string") return undefined;
+  const model = entry.value.trim();
+  return model === "" ? undefined : model;
+}
+
 /**
  * The one structured dispatch wrapper the loop's modules share: build the node
- * id, delegate the composed request, and check the answer's envelope. Never
- * throws; every failure resolves to a `DispatchResult` carrying the node id.
+ * id, resolve the role's model (an explicit composed model wins over the
+ * `taskWorkflow.models` entry), delegate the composed request, and check the
+ * answer's envelope. Never throws; every failure resolves to a `DispatchResult`
+ * carrying the node id.
  */
 export async function dispatchStep<T>(
   deps: DelegateDeps,
@@ -587,13 +620,15 @@ export async function dispatchStep<T>(
   timeoutMs?: number,
 ): Promise<DispatchResult<T>> {
   const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
+  const model =
+    composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {});
   const delegated = await delegate(deps, {
     nodeId,
     agent: composed.agent,
     task: composed.task,
     schema: composed.schema,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(composed.model !== undefined ? { model: composed.model } : {}),
+    ...(model !== undefined ? { model } : {}),
     ...(composed.skill !== undefined ? { skill: composed.skill } : {}),
   });
   if (!delegated.ok) {

@@ -276,6 +276,8 @@ export interface LevelReconcileDeps {
   git: GitRun;
   ownerRunId?: string;
   timeoutMs?: number;
+  /** Explicit settings paths for the per-role model map, for tests; production reads the default seam. */
+  settingsDeps?: ReadGateConfigDeps;
   /** The operator stop signal: an aborted run halts at the next step boundary. */
   signal?: AbortSignal;
 }

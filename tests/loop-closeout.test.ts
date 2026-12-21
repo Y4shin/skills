@@ -125,6 +125,7 @@ interface DelegationRequest {
   task: string;
   cwd: string;
   timeoutMs: number;
+  model?: string;
   result: { kind: string; schema: Record<string, unknown> };
 }
 
@@ -1056,5 +1057,51 @@ describe("the CI command detection", () => {
     expect(read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"))).toContain(
       "workflow_state: ready",
     );
+  });
+});
+
+// ─── The per-role model map reaches the chain and the level reconcile ────────
+
+describe("the per-role model map through the drive", () => {
+  test("a configured role's model reaches the chain's and the level-close reconcile's dispatch requests", async () => {
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
+    const settingsDir = tempDir("loop-closeout-settings");
+    const globalSettingsPath = join(settingsDir, "settings.json");
+    writeFileSync(
+      globalSettingsPath,
+      JSON.stringify({
+        taskWorkflow: {
+          models: {
+            "loop-tdd-worker": "requesty/sonnet@eu",
+            "loop-architecture-reconciler": "requesty/opus@eu",
+          },
+        },
+      }),
+      "utf-8",
+    );
+    const bus = stubBus(happyResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: { globalSettingsPath },
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.reconciles.map((r) => r.level)).toEqual([0]);
+    const tdd = bus.requests.find((request) => request.agent === "loop-tdd-worker");
+    const reconcile = bus.requests.find(
+      (request) => request.agent === "loop-architecture-reconciler",
+    );
+    expect(tdd?.model).toBe("requesty/sonnet@eu");
+    expect(reconcile?.model).toBe("requesty/opus@eu");
+    const verify = bus.requests.find((request) => request.agent === "loop-slice-verifier");
+    expect("model" in verify!).toBe(false);
   });
 });

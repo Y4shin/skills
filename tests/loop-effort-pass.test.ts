@@ -113,6 +113,7 @@ interface DelegationRequest {
   task: string;
   cwd: string;
   timeoutMs: number;
+  model?: string;
   result: { kind: string; schema: Record<string, unknown> };
 }
 
@@ -935,5 +936,44 @@ describe("the pass's remaining recorded shapes and stops", () => {
     expect(report.state).toBe("accepted-for-archival");
     expect(report.effortPass).toBeNull();
     expect(bus.requests).toEqual([]);
+  });
+});
+
+// ─── The per-role model map reaches the pass's dispatches ────────────────────
+
+describe("the per-role model map in the end-of-effort pass", () => {
+  test("a configured role's model reaches the pass's dispatch requests, and an unconfigured role carries none", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const settingsDir = tempDir("loop-effort-pass-settings");
+    const globalSettingsPath = join(settingsDir, "settings.json");
+    writeFileSync(
+      globalSettingsPath,
+      JSON.stringify({
+        taskWorkflow: {
+          models: {
+            "loop-advisory-reviewer": "requesty/opus@eu",
+            "loop-test-runner": "requesty/haiku@eu",
+          },
+        },
+      }),
+      "utf-8",
+    );
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: { globalSettingsPath },
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    const byAgent = new Map(bus.requests.map((request) => [request.agent, request]));
+    expect(byAgent.get("loop-advisory-reviewer")?.model).toBe("requesty/opus@eu");
+    expect(byAgent.get("loop-test-runner")?.model).toBe("requesty/haiku@eu");
+    expect("model" in byAgent.get("loop-architecture-reconciler")!).toBe(false);
   });
 });

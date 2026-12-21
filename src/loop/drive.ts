@@ -266,7 +266,7 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
     const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
     const pass = await runEndOfEffortPass(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
+      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
       { effort, brief },
     );
     report.effortPass = pass;
@@ -423,7 +423,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       .filter((t): t is NonNullable<typeof t> => t !== undefined)
       .map((t) => ({ slug: t.slug, subtype: t.subtype }));
     const reconciled = await reconcileLevel(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
+      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
       { effort, level: level.index, tickets: members, brief },
     );
     report.reconciles.push(reconciled);
