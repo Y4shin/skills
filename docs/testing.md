@@ -477,6 +477,39 @@ suite normally; do not exclude this file.
   captured request off `bus.emitted`): assert the value when set, and
   `"model" in request` is `false` when not, so a later `model: null` or
   `model: undefined` key fails loudly. See `tests/loop-delegation.test.ts`.
+- **The per-role model map is keyed by the agent preset name and applied in
+  `dispatchStep`:** `taskWorkflow.models` resolves through `roleModelFor(cwd,
+  role, deps)` in `src/loop/delegation.ts`, and `dispatchStep` applies it as
+  `composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps
+  ?? {})`, so any role dispatching through `dispatchStep` gets the map with no
+  per-caller wiring and a new loop role needs only its preset name. Two things
+  a later ticket must know. An explicit `model` on the composed request wins
+  over the map entry (no composer in `src/loop/steps.ts` sets one today), which
+  is the opposite of the operator-facing rule that a map entry beats
+  `subagents.agentOverrides.<name>.model`, so a composer that starts setting
+  `model` silently defeats that role's `taskWorkflow.models` entry. And
+  `roleModelFor` drops the `readSettingsMap` diagnostics, so a malformed
+  `models` block or a non-string entry dispatches as today with nothing shown
+  to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
+  does not). The "no default model ids ship" claim is pinned twice: over an
+  empty map each of the twelve loop role names sends no `model` key at all, and
+  a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
+  frontmatter line, so a new preset that carries one fails it. See
+  `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the
+  end-to-end shape through the drive (the chain's tdd dispatch plus the
+  level-close reconcile).
+- **Every loop dep type that reaches a dispatch or a settings read carries
+  `settingsDeps?`:** `DriveDeps`, `DelegateDeps`, `TicketChainDeps`,
+  `CloseoutDeps`, `LevelReconcileDeps`, `EffortPassDeps` and `ReviewLoopDeps`
+  all take `settingsDeps?: ReadGateConfigDeps`, and the drive threads it into
+  every call (`LoopCommandDeps` inherits it from `DriveDeps`). A dispatch site
+  whose dep type lacks the field reads the machine's real
+  `~/.pi/agent/settings.json`, so a test cannot set a model for it and an
+  "unconfigured role sends no `model` key" assertion proves nothing about the
+  fixture. Add the optional field to a new dispatch-bearing dep type rather
+  than reading settings inside it, and keep `tests/loop-delegation.test.ts`'s
+  `depsOf` helper pointed at nonexistent settings paths so no unrelated
+  delegation test reads the real settings.
 - **A chain fixture declares a command config and a passing gate runner.**
   The ticket chain runs the command gate between tdd and verify, so a fixture
   with no runnable `taskWorkflow.commands` entry stops the loop at the gate,
