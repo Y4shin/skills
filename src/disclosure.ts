@@ -82,6 +82,7 @@ export const PHASE_GRANTED_TOOLS: readonly string[] = [STATUS_NOTE_TOOL];
 export const HAND_BACK_CLOSE_TOOLS: readonly string[] = [
   "tw_write_changesets",
   "tw_archive_effort",
+  "tw_land_effort",
   "tw_release_plan",
   "tw_release_apply",
 ];
@@ -327,13 +328,16 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     // what actually landed: no earlier reconcile can see the last landing.
     // tw_write_changesets is the effort's changeset writer: the close proposes
     // one entry per change a user can observe and writes them here after the
-    // operator confirms.
+    // operator confirms. tw_land_effort is the close's landing tool: the
+    // skill's landing step calls it, and it opens the pull request in handoff
+    // mode without ever merging or deleting the effort branch.
     toolset: [
       "tw_archive_effort",
       "tw_finalizable",
       "tw_write_review",
       "tw_write_architecture",
       "tw_write_changesets",
+      "tw_land_effort",
       "tw_add_ticket",
       "tw_create_effort",
       "tw_get",

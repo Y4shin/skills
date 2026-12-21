@@ -4593,7 +4593,7 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("every tool has exactly one definition in the source tree, and it is not the entry", () => {
     const names = Object.keys(createTools());
-    expect(names).toHaveLength(42);
+    expect(names).toHaveLength(43);
     for (const name of names) {
       const holders = SOURCE_CORPUS.filter(
         (file) =>

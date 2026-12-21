@@ -485,6 +485,20 @@ export interface ToolResultComponent {
   invalidate(): void;
 }
 
+/** What one command run through the session's exec seam reports. */
+export interface ToolExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs one argv command; `options.cwd` defaults to the session directory. */
+export type ToolExec = (
+  command: string,
+  args: string[],
+  options?: { cwd?: string },
+) => Promise<ToolExecResult>;
+
 /** What a tool execute gets: the directory plus, when a session is bound, the active tool set. */
 export interface ToolContext {
   directory: string;
@@ -505,6 +519,12 @@ export interface ToolContext {
    * without a repository; the session wires it to the harness's exec.
    */
   git?: GitRun;
+  /**
+   * Run one argv command through the session's exec seam. The provider-aware
+   * landing runs `gh` and an injected test seam answers it; the session wires
+   * it to the harness's exec.
+   */
+  exec?: ToolExec;
   /**
    * The directory the git profiles are read from: the package's own by
    * default. The seam the profile fixtures are injected through.
