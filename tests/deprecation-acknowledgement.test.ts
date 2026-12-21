@@ -412,3 +412,36 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
     expect(feedback.calls.filter((call) => call.name === "submit_feedback")).toHaveLength(1);
   });
 });
+
+// ─── Criterion 5: each outcome writes one workflow feedback row ───────────────
+
+describe("criterion 5: each outcome writes one workflow feedback row naming the skill", () => {
+  const OUTCOMES: Array<{ outcome: string; makeCtx: (root: string, feedback: FakeFeedback) => { ctx: any } }> = [
+    { outcome: "continued", makeCtx: (root, feedback) => interactiveCtx(root, { answer: true, feedback }) },
+    { outcome: "refused", makeCtx: (root, feedback) => interactiveCtx(root, { answer: false, feedback }) },
+    { outcome: "unanswered", makeCtx: (root, feedback) => headlessCtx(root, { feedback }) },
+  ];
+
+  for (const skill of DEPRECATED_SKILLS) {
+    for (const { outcome, makeCtx } of OUTCOMES) {
+      test(`${skill}: a ${outcome} outcome writes exactly one row naming the skill`, async () => {
+        const root = fixtureRepo();
+        const feedback: FakeFeedback = { calls: [] };
+        const { ctx } = makeCtx(root, feedback);
+
+        await tools().tw_open.execute(OPEN_ARGS[skill], ctx);
+
+        const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.args.source).toBe("workflow");
+        expect(rows[0]!.args.kind).toBe("friction");
+        expect(rows[0]!.args.data).toMatchObject({
+          event: "deprecation-acknowledgement",
+          skill,
+          command: EXPECTED_COMMAND[skill],
+          outcome,
+        });
+      });
+    }
+  }
+});

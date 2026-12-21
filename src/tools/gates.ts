@@ -576,7 +576,11 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         "artifact tree, refuses and names the legal next calls when they fail, and activates the phase's " +
         "toolset (plus tw_close) only when they pass; a refused open discloses nothing. " +
         "A wayfinder open carries only the effort; a ticket open carries the effort and the target. " +
-        "Also refuses a skill that is already open or conflicts with an open skill.",
+        "Also refuses a skill that is already open or conflicts with an open skill. " +
+        "Opening wayfinder, implement-ticket or finalize-effort asks the operator once per session whether to " +
+        "continue on the skill route, naming /wayfinder or /effort-loop as the normal route: yes opens and " +
+        "records the choice, no refuses and names the command as the legal next call, and a session with no " +
+        "operator able to answer (print mode, no UI, a sub-agent) opens and records unanswered.",
       buildOpenParameters(gated),
       async (p, ctx) => {
         // The gated restriction runs before every other check: in a work repo
