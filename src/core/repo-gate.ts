@@ -11,7 +11,6 @@ import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-lin
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { execSync } from "node:child_process";
-import { isObject } from "./shape.js";
 
 export interface GateResult {
   active: boolean;
@@ -639,6 +638,11 @@ function isIntegerLikeKey(name: string): boolean {
   return value >= 0 && value <= 4294967294;
 }
 
+/** Whether a value is a plain object: not null, and not an array. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * Whether a map entry value is one the shared shape accepts: a string, `null`
  * (which explicitly silences a key's meaning, such as a missing command
@@ -646,7 +650,7 @@ function isIntegerLikeKey(name: string): boolean {
  * value is malformed and the entry is skipped.
  */
 function isSettingsMapValue(value: unknown): boolean {
-  return value === null || typeof value === "string" || isObject(value);
+  return value === null || typeof value === "string" || isPlainObject(value);
 }
 
 /**
@@ -664,7 +668,7 @@ function settingsMapBlockOf(
   if (!taskWorkflow || !(key in taskWorkflow)) return {};
   const block = taskWorkflow[key];
   if (block === null) return {};
-  if (isObject(block)) return block;
+  if (isPlainObject(block)) return block;
   diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
   return {};
 }
