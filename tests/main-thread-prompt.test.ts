@@ -9,7 +9,7 @@
  * and injects the concrete effort into the markdown instruction files it loads.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -21,10 +21,12 @@ import {
   type MainThreadPromptInput,
 } from "../src/loop/main-thread-prompt.js";
 import {
+  PHASE_INSTRUCTIONS,
   composePrompt,
   effortBlock,
   phaseRoleBlock,
   taskBlock,
+  type TaskPointer,
 } from "../src/loop/prompt-layers.js";
 
 const PROJECT = process.cwd();
@@ -277,5 +279,51 @@ describe("the effort injection into loaded instruction files", () => {
     expect(text).not.toContain("<task-slug>");
     expect(text).toContain("phase: wayfinder");
     expect(text).toContain("role: grilling");
+  });
+});
+
+// ─── AC5: the block text comes from the shared library, not a second copy ────
+
+describe("the shared block library", () => {
+  test("the builder composes exactly the library's three blocks", () => {
+    const builder = createMainThreadPromptBuilder();
+    const text = builder.compose(inputOf());
+    const pointers: TaskPointer[] = [
+      { key: "effort", value: "effort-one" },
+      { key: "map", value: "docs/tasks/effort-one/map.md" },
+      { key: "ticket", value: "task-one" },
+      { key: "argument", value: "add a grilling task" },
+      { key: "context", value: "docs/tasks/effort-one/tasks/task-one/task.md" },
+    ];
+    expect(text).toBe(
+      composePrompt([
+        effortBlock("effort-one"),
+        phaseRoleBlock({ phase: "wayfinder", role: "grilling", instruction: INSTRUCTION }),
+        taskBlock(pointers),
+      ]),
+    );
+  });
+
+  test("the phase-and-role layer takes the library's default instruction when the caller names none", () => {
+    const builder = createMainThreadPromptBuilder();
+    const text = builder.compose({
+      effort: "effort-one",
+      phase: "implement-ticket",
+      role: "implementer",
+      pointers: { branch: "ticket/one" },
+    });
+    expect(text).toContain(PHASE_INSTRUCTIONS["implement-ticket"]!);
+  });
+
+  test("no layer block text is copied into the builder module", () => {
+    const source = readFileSync(join(PROJECT, "src/loop/main-thread-prompt.ts"), "utf-8");
+    for (const phrase of [
+      "## Effort",
+      "## Phase and role",
+      "This prompt works the effort",
+      "architecture document are the authority",
+    ]) {
+      expect(source, phrase).not.toContain(phrase);
+    }
   });
 });

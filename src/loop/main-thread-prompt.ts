@@ -21,6 +21,7 @@ import { oneLine } from "../core/shape.js";
 import {
   composePrompt,
   effortBlock,
+  phaseInstruction,
   phaseRoleBlock,
   taskBlock,
   type PromptBlock,
@@ -193,7 +194,7 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
         phaseRoleBlock({
           phase: input.phase,
           role: input.role,
-          instruction: resolveInstruction(input),
+          instruction: resolveInstruction(input) ?? phaseInstruction(input.phase),
         }),
       ];
       const fresh = candidates.filter((block) => !sent.includes(block.id));
