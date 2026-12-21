@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { readSettingsMap } from "../src/core/repo-gate.js";
+import { readGitSettings, readLoopSettings, readSettingsMap } from "../src/core/repo-gate.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 function writeSettings(path: string, settings: unknown): void {
@@ -137,6 +137,43 @@ describe("the shared settings map reader", () => {
     expect(map.entries).toEqual([]);
     expect(map.diagnostics).toHaveLength(1);
     expect(map.diagnostics[0]).toContain("taskWorkflow.commands");
+  });
+
+  test("a repository that sets neither key reads as an empty map with no diagnostic", () => {
+    const paths = settingsPair();
+    const absent = read("commands", paths);
+    expect(absent).toEqual({ entries: [], diagnostics: [] });
+    expect(read("models", paths)).toEqual({ entries: [], diagnostics: [] });
+
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { git: { profile: "default" }, loop: { ticketBudget: 5 } },
+    });
+    writeSettings(paths.globalPath, { taskWorkflow: { status: { live: "off" } } });
+    expect(read("commands", paths)).toEqual({ entries: [], diagnostics: [] });
+    expect(read("models", paths)).toEqual({ entries: [], diagnostics: [] });
+  });
+
+  test("an absent settings key leaves the existing readers unchanged", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { git: { profile: "default" }, loop: { ticketBudget: 5 } },
+    });
+    readSettingsMap(tempDir("settings-map-cwd"), "commands", {
+      globalSettingsPath: paths.globalPath,
+      projectSettingsPath: paths.projectPath,
+    });
+    const loop = readLoopSettings(tempDir("settings-map-cwd"), {
+      globalSettingsPath: paths.globalPath,
+      projectSettingsPath: paths.projectPath,
+    });
+    expect(loop.ticketBudget).toBe(5);
+    expect(loop.diagnostics).toEqual([]);
+    const git = readGitSettings(tempDir("settings-map-cwd"), {
+      globalSettingsPath: paths.globalPath,
+      projectSettingsPath: paths.projectPath,
+    });
+    expect(git.profile).toBe("default");
+    expect(git.diagnostics).toEqual([]);
   });
 
   test("the models key reads through the same reader with the same shape", () => {
