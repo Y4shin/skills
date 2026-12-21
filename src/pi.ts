@@ -341,11 +341,11 @@ async function guardSpawn(
   if (verdict.pass) {
     // A pass can still carry a diagnostic, but only one about the profile or
     // the settings it was resolved from, never about the checkout: a checkout
-    // the seam cannot read blocks the spawn. The warning seam notifies the
-    // operator and hands the diagnostic to the main-thread agent while the
-    // guard lets the call through.
+    // the seam cannot read blocks the spawn. These stay info-level
+    // notifications: info-level notifications stay notifications and send no
+    // model message, while the guard lets the call through.
     for (const diagnostic of verdict.diagnostics) {
-      await sessionWarning(pi, ctx, `task-workflow spawn guard: ${diagnostic}`);
+      ctx.ui.notify(`task-workflow spawn guard: ${diagnostic}`, "info");
     }
     return undefined;
   }

@@ -314,7 +314,7 @@ describe("the extension's warnings", () => {
     expect(stub.messages).toEqual([]);
   });
 
-  test("a spawn-guard diagnostic in a live session reaches the main thread with a triggered turn", async () => {
+  test("a spawn-guard pass-through diagnostic stays an info-level notification and sends no model message", async () => {
     const repo = makeExtensionRepo({ settings: { taskWorkflow: { git: { profile: "bogus" } } } });
     process.chdir(repo);
     const stub = extensionStub({ withSendMessage: true, branch: "ticket/one" });
@@ -331,15 +331,17 @@ describe("the extension's warnings", () => {
     );
 
     expect(result).toBeUndefined();
-    expect(stub.messages).toHaveLength(1);
-    expect(stub.messages[0]!.options).toEqual({ triggerTurn: true });
-    expect(stub.messages[0]!.message.content ?? "").toContain("task-workflow spawn guard:");
-    expect(stub.messages[0]!.message.content ?? "").toContain("bogus");
+    expect(stub.messages).toEqual([]);
+    expect(
+      stub.notifications.some(
+        (n) => n.message.includes("task-workflow spawn guard:") && n.level === "info",
+      ),
+    ).toBe(true);
     expect(
       stub.notifications.some(
         (n) => n.message.includes("task-workflow spawn guard:") && n.level === "warning",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test("the gated skill-invocation warning reaches the main thread with a triggered turn", async () => {
