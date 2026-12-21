@@ -17,7 +17,8 @@
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { openSkillsIn } from "./disclosure.js";
 import { effortFacts, PHASES, phaseState, type ArtifactRef, type PhaseKind } from "./core/phase-state.js";
-import { composeLiveLine } from "./core/status-line.js";
+import { composeLiveLine, spendSegment, type LiveSegment } from "./core/status-line.js";
+import { spendTotals } from "./loop/journal.js";
 import { readStatusSettings, UNKNOWN_VALUE_MARKER } from "./core/repo-gate.js";
 import { currentStatusNote } from "./status-note.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "./tools/support.js";
@@ -95,6 +96,8 @@ export function liveStateFor(root: string, activeTools: readonly string[]): Live
  * so a test substitutes either one and the composition reads both the same way.
  */
 export interface LiveSegmentSources {
+  /** The spend segment, read from the journal's in-memory totals unless given. */
+  spend?: () => string | LiveSegment | null;
   /** The running children segment, drawn after the derived one. */
   children?: () => string | null;
   /** The manual note, drawn last; the in-process note store unless given. */
@@ -102,13 +105,17 @@ export interface LiveSegmentSources {
 }
 
 /** One segment, read from its source. A source that throws loses the segment, never the line. */
-function readSegment(source: () => string | null): string | null {
+function readSegment(source: () => string | LiveSegment | null): string | null {
   try {
-    return source();
+    const value = source();
+    if (value === null) return null;
+    return typeof value === "string" ? value : value.text;
   } catch {
     return null;
   }
 }
+
+export { spendSegment };
 
 /**
  * What was last reported, per setting: the offending value and scope, as the
@@ -175,12 +182,19 @@ export function refreshLiveLine(
     ui.setStatus(LIVE_STATUS_KEY, note === null ? undefined : note);
     return;
   }
+  const spend =
+    segments.spend !== undefined
+      ? readSegment(segments.spend)
+      : state.effort === ""
+        ? null
+        : readSegment(() => spendSegment(spendTotals(state.effort, root)));
   const children = segments.children === undefined ? null : readSegment(segments.children);
   const line = composeLiveLine({
     phase: state.phase,
     effort: state.effort,
     position: state.position,
     detail: settings.live,
+    spend,
     children,
     note,
   });

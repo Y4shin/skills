@@ -32,6 +32,7 @@ import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLoopCommand } from "./loop/command.js";
 import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
+import { resetSpendTotals } from "./loop/journal.js";
 import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
 import { warn, type WarningMessage, type WarningMessageOptions } from "./warning.js";
@@ -668,6 +669,7 @@ export default function (pi: ExtensionAPI) {
     // A new session starts with nothing reported, so a settings typo speaks
     // once per session rather than once per process.
     resetStatusDiagnosticMemory();
+    resetSpendTotals();
     liveContext = ctx;
     subagentClient.ping();
     liveLine.schedule(ctx);
