@@ -564,6 +564,37 @@ suite normally; do not exclude this file.
   only its head (12 lines, 800 characters) rides the brief, so a test
   asserting the written file compares against that helper and cleans it up
   with `rmSync`. See `tests/command-gate.test.ts`.
+- **A finished dispatch appends a journal line, so loop fixtures carry
+  `.work/`.** `dispatchStep` writes one line to `<effort>/.work/journal.jsonl`
+  (resolved through `findRoot(deps.cwd)`) for every settled dispatch whose
+  composed request names an `effort`, failures and timeouts included (zero
+  tokens, `cost: 0`, `priced: false`), and swallows any write failure so the
+  journal never breaks the dispatch it records. `makeLoopRepo` therefore writes
+  a `.gitignore` holding `.work/` into every fixture repo, mirroring this
+  repository's own rule, and a test that compares a `docs/tasks/<effort>`
+  listing or the workspace snapshot has to filter `.work/` paths out
+  (`tests/loop-chain.test.ts` does both, and the filtered snapshot is the looser
+  assertion of the two). `effort`, `level` and `rung` reach the row through
+  `StepRequest` and `DispatchableRequest`; `drive.ts` computes the level from
+  `ticketLevels(facts)` with the same `findIndex` shape `closedLevelOf` uses, so
+  do not recompute a level from `blocked_by`. Three names the later tickets read
+  rather than reinvent: `spendTotals(effort, root?)` answers
+  `{ effortCost, ticketCost, currentTicket }` from module state seeded from the
+  journal on first read and updated by every dispatch append (no timer, no
+  redraw), so a test calls `resetSpendTotals()` in `beforeEach` beside
+  `resetDelegationNodeIds()`; `unfinishedTicket` and `startingRung` read the
+  last `rung` row and accept `event: "start" | "end"` (or `phase`, or a
+  `terminal: true` fallback), so the ladder's rung rows carry `event` and a
+  `ticket` slug, because both functions filter on it. The row's `provider` and
+  `model` are split from the dispatch response's `model` at the first `/`
+  because the peer's response carries no provider field, so a stub answering a
+  bare model id records `provider: null` and skips the price lookup. The
+  price-fallback tests pass `modelsStorePath` on the deps: a test that omits it
+  reads the operator's real `~/.pi/agent/models-store.json`
+  (`PI_CODING_AGENT_DIR` overrides the directory). Assert the three cost paths
+  (provider-reported, store price, unpriced at zero) and that a truncated final
+  line leaves the earlier rows readable while a later append starts its own
+  line. See `tests/loop-journal.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
