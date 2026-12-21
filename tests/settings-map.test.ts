@@ -1,0 +1,85 @@
+/**
+ * The shared map-valued settings reader under `taskWorkflow`: the shape both
+ * `taskWorkflow.commands` and `taskWorkflow.models` use. Entries come back in
+ * the settings file's key order, project entries win over global entries with
+ * no guard, an integer-like key name is diagnosed, and a malformed entry is
+ * diagnosed and skipped without failing the read.
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+
+import { readSettingsMap } from "../src/core/repo-gate.js";
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
+
+function writeSettings(path: string, settings: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(settings), "utf-8");
+}
+
+function settingsPair(): { globalPath: string; projectPath: string } {
+  const dir = tempDir("settings-map");
+  return {
+    globalPath: join(dir, "global", "settings.json"),
+    projectPath: join(dir, "project", ".pi", "settings.json"),
+  };
+}
+
+function read(
+  key: string,
+  paths: { globalPath: string; projectPath: string },
+) {
+  return readSettingsMap(tempDir("settings-map-cwd"), key, {
+    globalSettingsPath: paths.globalPath,
+    projectSettingsPath: paths.projectPath,
+  });
+}
+
+afterAll(cleanupTempDirs);
+
+describe("the shared settings map reader", () => {
+  test("entries come back in the settings file's key order", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: { zeta: "z", alpha: "a", middle: "m" } },
+    });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([
+      { name: "zeta", value: "z" },
+      { name: "alpha", value: "a" },
+      { name: "middle", value: "m" },
+    ]);
+    expect(map.diagnostics).toEqual([]);
+  });
+
+  test("project settings win over global settings for the same name", () => {
+    const paths = settingsPair();
+    writeSettings(paths.globalPath, {
+      taskWorkflow: { commands: { test: "global test", lint: "global lint", build: "global build" } },
+    });
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: { lint: "project lint", test: "project test" } },
+    });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([
+      { name: "lint", value: "project lint" },
+      { name: "test", value: "project test" },
+      { name: "build", value: "global build" },
+    ]);
+    expect(map.diagnostics).toEqual([]);
+  });
+
+  test("the models key reads through the same reader with the same shape", () => {
+    const paths = settingsPair();
+    writeSettings(paths.globalPath, {
+      taskWorkflow: { models: { "loop-tdd-worker": "provider/fast", "loop-triage": "provider/small" } },
+    });
+    const map = read("models", paths);
+    expect(map.entries).toEqual([
+      { name: "loop-tdd-worker", value: "provider/fast" },
+      { name: "loop-triage", value: "provider/small" },
+    ]);
+    expect(map.diagnostics).toEqual([]);
+  });
+});

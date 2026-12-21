@@ -11,6 +11,7 @@ import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-lin
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { execSync } from "node:child_process";
+import { isObject } from "./shape.js";
 
 export interface GateResult {
   active: boolean;
@@ -603,6 +604,90 @@ export function readLoopSettings(
     diagnostics,
   });
   return { ticketBudget, diagnostics };
+}
+
+/** One entry of a map-valued settings key, in the settings file's key order. */
+export interface SettingsMapEntry {
+  /** The key as written in the settings file. */
+  name: string;
+  /** The entry's raw value: a string, null, or an entry object such as a timeout block. */
+  value: unknown;
+}
+
+/** One map-valued settings key's entries plus the diagnostics reading it produced. */
+export interface SettingsMap {
+  entries: SettingsMapEntry[];
+  diagnostics: string[];
+}
+
+/** The bare key under `taskWorkflow`; a dotted `taskWorkflow.<key>` reads the same. */
+function taskWorkflowKey(key: string): string {
+  const trimmed = key.trim();
+  const prefix = "taskWorkflow.";
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+}
+
+/**
+ * The map block of one settings file for `key` under `taskWorkflow`, or an
+ * empty block. A block that is not an object is a diagnostic, not a crash: the
+ * block reads as absent, through the same failure shape the other blocks use.
+ */
+function settingsMapBlockOf(
+  settings: Record<string, unknown> | null,
+  key: string,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  const taskWorkflow = getTaskWorkflow(settings);
+  if (!taskWorkflow || !(key in taskWorkflow)) return {};
+  const block = taskWorkflow[key];
+  if (block === null) return {};
+  if (isObject(block)) return block;
+  diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
+  return {};
+}
+
+/**
+ * Read one map-valued settings key under `taskWorkflow` from the global and
+ * project settings files: the shape both `taskWorkflow.commands` and
+ * `taskWorkflow.models` use. Entries come back in the settings file's key
+ * order; a name the project file names is the project's entry and keeps its
+ * place, and a name only the global file names follows in the global file's
+ * order. Project settings win with no guard. Never throws.
+ */
+export function readSettingsMap(
+  cwd: string,
+  key: string,
+  deps: ReadGateConfigDeps = {},
+): SettingsMap {
+  const diagnostics: string[] = [];
+  const readFile = deps.readFileSync ?? readFileSync;
+  const exists = deps.existsSync ?? existsSync;
+  const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
+  const name = taskWorkflowKey(key);
+  const project = settingsMapBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    name,
+    "project",
+    diagnostics,
+  );
+  const global = settingsMapBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    name,
+    "global",
+    diagnostics,
+  );
+
+  const entries: SettingsMapEntry[] = [];
+  for (const [entryName, value] of Object.entries(project)) {
+    entries.push({ name: entryName, value });
+  }
+  const seen = new Set(entries.map((entry) => entry.name));
+  for (const [entryName, value] of Object.entries(global)) {
+    if (seen.has(entryName)) continue;
+    entries.push({ name: entryName, value });
+  }
+  return { entries, diagnostics };
 }
 
 function readSettingsJson(
