@@ -489,7 +489,7 @@ export function verifyRequest(input: StepRequestInput): StepRequest {
     "verify",
     "loop-slice-verifier",
     VERIFY_FIELDS_SCHEMA,
-    ["architecture", "branch", "context", "ticket_doc"],
+    ["architecture", "branch", "context", "gate", "ticket_doc"],
     { phase: "implement-ticket", role: "verifier" },
     input,
   );
@@ -501,7 +501,7 @@ export function deviationRequest(input: StepRequestInput): StepRequest {
     "deviation",
     "loop-deviation-reporter",
     DEVIATION_FIELDS_SCHEMA,
-    ["architecture", "base", "branch", "context", "ticket_doc"],
+    ["architecture", "base", "branch", "context", "gate", "ticket_doc"],
     { phase: "implement-ticket", role: "reporter" },
     input,
   );
@@ -513,7 +513,7 @@ export function landRequest(input: StepRequestInput): StepRequest {
     "land",
     "loop-land-worker",
     LAND_FIELDS_SCHEMA,
-    ["branch", "context", "effort_branch", "merge_flag", "ticket_doc"],
+    ["branch", "context", "effort_branch", "gate", "merge_flag", "ticket_doc"],
     { phase: "implement-ticket", role: "branch merger" },
     input,
   );
@@ -561,7 +561,7 @@ export function advisoryReviewRequest(input: StepRequestInput): StepRequest {
     "advisory-review",
     "loop-advisory-reviewer",
     ADVISORY_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "map", "spec"],
+    ["architecture", "base", "context", "gate", "map", "spec"],
     { phase: "finalize-effort", role: "advisor" },
     input,
   );
@@ -597,7 +597,7 @@ export function effortReviewRequest(input: StepRequestInput): StepRequest {
     "effort-review",
     "loop-effort-reviewer",
     EFFORT_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "map", "review", "spec"],
+    ["architecture", "base", "context", "gate", "map", "review", "spec"],
     { phase: "finalize-effort", role: "effort claim reviewer" },
     input,
   );

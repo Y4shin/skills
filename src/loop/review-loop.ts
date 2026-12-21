@@ -169,6 +169,11 @@ export interface ReviewLoopInput {
   context?: string | readonly string[];
   /** The advisory review artifact the end-of-effort pass wrote, when present. */
   advisoryReviewPath?: string | null;
+  /**
+   * The last ticket chain's gate brief, handed to the effort reviewer in its
+   * task layer so it knows the commands already ran and does not re-run them.
+   */
+  gate?: string;
 }
 
 export interface ReviewLoopBase {
@@ -569,6 +574,7 @@ export async function runReviewLoop(
       ...(facts.architecture !== null ? { architecture: architectureRel } : {}),
       ...(baseRev !== undefined ? { base: baseRev } : {}),
       ...(context !== undefined ? { context } : {}),
+      ...(input.gate !== undefined ? { gate: input.gate } : {}),
       map: mapRel,
       ...(advisoryPath !== null ? { review: advisoryPath } : {}),
       spec: specRel,

@@ -37,6 +37,7 @@ import {
   type ChainResult,
   type OperatorResolution,
 } from "./chain.js";
+import { gateBrief } from "./command-gate.js";
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
@@ -206,6 +207,13 @@ export async function ensureEffortBranch(
   return { ok: true, created: true, branch, base, reason: "" };
 }
 
+/** The last ticket chain's gate brief, rendered once through `gateBrief`. */
+function effortGateBrief(chain: ChainResult | null): string | undefined {
+  if (chain === null || chain.gate === undefined) return undefined;
+  const warnings = [...(chain.gate_warnings ?? []), ...(chain.gate_diagnostics ?? [])];
+  return gateBrief(chain.gate, warnings);
+}
+
 /**
  * Drive the effort from the tree state it starts in: work open tickets, run
  * the end-of-effort pass once no ticket remains, run the review loop (which
@@ -266,9 +274,12 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
 
     const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
     const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
+    // The effort reviewers see the last ticket chain's gate record so they do
+    // not re-run the commands the gate already ran.
+    const gate = effortGateBrief(report.chain);
     const pass = await runEndOfEffortPass(
       { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
-      { effort, brief },
+      { effort, brief, ...(gate !== undefined ? { gate } : {}) },
     );
     report.effortPass = pass;
     report.text = renderReport(report);
@@ -291,7 +302,12 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
         ...(signal !== undefined ? { signal } : {}),
         ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
       },
-      { effort, brief, advisoryReviewPath: pass.reviewPath },
+      {
+        effort,
+        brief,
+        advisoryReviewPath: pass.reviewPath,
+        ...(gate !== undefined ? { gate } : {}),
+      },
     );
     report.reviewLoops.push(loop);
     report.text = renderReport(report);

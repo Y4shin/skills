@@ -83,6 +83,11 @@ export interface EffortPassInput {
   brief: EffortPassBrief;
   /** Extra context pointers the steps may carry, when a caller supplies them. */
   context?: string | readonly string[];
+  /**
+   * The last ticket chain's gate brief, handed to the advisory review in its
+   * task layer so it knows the commands already ran and does not re-run them.
+   */
+  gate?: string;
 }
 
 /** The pass steps, in the order they run. */
@@ -361,6 +366,7 @@ export async function runEndOfEffortPass(
         ...(hasArchitecture ? { architecture: architectureRel } : {}),
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
+        ...(input.gate !== undefined ? { gate: input.gate } : {}),
         map: mapRel,
         spec: specRel,
       },

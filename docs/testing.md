@@ -571,6 +571,17 @@ suite normally; do not exclude this file.
   only its head (12 lines, 800 characters) rides the brief, so a test
   asserting the written file compares against that helper and cleans it up
   with `rmSync`. See `tests/command-gate.test.ts`.
+- **The gate record rides the task layer only.** `gateBrief(record, warnings?)`
+  is the one rendering: the chain puts it on `StepPointers.gate` for the verify,
+  deviation and land briefs after the command gate passes, and the drive
+  renders the last chain's `ChainResult.gate` through the same `gateBrief` and
+  hands it to the advisory and effort reviewers through the `gate` field of
+  `EffortPassInput` and `ReviewLoopInput`. `gate` must stay out of
+  `EFFORT_STABLE_POINTERS` and out of the effort and phase-and-role layers:
+  `tests/prompt-layers.test.ts` asserts a gate marker never leaks above the
+  task block, and `tests/command-gate.test.ts` asserts the post-gate briefs
+  carry the gate line, each command's detail, and a short output inline or a
+  long output's first lines plus its written file path.
 - **A finished dispatch appends a journal line, so loop fixtures carry
   `.work/`.** `dispatchStep` writes one line to `<effort>/.work/journal.jsonl`
   (resolved through `findRoot(deps.cwd)`) for every settled dispatch whose

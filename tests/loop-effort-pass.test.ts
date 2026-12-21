@@ -331,7 +331,7 @@ describe("the end-of-effort pass", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, output: "", durationMs: 0 }),
+      run: async () => ({ code: 0, output: "short gate output", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -357,6 +357,13 @@ describe("the end-of-effort pass", () => {
       "loop-coherence-refactorer",
       "loop-test-runner",
     ]);
+    // Both effort reviewers get the last ticket chain's gate brief in their task layer.
+    const advisory = bus.requests.find((r) => r.agent === "loop-advisory-reviewer")!;
+    const effortReview = bus.requests.find((r) => r.agent === "loop-effort-reviewer")!;
+    expect(advisory.task).toContain("commands ran: check ok");
+    expect(advisory.task).toContain("check: ok; output: short gate output");
+    expect(effortReview.task).toContain("commands ran: check ok");
+    expect(effortReview.task).toContain("check: ok; output: short gate output");
     expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
     expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
       "accepted_for_archival: true",

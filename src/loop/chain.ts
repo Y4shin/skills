@@ -804,9 +804,22 @@ export async function runTicketChain(
       };
     }
 
+    // The gate record reaches every reviewing step after the gate in the task
+    // layer, so the agent knows the commands already ran and does not re-run
+    // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
+    const gatePointer =
+      gateRecord !== undefined ? gateBrief(gateRecord, gateWarningsList()) : undefined;
+    const withGate = (pointers: StepPointers): StepPointers =>
+      gatePointer === undefined ? pointers : { ...pointers, gate: gatePointer };
+
     // ── Verification (every ticket), verdict-gated fail-closed ───────────────
     const composeVerify = (extra: readonly string[]): StepRequest =>
-      verifyRequest({ effort, ticket, ...attribution, pointers: withContext(basePointers, extra) });
+      verifyRequest({
+        effort,
+        ticket,
+        ...attribution,
+        pointers: withContext(withGate(basePointers), extra),
+      });
     let verified: StepOutcome<VerifyFields> | null = null;
     let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -864,10 +877,10 @@ export async function runTicketChain(
           ticket,
           ...attribution,
           pointers: withContext(
-            {
+            withGate({
               ...basePointers,
               ...(brief.effortBranch !== null ? { base: brief.effortBranch } : {}),
-            },
+            }),
             initialContext,
           ),
         }),
@@ -912,11 +925,11 @@ export async function runTicketChain(
         ticket,
         ...attribution,
         pointers: withContext(
-          {
+          withGate({
             ...basePointers,
             ...(brief.effortBranch !== null ? { effort_branch: brief.effortBranch } : {}),
             ...(brief.mergeFlag !== null ? { merge_flag: brief.mergeFlag } : {}),
-          },
+          }),
           initialContext,
         ),
       }),
