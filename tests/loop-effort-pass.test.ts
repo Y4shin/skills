@@ -253,6 +253,7 @@ describe("the end-of-effort pass", () => {
 
     // The requests carry identity and pointers only.
     const advisoryRequest = bus.requests[0]!;
+    expect(advisoryRequest.task).toContain("phase: finalize-effort");
     expect(advisoryRequest.task).toContain("effort: demo");
     expect(advisoryRequest.task).toContain("architecture: docs/tasks/demo/architecture.md");
     expect(advisoryRequest.task).toContain("base: main");

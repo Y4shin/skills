@@ -757,6 +757,7 @@ describe("the level-close reconcile", () => {
     expect(reconcile[0]!.nodeId).toBe("reconcile");
     expect(reconcile[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
     expect(reconcile[0]!.task).toContain("base: effort/demo");
+    expect(reconcile[0]!.task).toContain("phase: implement-ticket");
     expect(reconcile[0]!.task).not.toContain("ticket:");
   });
 
