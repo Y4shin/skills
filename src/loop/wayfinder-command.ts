@@ -24,15 +24,32 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { readMapSection } from "../core/art.js";
 import { messageOf } from "../core/err.js";
+import { effortFrontier } from "../core/graph.js";
+import { effortFacts } from "../core/phase-state.js";
 import type { ReadGateConfigDeps } from "../core/repo-gate.js";
+import { oneLine } from "../core/shape.js";
 import type { GitRun } from "../core/git-profile.js";
 import { duplicateReason } from "../disclosure.js";
+import { effortTools } from "../tools/effort.js";
 import { gateTools } from "../tools/gates.js";
-import { findRoot, resolveEffort, type ToolContext } from "../tools/support.js";
 import {
+  findRoot,
+  parseArtifactFile,
+  relPosix,
+  resolveEffort,
+  scanMemo,
+  type ToolContext,
+} from "../tools/support.js";
+import { ticketTools } from "../tools/tickets.js";
+import {
+  dispatchStep,
   envelopeSchema,
+  resetDelegationNodeIds,
+  type DelegateDeps,
   type DelegationEventBus,
+  type DispatchResult,
   type DispatchableRequest,
   type JsonSchema,
 } from "./delegation.js";
@@ -40,6 +57,7 @@ import {
   createMainThreadPromptBuilder,
   type MainThreadPromptBuilder,
 } from "./main-thread-prompt.js";
+import { subagentPrompt } from "./prompt-layers.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -115,6 +133,33 @@ export interface WayfinderChildInput {
   slug: string;
   map: string;
   ticketDoc: string;
+}
+
+/**
+ * Compose one background child's structured dispatch request from the shared
+ * layered prompt builder. The request carries no `effort` field, so the loop's
+ * dispatch seam writes no journal row for a wayfinder child.
+ */
+export function wayfinderChildRequest(input: WayfinderChildInput): DispatchableRequest {
+  const choice = WAYFINDER_CHILD_AGENTS[input.subtype];
+  return {
+    step: input.subtype,
+    ticketSlug: input.slug,
+    agent: choice.agent,
+    skill: choice.skill,
+    task: subagentPrompt({
+      effort: input.effort,
+      phase: WAYFINDER_PHASE,
+      role: input.subtype,
+      pointers: [
+        { key: "effort", value: input.effort },
+        { key: "map", value: input.map },
+        { key: "ticket", value: input.slug },
+        { key: "ticket_doc", value: input.ticketDoc },
+      ],
+    }),
+    schema: envelopeSchema(WAYFINDER_CHILD_FIELDS_SCHEMA),
+  };
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -243,6 +288,42 @@ function refusedResult(effort: string | null, text: string): WayfinderResult {
   return { ...baseResult(effort), outcome: "refused", ok: false, text };
 }
 
+// ─── The child result write-back ──────────────────────────────────────────────
+
+/**
+ * Apply one child's structured result to the tree, in process: the notes body
+ * into the task's `## Notes` section, the map write-back sentence appended to
+ * the map's `## Decisions so far`, and the done-marking last. The command is
+ * the single writer while the children run, so the calls run one at a time.
+ */
+async function applyChildResult(
+  root: string,
+  mapPath: string,
+  slug: string,
+  fields: WayfinderChildFields,
+): Promise<void> {
+  const effort = effortTools();
+  const tickets = ticketTools();
+  const ctx = { directory: root };
+  await tickets.tw_write_task_note.execute({ selector: slug, note: fields.notes }, ctx);
+  const statement = oneLine(fields.map_statement);
+  if (statement === "") {
+    throw new Error("the child returned an empty map write-back sentence");
+  }
+  const mapDoc = parseArtifactFile(mapPath).doc;
+  const existing = readMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION) ?? [];
+  const line = /^[-*]\s/.test(statement) ? statement : `- ${statement}`;
+  await effort.tw_write_section.execute(
+    {
+      selector: mapPath,
+      section: WAYFINDER_DECISIONS_SECTION,
+      content: [...existing, line].join("\n"),
+    },
+    ctx,
+  );
+  await tickets.tw_mark_done.execute({ selector: slug }, ctx);
+}
+
 // ─── The command handler ──────────────────────────────────────────────────────
 
 /**
@@ -252,6 +333,7 @@ function refusedResult(effort: string | null, text: string): WayfinderResult {
  */
 export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): WayfinderHandler {
   return async (args: string): Promise<WayfinderResult> => {
+    resetDelegationNodeIds();
     const { effort: effortArg } = parseWayfinderArgs(args);
     if (effortArg === "") {
       const result = refusedResult(null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
@@ -274,10 +356,84 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       return result;
     }
 
-    // The state machine is built criterion by criterion; the pieces below are
-    // wired by the later steps of the command.
-    const result = baseResult(resolution.effort);
-    result.text = `wayfinder: ${resolution.effort}`;
+    const effort = resolution.effort;
+    const index = scanMemo(root)();
+    const facts = effortFacts(index, resolution.dir, resolution.archived);
+    const mapPath = facts.graph.map?.path ?? null;
+    const mapRel = mapPath === null ? "" : relPosix(root, mapPath);
+    const ready = effortFrontier(facts.graph).filter((a) => a.type === "task");
+    const delegated = ready.filter(
+      (a): a is typeof a & { subtype: WayfinderChildSubtype } =>
+        a.subtype === "research" || a.subtype === "prototype",
+    );
+
+    const result = baseResult(effort);
+    result.dispatched = delegated.map((task) => task.slug);
+
+    // Every ready research and prototype task goes out as a parallel child.
+    const delegateDeps: DelegateDeps | null =
+      deps.events === undefined
+        ? null
+        : {
+            events: deps.events,
+            cwd: deps.cwd,
+            ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
+          };
+    const childRuns = delegated.map((task): Promise<DispatchResult<WayfinderChildFields>> => {
+      const composed = wayfinderChildRequest({
+        effort,
+        subtype: task.subtype,
+        slug: task.slug,
+        map: mapRel,
+        ticketDoc: task.path === undefined ? "" : relPosix(root, task.path),
+      });
+      if (delegateDeps === null) {
+        return Promise.resolve({
+          ok: false,
+          nodeId: `${composed.step}.${task.slug}`,
+          status: "failed" as const,
+          reason: "no event bus",
+          detail: "the session has no delegation event bus for background children",
+        });
+      }
+      return dispatchStep<WayfinderChildFields>(
+        delegateDeps,
+        composed,
+        WAYFINDER_CHILD_FIELDS_SCHEMA,
+        deps.childTimeoutMs ?? WAYFINDER_CHILD_TIMEOUT_MS,
+      );
+    });
+
+    const settled = await Promise.all(childRuns);
+    for (let i = 0; i < delegated.length; i++) {
+      const task = delegated[i]!;
+      const answer = settled[i]!;
+      if (!answer.ok) {
+        result.failed.push({ slug: task.slug, reason: `${answer.status}: ${answer.detail}` });
+        continue;
+      }
+      if (mapPath === null) {
+        result.failed.push({
+          slug: task.slug,
+          reason: "the effort has no map to write the result into",
+        });
+        continue;
+      }
+      try {
+        await applyChildResult(root, mapPath, task.slug, answer.fields);
+        result.completed.push(task.slug);
+      } catch (error) {
+        result.failed.push({ slug: task.slug, reason: messageOf(error) });
+      }
+    }
+
+    const parts: string[] = [];
+    if (result.dispatched.length > 0) {
+      parts.push(`dispatched ${result.dispatched.length} background task(s): ${result.dispatched.join(", ")}`);
+    }
+    if (result.completed.length > 0) parts.push(`wrote ${result.completed.length} task result(s)`);
+    if (result.failed.length > 0) parts.push(`failed: ${result.failed.map((f) => f.slug).join(", ")}`);
+    result.text = `wayfinder: ${effort}${parts.length > 0 ? ` ${parts.join("; ")}` : ""}`;
     return result;
   };
 }

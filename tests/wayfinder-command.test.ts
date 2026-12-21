@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
+import { readMapSection } from "../src/core/art.js";
 import { parse } from "../src/core/frontmatter.js";
 import { SKILL_REGISTRY } from "../src/disclosure.js";
 import {
@@ -263,8 +264,11 @@ function deferred<T = void>() {
 }
 
 const OK_FIELDS = (slug: string) => ({
-  notes: `The settled record for ${slug}.`,
-  map_statement: `Decided ${slug}: answered the question.`,
+  status: "ok",
+  fields: {
+    notes: `The settled record for ${slug}.`,
+    map_statement: `Decided ${slug}: answered the question.`,
+  },
 });
 
 // ─── AC1: the command registers and takes an effort slug plus an argument ────
@@ -360,5 +364,118 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
     expect(session.sent).toHaveLength(0);
     expect(session.bus.requests).toHaveLength(0);
     expect(session.active).toEqual([]);
+  });
+});
+
+// ─── AC2: parallel research and prototype children, command writes back ──────
+
+function requestIndex(session: Session, nodeId: string): number {
+  const index = session.bus.requests.findIndex((request) => request.nodeId === nodeId);
+  if (index === -1) throw new Error(`no delegation request ${nodeId}`);
+  return index;
+}
+
+function taskDocOf(root: string, slug: string): { data: Record<string, unknown>; body: string } {
+  return parse(readFileSync(join(root, "docs", "tasks", "demo", "tasks", slug, "task.md"), "utf-8"));
+}
+
+function mapDocOf(root: string): { data: Record<string, unknown>; body: string } {
+  return parse(readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8"));
+}
+
+describe("criterion 2: ready research and prototype tasks run as parallel background children", () => {
+  test("dispatches every ready research and prototype task in parallel as structured children", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research");
+    writeTask(root, "demo", "proto-x", "prototype");
+    // Not on the ready frontier: blocked behind ask-docs, and already done.
+    writeTask(root, "demo", "later", "research", { blockedBy: ["ask-docs"] });
+    writeTask(root, "demo", "already-done", "research", { state: "done" });
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 2);
+    // Both requests are emitted before either child has answered: parallel children.
+    expect(session.bus.requests.map((request) => request.nodeId).sort()).toEqual([
+      "prototype.proto-x",
+      "research.ask-docs",
+    ]);
+    expect(session.bus.requests).toHaveLength(2);
+
+    const research = session.bus.requests[requestIndex(session, "research.ask-docs")]!;
+    const prototype = session.bus.requests[requestIndex(session, "prototype.proto-x")]!;
+    expect(research.agent).toBe(WAYFINDER_CHILD_AGENTS.research.agent);
+    expect(research.skill).toBe(WAYFINDER_CHILD_AGENTS.research.skill);
+    expect(prototype.agent).toBe(WAYFINDER_CHILD_AGENTS.prototype.agent);
+    expect(prototype.skill).toBe(WAYFINDER_CHILD_AGENTS.prototype.skill);
+    for (const request of [research, prototype]) {
+      expect(request.result).toEqual({
+        kind: "structured",
+        schema: envelopeSchema(WAYFINDER_CHILD_FIELDS_SCHEMA),
+      });
+      expect(request.task).toContain("## Effort");
+      expect(request.task).toContain("phase: wayfinder");
+      expect(request.task).toContain("effort: demo");
+      expect(request.task).not.toContain("tw_write");
+      expect(request.task).not.toContain("tw_mark_done");
+    }
+    expect(research.task).toContain("role: research");
+    expect(research.task).toContain("ticket: ask-docs");
+    expect(research.task).toContain("ticket_doc: docs/tasks/demo/tasks/ask-docs/task.md");
+    expect(prototype.task).toContain("role: prototype");
+    expect(prototype.task).toContain("ticket: proto-x");
+    expect(prototype.task).toContain("map: docs/tasks/demo/map.md");
+    expect(research.task).not.toContain("later");
+    expect(research.task).not.toContain("already-done");
+
+    // Answer in reverse frontier order; the command is still the single writer.
+    session.bus.respond(requestIndex(session, "prototype.proto-x"), OK_FIELDS("proto-x"));
+    session.bus.respond(requestIndex(session, "research.ask-docs"), OK_FIELDS("ask-docs"));
+    const result = await run;
+
+    expect(result.dispatched.slice().sort()).toEqual(["ask-docs", "proto-x"]);
+    expect(result.completed.slice().sort()).toEqual(["ask-docs", "proto-x"]);
+    expect(result.failed).toEqual([]);
+    expect(result.foreground).toBeNull();
+
+    // The command wrote the notes, the map statements and the done-markings.
+    for (const slug of ["ask-docs", "proto-x"]) {
+      const task = taskDocOf(root, slug);
+      expect(task.data.workflow_state, slug).toBe("done");
+      expect(task.body, slug).toContain("## Notes");
+      expect(task.body, slug).toContain(`The settled record for ${slug}.`);
+    }
+    const decisions = readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
+    expect(decisions).toContain("- Existing decision.");
+    expect(decisions).toContain("- Decided ask-docs: answered the question.");
+    expect(decisions).toContain("- Decided proto-x: answered the question.");
+    // The ready flag is not set by the command.
+    expect(mapDocOf(root).data).not.toHaveProperty("ready_for_spec");
+  });
+
+  test("a failed child leaves its task ready and open while the other children's results land", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "good", "research");
+    writeTask(root, "demo", "bad", "research");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 2);
+    session.bus.respond(requestIndex(session, "research.good"), OK_FIELDS("good"));
+    session.bus.fail(requestIndex(session, "research.bad"), "failed", "the sources were unreachable");
+    const result = await run;
+
+    expect(result.dispatched.slice().sort()).toEqual(["bad", "good"]);
+    expect(result.completed).toEqual(["good"]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.slug).toBe("bad");
+    expect(result.failed[0]!.reason).toContain("the sources were unreachable");
+
+    expect(taskDocOf(root, "good").data.workflow_state).toBe("done");
+    expect(taskDocOf(root, "bad").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "bad").body).not.toContain("## Notes");
+    const decisions = readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
+    expect(decisions).toContain("- Decided good: answered the question.");
+    expect(decisions.join("\n")).not.toContain("bad");
   });
 });
