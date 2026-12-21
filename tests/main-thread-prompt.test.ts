@@ -16,6 +16,8 @@ import { describe, expect, test } from "vitest";
 
 import {
   createMainThreadPromptBuilder,
+  injectEffort,
+  loadInstructionFile,
   type MainThreadPromptInput,
 } from "../src/loop/main-thread-prompt.js";
 import {
@@ -198,5 +200,82 @@ describe("a fresh session", () => {
     builder.reset();
     expect(builder.sentBlocks()).toEqual([]);
     expect(builder.compose(inputOf())).toBe(first);
+  });
+});
+
+// ─── AC4: the effort's concrete values appear in loaded instruction text ────
+
+describe("the effort injection into loaded instruction files", () => {
+  test("substitutes the effort and task slugs for the resource placeholder tokens", () => {
+    const template = [
+      "Create the task at `docs/tasks/<effort>/tasks/<task-slug>/task.md`.",
+      "Run `/skill:wayfinder <effort-slug>` when the task needs the human.",
+      "The question is <question>; mark it done with `tw_mark_done <task-path>`.",
+    ].join("\n");
+
+    const injected = injectEffort(template, { effort: "effort-one", task: "task-one" });
+
+    expect(injected).toContain("docs/tasks/effort-one/tasks/task-one/task.md");
+    expect(injected).toContain("/skill:wayfinder effort-one");
+    expect(injected).not.toContain("<effort>");
+    expect(injected).not.toContain("<effort-slug>");
+    expect(injected).not.toContain("<task-slug>");
+    // Other prose placeholders belong to the model and stay untouched.
+    expect(injected).toContain("<question>");
+    expect(injected).toContain("<task-path>");
+  });
+
+  test("leaves the task token alone when no task is named", () => {
+    const injected = injectEffort("docs/tasks/<effort>/tasks/<task-slug>/task.md", {
+      effort: "effort-one",
+    });
+    expect(injected).toBe("docs/tasks/effort-one/tasks/<task-slug>/task.md");
+  });
+
+  test("loadInstructionFile reads a markdown file and injects the concrete values", () => {
+    const dir = mkdtempSync(join(tmpdir(), "main-thread-prompt-"));
+    try {
+      const file = join(dir, "resource.md");
+      writeFileSync(
+        file,
+        "# Resource\n\nCreate `docs/tasks/<effort>/tasks/<task-slug>/task.md`.\n",
+        "utf-8",
+      );
+      expect(loadInstructionFile(file, { effort: "effort-one", task: "task-one" })).toBe(
+        "# Resource\n\nCreate `docs/tasks/effort-one/tasks/task-one/task.md`.\n",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the wayfinder grilling resource loads with the effort's concrete values", () => {
+    const file = join(PROJECT, "skills/engineering/wayfinder/resources/grilling.md");
+    const loaded = loadInstructionFile(file, { effort: "effort-loop-followup", task: "command-shape" });
+    expect(loaded).toContain(
+      "docs/tasks/effort-loop-followup/tasks/command-shape/task.md",
+    );
+    expect(loaded).not.toContain("<effort>");
+    expect(loaded).not.toContain("<task-slug>");
+  });
+
+  test("the builder injects the loaded resource into the phase-and-role block", () => {
+    const builder = createMainThreadPromptBuilder();
+    const text = builder.compose({
+      effort: "effort-loop-followup",
+      phase: "wayfinder",
+      role: "grilling",
+      instructionFile: join(PROJECT, "skills/engineering/wayfinder/resources/grilling.md"),
+      ticket: "command-shape",
+      pointers: { map: "docs/tasks/effort-loop-followup/map.md" },
+    });
+
+    expect(text).toContain(
+      "docs/tasks/effort-loop-followup/tasks/command-shape/task.md",
+    );
+    expect(text).not.toContain("<effort>");
+    expect(text).not.toContain("<task-slug>");
+    expect(text).toContain("phase: wayfinder");
+    expect(text).toContain("role: grilling");
   });
 });

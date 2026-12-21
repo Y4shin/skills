@@ -11,9 +11,12 @@
  * instruction turn costs fewer tokens.
  *
  * It also injects the concrete effort into the markdown instruction files it
- * loads, so the resource files stop being plain prose.
+ * loads, so the resource files stop being plain prose: the resource files'
+ * `<effort>`, `<effort-slug>`, and `<task-slug>` placeholder tokens are
+ * substituted with the concrete effort and task slugs.
  */
 
+import { readFileSync } from "node:fs";
 import { oneLine } from "../core/shape.js";
 import {
   composePrompt,
@@ -42,6 +45,14 @@ export interface MainThreadPointers {
   [key: string]: MainThreadPointerValue | undefined;
 }
 
+/** The concrete values substituted into a loaded instruction file. */
+export interface InstructionValues {
+  /** The effort slug that replaces `<effort>` and `<effort-slug>`. */
+  effort: string;
+  /** The task slug that replaces `<task-slug>`; left alone when absent. */
+  task?: string;
+}
+
 /** One main-thread injection's inputs. Nothing here is run-specific above the task layer. */
 export interface MainThreadPromptInput {
   effort: string;
@@ -49,6 +60,11 @@ export interface MainThreadPromptInput {
   role: string;
   /** The instruction text for this phase and role's task type. */
   instruction?: string;
+  /**
+   * A markdown instruction file to load and effort-inject with the input's
+   * effort and ticket; it wins over `instruction` when both are given.
+   */
+  instructionFile?: string;
   /** The task or ticket slug, rendered as the `ticket:` pointer after the stable keys. */
   ticket?: string;
   /** The task layer's pointer values, ordered by the builder. */
@@ -121,7 +137,42 @@ function orderTaskPointers(
   ];
 }
 
+// ─── The instruction-file effort injection ──────────────────────────────────
+
+/**
+ * Substitute the concrete effort and task values for a markdown instruction
+ * file's placeholder tokens. A token whose value is absent stays as written so
+ * the caller can see it was not filled.
+ */
+export function injectEffort(text: string, values: InstructionValues): string {
+  const effort = oneLine(values.effort);
+  const task = oneLine(values.task);
+  let injected = text;
+  if (effort !== "") {
+    injected = injected.replaceAll("<effort>", () => effort);
+    injected = injected.replaceAll("<effort-slug>", () => effort);
+  }
+  if (task !== "") injected = injected.replaceAll("<task-slug>", () => task);
+  return injected;
+}
+
+/** Load one markdown instruction file and inject the concrete effort values. */
+export function loadInstructionFile(path: string, values: InstructionValues): string {
+  return injectEffort(readFileSync(path, "utf-8"), values);
+}
+
 // ─── The builder ──────────────────────────────────────────────────────────────
+
+/** The instruction text for one injection: a loaded, effort-injected file when named. */
+function resolveInstruction(input: MainThreadPromptInput): string | undefined {
+  if (typeof input.instructionFile === "string" && input.instructionFile !== "") {
+    return loadInstructionFile(input.instructionFile, {
+      effort: input.effort,
+      ...(input.ticket === undefined ? {} : { task: input.ticket }),
+    });
+  }
+  return input.instruction;
+}
 
 /**
  * Create one session's main-thread prompt builder. A fresh builder is a fresh
@@ -142,7 +193,7 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
         phaseRoleBlock({
           phase: input.phase,
           role: input.role,
-          instruction: input.instruction,
+          instruction: resolveInstruction(input),
         }),
       ];
       const fresh = candidates.filter((block) => !sent.includes(block.id));
