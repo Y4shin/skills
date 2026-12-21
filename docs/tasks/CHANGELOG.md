@@ -110,6 +110,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Gate results advertised to the reviewing agents (gate-record-to-reviewers)
+
+Landed the gate record in every post-gate reviewing brief: the chain renders `gateBrief(gate, gateWarningsList())` onto `StepPointers.gate` for the verify, deviation and land briefs, and the drive renders the last ticket chain's `ChainResult.gate` once through `effortGateBrief` into the new optional `gate` field on `EffortPassInput` and `ReviewLoopInput` for the advisory and effort reviewers.
+The decision that mattered: one rendering (`gateBrief`) and one pointer shape, so the five reviewing composers only widen their task-layer allowlists and `gate` stays out of `EFFORT_STABLE_POINTERS`, keeping every gate value in the task layer and the brief advertising that the commands already ran.
+Next tickets: a new post-gate composer must allowlist `gate` (an omitted allowlist entry drops the pointer silently, and `tests/loop-steps.test.ts`'s `ALL_POINTERS` plus per-step expectations move with it), the effort reviewers see the last ticket's record rather than a roll-up, and `effortGateBrief` duplicates the chain's `gate_warnings` plus `gate_diagnostics` union, so a third gate diagnostic list goes in both places.
+
 ## 2026-12-21, Escalation ladder for stuck tickets (escalation-ladder)
 
 Landed the escalation ladder: rungs 1 and 2 run the size budget and 1.5x it, rung 3 dispatches `loop-diagnostic` with redeploy/escalate/split outcomes, and a redeploy runs rung 4 at a code-clamped 100 to 150 percent; verifier refusal and scope stop never climb, an exhausted budget does, and each attempt writes its journal `rung` start and end rows.
