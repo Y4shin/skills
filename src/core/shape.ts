@@ -18,8 +18,9 @@
  * `oneLine` is the one whitespace collapse every single-line surface calls: the
  * status note, the live line's position segment, the subagent client's child
  * rows, the changesets refusals, the effort tools' reconcile record, the
- * loop's step request lines, the end-of-effort pass's inconsistency list, and
- * the review loop's disposition mapping. It replaced five hand-rolled copies,
+ * loop's step request lines, the layered prompt blocks, the end-of-effort
+ * pass's inconsistency list, and the review loop's disposition mapping. It
+ * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
  * the effort block, the child goals, the status note, the close-out excerpt,
  * and the chain split titles all cut through them, so a cut value is marked
