@@ -279,7 +279,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | to-spec | tw_write_spec, tw_get, tw_list, tw_feedback |
 | to-tickets | tw_write_architecture, tw_add_ticket, tw_split_ticket, tw_dependency_levels, tw_frontier, tw_map_finalizable, tw_get, tw_list, tw_feedback |
 | implement-ticket | tw_frontier, tw_dependency_levels, tw_add_ticket, tw_split_ticket, tw_mark_done, tw_write_changelog, tw_resolve_uncertainty, tw_finalizable, tw_state, tw_state_set, tw_get, tw_list, tw_write_ticket_note, tw_write_architecture, tw_write_review, tw_feedback |
-| finalize-effort | tw_archive_effort, tw_finalizable, tw_write_review, tw_write_architecture, tw_write_changesets, tw_add_ticket, tw_create_effort, tw_get, tw_list, tw_feedback |
+| finalize-effort | tw_archive_effort, tw_finalizable, tw_write_review, tw_write_architecture, tw_write_changesets, tw_land_effort, tw_add_ticket, tw_create_effort, tw_get, tw_list, tw_feedback |
 | skill-creator (nested) | tw_show, skill_validate, skill_scaffold, skill_discover, tw_feedback |
 
 ### What each tool does
@@ -316,6 +316,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_status_note | granted by every open phase, off by default | writes one bounded, single-line note into the last segment of the live status line, or clears it with an empty note; cleared when a phase change opens or ends, not by a nested discipline riding an open phase; held in process memory only, never written to disk; registered but never declared, so a model sees it only inside an open phase (a code-execution script can call it by name in any state) |
 | tw_phase_brief | always declared | the read-only brief a branch-bearing phase asks for before it opens: it takes a phase or one of the five implementation agents plus an effort, and answers with the resolved required branch, the step that creates it, the trunk, the merge flag and push policy, the push step that policy renders (a command under `always`, none under `never`), and the phase's instruction text |
 | tw_write_changesets | finalize-effort | writes the effort's pending changeset entries under `.changeset/` after the operator confirms the proposal; the dry run is the proposal, and an identical staged entry is never repeated |
+| tw_land_effort | finalize-effort | lands the effort branch per the git profile: `local` opens nothing and touches no branch; `handoff` pushes when the push policy names a push command, opens a GitHub pull request when `gh` is installed and authenticated on a `github.com` origin, and otherwise ends at the printed pull-request instruction; it never merges or deletes the branch |
 | tw_release_plan | always declared | computes the release plan without writing: the pending entries, the versions they produce, and the changelog sections |
 | tw_release_apply | always declared | applies a plan: bumps the manifest, writes the changelog sections, and removes the consumed changeset files |
 | tw_context | setup-workflow | returns the artifact schema (plus an optional profile) |
@@ -330,6 +331,8 @@ at all.
 | Command | What it does |
 |---|---|
 | `/effort-status <effort>` | draws one effort's timeline as a block in the transcript: every phase in order, marked through (`[x]`), current (`[~]`) or not started (`[ ]`), with the current phase expanded into its artifacts (done, in progress, next). An archived effort renders with every phase through. The block is appended as a custom entry, so it never joins model context and starts no turn; the operator can call it as often as they like. Effort resolution is the tools' own: exact name, live before archive, and a refusal naming the candidates when the name matches nothing or several efforts. |
+| `/effort-loop` | runs the preferred implementation and close path over the effort: it works each ready ticket through its own chain and close-out in dependency levels, runs the end-of-effort pass and the effort review with triage, and hands the effort back for the operator's yes. |
+| `/wayfinder <effort> [argument]` | drives one Wayfinder planning pass: ready research and prototype tasks go to background children in parallel, at most one grilling or manual task runs on the main thread, and the reconciliation pass always ends the invocation. The command opens the wayfinder phase for the write-back, writes each child's result in process, and keeps no journal; an argument feeds the reconcile path. |
 
 ## The refusal shapes and their legal routes
 
