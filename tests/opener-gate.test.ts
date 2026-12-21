@@ -931,6 +931,7 @@ describe("the phase-to-toolset registry", () => {
         "tw_feedback",
         "tw_finalizable",
         "tw_get",
+        "tw_land_effort",
         "tw_list",
         "tw_write_architecture",
         "tw_write_changesets",

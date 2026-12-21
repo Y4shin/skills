@@ -93,15 +93,22 @@ refusal is what keeps the duplicate check honest: a reader that treated a
 failed read as an empty staged set would stage a second identical entry.
 
 The close's last act is to land the effort branch, and the profile decides how.
-Under the `local` trunk-merge mode it merges the effort branch into the trunk
-with the profile's merge flag, deletes the effort branch, and pushes the trunk
-when the brief's push step names a command. Under `handoff` it does not merge
-and does not delete: it pushes the effort branch when the brief's push step
-names a command, and prints the pull request from the effort branch into the
-trunk, with both names filled in from the brief. The push step is composed from
-the profile's push policy, so a `never` policy renders none and nothing is
-pushed; the trunk-merge mode decides which branch a local landing pushes. A
-profile that carries no merge flag has no landing step.
+The landing step calls `tw_land_effort` with the effort, and the tool reads the
+same brief and the normalised origin remote. Under the `local` trunk-merge mode
+the tool opens nothing and touches no branch: the close merges the effort
+branch into the trunk with the profile's merge flag, deletes the effort branch,
+and pushes the trunk when the brief's push step names a command. Under
+`handoff` it does not merge and does not delete: the tool pushes the effort
+branch when the brief's push step names a command, and when the origin host is
+`github.com`, `gh` is installed and authenticated, and the push policy names a
+push command it opens a pull request from the effort branch into the trunk and
+reports the URL. Every other case (an unrecognised host, a missing or
+unauthenticated `gh`, a failed call, or a push policy that names no push
+command) ends at the pull-request instruction, with both names filled in from
+the brief. The push step is composed from the profile's push policy, so a
+`never` policy renders none and nothing is pushed; the trunk-merge mode decides
+which branch a local landing pushes. A profile that carries no merge flag has
+no landing step.
 
 ## When to reach for it
 

@@ -487,6 +487,17 @@ export default function (pi: ExtensionAPI) {
             }
             return ran.stdout;
           },
+          // The argv command seam: the provider-aware landing runs `gh`
+          // through the harness's own exec, never spawning its own process.
+          ...(typeof pi.exec === "function"
+            ? {
+                exec: (
+                  command: string,
+                  commandArgs: string[],
+                  options?: { cwd?: string },
+                ) => pi.exec(command, commandArgs, { cwd: options?.cwd ?? ctx.cwd }),
+              }
+            : {}),
           ...(ctx.executeTool ? { executeTool: (n: string, a: unknown) => ctx.executeTool(n, a) } : {}),
           ...(Array.isArray(ctx.tools) ? { tools: ctx.tools } : {}),
           ...(typeof ctx.hasUI === "boolean" ? { hasUI: ctx.hasUI } : {}),
