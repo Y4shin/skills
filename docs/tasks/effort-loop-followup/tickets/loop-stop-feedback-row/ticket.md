@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Every loop stop records a workflow feedback row
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -31,3 +31,5 @@ A missing events bus (print mode, tests without a bus) or a telemetry-less sessi
 ## Implementation notes
 
 Implemented: `src/loop/stop-feedback.ts` exports `stopFeedbackRow(report)` returning `{ kind, data }` (kind `expected` for an operator stop, `bad` otherwise) and `recordStopFeedback(bus, report)` emitting `pi-telemetry:submit-feedback` with `{ source: "workflow", kind, data }`; the command handler calls it for every report with `ok === false` before the stop hand-off. The row lands in the same pi-telemetry feedback store as the `tw_feedback` tool, via the events bus because a command handler has no `executeTool` seam.
+
+Landed `src/loop/stop-feedback.ts` (`stopFeedbackRow`, `recordStopFeedback`), called once from the command handler's stop branch before `stopHandOff`, so every `ok === false` report emits one `pi-telemetry:submit-feedback` row on the events bus; an operator stop is kind `expected`, every other stop `bad`, and accepted or `ok` runs record nothing. A command handler has no `executeTool` seam, so the row goes over the `DelegationEventBus` rather than through `tw_feedback`; an absent or throwing bus skips silently. Tests are in `tests/loop-stop-feedback.test.ts`. The kind-guidance corpus sweep now exempts `deviation-reports/` (recorded in `docs/testing.md`) because a deviation report describing the new `kind` field tripped it, and the bypass sweep still covers them.

@@ -100,6 +100,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Every loop stop records a workflow feedback row (loop-stop-feedback-row)
+
+Landed `src/loop/stop-feedback.ts` (`stopFeedbackRow`, `recordStopFeedback`), called once from the command handler's stop branch before `stopHandOff`, so every `ok === false` report emits one `pi-telemetry:submit-feedback` row on the events bus; an operator stop is kind `expected`, every other stop `bad`, and accepted or `ok` runs record nothing. A command handler has no `executeTool` seam, so the row goes over the `DelegationEventBus` rather than through `tw_feedback`; an absent or throwing bus skips silently. Tests are in `tests/loop-stop-feedback.test.ts`. The kind-guidance corpus sweep now exempts `deviation-reports/` (recorded in `docs/testing.md`) because a deviation report describing the new `kind` field tripped it, and the bypass sweep still covers them.
+
 ## 2026-12-21, Provider-aware landing tool for handoff mode (provider-aware-landing)
 
 Landed the provider-aware landing (`src/loop/provider.ts`, `tw_land_effort` disclosed by finalize-effort and `HAND_BACK_CLOSE_TOOLS`): in `handoff` it pushes the effort branch when the push policy is `always`, then opens a pull request via `gh pr create` only when the origin host is exactly `github.com` and `gh` is installed and authenticated; every other case ends at today's printed instruction, `local` is untouched, and nothing merges or deletes the branch.
