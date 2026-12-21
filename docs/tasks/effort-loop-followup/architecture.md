@@ -83,7 +83,7 @@ the material below disagree, the material below is what is built.
 - `taskWorkflow.models` is one map from role name to model id string, the same
   shape as `taskWorkflow.commands`.
 - The workflow passes an entry as the `model` on the sub-agent request for the
-  twelve roles the loop dispatches itself, keyed by the exact agent names it
+  thirteen roles the loop dispatches itself, keyed by the exact agent names it
   already uses.
 - Skill-facing agents keep `subagents.agentOverrides.<name>.model`.
 - No shipped default models: a role with no entry resolves as today, and a map
@@ -151,15 +151,20 @@ the material below disagree, the material below is what is built.
   Any other host, a missing or unauthenticated `gh`, a failed call, or a push
   policy that names no push command ends at today's printed instruction.
 - The effort close gains a landing tool beside the changeset and archive
-  writers, invoked from the skill's landing step. It gates on the push policy,
-  dispatches the body writer, writes the body, runs `gh pr create` with the
-  returned title and the body file, and reports the URL.
+  writers, invoked from the skill's landing step. It takes `{ effort }` alone:
+  it gates on the push policy, dispatches the body writer over the session's
+  event bus, writes the body, runs `gh pr create` with the returned title and
+  the body file, and reports the URL.
 - The body writer is a new loop agent (`loop-pr-writer`) dispatched with the
   `pr` skill attached through the sub-agent request's `skill` field, given the
   effort branch's diff against the trunk and the changeset entries the close
   wrote. It returns the title and the body.
-- The body file is `pr-body.md` under the archived effort's `.work/` directory,
-  written before the call and reused by a rerun.
+- The body file is `pr-body.md` under the effort's `.work/` directory, written
+  before the call and reused by a rerun; `pr-title.txt` beside it holds the
+  title, so the posted body carries the body alone, and `pr-diff.patch` beside
+  them is the diff the writer's request points at. The directory is the archived
+  effort's when it exists (the normal case after the archive), else the live
+  `docs/tasks/<effort>`.
 - A failed body dispatch falls back to a short body composed in code from the
   effort title and the landed ticket list.
 - Approval and merge stay the operator's: the landing never merges or deletes
@@ -235,8 +240,11 @@ Existing modules, and what this effort does to each:
   the volatile keys, so a new pointer key defaults to volatile; it stays
   private to that module. The composers move onto the layered prompt builder,
   each naming a fixed `{ phase, role }` with `StepRequestInput.phase`
-  overriding the phase for a step that runs in more than one; new composers
-  arrive for the ladder's diagnostic and split agents and for `loop-pr-writer`.
+  overriding the phase for a step that runs in more than one; `StepRequest`
+  gains an optional `skill`, forwarded by `dispatchStep` to `delegate`, and
+  `StepPointers` gains `changesets` and `diff` for the body writer's task
+  layer; new composers arrive for the ladder's diagnostic and split agents and
+  for `loop-pr-writer`.
 - `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES`,
   `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
   step lands between tdd and verify; the budget becomes a mutable remaining
@@ -268,23 +276,26 @@ Existing modules, and what this effort does to each:
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; the spend segment is one more source.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
-  (`ToolExec`, `ToolExecResult`) and `sendMessage` (`WarningMessage`,
-  `WarningMessageOptions`) seams.
+  (`ToolExec`, `ToolExecResult`), `sendMessage` (`WarningMessage`,
+  `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
 - `src/tools/gates.ts` owns `tw_open`, the phase briefs and the deprecation
   question; the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
   `src/disclosure.ts`. It gains the yes/no question and the phase open the
   `/wayfinder` command calls.
 - `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
   calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
-  `ProviderCommandRun` adapter, and its title and body source,
-  `effortLandingContent`, is the placeholder ticket 12 replaces.
+  `ProviderCommandRun` adapter. It takes `{ effort }` alone: it derives the
+  body path, dispatches the body writer and writes the body files through
+  `preparePullRequestBody` in `src/loop/provider.ts` before the landing, and
+  keeps `effortLandingContent` as the short-body fallback source.
 - `src/status.ts` owns the `/effort-status` refusal, which now routes through
   `src/warning.ts`.
 - `src/pi.ts` owns the extension registration and the command registrations
   (`/effort-loop` is the precedent). `/wayfinder` registers beside it. The tool
-  context gains the `exec` seam wired to `pi.exec` and the `sendMessage` seam
-  wired to `pi.sendMessage`, and a module-private `sessionWarning` wrapper
-  builds the warning deps for the extension's own warning sites.
+  context gains the `exec` seam wired to `pi.exec`, the `sendMessage` seam
+  wired to `pi.sendMessage`, and the `events` seam wired to `pi.events`, and a
+  module-private `sessionWarning` wrapper builds the warning deps for the
+  extension's own warning sites.
 - `agents/` holds the agent presets (`loop-*.md`, `tdd-worker.md`, and the
   rest). New presets: the ladder's diagnostic agent and split agent, and
   `loop-pr-writer`.
@@ -303,7 +314,8 @@ New modules this effort adds:
 - a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
 - a provider module (`src/loop/provider.ts`: host detection, the push-policy
   gate, the `gh` invocation, the printed instruction, the short pull-request
-  body composer, and the landing step that pushes then opens or falls back);
+  body composer, the body-writer preparation with its body and title files, and
+  the landing step that pushes then opens or falls back);
 - the wayfinder command module (state machine, child results, write-back,
   reconciliation hand-off);
 - the main-thread prompt builder.
@@ -407,7 +419,11 @@ New modules this effort adds:
   `model?: string` and `skill?: string | string[]`; `dispatchStep` forwards both
   to `delegate`. The response's `model`, `runId` and `usage` are read for the
   journal row. Absent values are omitted from the forwarded request, not sent
-  as null.
+  as null. `ToolContext.events` (`DelegationEventBus` in
+  `src/tools/support.ts`, wired from `pi.events` in `src/pi.ts`) is the
+  main-thread tool's path to that contract: the landing tool dispatches the
+  pull-request body writer over it, and a session without it falls back to the
+  short body.
 - **Journal seam.** `appendJournalRow(effort, row)` appends one line; `readJournal(effort)`
   parses it, tolerating a truncated final line; `unfinishedTicket(effort)` and
   `startingRung(effort, ticket)` derive the resume state. A missing file is an
@@ -425,7 +441,7 @@ New modules this effort adds:
   `implement-ticket` and `finalize-effort` and `phaseInstruction` answers `""`
   for any other phase, so a caller passes a phase's instruction through
   `phaseRoleBlock`'s explicit `instruction`. A block's `role` is a display
-  label (`implementer`, `verifier`, and the ten others), not an agent preset
+  label (`implementer`, `verifier`, and the eleven others), not an agent preset
   name, and nothing keys on it. Both builders read the library; the main-thread
   builder orders its own pointers through `taskBlock` (the ordered pointer list
   is built by `composeTask`, private to `src/loop/steps.ts`) and keeps a
@@ -495,7 +511,7 @@ New modules this effort adds:
    `PHASE_INSTRUCTIONS` holds `implement-ticket` and `finalize-effort` only and
    `phaseInstruction` answers `""` for any other phase, with `phaseRoleBlock`'s
    explicit `instruction` the way a caller supplies one; and a block's `role`
-   is one of twelve display labels (`implementer`, `verifier`, and the rest),
+   is one of thirteen display labels (`implementer`, `verifier`, and the rest),
    not an agent preset name.
 3. **Reconcile resource extraction.** Produces
    `skills/engineering/wayfinder/resources/reconcile.md`, headed `# Wayfinder
@@ -539,14 +555,13 @@ New modules this effort adds:
     `src/tools/support.ts`) wired to `pi.exec` in `src/pi.ts`; the chain's
     `runCommand` seam is not used because the landing tool is called from the
     main-thread phase. The handler lives in `src/tools/release.ts`, takes
-    `{ effort }` alone today, adapts `ToolExec` (an options bag) to
-    `ProviderCommandRun` (`cwd` positionally), and builds its title and body
-    through `effortLandingContent` (the archived effort's map title, then the
-    live one's, then the slug, with every directory under the effort's
-    `tickets/` listed unfiltered by state); ticket 12 replaces that source and
-    adds the body-file parameter. In `handoff`, the landing pushes the effort
-    branch when the push policy is `always`, then opens a pull request when the
-    origin host is exactly `github.com` and `gh` is installed and
+    `{ effort }` alone, adapts `ToolExec` (an options bag) to
+    `ProviderCommandRun` (`cwd` positionally), and keeps `effortLandingContent`
+    (the archived effort's map title, then the live one's, then the slug, with
+    every directory under the effort's `tickets/` listed unfiltered by state)
+    as the short-body fallback source. In `handoff`, the landing pushes the
+    effort branch when the push policy is `always`, then opens a pull request
+    when the origin host is exactly `github.com` and `gh` is installed and
     authenticated; every other case (an unrecognised host, a missing or
     unauthenticated `gh`, a failed call, an absent exec or git seam, a push
     policy that names no push command, or a failed push) ends at the printed
@@ -556,16 +571,37 @@ New modules this effort adds:
     `instruction`, `merged: false`, `deleted: false`, `diagnostics`). A handoff
     profile that names no effort branch answers `branch: null` with
     `instruction: ""` and the sentence saying there is no branch to open from.
-    The short pull-request body composer ships here; ticket 12 reuses it, writes
-    `pr-body.md`, and passes it through `LandEffortInput.bodyFile`, which the
-    landing already accepts and which wins over the inline `body` when present.
+    The short pull-request body composer ships here; ticket 12 reuses it as the
+    fallback, prepares `pr-body.md` through `preparePullRequestBody`, and
+    passes it through `LandEffortInput.bodyFile`, which the landing already
+    accepts and which wins over the inline `body` when present.
 12. **Pull request body writer.** Exports the `loop-pr-writer` preset with its
-    output schema (title, body), the request composer with `skill: pr`, the
-    body-file write, and the pass-through of a written `pr-body.md` as
-    `tw_land_effort`'s body file; the short-body fallback is the composer from
-    ticket 11, not a second one. The handler in `src/tools/release.ts` accepts
-    `{ effort }` alone today, so the body-file parameter is this ticket's to
-    add.
+    output schema (title, body), the request composer `prWriterRequest` with
+    `skill: pr` and the `changesets` and `diff` task pointers, and in
+    `src/loop/provider.ts` `preparePullRequestBody`, `prBodyPath`,
+    `effortBaseDir`, `renderPullRequestBody`, `pullRequestTitleOf`,
+    `PR_BODY_FILE_NAME`, `PR_TITLE_FILE_NAME`, `PR_DIFF_FILE_NAME`,
+    `PR_WRITER_TIMEOUT_MS`, `PrWriterFields`, `PullRequestBodyDeps`,
+    `PullRequestBodyInput`, `PullRequestBodyResult` and `PullRequestBodySource`.
+    `tw_land_effort` keeps `{ effort }` alone: the handler in
+    `src/tools/release.ts` derives the path, dispatches the writer over
+    `ToolContext.events` only when the landing will open a pull request
+    (`handoff`, a named effort branch, a push command, a `github.com` origin,
+    an authenticated `gh`), so `local` mode, an unrecognised host and a missing
+    `gh` dispatch nothing and write no file. The writer's request points at
+    `pr-diff.patch` (the effort branch's diff against the trunk) and carries
+    the changeset entries the close wrote. Under `.work/`, `pr-body.md` carries
+    the body alone, `pr-title.txt` carries the title, and `pr-diff.patch`
+    carries the diff; the landing passes `--title` and `--body-file pr-body.md`
+    to `gh pr create`, so the posted body does not repeat the title heading,
+    and a rerun reuses the written body and title with no dispatch. The
+    directory is `effortBaseDir`'s answer: the archived effort's when it exists,
+    else the live `docs/tasks/<effort>`. The writer dispatch defaults to
+    `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable through `timeoutMs`,
+    because the main-thread landing has no wall-clock budget to hand the
+    dispatch. The short-body fallback is the composer from ticket 11, not a
+    second one, used when the dispatch fails, the events seam is absent, or the
+    file cannot be read or written.
 13. **Context-aware main-thread prompt builder.** Exports the builder with its
     per-session sent-block set and the effort injection into loaded instruction
     files. It reads the landed block library's `effortBlock`, `phaseRoleBlock`,
