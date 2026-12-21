@@ -112,6 +112,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Progress notifications while the effort loop runs (loop-progress-messages)
+
+Landed the loop progress seam (`src/loop/progress.ts`: `LoopProgress`, `LoopProgressEvent`, `LOOP_PROGRESS_PREFIX`, `progressLine`) and wired it through `DriveDeps.progress` and `TicketChainDeps.progress`; the command handler maps it to the resolved notify seam at info level only when a caller passes no `progress` of its own or no notify exists. `progressLine` renders `effort-loop: effort <slug>: <kind>[: ticket <slug>][: step <step>][: <detail>]` through `core/shape.ts`'s `oneLine` with an additive `LoopProgressKind` union; `runTicketChain` emits `step` from its existing `position` closure behind a `lastStep` guard so a re-entry into the same step does not repeat, and a future step reports only if it calls that closure. Progress is display text only (no `warn`, no `sendMessage`, no triggered-turn message) and an absent seam emits nothing. The convention is recorded in `docs/testing.md`; the user-facing progress docs stay ticket 16's.
+
 ## 2026-12-21, Live-line spend segment (live-line-spend-segment)
 
 The live line gains one spend segment: `spendSegment(totals: SpendTotals): LiveSegment | null` in `src/core/status-line.ts`, re-exported from `src/live-line.ts`, rendered as `$<effort> effort · $<ticket> ticket` (two decimals, four then six below a cent) and read at draw time from ticket 7's `spendTotals(state.effort, root)` through the new `LiveSegmentSources.spend` seam, so it changes at the next refresh with no timer. The segment returns null only when the effort cost is zero and no ticket is named (a zero-cost-only journal still draws `$0.00`), and it is pushed after the derived facts and before `children` and the note, so `LiveSegment.priority` (`SPEND_SEGMENT_PRIORITY = 15`) is documentation rather than a comparator. `src/pi.ts` now calls `resetSpendTotals()` at `session_start` beside `resetStatusDiagnosticMemory()`, and docs/testing.md records the seam, the positional ordering convention and the no-timer test pattern.

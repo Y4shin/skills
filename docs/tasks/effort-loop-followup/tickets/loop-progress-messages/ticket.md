@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Progress notifications while the effort loop runs
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -26,3 +26,7 @@ Add `src/loop/progress.ts` exporting `LoopProgress`, `LoopProgressEvent`, `LOOP_
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Landed the loop progress seam (`src/loop/progress.ts`: `LoopProgress`, `LoopProgressEvent`, `LOOP_PROGRESS_PREFIX`, `progressLine`) and wired it through `DriveDeps.progress` and `TicketChainDeps.progress`; the command handler maps it to the resolved notify seam at info level only when a caller passes no `progress` of its own or no notify exists. `progressLine` renders `effort-loop: effort <slug>: <kind>[: ticket <slug>][: step <step>][: <detail>]` through `core/shape.ts`'s `oneLine` with an additive `LoopProgressKind` union; `runTicketChain` emits `step` from its existing `position` closure behind a `lastStep` guard so a re-entry into the same step does not repeat, and a future step reports only if it calls that closure. Progress is display text only (no `warn`, no `sendMessage`, no triggered-turn message) and an absent seam emits nothing. The convention is recorded in `docs/testing.md`; the user-facing progress docs stay ticket 16's.
