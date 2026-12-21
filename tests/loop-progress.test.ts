@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import { runTicketChain as runChain, type TicketChainInput } from "../src/loop/chain.js";
-import { createLoopCommandHandler } from "../src/loop/command.js";
+import { createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
 import {
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
@@ -445,5 +445,179 @@ describe("the drive's progress events", () => {
       expect(line.startsWith("effort-loop:")).toBe(true);
       expect(line.split("\n")).toHaveLength(1);
     }
+  });
+});
+
+// ─── The command's notify wiring ─────────────────────────────────────────────
+
+/** Run git through the session's exec seam, and let every shell command pass. */
+function fakeExec(repo: string) {
+  return async (command: string, args: string[]) => {
+    if (command === "git") {
+      try {
+        return { code: 0, stdout: runGit(repo, args), stderr: "" };
+      } catch (error) {
+        return {
+          code: 1,
+          stdout: "",
+          stderr: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  };
+}
+
+/** Run a callback with a global settings directory of its own. */
+async function withIsolatedAgentDir<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = tempDir("loop-progress-agent");
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+  }
+}
+
+describe("the command's progress notifications", () => {
+  test("wires progress to the session notify at info level, one line each, and sends no progress as a triggered turn", async () => {
+    const repo = driveRepo();
+    const bus = stubBus(fullDriveResponder(repo));
+    interface CommandOptions {
+      handler: (args: string, ctx: unknown) => Promise<void>;
+    }
+    const commands = new Map<string, CommandOptions>();
+    const messages: Array<{ message: unknown; options: unknown }> = [];
+    registerLoopCommand({
+      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      events: bus,
+      exec: fakeExec(repo),
+      sendMessage: (message: unknown, options?: unknown) => messages.push({ message, options }),
+    } as unknown as Parameters<typeof registerLoopCommand>[0]);
+    const notifications: Array<{ message: string; level: string | undefined }> = [];
+
+    await withIsolatedAgentDir(async () => {
+      await commands.get("effort-loop")!.handler("demo", {
+        cwd: repo,
+        hasUI: true,
+        ui: {
+          notify: (message: string, level?: string) => notifications.push({ message, level }),
+        },
+      });
+    });
+
+    const progress = notifications.filter((entry) => !entry.message.includes("\n"));
+    expect(progress.length).toBeGreaterThanOrEqual(7);
+    expect(progress.every((entry) => entry.message.startsWith("effort-loop:"))).toBe(true);
+    expect(progress.every((entry) => entry.level === "info")).toBe(true);
+    const joined = progress.map((entry) => entry.message).join("\n");
+    for (const marker of [
+      "effort-start",
+      "ticket-start",
+      "step branch",
+      "step land",
+      "ticket-closed",
+      "level-reconciled",
+      "effort-pass",
+      "review",
+    ]) {
+      expect(joined).toContain(marker);
+    }
+    // The warning seam is never used on an accepted run.
+    expect(notifications.some((entry) => entry.level === "warning")).toBe(false);
+    // The only triggered-turn message is the hand-back summary, never a progress line.
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options).toEqual({ triggerTurn: true });
+    const sent = (messages[0]!.message as { content: string }).content;
+    expect(sent).not.toContain("ticket-start");
+    expect(sent).not.toContain("step branch");
+  });
+
+  test("a stopping run notifies progress at info level and keeps the warning for the stop report", async () => {
+    const repo = driveRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return { transport: { status: "failed", error: "worker crashed" } };
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({ outcome: "escalate", proposal: "the ticket needs a plan" });
+      }
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+    interface CommandOptions {
+      handler: (args: string, ctx: unknown) => Promise<void>;
+    }
+    const commands = new Map<string, CommandOptions>();
+    const messages: Array<{ message: unknown; options: unknown }> = [];
+    registerLoopCommand({
+      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      events: bus,
+      exec: fakeExec(repo),
+      sendMessage: (message: unknown, options?: unknown) => messages.push({ message, options }),
+    } as unknown as Parameters<typeof registerLoopCommand>[0]);
+    const notifications: Array<{ message: string; level: string | undefined }> = [];
+
+    await withIsolatedAgentDir(async () => {
+      await commands.get("effort-loop")!.handler("demo", {
+        cwd: repo,
+        hasUI: true,
+        ui: {
+          notify: (message: string, level?: string) => notifications.push({ message, level }),
+        },
+      });
+    });
+
+    const progress = notifications.filter((entry) => !entry.message.includes("\n"));
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.every((entry) => entry.message.startsWith("effort-loop:"))).toBe(true);
+    expect(progress.every((entry) => entry.level === "info")).toBe(true);
+    // The stop report is still a warning; no progress line is.
+    const warnings = notifications.filter((entry) => entry.level === "warning");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]!.message).toContain("escalated");
+    expect(progress.some((entry) => entry.message.includes("escalated"))).toBe(false);
+    // No progress line was sent as a triggered-turn message.
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options).toEqual({ triggerTurn: true });
+  });
+});
+
+// ─── The absent seam ─────────────────────────────────────────────────────────
+
+describe("a run with no progress seam", () => {
+  test("emits nothing and behaves as before", async () => {
+    const repo = driveRepo();
+    const bus = stubBus(fullDriveResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: PASSING_COMMAND_RUN,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+  });
+
+  test("a session without a notify seam runs the chain with no notifications", async () => {
+    const repo = driveRepo();
+    const bus = stubBus(fullDriveResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: PASSING_COMMAND_RUN,
+      hasUI: false,
+    });
+
+    const report = await handler("demo", { cwd: repo });
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
   });
 });
