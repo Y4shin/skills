@@ -3,8 +3,9 @@ type: ticket
 subtype: feature
 title: Context-aware main-thread prompt builder
 status: stable
-workflow_state: ready
-blocked_by: [prompt-layers]
+workflow_state: done
+blocked_by:
+- prompt-layers
 size: m
 ---
 
@@ -29,3 +30,7 @@ files stop being plain prose.
 ## Blocked by
 
 - `prompt-layers`
+
+## Implementation notes
+
+Landed `src/loop/main-thread-prompt.ts`: `createMainThreadPromptBuilder()` returns one builder per session (`compose`, `sentBlocks`, `reset`) that composes the library's three blocks, skips the stable block ids (`effort:<slug>`, `phase:<phase>:<role>`) the session already sent, and always re-emits the task block. `injectEffort` and `loadInstructionFile` substitute the wayfinder resources' `<effort>`, `<effort-slug>` and `<task-slug>` tokens literally, leaving an absent value and the model-facing `<...>` prose placeholders alone. Decision: the builder orders its own task pointers (`effort:`, the six effort-stable keys, `ticket:`, the volatile keys) and keeps a by-hand copy of `steps.ts`'s `EFFORT_STABLE_POINTERS` and `renderPointer` because `composeTask` stays private, so a new effort-stable key must be added in both modules. `/wayfinder` should hold one builder per Pi session and pass the resource path as `instructionFile` with the resource stem (`grilling`, `reconcile`) as `role`; the new `oneLine` import also forced updating `src/core/shape.ts`'s docstring and the `shape-docstring-truth` pin in `tests/skills.test.ts`.
