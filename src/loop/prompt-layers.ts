@@ -81,6 +81,12 @@ export const PHASE_INSTRUCTIONS: Readonly<Record<string, string>> = {
     "Your agent preset holds this role's method; the task layer below names the " +
     "effort and the pointers this dispatch reads. Return the structured envelope " +
     "the request schema names.",
+  wayfinder:
+    "Carry this dispatch's part of the effort's planning pass and nothing beyond it. " +
+    "Your task is one planning task on the effort's map; the task type's skill holds its " +
+    "method and the task layer below names the effort, the map, and the task doc to answer. " +
+    "Return the structured envelope the request schema names: the notes body and the map " +
+    "write-back sentence, and make no workflow writes, which the command performs.",
 };
 
 /** The phase-level instruction for a phase, or "" when the phase names none. */
