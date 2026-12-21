@@ -69,3 +69,95 @@ describe("criterion 1: the reconcile instructions live in the resource file", ()
     expect(content).toMatch(/refused there with a pointer back to Wayfinder/i);
   });
 });
+
+// ─── Criterion 2: the skill points at the resource and behaves as before ────
+
+describe("criterion 2: the wayfinder skill points at the resource and behaves as before", () => {
+  const skill = readFile(SKILL_PATH);
+
+  test("points at resources/reconcile.md for the reconcile step", () => {
+    expect(skill).toContain("resources/reconcile.md");
+    expect(skill).toMatch(/\[resources\/reconcile\.md\]\(resources\/reconcile\.md\)/);
+  });
+
+  test("keeps the wayfinder sections and the empty-frontier reconcile trigger", () => {
+    for (const heading of [
+      "## Open first",
+      "## Plan, don't do",
+      "## The map",
+      "## The bounded pass",
+      "## Write back, then mark done",
+      "## The reconcile pass",
+      "## Hand off, don't build",
+      "## Resuming",
+      "## Report",
+    ]) {
+      expect(skill, heading).toContain(heading);
+    }
+    expect(skill).toMatch(/when the snapshot's ready frontier is empty/i);
+    expect(skill).toMatch(/the pass runs the reconcile step/i);
+    expect(skill).toMatch(/tw_finalize_map/);
+    expect(skill).toMatch(/only setter of/i);
+    expect(skill).toMatch(/Never set the flag any other way/i);
+    expect(skill).toMatch(/naming\s+every\s+missing\s+item/i);
+    expect(skill).toMatch(/never re-synthesizes decisions from task bodies/i);
+  });
+});
+
+// ─── Criterion 4: resource directory docs and references stay consistent ────
+
+describe("criterion 4: the resource directory's docs and references stay consistent", () => {
+  const MARKDOWN_LINK = /\[[^\]]*\]\(([^)]+)\)/g;
+
+  function markdownFiles(): string[] {
+    return [
+      SKILL_PATH,
+      ...readdirSync(join(PROJECT, RESOURCES_DIR))
+        .filter((name) => name.endsWith(".md"))
+        .sort()
+        .map((name) => `${RESOURCES_DIR}/${name}`),
+    ];
+  }
+
+  test("every relative markdown link in the skill and its resources resolves", () => {
+    const broken: string[] = [];
+    for (const rel of markdownFiles()) {
+      const text = readFile(rel);
+      for (const match of text.matchAll(MARKDOWN_LINK)) {
+        const target = match[1]!.split("#")[0]!;
+        if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+        const base = dirname(join(PROJECT, rel));
+        if (!existsSync(resolve(base, target))) broken.push(`${rel} -> ${target}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  test("every resource file is reachable from the skill", () => {
+    const skill = readFile(SKILL_PATH);
+    const planningSubtypes = new Set(["research.md", "prototype.md", "grilling.md", "manual.md"]);
+    const orphans = readdirSync(join(PROJECT, RESOURCES_DIR))
+      .filter((name) => name.endsWith(".md"))
+      .filter((name) => !planningSubtypes.has(name))
+      .filter((name) => !skill.includes(`resources/${name}`));
+    expect(orphans).toEqual([]);
+  });
+
+  test("every planning resource carries the wayfinder resource heading", () => {
+    for (const name of readdirSync(join(PROJECT, RESOURCES_DIR))) {
+      if (!name.endsWith(".md") || name === "report.md") continue;
+      expect(readFile(`${RESOURCES_DIR}/${name}`), name).toMatch(
+        /^# Wayfinder Planning Resource, [A-Z][a-z]+$/m,
+      );
+    }
+  });
+
+  test("every resource path the wayfinder docs page names exists", () => {
+    const page = readFile("docs/engineering/wayfinder.md");
+    const paths = [...page.matchAll(/resources\/[a-z-]+\.md/g)].map((match) => match[0]);
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) {
+      expect(existsSync(join(PROJECT, "skills/engineering/wayfinder", path)), path).toBe(true);
+    }
+  });
+});
