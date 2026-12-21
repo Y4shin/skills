@@ -245,3 +245,67 @@ describe("criterion 3: the affected skills' prose and docs pages name the comman
     }
   });
 });
+
+// ─── Criterion 4: docs structure with the new pages and references ──────────
+
+describe("criterion 4: the docs structure holds with the new pages and references", () => {
+  const TOUCHED = [
+    "README.md",
+    SETTINGS_PAGE,
+    "docs/engineering/wayfinder.md",
+    "docs/engineering/implement-ticket.md",
+    "docs/engineering/finalize-effort.md",
+    "docs/engineering/task-workflow-overview.md",
+    "skills/engineering/task-workflow-overview/SKILL.md",
+    "skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md",
+    "skills/engineering/wayfinder/SKILL.md",
+    "skills/engineering/implement-ticket/SKILL.md",
+    "skills/engineering/finalize-effort/SKILL.md",
+  ];
+
+  test("every relative markdown link in the touched pages resolves", () => {
+    const broken: string[] = [];
+    for (const rel of TOUCHED) {
+      const text = readFile(rel);
+      for (const match of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+        const target = match[1]!.split("#")[0]!.trim();
+        if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+        const resolved = join(PROJECT, rel, "..", target);
+        if (!existsSync(resolved)) broken.push(`${rel} -> ${target}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  test("every touched skill docs page keeps the four sections in order", () => {
+    const sections = [
+      "## What it does",
+      "## When to reach for it",
+      "## Common questions",
+      "## It's working if",
+    ];
+    for (const name of ["wayfinder", "implement-ticket", "finalize-effort", "task-workflow-overview"]) {
+      const page = readFile(`docs/engineering/${name}.md`);
+      expect(page.match(/^## .+$/gm) ?? [], `docs/engineering/${name}.md`).toEqual(sections);
+    }
+  });
+
+  test("the internals reference names the operator commands and the landing tool", () => {
+    const internals = readFile("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md");
+    expect(internals).toContain("/effort-loop");
+    expect(internals).toContain("/wayfinder");
+    expect(internals).toContain("tw_land_effort");
+  });
+
+  test("the wayfinder docs page names only resources that exist", () => {
+    const page = readFile(WAYFINDER_PAGE);
+    const named = [...page.matchAll(/resources\/[a-z-]+\.md/g)].map((match) => match[0]);
+    expect(named.length).toBeGreaterThan(0);
+    for (const resource of named) {
+      expect(
+        existsSync(join(PROJECT, "skills/engineering/wayfinder", resource)),
+        resource,
+      ).toBe(true);
+    }
+  });
+});
