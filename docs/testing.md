@@ -442,6 +442,28 @@ suite normally; do not exclude this file.
   captured request off `bus.emitted`): assert the value when set, and
   `"model" in request` is `false` when not, so a later `model: null` or
   `model: undefined` key fails loudly. See `tests/loop-delegation.test.ts`.
+- **A chain fixture declares a command config and a passing gate runner.**
+  The ticket chain runs the command gate between tdd and verify, so a fixture
+  with no runnable `taskWorkflow.commands` entry stops the loop at the gate,
+  and a chain run with no `runCommand` seam fails at the gate. A loop fixture
+  therefore passes `commands` to `makeLoopRepo` (the four conventional names
+  `null`-silenced plus at least one runnable entry) and supplies a passing
+  `CommandRun` stub; `tests/loop-chain.test.ts` wraps `runTicketChain` and
+  `createLoopCommandHandler` with both defaults, so a new chain test uses the
+  wrappers rather than the raw functions, and the existing chain-driven
+  fixtures (`loop-drive`, `loop-effort-pass`, `loop-handback`,
+  `loop-review-loop`) carry the same pair. The one runner seam is
+  `CommandRun = (command, timeoutMs) => Promise<{ code, output, durationMs,
+  outputFile? }>` in `src/loop/command-gate.ts`, re-exported from
+  `src/loop/closeout.ts` so the close-out's import path keeps working: the
+  second argument is a timeout in milliseconds (a config entry's `timeout` is
+  in seconds), the gate and the close-out CI gate both run through it, and
+  `DriveDeps.run` is a timeout-arg runner of the same shape, not a cwd-arg
+  one. A long output (over 1200 characters) is written by the gate to
+  `gateOutputFilePath(effort, ticket, name)` under the OS temp directory and
+  only its head (12 lines, 800 characters) rides the brief, so a test
+  asserting the written file compares against that helper and cleans it up
+  with `rmSync`. See `tests/command-gate.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
