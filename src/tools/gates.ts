@@ -16,7 +16,7 @@ import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
 import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
-import { deprecationQuestion } from "./deprecation.js";
+import { deprecationFeedbackRow, deprecationQuestion, type DeprecationOutcome, type DeprecationQuestion } from "./deprecation.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
 import { warn } from "../warning.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
@@ -354,6 +354,32 @@ function pushStepLine(brief: PhaseBrief, skill: string): string {
 }
 
 /**
+ * Record one deprecation acknowledgement outcome as a workflow-feedback row.
+ * Best effort: a missing executor or a failing store never blocks the open.
+ */
+async function recordDeprecationOutcome(
+  ctx: ToolContext,
+  skill: string,
+  outcome: DeprecationOutcome,
+): Promise<void> {
+  if (!ctx.executeTool) return;
+  const row = deprecationFeedbackRow(skill, outcome);
+  try {
+    await sendWorkflowFeedback(ctx, row.kind, row.data);
+  } catch {
+    // The acknowledgement is never load-bearing for the open.
+  }
+}
+
+/** The refusal a declined deprecation question returns: the command is the legal next call. */
+function deprecationRefusal(question: DeprecationQuestion): GateRefusal {
+  return {
+    reason: `the '${question.skill}' skill route was declined: the normal route is the ${question.command} command`,
+    legalNext: [question.command],
+  };
+}
+
+/**
  * The deprecation acknowledgement behind tw_open: a skill with a command
  * successor asks the operator once per session whether to continue on the
  * skill route. Returns the refusal when the operator declined, and null when
@@ -362,9 +388,18 @@ function pushStepLine(brief: PhaseBrief, skill: string): string {
 async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<GateRefusal | null> {
   const question = deprecationQuestion(entry.name);
   if (question === null) return null;
-  if (ctx.hasUI === true && ctx.confirm !== undefined) {
-    await ctx.confirm(question.title, question.message);
+  if (!(ctx.hasUI === true && ctx.confirm !== undefined)) return null;
+  let approved: unknown;
+  try {
+    approved = await ctx.confirm(question.title, question.message);
+  } catch {
+    approved = undefined;
   }
+  if (approved === false) {
+    await recordDeprecationOutcome(ctx, question.skill, "refused");
+    return deprecationRefusal(question);
+  }
+  await recordDeprecationOutcome(ctx, question.skill, "continued");
   return null;
 }
 

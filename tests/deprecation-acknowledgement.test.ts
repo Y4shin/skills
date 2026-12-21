@@ -221,3 +221,43 @@ describe("criterion 1: the question is asked for the three skills and names the 
     expect(questions).toHaveLength(0);
   });
 });
+
+// ─── Criterion 2: yes opens and records; no refuses and names the command ────
+
+describe("criterion 2: yes opens and records; no refuses and names the command as the legal next call", () => {
+  for (const skill of DEPRECATED_SKILLS) {
+    test(`${skill}: yes opens the phase and records the choice`, async () => {
+      const root = fixtureRepo();
+      const feedback: FakeFeedback = { calls: [] };
+      const { ctx, active } = interactiveCtx(root, { answer: true, feedback });
+
+      const result = await tools().tw_open.execute(OPEN_ARGS[skill], ctx);
+
+      expect(result.details.opened).toBe(true);
+      expect(active).toContain("tw_close");
+      const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.args.source).toBe("workflow");
+      expect(JSON.stringify(rows[0]!.args.data)).toContain(skill);
+      expect(JSON.stringify(rows[0]!.args.data)).toContain("continued");
+    });
+
+    test(`${skill}: no refuses the open and names ${EXPECTED_COMMAND[skill]} as the legal next call`, async () => {
+      const root = fixtureRepo();
+      const feedback: FakeFeedback = { calls: [] };
+      const { ctx, active } = interactiveCtx(root, { answer: false, feedback });
+
+      const result = await tools().tw_open.execute(OPEN_ARGS[skill], ctx);
+
+      expect(result.details.opened).toBe(false);
+      expect(active).toEqual([...ALWAYS_DECLARED]);
+      expect(result.details.legal_next).toContain(EXPECTED_COMMAND[skill]);
+      expect(result.text).toMatch(/^Refused:/);
+      expect(result.text).toContain(EXPECTED_COMMAND[skill]);
+      const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+      expect(rows).toHaveLength(1);
+      expect(JSON.stringify(rows[0]!.args.data)).toContain(skill);
+      expect(JSON.stringify(rows[0]!.args.data)).toContain("refused");
+    });
+  }
+});

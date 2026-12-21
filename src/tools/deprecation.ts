@@ -53,6 +53,36 @@ export function deprecationQuestion(skill: string): DeprecationQuestion | null {
   };
 }
 
+/** The outcome of asking the deprecation question for one skill. */
+export type DeprecationOutcome = "continued" | "refused" | "unanswered";
+
+/** One workflow-feedback row recording an acknowledgement outcome. */
+export interface DeprecationFeedbackRow {
+  kind: "friction";
+  data: {
+    event: "deprecation-acknowledgement";
+    skill: string;
+    command: string;
+    outcome: DeprecationOutcome;
+  };
+}
+
+/** The feedback row one outcome writes: one row naming the skill. */
+export function deprecationFeedbackRow(
+  skill: string,
+  outcome: DeprecationOutcome,
+): DeprecationFeedbackRow {
+  return {
+    kind: "friction",
+    data: {
+      event: "deprecation-acknowledgement",
+      skill,
+      command: deprecationCommandFor(skill) ?? "",
+      outcome,
+    },
+  };
+}
+
 /** The skills this session has already answered, held in memory only. */
 const answered = new Set<string>();
 
