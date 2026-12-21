@@ -574,9 +574,17 @@ suite normally; do not exclude this file.
 - **The gate record rides the task layer only.** `gateBrief(record, warnings?)`
   is the one rendering: the chain puts it on `StepPointers.gate` for the verify,
   deviation and land briefs after the command gate passes, and the drive
-  renders the last chain's `ChainResult.gate` through the same `gateBrief` and
-  hands it to the advisory and effort reviewers through the `gate` field of
-  `EffortPassInput` and `ReviewLoopInput`. `gate` must stay out of
+  renders the last ticket chain's `ChainResult.gate` once through its private
+  `effortGateBrief` and hands it to the advisory and effort reviewers through
+  the `gate` field of `EffortPassInput` and `ReviewLoopInput`. Two things a
+  later ticket keeps. Every post-gate reviewer composer allowlists `gate` in
+  its task layer (`composeTask` drops a pointer its allowlist omits, with no
+  error), so a new post-gate composer lists `gate` and
+  `tests/loop-steps.test.ts`'s `ALL_POINTERS` table and per-step expectations
+  move with it. The effort reviewers see that one ticket's record and not a
+  roll-up across the effort, and `effortGateBrief` unions `gate_warnings` and
+  `gate_diagnostics` to match the chain's `gateWarningsList()`, so a third gate
+  diagnostic list is added in both places. `gate` must stay out of
   `EFFORT_STABLE_POINTERS` and out of the effort and phase-and-role layers:
   `tests/prompt-layers.test.ts` asserts a gate marker never leaks above the
   task block, and `tests/command-gate.test.ts` asserts the post-gate briefs
