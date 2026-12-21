@@ -398,6 +398,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
     const rung = startingRung(effort, ticket.slug, root);
+    if (rung > 1) report.resume = { ticket: ticket.slug, rung };
     deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,

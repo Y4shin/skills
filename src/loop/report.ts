@@ -19,6 +19,12 @@ import type { CloseoutResult, LevelReconcileResult } from "./closeout.js";
 import type { EffortPassResult } from "./effort-pass.js";
 import type { ReviewLoopResult } from "./review-loop.js";
 
+/** The ticket and rung a resumed run took from the journal. */
+export interface ResumeRecord {
+  ticket: string;
+  rung: number;
+}
+
 /** The whole answer the command produces, including the chain outcome when one ran. */
 export interface LoopReport {
   ok: boolean;
@@ -27,6 +33,8 @@ export interface LoopReport {
   stateHolds: LoopHold[];
   preflightHolds: PreflightHold[];
   eligible: string | null;
+  /** The ticket and rung the journal handed the run on resume; null on a fresh selection. */
+  resume: ResumeRecord | null;
   ticketBudget: number;
   budgetDiagnostics: string[];
   refusal: string | null;
@@ -92,6 +100,7 @@ export function emptyReport(base: {
     stateHolds: [],
     preflightHolds: [],
     eligible: null,
+    resume: null,
     ticketBudget: base.ticketBudget,
     budgetDiagnostics: base.budgetDiagnostics,
     refusal: null,
@@ -139,6 +148,9 @@ export function renderReport(
     const holds = report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
     lines.push(`  state: ${report.state} (holds: ${holds})`);
     lines.push(`  next: ${report.eligible ?? "none"}`);
+    if (report.resume !== null) {
+      lines.push(`  resume: ${report.resume.ticket} at rung ${report.resume.rung}`);
+    }
     lines.push(`  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`);
     if (report.refusal !== null) lines.push(`  refusal: ${report.refusal}`);
   }
