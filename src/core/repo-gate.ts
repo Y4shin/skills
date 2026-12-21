@@ -640,6 +640,16 @@ function isIntegerLikeKey(name: string): boolean {
 }
 
 /**
+ * Whether a map entry value is one the shared shape accepts: a string, `null`
+ * (which explicitly silences a key's meaning, such as a missing command
+ * warning), or an entry object (such as a command with a timeout). Every other
+ * value is malformed and the entry is skipped.
+ */
+function isSettingsMapValue(value: unknown): boolean {
+  return value === null || typeof value === "string" || isObject(value);
+}
+
+/**
  * The map block of one settings file for `key` under `taskWorkflow`, or an
  * empty block. A block that is not an object is a diagnostic, not a crash: the
  * block reads as absent, through the same failure shape the other blocks use.
@@ -699,6 +709,13 @@ export function readSettingsMap(
   ): void => {
     for (const [entryName, value] of Object.entries(block)) {
       if (scope === "global" && seen.has(entryName)) continue;
+      if (!isSettingsMapValue(value)) {
+        diagnostics.push(
+          `${label}.${entryName}${UNKNOWN_VALUE_MARKER}${JSON.stringify(value)} in ${scope} settings, ` +
+            `skipping the entry`,
+        );
+        continue;
+      }
       if (isIntegerLikeKey(entryName)) {
         diagnostics.push(
           `${label}.${entryName} is an integer-like key name in ${scope} settings, ` +

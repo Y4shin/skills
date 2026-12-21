@@ -92,6 +92,53 @@ describe("the shared settings map reader", () => {
     expect(map.diagnostics).toEqual([]);
   });
 
+  test("a malformed entry is diagnosed and skipped without failing the read", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: {
+        commands: {
+          test: 42,
+          lint: "eslint .",
+          build: false,
+          list: ["a", "b"],
+        },
+      },
+    });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([{ name: "lint", value: "eslint ." }]);
+    expect(map.diagnostics).toHaveLength(3);
+    for (const name of ["test", "build", "list"]) {
+      expect(map.diagnostics.join("\n")).toContain(`taskWorkflow.commands.${name}`);
+    }
+  });
+
+  test("a null value and an entry object are kept, not diagnosed", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, {
+      taskWorkflow: {
+        commands: {
+          format: null,
+          verify: { command: "npm run verify", timeout: 120 },
+        },
+      },
+    });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([
+      { name: "format", value: null },
+      { name: "verify", value: { command: "npm run verify", timeout: 120 } },
+    ]);
+    expect(map.diagnostics).toEqual([]);
+  });
+
+  test("a map block that is not an object is diagnosed and reads as absent", () => {
+    const paths = settingsPair();
+    writeSettings(paths.projectPath, { taskWorkflow: { commands: ["npm test"] } });
+    const map = read("commands", paths);
+    expect(map.entries).toEqual([]);
+    expect(map.diagnostics).toHaveLength(1);
+    expect(map.diagnostics[0]).toContain("taskWorkflow.commands");
+  });
+
   test("the models key reads through the same reader with the same shape", () => {
     const paths = settingsPair();
     writeSettings(paths.globalPath, {
