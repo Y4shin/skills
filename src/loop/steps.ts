@@ -261,6 +261,8 @@ export interface StepPointers {
   deviation_reports?: readonly string[];
   effort_branch?: string;
   failing_tests?: readonly string[];
+  /** The gate record's brief text, when the command gate ran or failed. */
+  gate?: string;
   inconsistencies?: string;
   map?: string;
   merge_flag?: string;
@@ -377,7 +379,7 @@ export function tddRequest(input: StepRequestInput): StepRequest {
     "tdd",
     "loop-tdd-worker",
     TDD_FIELDS_SCHEMA,
-    ["architecture", "branch", "budget", "context", "ticket_doc"],
+    ["architecture", "branch", "budget", "context", "gate", "ticket_doc"],
     { phase: "implement-ticket", role: "implementer" },
     input,
   );

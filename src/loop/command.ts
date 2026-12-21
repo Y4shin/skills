@@ -178,15 +178,21 @@ export function createLoopCommandHandler(
 }
 
 /**
- * The CI gate's command runner over the session's exec seam: the project's CI
- * command goes to the platform's shell in the project directory.
+ * The command runner over the session's exec seam: the command gate and the
+ * close-out CI gate both run a command line through the platform's shell in the
+ * repository root, bounded by the timeout the caller grants.
  */
-function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>): CommandRun {
-  return async (command, cwd) => {
+function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>, cwd: string): CommandRun {
+  return async (command, timeoutMs) => {
     const [shell, args] =
       process.platform === "win32" ? ["cmd", ["/c", command]] : ["sh", ["-lc", command]];
-    const ran = await exec(shell, args, { cwd });
-    return { code: ran.code, stdout: ran.stdout, stderr: ran.stderr };
+    const started = Date.now();
+    const ran = await exec(shell, args, { cwd, timeout: timeoutMs });
+    const output = [ran.stderr, ran.stdout]
+      .map((part) => (typeof part === "string" ? part.trim() : ""))
+      .filter((part) => part !== "")
+      .join("\n");
+    return { code: ran.code, output, durationMs: Date.now() - started };
   };
 }
 
@@ -253,7 +259,7 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                 }
                 return ran.stdout;
               },
-              run: shellRunner(exec),
+              run: shellRunner(exec, findRoot(ctx.cwd)),
             }
           : {}),
         ...(ctx.hasUI === true && typeof ctx.ui?.confirm === "function"

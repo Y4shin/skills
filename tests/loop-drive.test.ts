@@ -175,8 +175,24 @@ describe("the in-memory chain position", () => {
 // ─── The effort branch is ensured before the first ticket chain runs ─────────
 
 /** A schema-5 effort fixture whose effort branch is missing and whose trunk is checked out. */
+/** The test command config the chain fixture declares. */
+const DRIVE_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+  check: "npm run check",
+};
+
+/** A command runner that lets the gate's declared commands pass. */
+const PASSING_RUN = async () => ({ code: 0, output: "", durationMs: 0 });
+
 function repoWithoutEffortBranch(): string {
-  const { repo } = makeLoopRepo({ prefix: "loop-drive", packageJson: false });
+  const { repo } = makeLoopRepo({
+    prefix: "loop-drive",
+    packageJson: false,
+    commands: DRIVE_COMMANDS,
+  });
   runGit(repo, ["branch", "main"]);
   runGit(repo, ["checkout", "-q", "main"]);
   runGit(repo, ["branch", "-D", "effort/demo"]);
@@ -302,6 +318,7 @@ describe("ensuring the effort branch exists", () => {
         settingsDeps: isolatedSettings(repo),
         events: delegationBus(chainResponder(repo)),
         git: gitRunner(repo, calls),
+        runCommand: PASSING_RUN,
       },
       report,
     );

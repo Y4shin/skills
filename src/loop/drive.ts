@@ -83,6 +83,13 @@ export interface DriveDeps {
    */
   run?: CommandRun;
   /**
+   * The command runner the ticket chain's gate reads through. It defaults to
+   * `run` when absent, so production passes one runner seam for both; a test
+   * that exercises one chain without its close-out can name the gate runner
+   * alone.
+   */
+  runCommand?: CommandRun;
+  /**
    * The operator's yes for a follow-up effort the triage proposes. Absent or
    * false stops the loop with the proposal and creates nothing.
    */
@@ -382,7 +389,14 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     }
 
     const closeout = await closeOutTicket(
-      { cwd: root, events, git, run, ...(signal !== undefined ? { signal } : {}) },
+      {
+        cwd: root,
+        events,
+        git,
+        run,
+        settingsDeps,
+        ...(signal !== undefined ? { signal } : {}),
+      },
       { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
     );
     report.closeouts.push(closeout);
@@ -446,6 +460,12 @@ async function runChainForTicket(
       cwd: root,
       events,
       git,
+      ...(deps.runCommand !== undefined
+        ? { runCommand: deps.runCommand }
+        : deps.run !== undefined
+          ? { runCommand: deps.run }
+          : {}),
+      ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
       ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
       ...(deps.operatorResolution !== undefined
         ? { operatorResolution: deps.operatorResolution }

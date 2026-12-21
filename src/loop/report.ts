@@ -203,6 +203,9 @@ function chainLines(chain: ChainResult): string[] {
         `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
       );
       break;
+    case "command-config":
+      lines.push(`  chain: command config ${chain.ticket}: ${chain.reason}`);
+      break;
     case "scope-stop":
       lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
       break;
@@ -224,6 +227,12 @@ function chainLines(chain: ChainResult): string[] {
     default:
       lines.push(`  chain: ${chain.outcome} ${chain.ticket}: ${chain.reason}`);
       break;
+  }
+  for (const warning of chain.gate_warnings ?? []) {
+    lines.push(`  gate warning: ${warning}`);
+  }
+  for (const diagnostic of chain.gate_diagnostics ?? []) {
+    lines.push(`  gate diagnostic: ${diagnostic}`);
   }
   return lines;
 }

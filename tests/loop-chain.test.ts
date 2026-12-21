@@ -21,8 +21,19 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { currentChainPosition, createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
-import { runTicketChain, ticketBudgetMs } from "../src/loop/chain.js";
+import {
+  currentChainPosition,
+  createLoopCommandHandler as createHandler,
+  registerLoopCommand,
+  type LoopCommandDeps,
+} from "../src/loop/command.js";
+import {
+  runTicketChain as runChain,
+  ticketBudgetMs,
+  type TicketChainDeps,
+  type TicketChainInput,
+} from "../src/loop/chain.js";
+import type { CommandRun } from "../src/loop/command-gate.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -33,6 +44,39 @@ import {
 } from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
+
+/** A command runner that lets every declared gate command pass. */
+const PASSING_COMMAND_RUN: CommandRun = async () => ({ code: 0, output: "", durationMs: 0 });
+
+/** The test command config every chain fixture declares: silent conventional names, one check. */
+const CHAIN_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+  check: "npm run check",
+};
+
+/** The handler over the loop deps, defaulting the gate runner and the isolated settings. */
+function createLoopCommandHandler(deps: LoopCommandDeps) {
+  return createHandler({
+    runCommand: PASSING_COMMAND_RUN,
+    settingsDeps: isolatedSettings(deps.cwd),
+    ...deps,
+  });
+}
+
+/** The chain over its deps, defaulting the gate runner and the isolated settings. */
+function runTicketChain(deps: TicketChainDeps, input: TicketChainInput) {
+  return runChain(
+    {
+      runCommand: PASSING_COMMAND_RUN,
+      settingsDeps: isolatedSettings(deps.cwd),
+      ...deps,
+    },
+    input,
+  );
+}
 
 afterAll(cleanupTempDirs);
 
@@ -66,6 +110,7 @@ function makeRepo(options: ChainRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-chain",
     packageJson: false,
+    commands: CHAIN_COMMANDS,
     architecture: options.bugOnly !== true,
     ...(options.profile !== undefined ? { profile: options.profile } : {}),
     tickets: [
