@@ -234,13 +234,25 @@ Existing modules, and what this effort does to each:
   `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
   step lands between tdd and verify; the budget becomes a mutable remaining
   budget shared by implementation and gate; the ladder replaces the retry path.
+  `ChainBrief` keeps its four fields (`ticketBranch`, `effortBranch`,
+  `mergeFlag`, `pushPolicy`).
 - `src/loop/closeout.ts` owns `detectCiCommand` and `closeOutTicket`. The CI
   gate reads the command config first and falls back to the heuristic.
+- `src/loop/git.ts` owns the loop's local git operations (`createLoopGit`,
+  `LoopGit`, the local loop tags). `LoopGit` gains `branchExists(branch)`,
+  answered with `git rev-parse --verify --quiet refs/heads/<branch>` where a
+  runner failure answers false.
 - `src/loop/drive.ts` and `src/loop/command.ts` own the loop's state derivation
-  and the command handler. Resume reads the journal before the tree's selection;
-  the hand-back gains the ladder menu.
+  and the command handler. The drive ensures the effort branch exists once per
+  run, before the first ticket chain, the end-of-effort pass, or the review
+  loop, through the same `effortBranchFor` resolution `chainBriefFor` reads.
+  Resume reads the journal before the tree's selection. The command handler
+  hands every non-accepted ending to the main-thread agent. The hand-back gains
+  the ladder menu.
 - `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
-  report text.
+  report text. The report renders `chain.findings` for a verification refusal,
+  and the hand-back carries the stop hand-off for every ending that is not the
+  accepted one.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; the spend segment is one more source.
 - `src/tools/gates.ts` owns `tw_open`, the phase briefs, the disclosed toolset
@@ -405,3 +417,25 @@ New modules this effort adds:
 16. **Documentation sync.** Updates the wayfinder docs page, the settings
     documentation for the two new keys and the ladder settings, and the
     affected skill prose; no code export.
+17. **The loop creates a missing effort branch.** Exports
+    `effortBranchFor(root, effort, settingsDeps, ticket?)` and
+    `ensureEffortBranch(root, effort, settingsDeps, git, ticket?)` in
+    `src/loop/drive.ts`, and `LoopGit.branchExists(branch)` in
+    `src/loop/git.ts`. `chainBriefFor` resolves the effort branch through the
+    same `effortBranchFor`, so the branch ensured and the branch the chain uses
+    are one resolution: the implement-ticket phase's branch, else the
+    effort-level template the ticket brief resolves as its base. `ChainBrief`
+    keeps its four fields and gains none. The ensure runs once per drive run,
+    before the first ticket chain, the end-of-effort pass, or the review loop,
+    leaves an existing branch untouched, does nothing for a profile that names
+    no branch, and creates a missing branch off `PhaseBrief.trunk` without
+    switching the checkout; a failed creation stops the run with a reason
+    naming the branch and its base.
+18. **Main-thread hand-off for every loop stop.** The command handler sends a
+    triggered-turn message to the main-thread agent for every ending that is
+    not the accepted hand-back, in a live session: the report text with the
+    refusal reason, the verifier's findings for a verification refusal, and one
+    instruction to investigate and propose a fix, changing nothing without the
+    operator's explicit permission. `report.ts` renders `chain.findings` for a
+    verification refusal. Print mode sends no message, and the accepted
+    hand-back keeps its shape.
