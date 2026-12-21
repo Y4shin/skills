@@ -229,3 +229,33 @@ describe("the spend segment updates at the next redraw after a dispatch finishes
     expect(ui.calls.at(-1)![1]).toContain("$0.30 effort · $0.30 ticket");
   });
 });
+
+// ─── Criterion 3: no spend yet means no invented total ───────────────────────
+
+describe("an effort with no spend yet shows no invented total", () => {
+  test("the source answers null for empty spend totals", () => {
+    expect(spendSegment({ effortCost: 0, ticketCost: 0, currentTicket: null })).toBeNull();
+  });
+
+  test("a refresh with no journal draws no spend segment", () => {
+    const root = fixtureRoot("live-spend-none");
+    seedEffort(root);
+    const active = skillEntry("implement-ticket")!.toolset;
+    const ui = surface();
+    refreshLiveLine(root, active, ui);
+    const line = ui.calls.at(-1)![1]!;
+    expect(line).toContain("implement-ticket");
+    expect(line).not.toContain("$");
+  });
+
+  test("a journal with no dispatch rows draws no spend segment either", () => {
+    const root = fixtureRoot("live-spend-nondispatch");
+    seedEffort(root);
+    appendJournalRow("demo", { kind: "note", note: "nothing spent yet" }, root);
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
+    const line = ui.calls.at(-1)![1]!;
+    expect(line).toContain("implement-ticket");
+    expect(line).not.toContain("$");
+  });
+});
