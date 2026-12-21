@@ -24,6 +24,14 @@ import {
   resetSpendTotals,
   spendTotals,
 } from "../src/loop/journal.js";
+import {
+  DELEGATION_REQUEST_EVENT,
+  DELEGATION_RESPONSE_EVENT,
+  dispatchStep,
+  resetDelegationNodeIds,
+  type DelegationEventBus,
+} from "../src/loop/delegation.js";
+import { TDD_FIELDS_SCHEMA, tddRequest } from "../src/loop/steps.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -90,6 +98,7 @@ const POSITION = { done: 1, total: 4, inFlight: { slug: "beta", type: "ticket" }
 
 beforeEach(() => {
   resetSpendTotals();
+  resetDelegationNodeIds();
 });
 
 afterEach(() => {
@@ -123,5 +132,100 @@ describe("the spend segment shows the effort total and the current ticket total"
     const line = ui.calls.at(-1)![1]!;
     expect(ui.calls.at(-1)![0]).toBe(LIVE_STATUS_KEY);
     expect(line).toContain("$0.85 effort · $0.60 ticket");
+  });
+});
+
+// ─── Criterion 2: the next redraw after a dispatch finishes ────────────────────
+
+type Handler = (data: unknown) => void;
+
+function stubBus(answer: Record<string, unknown>): DelegationEventBus {
+  const handlers = new Map<string, Set<Handler>>();
+  return {
+    on(event: string, handler: Handler): () => void {
+      const set = handlers.get(event) ?? new Set<Handler>();
+      set.add(handler);
+      handlers.set(event, set);
+      return () => set.delete(handler);
+    },
+    emit(event: string, data: unknown): void {
+      if (event !== DELEGATION_REQUEST_EVENT) return;
+      const request = data as Record<string, unknown>;
+      for (const handler of [...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? [])]) {
+        handler({
+          requestId: request.requestId,
+          ownerRunId: request.ownerRunId,
+          nodeId: request.nodeId,
+          ...answer,
+        });
+      }
+    },
+  };
+}
+
+describe("the spend segment updates at the next redraw after a dispatch finishes", () => {
+  test("a journal append changes the segment on the next refresh, with no timer", () => {
+    const root = fixtureRoot("live-spend-update");
+    seedEffort(root);
+    const active = skillEntry("implement-ticket")!.toolset;
+    const ui = surface();
+
+    refreshLiveLine(root, active, ui);
+    expect(ui.calls.at(-1)![1]).not.toContain("$");
+
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    try {
+      addDispatch(root, "demo", "beta", 0.25);
+      refreshLiveLine(root, active, ui);
+    } finally {
+      timer.mockRestore();
+    }
+    expect(timer).not.toHaveBeenCalled();
+    expect(ui.calls.at(-1)![1]).toContain("$0.25 effort · $0.25 ticket");
+  });
+
+  test("a finished dispatchStep updates the segment on the next refresh", async () => {
+    const root = fixtureRoot("live-spend-dispatch");
+    seedEffort(root);
+    const active = skillEntry("implement-ticket")!.toolset;
+    const ui = surface();
+
+    refreshLiveLine(root, active, ui);
+    expect(ui.calls.at(-1)![1]).not.toContain("$");
+
+    const bus = stubBus({
+      status: "completed",
+      model: "deepseek/deepseek-chat",
+      usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: 0.3 },
+      result: {
+        kind: "structured",
+        value: {
+          status: "ok",
+          fields: {
+            changed_paths: [],
+            test_files: [],
+            uncertainty_stop: false,
+            planning_work: "",
+          },
+        },
+      },
+    });
+    const result = await dispatchStep(
+      {
+        events: bus,
+        cwd: root,
+        settingsDeps: {
+          globalSettingsPath: join(root, ".missing-global.json"),
+          projectSettingsPath: join(root, ".missing-project.json"),
+        },
+      },
+      tddRequest({ effort: "demo", ticket: "beta" }),
+      TDD_FIELDS_SCHEMA,
+      1000,
+    );
+    expect(result.ok).toBe(true);
+
+    refreshLiveLine(root, active, ui);
+    expect(ui.calls.at(-1)![1]).toContain("$0.30 effort · $0.30 ticket");
   });
 });
