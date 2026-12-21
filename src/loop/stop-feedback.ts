@@ -83,10 +83,22 @@ export function stopFeedbackRow(report: LoopReport): StopFeedbackRow {
   };
 }
 
-/** Emit the stop feedback row on the events bus; true when it emitted. */
-export function recordStopFeedback(bus: DelegationEventBus, report: LoopReport): boolean {
+/**
+ * Emit the stop feedback row on the events bus; true when it emitted. An
+ * absent bus or a bus whose emit throws is skipped silently, so recording
+ * feedback never changes the stop or its report.
+ */
+export function recordStopFeedback(
+  bus: DelegationEventBus | null | undefined,
+  report: LoopReport,
+): boolean {
   if (report.ok) return false;
+  if (bus === null || bus === undefined) return false;
   const row = stopFeedbackRow(report);
-  bus.emit(STOP_FEEDBACK_EVENT, { source: "workflow", kind: row.kind, data: row.data });
+  try {
+    bus.emit(STOP_FEEDBACK_EVENT, { source: "workflow", kind: row.kind, data: row.data });
+  } catch {
+    return false;
+  }
   return true;
 }

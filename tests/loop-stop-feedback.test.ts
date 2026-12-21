@@ -12,7 +12,7 @@
 
 import { afterAll, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler } from "../src/loop/command.js";
+import { createLoopCommandHandler, runLoopCommand } from "../src/loop/command.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
 import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
 import { recordStopFeedback, stopFeedbackRow } from "../src/loop/stop-feedback.js";
@@ -316,5 +316,99 @@ describe("runs that record nothing", () => {
     expect(report.ok).toBe(true);
     expect(report.state).toBe("open-tickets");
     expect(bus.emitted).toEqual([]);
+  });
+});
+
+// ─── Criterion 5: an absent bus is skipped and nothing else changes ──────────
+
+function refusedReport(): LoopReport {
+  const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+  report.effort = "demo";
+  report.state = "open-tickets";
+  report.eligible = "one";
+  return refuseReport(report, "the architecture document (architecture.md) is missing");
+}
+
+describe("an absent or uncooperative bus", () => {
+  test("an absent bus skips the emit and returns false", () => {
+    const report = refusedReport();
+    expect(() => recordStopFeedback(undefined, report)).not.toThrow();
+    expect(recordStopFeedback(undefined, report)).toBe(false);
+  });
+
+  test("a bus that throws on emit is swallowed and returns false", () => {
+    const report = refusedReport();
+    const bus: DelegationEventBus = {
+      on: () => () => {},
+      emit: () => {
+        throw new Error("no telemetry store is listening");
+      },
+    };
+
+    expect(() => recordStopFeedback(bus, report)).not.toThrow();
+    expect(recordStopFeedback(bus, report)).toBe(false);
+    // The report itself was not touched by the failed record.
+    expect(report.ok).toBe(false);
+    expect(report.refusal).toBe("the architecture document (architecture.md) is missing");
+  });
+
+  test("the stop report and notification are unchanged when no bus is present", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "loop-stop-feedback",
+      architecture: false,
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      hasUI: true,
+      appendEntry: () => {},
+      sendMessage: () => {},
+      notify: (message, level) => notifications.push({ message, level }),
+    });
+
+    const report = await handler("demo", { hasUI: true });
+    const expected = runLoopCommand(
+      { cwd: repo, settingsDeps: isolatedSettings(repo), hasUI: true },
+      "demo",
+    );
+
+    expect(report.ok).toBe(false);
+    expect(report.text).toBe(expected.text);
+    expect(notifications).toEqual([{ message: report.text, level: "warning" }]);
+  });
+
+  test("a throwing bus leaves the stop hand-off and the notification intact", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "loop-stop-feedback",
+      architecture: false,
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const bus: DelegationEventBus = {
+      on: () => () => {},
+      emit: () => {
+        throw new Error("the telemetry store rejected the event");
+      },
+    };
+    const messages: unknown[] = [];
+    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      hasUI: true,
+      appendEntry: () => {},
+      sendMessage: (message) => {
+        messages.push(message);
+      },
+      notify: (message, level) => notifications.push({ message, level }),
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(false);
+    expect(messages).toHaveLength(1);
+    expect(notifications).toEqual([{ message: report.text, level: "warning" }]);
   });
 });

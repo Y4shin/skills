@@ -161,7 +161,7 @@ export function createLoopCommandHandler(
       report.text = renderReport(report);
     } else {
       report.text = renderReport(report);
-      if (effectiveDeps.events !== undefined) recordStopFeedback(effectiveDeps.events, report);
+      recordStopFeedback(effectiveDeps.events, report);
       await stopHandOff(effectiveDeps, report, live);
     }
     const notify = effectiveDeps.notify ?? context?.ui?.notify;
