@@ -579,24 +579,28 @@ New modules this effort adds:
     output schema (title, body), the request composer `prWriterRequest` with
     `skill: pr` and the `changesets` and `diff` task pointers, and in
     `src/loop/provider.ts` `preparePullRequestBody`, `prBodyPath`,
-    `effortBaseDir`, `renderPullRequestBody`, `pullRequestTitleOf`,
+    `effortBaseDir`, `renderPullRequestBody`, `renderPullRequestTitle`,
     `PR_BODY_FILE_NAME`, `PR_TITLE_FILE_NAME`, `PR_DIFF_FILE_NAME`,
     `PR_WRITER_TIMEOUT_MS`, `PrWriterFields`, `PullRequestBodyDeps`,
-    `PullRequestBodyInput`, `PullRequestBodyResult` and `PullRequestBodySource`.
-    `tw_land_effort` keeps `{ effort }` alone: the handler in
-    `src/tools/release.ts` derives the path, dispatches the writer over
-    `ToolContext.events` only when the landing will open a pull request
-    (`handoff`, a named effort branch, a push command, a `github.com` origin,
-    an authenticated `gh`), so `local` mode, an unrecognised host and a missing
-    `gh` dispatch nothing and write no file. The writer's request points at
-    `pr-diff.patch` (the effort branch's diff against the trunk) and carries
-    the changeset entries the close wrote. Under `.work/`, `pr-body.md` carries
-    the body alone, `pr-title.txt` carries the title, and `pr-diff.patch`
-    carries the diff; the landing passes `--title` and `--body-file pr-body.md`
-    to `gh pr create`, so the posted body does not repeat the title heading,
-    and a rerun reuses the written body and title with no dispatch. The
-    directory is `effortBaseDir`'s answer: the archived effort's when it exists,
-    else the live `docs/tasks/<effort>`. The writer dispatch defaults to
+    `PullRequestBodyInput`, `PullRequestBodyResult` and `PullRequestBodySource`;
+    the heading-based `pullRequestTitleOf` is removed. `tw_land_effort` keeps
+    `{ effort }` alone: the handler in `src/tools/release.ts` derives the path,
+    dispatches the writer over `ToolContext.events` only when the landing will
+    open a pull request (`handoff`, a named effort branch, a push command, a
+    `github.com` origin, an authenticated `gh`), so `local` mode, an
+    unrecognised host and a missing `gh` dispatch nothing and write no file.
+    The writer's request points at `pr-diff.patch` (the effort branch's diff
+    against the trunk) and carries the changeset entries the close wrote. Under
+    `.work/`, `pr-body.md` carries the body alone, rendered by
+    `renderPullRequestBody(body)` as the trimmed body plus a trailing newline;
+    `pr-title.txt` carries the title, rendered by `renderPullRequestTitle(title)`
+    as the one-line title plus a trailing newline; `pr-diff.patch` carries the
+    diff. The landing passes `--title` and `--body-file pr-body.md` to
+    `gh pr create`, so the posted body does not repeat the title heading, and a
+    rerun reuses the written body and title with no dispatch (a missing or
+    empty `pr-title.txt` falls back to `fallbackTitle`). The directory is
+    `effortBaseDir`'s answer: the archived effort's when it exists, else the
+    live `docs/tasks/<effort>`. The writer dispatch defaults to
     `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable through `timeoutMs`,
     because the main-thread landing has no wall-clock budget to hand the
     dispatch. The short-body fallback is the composer from ticket 11, not a
