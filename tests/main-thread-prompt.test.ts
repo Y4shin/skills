@@ -47,7 +47,8 @@ function inputOf(overrides: Partial<MainThreadPromptInput> = {}): MainThreadProm
 
 /** The last block of a composed prompt: the task layer, and only its lines. */
 function taskLayerOf(prompt: string): string {
-  return prompt.slice(prompt.lastIndexOf("\n\n") + 2);
+  const at = prompt.lastIndexOf("\n\n");
+  return at === -1 ? prompt : prompt.slice(at + 2);
 }
 
 // ─── AC1: the first injection sends all three layers ────────────────────────
@@ -112,5 +113,61 @@ describe("the first injection in a session", () => {
         "context: docs/tasks/effort-one/tasks/task-one/task.md",
       ].join("\n"),
     );
+  });
+});
+
+// ─── AC2: a later injection skips what the session already sent ──────────────
+
+describe("a later injection in the same session", () => {
+  test("skips the effort and phase-and-role blocks already sent and still sends the task layer", () => {
+    const builder = createMainThreadPromptBuilder();
+    builder.compose(inputOf());
+
+    const later = builder.compose(
+      inputOf({ pointers: { map: "docs/tasks/effort-one/map.md", argument: "a second input" } }),
+    );
+
+    expect(later).not.toContain(effortBlock("effort-one").text);
+    expect(later).not.toContain("## Phase and role");
+    expect(later).toBe(
+      taskBlock([
+        { key: "effort", value: "effort-one" },
+        { key: "map", value: "docs/tasks/effort-one/map.md" },
+        { key: "ticket", value: "task-one" },
+        { key: "argument", value: "a second input" },
+      ]).text,
+    );
+    expect(taskLayerOf(later).startsWith("effort: effort-one")).toBe(true);
+  });
+
+  test("sends a new phase-and-role block but skips the effort block already sent", () => {
+    const builder = createMainThreadPromptBuilder();
+    builder.compose(inputOf());
+
+    const reconcileInstruction = "The reconcile instruction for this task.";
+    const reconcile = builder.compose(
+      inputOf({
+        role: "reconcile",
+        instruction: reconcileInstruction,
+        ticket: undefined,
+        pointers: { map: "docs/tasks/effort-one/map.md" },
+      }),
+    );
+
+    expect(reconcile).not.toContain(effortBlock("effort-one").text);
+    expect(reconcile).toContain(
+      phaseRoleBlock({ phase: "wayfinder", role: "reconcile", instruction: reconcileInstruction }).text,
+    );
+    expect(taskLayerOf(reconcile)).toBe(
+      [
+        "effort: effort-one",
+        "map: docs/tasks/effort-one/map.md",
+      ].join("\n"),
+    );
+    expect(builder.sentBlocks()).toEqual([
+      "effort:effort-one",
+      "phase:wayfinder:grilling",
+      "phase:wayfinder:reconcile",
+    ]);
   });
 });

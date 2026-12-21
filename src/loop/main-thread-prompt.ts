@@ -137,7 +137,7 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
 
   return {
     compose(input: MainThreadPromptInput): string {
-      const stableBlocks: PromptBlock[] = [
+      const candidates: PromptBlock[] = [
         effortBlock(input.effort),
         phaseRoleBlock({
           phase: input.phase,
@@ -145,8 +145,9 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
           instruction: input.instruction,
         }),
       ];
+      const fresh = candidates.filter((block) => !sent.includes(block.id));
       const blocks: PromptBlock[] = [
-        ...stableBlocks,
+        ...fresh,
         taskBlock(
           orderTaskPointers(
             { effort: input.effort, ticket: input.ticket ?? "" },
@@ -154,7 +155,7 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
           ),
         ),
       ];
-      for (const block of stableBlocks) remember(block);
+      for (const block of fresh) remember(block);
       return composePrompt(blocks);
     },
 
