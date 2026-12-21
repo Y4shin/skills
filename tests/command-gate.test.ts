@@ -506,6 +506,38 @@ describe("gate output shaping", () => {
   });
 });
 
+// ─── Criterion 9: the gate record reaches every post-gate reviewing brief ─────
+
+describe("the gate record reaches the post-gate reviewing agents", () => {
+  test("the verifier, deviation reporter and land worker each carry the gate line and every command's detail", async () => {
+    const { repo } = makeRepo({
+      commands: { ...SILENT_COMMANDS, typecheck: "tsc --noEmit", check: "npm run check" },
+    });
+    const bus = stubBus(happyResponder(repo));
+    const { run } = scriptedRun((command) =>
+      command === "tsc --noEmit"
+        ? { code: 0, output: "types clean", durationMs: 1 }
+        : { code: 0, output: "check clean", durationMs: 1 },
+    );
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      chainInput(),
+    );
+
+    expect(result.ok).toBe(true);
+    const gateLine = result.gate!.line;
+    expect(gateLine).toBe("commands ran: typecheck ok, check ok");
+    for (const agent of ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"]) {
+      const request = bus.requests.find((entry) => entry.agent === agent);
+      expect(request, agent).toBeDefined();
+      expect(request!.task, agent).toContain(gateLine);
+      expect(request!.task, agent).toContain("typecheck: ok; output: types clean");
+      expect(request!.task, agent).toContain("check: ok; output: check clean");
+    }
+  });
+});
+
 // ─── Criterion 5: a missing conventional name warns and null silences it ─────
 
 describe("conventional command name warnings", () => {

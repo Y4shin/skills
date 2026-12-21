@@ -103,6 +103,7 @@ const ALL_POINTERS = {
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
+  gate: "commands ran: check ok; check: ok",
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
   map: "docs/tasks/effort-one/map.md",
   merge_flag: "--no-ff",
@@ -137,6 +138,7 @@ const CONTEXT = "context: docs/context/a.md, docs/context/b.md";
 const DEVIATION = "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
 const EFFORT_BRANCH = "effort_branch: effort/effort-one";
 const FAILING = "failing_tests: tests/a.test.ts, tests/b.test.ts";
+const GATE = "gate: commands ran: check ok; check: ok";
 const INCONSISTENCIES = "inconsistencies: docs/tasks/effort-one/.work/inconsistencies.md";
 const MAP = "map: docs/tasks/effort-one/map.md";
 const MERGE_FLAG = "merge_flag: --no-ff";
@@ -151,7 +153,7 @@ const CASES: StepCase[] = [
     step: "tdd",
     agent: "loop-tdd-worker",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BRANCH, BUDGET, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BRANCH, BUDGET, CONTEXT, GATE, TICKET_DOC].join("\n"),
     schema: TDD_FIELDS_SCHEMA,
     valid: [
       {
@@ -188,7 +190,7 @@ const CASES: StepCase[] = [
     step: "verify",
     agent: "loop-slice-verifier",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
     schema: VERIFY_FIELDS_SCHEMA,
     valid: [
       { verdict: "pass", findings: [] },
@@ -204,7 +206,7 @@ const CASES: StepCase[] = [
     step: "deviation",
     agent: "loop-deviation-reporter",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
     schema: DEVIATION_FIELDS_SCHEMA,
     valid: [
       { divergences: [], out_of_scope: false, api_surface_changed: false },
@@ -220,7 +222,7 @@ const CASES: StepCase[] = [
     step: "land",
     agent: "loop-land-worker",
     ticketScoped: true,
-    task: [TASK_BASE, EFFORT_BRANCH, MERGE_FLAG, TICKET, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, EFFORT_BRANCH, MERGE_FLAG, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
     schema: LAND_FIELDS_SCHEMA,
     valid: [
       { merged: true, branch_deleted: true },
@@ -284,7 +286,7 @@ const CASES: StepCase[] = [
     step: "advisory-review",
     agent: "loop-advisory-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT].join("\n"),
+    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, GATE].join("\n"),
     schema: ADVISORY_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [] },
@@ -332,7 +334,7 @@ const CASES: StepCase[] = [
     step: "effort-review",
     agent: "loop-effort-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, REVIEW].join("\n"),
+    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, GATE, REVIEW].join("\n"),
     schema: EFFORT_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [], effort_claim: { verdict: "holds", evidence: "map and code agree" } },
