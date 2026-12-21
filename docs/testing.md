@@ -358,6 +358,29 @@ suite normally; do not exclude this file.
   `resources/reconcile.md` is the reconcile step's single copy; a new
   instruction resource for the command, or the docs-page sync for one, is
   added the same way.
+- **A docs-sync ticket pins each shipped claim in its own section, against
+  the code list it names.** The `taskWorkflow` settings are documented on
+  `docs/workflow-settings.md`, the sibling of `docs/git-workflows.md` and
+  `docs/repo-gating.md` that keeps the `taskWorkflow.git.*` keys and the
+  repo-gate keys on their own pages and cross-links them from its "Related
+  settings" section; a new `taskWorkflow` key is documented there. The page
+  is listed in `package.json` `files` and in README's "Where to read next",
+  and `tests/wayfinder-command-docs-sync.test.ts` asserts both. Two helpers
+  keep prose assertions alive across a hard-wrapped page: `flat(text)`
+  collapses whitespace before a regex runs, and `sectionOf(page, marker)`
+  splits on `^## ` and returns the section holding the marker, so a claim is
+  asserted inside its own section rather than anywhere on the page. A doc
+  list that mirrors a code list is pinned against the source (`LOOP_AGENTS`
+  from `src/agents/loop-agent-sources.ts` for the fifteen model-map role
+  names) rather than a copied literal, so a new preset fails the docs test
+  instead of leaving the page stale; relative links resolve from the page's
+  own directory, and the four H2 sections of each touched skill page are
+  asserted in order. The remaining manual-route pointers were left as they
+  are: the intake, wayfinder and finalize-effort report resources, the intake
+  and implement-ticket skills, `task-workflow-doctor`'s resources,
+  `improve-codebase-architecture` and `src/loop/chain.ts` still name
+  `/skill:wayfinder`, so a pass that names the command everywhere sweeps
+  those too.
 - **Pin pseudocode call shapes with regex assertions.** When a slice's
   deliverable is dispatch pseudocode (chain prose for a subagent API), no
   test can execute it, so retired API shapes survive the rewrite silently
