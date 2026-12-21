@@ -31,6 +31,7 @@ import { gateTools } from "./tools/gates.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLoopCommand } from "./loop/command.js";
+import { registerWayfinderCommand } from "./loop/wayfinder-command.js";
 import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
 import { resetSpendTotals } from "./loop/journal.js";
 import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
@@ -613,6 +614,10 @@ export default function (pi: ExtensionAPI) {
   // derives the tree, works the effort through the loop, and hands back to the
   // main-thread agent with the close tools enabled.
   registerLoopCommand(pi);
+  // The wayfinder planning command registers beside it: it derives the planning
+  // frontier from the tree, delegates ready research and prototype tasks, runs
+  // one human-facing task on the main thread, and always ends in the reconcile.
+  registerWayfinderCommand(pi);
   // The child segment's source: the client's last asked-for fleet, read at
   // draw time. The client's own change callback redraws the footer, so a
   // status reply that arrives after a refresh still reaches the line.

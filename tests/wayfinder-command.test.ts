@@ -1,0 +1,364 @@
+/**
+ * `/wayfinder`: the command registration, the state machine, the structured
+ * child results and the command's write-back, the main-thread injections, the
+ * phase open, the reconciliation hand-off, and the no-journal / no-state rule.
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+
+import { parse } from "../src/core/frontmatter.js";
+import { SKILL_REGISTRY } from "../src/disclosure.js";
+import {
+  DELEGATION_REQUEST_EVENT,
+  DELEGATION_RESPONSE_EVENT,
+  envelopeSchema,
+  type DelegationEventBus,
+} from "../src/loop/delegation.js";
+import { journalPath } from "../src/loop/journal.js";
+import {
+  WAYFINDER_CHILD_AGENTS,
+  WAYFINDER_CHILD_FIELDS_SCHEMA,
+  WAYFINDER_COMMAND,
+  WAYFINDER_MESSAGE,
+  createWayfinderCommandHandler,
+  parseWayfinderArgs,
+  registerWayfinderCommand,
+  wayfinderResourcePath,
+  type WayfinderCommandDeps,
+  type WayfinderResult,
+} from "../src/loop/wayfinder-command.js";
+import taskWorkflow from "../src/pi.js";
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
+
+afterAll(cleanupTempDirs);
+
+// ─── Fixture tree ─────────────────────────────────────────────────────────────
+
+const MAP_BODY = `# Demo effort
+
+## Destination
+
+Ship the demo.
+
+## Constraints
+
+- None.
+
+## Decisions so far
+
+- Existing decision.
+
+## Fog
+
+## Non-goals
+
+- Nothing out of scope.
+
+## Non-negotiable facts
+
+**Success test:** the demo works.
+`;
+
+function writeFileAt(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
+
+function writeMap(root: string, effort: string, readyForSpec = false): string {
+  const path = join(root, "docs", "tasks", effort, "map.md");
+  writeFileAt(
+    path,
+    `---\ntype: map\ntitle: Demo effort\nstatus: stable\n${
+      readyForSpec ? "ready_for_spec: true\n" : ""
+    }---\n${MAP_BODY}`,
+  );
+  return path;
+}
+
+interface TaskSeed {
+  state?: string;
+  blockedBy?: string[];
+  body?: string;
+}
+
+function writeTask(root: string, effort: string, slug: string, subtype: string, seed: TaskSeed = {}): string {
+  const path = join(root, "docs", "tasks", effort, "tasks", slug, "task.md");
+  writeFileAt(
+    path,
+    `---\ntype: task\nsubtype: ${subtype}\ntitle: ${slug} task\nstatus: stable\nworkflow_state: ${
+      seed.state ?? "ready"
+    }\nblocked_by: [${(seed.blockedBy ?? []).join(", ")}]\n---\n${
+      seed.body ?? `\n## The question\n\nAnswer ${slug}.\n`
+    }`,
+  );
+  return path;
+}
+
+function seedRepo(options: { readyForSpec?: boolean } = {}): string {
+  const root = tempDir("wayfinder-command");
+  writeFileAt(join(root, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  writeMap(root, "demo", options.readyForSpec ?? false);
+  return root;
+}
+
+// ─── The delegation bus fake ──────────────────────────────────────────────────
+
+type BusHandler = (data: unknown) => void;
+
+interface DelegationRequestRecord {
+  requestId: string;
+  ownerRunId: string;
+  nodeId: string;
+  agent: string;
+  task: string;
+  skill?: string | string[];
+  cwd: string;
+  result: { kind: string; schema?: Record<string, unknown> };
+  [key: string]: unknown;
+}
+
+class FakeBus implements DelegationEventBus {
+  private readonly handlers = new Map<string, Set<BusHandler>>();
+  readonly requests: DelegationRequestRecord[] = [];
+
+  on(event: string, handler: BusHandler): () => void {
+    const set = this.handlers.get(event) ?? new Set<BusHandler>();
+    set.add(handler);
+    this.handlers.set(event, set);
+    return () => {
+      set.delete(handler);
+    };
+  }
+
+  emit(event: string, data: unknown): void {
+    if (event === DELEGATION_REQUEST_EVENT) {
+      this.requests.push(data as DelegationRequestRecord);
+    }
+    for (const handler of [...(this.handlers.get(event) ?? [])]) handler(data);
+  }
+
+  /** Answer one recorded request with a structured value. */
+  respond(index: number, value: unknown, status = "completed"): void {
+    const request = this.requests[index];
+    if (request === undefined) throw new Error(`no delegation request at index ${index}`);
+    this.emit(DELEGATION_RESPONSE_EVENT, {
+      requestId: request.requestId,
+      nodeId: request.nodeId,
+      status,
+      result: { kind: "structured", value },
+    });
+  }
+
+  /** Answer one recorded request with a transport failure. */
+  fail(index: number, status = "failed", error = "child failed"): void {
+    const request = this.requests[index];
+    if (request === undefined) throw new Error(`no delegation request at index ${index}`);
+    this.emit(DELEGATION_RESPONSE_EVENT, {
+      requestId: request.requestId,
+      nodeId: request.nodeId,
+      status,
+      error,
+    });
+  }
+}
+
+// ─── The session fake ─────────────────────────────────────────────────────────
+
+interface SentRecord {
+  message: { customType: string; content: string; display: boolean };
+  options?: { triggerTurn?: boolean };
+  /** The active tool set at the moment the message was sent. */
+  active: string[];
+}
+
+interface SessionOptions {
+  active?: string[];
+  live?: boolean;
+  waitForIdle?: () => Promise<void>;
+  nextAgentEnd?: () => Promise<void>;
+}
+
+interface Session {
+  root: string;
+  bus: FakeBus;
+  sent: SentRecord[];
+  notifies: Array<{ message: string; level?: string }>;
+  active: string[];
+  handler: (args: string) => Promise<WayfinderResult>;
+  /** Change the waitForIdle implementation between invocations. */
+  setIdle(impl: () => Promise<void>): void;
+  /** Change the nextAgentEnd implementation between invocations. */
+  setNextAgentEnd(impl: (() => Promise<void>) | undefined): void;
+}
+
+function fakeSession(root: string, options: SessionOptions = {}): Session {
+  const bus = new FakeBus();
+  const sent: SentRecord[] = [];
+  const notifies: Array<{ message: string; level?: string }> = [];
+  let active = [...(options.active ?? [])];
+  let idleImpl = options.waitForIdle ?? (async () => {});
+  let nextImpl = options.nextAgentEnd;
+
+  const deps: WayfinderCommandDeps = {
+    cwd: root,
+    live: options.live ?? true,
+    getActiveTools: () => [...active],
+    setActiveTools: (names) => {
+      active = [...names];
+    },
+    events: bus,
+    sendMessage: (message, opts) => {
+      sent.push({ message, options: opts, active: [...active] });
+    },
+    waitForIdle: () => idleImpl(),
+    ...(options.nextAgentEnd !== undefined ? { nextAgentEnd: () => nextImpl!() } : {}),
+    notify: (message, level) => notifies.push({ message, level }),
+  };
+
+  return {
+    root,
+    bus,
+    sent,
+    notifies,
+    get active() {
+      return active;
+    },
+    handler: createWayfinderCommandHandler(deps),
+    setIdle(impl) {
+      idleImpl = impl;
+    },
+    setNextAgentEnd(impl) {
+      nextImpl = impl;
+      if (impl !== undefined && !("nextAgentEnd" in deps)) {
+        deps.nextAgentEnd = () => nextImpl!();
+      }
+    },
+  };
+}
+
+/** Let queued microtasks and timers settle before asserting. */
+async function tick(times = 4): Promise<void> {
+  for (let i = 0; i < times; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+/** Wait until a predicate holds, then return. */
+async function waitFor(predicate: () => boolean, attempts = 50): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    if (predicate()) return;
+    await tick(1);
+  }
+  throw new Error("condition was not reached");
+}
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const OK_FIELDS = (slug: string) => ({
+  notes: `The settled record for ${slug}.`,
+  map_statement: `Decided ${slug}: answered the question.`,
+});
+
+// ─── AC1: the command registers and takes an effort slug plus an argument ────
+
+interface RegisteredCommand {
+  description?: string;
+  handler: (args: string, ctx: unknown) => Promise<void>;
+}
+
+describe("criterion 1: the command registers and takes an effort slug plus an optional argument", () => {
+  test("registers /wayfinder with a description through registerCommand", () => {
+    const commands = new Map<string, RegisteredCommand>();
+    registerWayfinderCommand({
+      registerCommand: (name: string, options: RegisteredCommand) => commands.set(name, options),
+    } as unknown as Parameters<typeof registerWayfinderCommand>[0]);
+    const command = commands.get(WAYFINDER_COMMAND);
+    expect(WAYFINDER_COMMAND).toBe("wayfinder");
+    expect(command).toBeDefined();
+    expect(command!.description ?? "").not.toBe("");
+  });
+
+  test("the extension registers /wayfinder beside /effort-loop in both gate states", () => {
+    const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+    const previousCwd = process.cwd();
+    try {
+      const agentDir = tempDir("wayfinder-gate-agent");
+      writeFileAt(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ taskWorkflow: { disableOnRepo: ["^github\\.com[:/]QNCGmbH/.*$"] } }),
+      );
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      const cases: Array<[string, string]> = [
+        ["git@github.com:QNCGmbH/openai.git", "work"],
+        ["https://github.com/Y4shin/skills.git", "personal"],
+      ];
+      for (const [origin, label] of cases) {
+        const repo = tempDir(`wayfinder-gate-${label}`);
+        writeFileAt(join(repo, ".git", "config"), `[remote "origin"]\n\turl = ${origin}\n`);
+        writeFileAt(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: null\ntask: null\n");
+        process.chdir(repo);
+        const registered: string[] = [];
+        taskWorkflow({
+          registerCommand: (name: string) => registered.push(name),
+          registerEntryRenderer() {},
+          appendEntry() {},
+          registerTool() {},
+          on() {},
+          getAllTools: () => [],
+          setActiveTools() {},
+          getActiveTools: () => [],
+          events: { on: () => () => {}, emit() {} },
+          ui: { notify() {} },
+        } as unknown as Parameters<typeof taskWorkflow>[0]);
+        expect(registered, label).toContain("wayfinder");
+        expect(registered, label).toContain("effort-loop");
+      }
+    } finally {
+      process.chdir(previousCwd);
+      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    }
+  });
+
+  test("parses the effort slug and the optional argument text", () => {
+    expect(parseWayfinderArgs("demo")).toEqual({ effort: "demo", argument: "" });
+    expect(parseWayfinderArgs("  demo   ")).toEqual({ effort: "demo", argument: "" });
+    expect(parseWayfinderArgs("demo add a prototype task")).toEqual({
+      effort: "demo",
+      argument: "add a prototype task",
+    });
+    expect(parseWayfinderArgs("")).toEqual({ effort: "", argument: "" });
+  });
+
+  test("a missing effort is refused, naming the argument form, changing nothing and opening no phase", async () => {
+    const root = seedRepo();
+    const session = fakeSession(root);
+    const result = await session.handler("   ");
+    expect(result.outcome).toBe("refused");
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("/wayfinder <effort> [argument]");
+    expect(session.sent).toHaveLength(0);
+    expect(session.bus.requests).toHaveLength(0);
+    expect(session.active).toEqual([]);
+    expect(session.notifies.at(-1)?.level).toBe("warning");
+  });
+
+  test("an effort that does not resolve is refused with the resolver's reason", async () => {
+    const root = seedRepo();
+    const session = fakeSession(root);
+    const result = await session.handler("nope");
+    expect(result.outcome).toBe("refused");
+    expect(result.text).toContain("no effort 'nope'");
+    expect(session.sent).toHaveLength(0);
+    expect(session.bus.requests).toHaveLength(0);
+    expect(session.active).toEqual([]);
+  });
+});
