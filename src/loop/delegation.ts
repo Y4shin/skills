@@ -14,6 +14,8 @@ import { messageOf } from "../core/err.js";
 import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { isObject } from "../core/shape.js";
 import { KEY_SEPARATOR } from "../core/spawn-guard.js";
+import { findRoot } from "../tools/support.js";
+import { appendJournalRow, dispatchRow } from "./journal.js";
 
 // ─── The peer's event channels ────────────────────────────────────────────────
 
@@ -97,6 +99,11 @@ export interface DelegateDeps {
    * reads the default settings seam.
    */
   settingsDeps?: ReadGateConfigDeps;
+  /**
+   * The model store path for the journal's price-lookup fallback, for tests;
+   * production reads the agent directory's `models-store.json`.
+   */
+  modelsStorePath?: string;
 }
 
 export interface DelegateRequest {
@@ -115,9 +122,33 @@ export interface DelegateRequest {
 
 export type DelegationFailureReason = "timeout" | "cancelled" | "error";
 
+/** The usage numbers a terminal delegation response reports. */
+export interface DelegationUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** The provider-reported cost; absent when the response reported tokens only. */
+  cost?: number;
+}
+
+/** The response metadata the journal row reads; absent fields are omitted. */
+export interface DelegationMeta {
+  requestId: string;
+  runId?: string;
+  model?: string;
+  usage?: DelegationUsage;
+}
+
 export type DelegationResult<T = unknown> =
-  | { ok: true; value: T }
-  | { ok: false; reason: DelegationFailureReason; nodeId: string; detail: string };
+  | { ok: true; value: T; meta: DelegationMeta }
+  | {
+      ok: false;
+      reason: DelegationFailureReason;
+      nodeId: string;
+      detail: string;
+      meta: DelegationMeta;
+    };
 
 // ─── Schema validation ────────────────────────────────────────────────────────
 
@@ -392,21 +423,63 @@ function failure<T>(
   reason: DelegationFailureReason,
   nodeId: string,
   detail: string,
+  meta: DelegationMeta,
 ): DelegationResult<T> {
-  return { ok: false, reason, nodeId, detail };
+  return { ok: false, reason, nodeId, detail, meta };
+}
+
+function finiteNonNegative(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/** Read the response metadata the journal row carries: request id, run id, model, usage. */
+function metaFromResponse(
+  response: Record<string, unknown>,
+  base: DelegationMeta,
+): DelegationMeta {
+  const meta: DelegationMeta = { ...base };
+  if (typeof response.requestId === "string" && response.requestId.trim() !== "") {
+    meta.requestId = response.requestId;
+  }
+  if (typeof response.runId === "string" && response.runId.trim() !== "") {
+    meta.runId = response.runId;
+  }
+  if (typeof response.model === "string" && response.model.trim() !== "") {
+    meta.model = response.model.trim();
+  }
+  const usage = response.usage;
+  if (isObject(usage)) {
+    const input = finiteNonNegative(usage.input);
+    const output = finiteNonNegative(usage.output);
+    const cacheRead = finiteNonNegative(usage.cacheRead);
+    const cacheWrite = finiteNonNegative(usage.cacheWrite);
+    if (input !== undefined || output !== undefined || cacheRead !== undefined || cacheWrite !== undefined) {
+      const cost = finiteNonNegative(usage.cost);
+      meta.usage = {
+        input: input ?? 0,
+        output: output ?? 0,
+        cacheRead: cacheRead ?? 0,
+        cacheWrite: cacheWrite ?? 0,
+        ...(cost !== undefined ? { cost } : {}),
+      };
+    }
+  }
+  return meta;
 }
 
 function resultFromResponse<T>(
   response: Record<string, unknown>,
   nodeId: string,
   schema: JsonSchema,
+  baseMeta: DelegationMeta,
 ): DelegationResult<T> {
+  const meta = metaFromResponse(response, baseMeta);
   const status = typeof response.status === "string" ? response.status : "";
   if (status === "timed_out") {
-    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`);
+    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`, meta);
   }
   if (status === "cancelled") {
-    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`);
+    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`, meta);
   }
   if (status !== "completed") {
     const error = typeof response.error === "string" && response.error.trim() !== ""
@@ -418,14 +491,15 @@ function resultFromResponse<T>(
       `delegation ${nodeId} returned status '${status === "" ? "unknown" : status}'${
         error === "" ? "" : `: ${error}`
       }`,
+      meta,
     );
   }
   const result = response.result;
   if (!isObject(result) || result.kind !== "structured") {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`);
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`, meta);
   }
   if (!("value" in result)) {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`);
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`, meta);
   }
   const error = validateValue(schema, result.value);
   if (error !== null) {
@@ -433,9 +507,10 @@ function resultFromResponse<T>(
       "error",
       nodeId,
       `delegation ${nodeId} response failed the schema at ${error.field}: ${error.message}`,
+      meta,
     );
   }
-  return { ok: true, value: result.value as T };
+  return { ok: true, value: result.value as T, meta };
 }
 
 /**
@@ -453,11 +528,15 @@ export function delegate<T = unknown>(
   const requestId = randomUUID();
   const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
   const signal = deps.signal;
+  const baseMeta: DelegationMeta = {
+    requestId,
+    ...(request.model !== undefined ? { model: request.model } : {}),
+  };
 
   // An already-stopped run dispatches nothing: the next step boundary halts.
   if (signal?.aborted) {
     return Promise.resolve(
-      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
     );
   }
 
@@ -478,7 +557,7 @@ export function delegate<T = unknown>(
 
     const onResponse = (payload: unknown): void => {
       if (!isObject(payload) || payload.requestId !== requestId) return;
-      settle(resultFromResponse<T>(payload, request.nodeId, request.schema));
+      settle(resultFromResponse<T>(payload, request.nodeId, request.schema, baseMeta));
     };
 
     const onAbort = (): void => {
@@ -494,7 +573,7 @@ export function delegate<T = unknown>(
         // A cancel that cannot reach the bus still halts the loop.
       }
       settle(
-        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
       );
     };
 
@@ -505,6 +584,7 @@ export function delegate<T = unknown>(
           "timeout",
           request.nodeId,
           `delegation ${request.nodeId} got no response within ${timeoutMs}ms`,
+          baseMeta,
         ),
       );
     }, timeoutMs);
@@ -540,6 +620,7 @@ export function delegate<T = unknown>(
           "error",
           request.nodeId,
           `delegation ${request.nodeId} could not be emitted: ${messageOf(error)}`,
+          baseMeta,
         ),
       );
     }
@@ -560,6 +641,12 @@ export interface DispatchableRequest {
   model?: string;
   /** Forwarded as the wire request's `skill` when set, omitted when absent. */
   skill?: string | string[];
+  /** The effort the dispatch works, for the journal row; absent skips the journal. */
+  effort?: string;
+  /** The ticket's dependency level; null outside ticket work. */
+  level?: number | null;
+  /** The escalation ladder's rung; null outside the ladder. */
+  rung?: number | null;
 }
 
 /** The step's own status: blocked and cancelled are stated stops, failed is a failure. */
@@ -613,6 +700,38 @@ export function roleModelFor(
  * answer's envelope. Never throws; every failure resolves to a `DispatchResult`
  * carrying the node id.
  */
+function recordDispatchRow(
+  deps: DelegateDeps,
+  composed: DispatchableRequest,
+  nodeId: string,
+  model: string | undefined,
+  meta: { requestId: string; runId?: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number } },
+): void {
+  const effort = typeof composed.effort === "string" ? composed.effort.trim() : "";
+  if (effort === "") return;
+  try {
+    const root = findRoot(deps.cwd);
+    const row = dispatchRow({
+      effort,
+      ticket: composed.ticketSlug ?? null,
+      step: composed.step,
+      nodeId,
+      role: composed.agent,
+      model: meta.model ?? model ?? null,
+      requestId: meta.requestId,
+      level: composed.level ?? null,
+      rung: composed.rung ?? null,
+      runId: meta.runId ?? null,
+      usage: meta.usage ?? null,
+      ...(deps.modelsStorePath !== undefined ? { modelsStorePath: deps.modelsStorePath } : {}),
+    });
+    appendJournalRow(effort, row, root);
+  } catch {
+    // The journal is a local record beside the effort: a write failure never
+    // breaks the dispatch it was recording.
+  }
+}
+
 export async function dispatchStep<T>(
   deps: DelegateDeps,
   composed: DispatchableRequest,
@@ -631,6 +750,7 @@ export async function dispatchStep<T>(
     ...(model !== undefined ? { model } : {}),
     ...(composed.skill !== undefined ? { skill: composed.skill } : {}),
   });
+  recordDispatchRow(deps, composed, nodeId, model, delegated.meta);
   if (!delegated.ok) {
     return {
       ok: false,

@@ -295,6 +295,10 @@ export interface StepRequestInput {
   pointers?: StepPointers;
   /** Override the composer's phase for a step that runs in more than one phase. */
   phase?: PhaseKind;
+  /** The ticket's dependency level, for the journal row. */
+  level?: number | null;
+  /** The escalation ladder's rung, for the journal row. */
+  rung?: number | null;
 }
 
 /** One composed step request: identity, agent, and the envelope-wrapped schema. */
@@ -306,6 +310,12 @@ export interface StepRequest {
   schema: JsonSchema;
   /** The skill (or skills) the child receives; absent when the step attaches none. */
   skill?: string | string[];
+  /** The effort the dispatch works, for the journal row. */
+  effort: string;
+  /** The ticket's dependency level, when the dispatch carries one. */
+  level?: number | null;
+  /** The escalation ladder's rung, when the dispatch carries one. */
+  rung?: number | null;
 }
 
 function renderPointer(value: unknown): string {
@@ -389,6 +399,9 @@ function compose(
       pointers: composeTask({ effort: input.effort, ticket }, pointers, allowed),
     }),
     schema: envelopeSchema(fieldsSchema),
+    effort: input.effort,
+    ...(input.level !== undefined ? { level: input.level } : {}),
+    ...(input.rung !== undefined ? { rung: input.rung } : {}),
     ...(prompt.skill !== undefined ? { skill: prompt.skill } : {}),
   };
 }

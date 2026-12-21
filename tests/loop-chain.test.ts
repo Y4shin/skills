@@ -1192,6 +1192,7 @@ describe("the planning-work stop", () => {
     expect(snapshot(ticketsDir)).toEqual(before);
     expect(readdirSync(ticketsDir)).toEqual(["one"]);
     expect(readdirSync(join(repo, "docs", "tasks", "demo")).sort()).toEqual([
+      ".work",
       "architecture.md",
       "map.md",
       "spec.md",
@@ -1588,13 +1589,17 @@ describe("the chain position", () => {
       deviation: "deviation.one",
       land: "land.one",
     });
-    // The only change under docs/tasks is the state pointer: no position file.
-    const before = new Map(first.before);
-    const changed = first.after
+    // The only change outside the gitignored `.work/` journal is the state
+    // pointer: no position file.
+    const scratch = ([path]: [string, string]): boolean =>
+      !path.startsWith(".work/") && !path.includes("/.work/");
+    const before = new Map(first.before.filter(scratch));
+    const after = first.after.filter(scratch);
+    const changed = after
       .filter(([path, body]) => before.get(path) !== body)
       .map(([path]) => path);
     expect(changed).toEqual(["state.yaml"]);
-    expect(first.after.length).toBe(first.before.length);
+    expect(after.length).toBe(first.before.filter(scratch).length);
     for (const [path, body] of first.after) {
       if (path === "state.yaml") continue;
       expect(body, path).not.toContain('"refs"');

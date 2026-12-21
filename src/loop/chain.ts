@@ -194,6 +194,10 @@ export interface TicketChainInput {
   budgetMs: number;
   /** Optional extra context pointers handed to the tdd step and carried into retries. */
   extraContext?: string | readonly string[];
+  /** The ticket's dependency level, carried on every dispatch row. */
+  level?: number | null;
+  /** The escalation ladder's rung, carried on every dispatch row. */
+  rung?: number | null;
 }
 
 export interface TicketChainDeps {
@@ -415,6 +419,10 @@ export async function runTicketChain(
   const refs: ChainRefs = {};
   const brief = input.brief;
   const { effort, ticket, subtype } = input;
+  const attribution = {
+    ...(input.level !== undefined ? { level: input.level } : {}),
+    ...(input.rung !== undefined ? { rung: input.rung } : {}),
+  };
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
   const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
   const architectureRel = `docs/tasks/${effort}/architecture.md`;
@@ -709,6 +717,7 @@ export async function runTicketChain(
         tddRequest({
           effort,
           ticket,
+          ...attribution,
           pointers: withContext(
             {
               ...basePointers,
@@ -812,7 +821,7 @@ export async function runTicketChain(
 
   // ── 5. Verification (every ticket), verdict-gated fail-closed ─────────────
   const composeVerify = (extra: readonly string[]): StepRequest =>
-    verifyRequest({ effort, ticket, pointers: withContext(basePointers, extra) });
+    verifyRequest({ effort, ticket, ...attribution, pointers: withContext(basePointers, extra) });
   let verified: StepOutcome<VerifyFields> | null = null;
   let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -860,6 +869,7 @@ export async function runTicketChain(
         deviationRequest({
           effort,
           ticket,
+          ...attribution,
           pointers: withContext(
             {
               ...basePointers,
@@ -896,6 +906,7 @@ export async function runTicketChain(
       landRequest({
         effort,
         ticket,
+        ...attribution,
         pointers: withContext(
           {
             ...basePointers,
