@@ -316,6 +316,23 @@ suite normally; do not exclude this file.
   effort path. Guard invariants (no non-promoted pages, surviving tools
   only) are green on arrival by design; they exist to catch future
   violations, so do not force them RED by creating violations first.
+- **Wayfinder instruction resources are the one copy a shared step reads:**
+  a wayfinder step that more than one entry point drives (the
+  `/skill:wayfinder` skill and the `/wayfinder` command) lives in
+  `skills/engineering/wayfinder/resources/<name>.md` and the entry points point
+  at it instead of keeping a second copy. Such a resource carries no
+  frontmatter and opens with the `# Wayfinder Planning Resource, <Name>`
+  heading (`report.md` is the one exception, with its own
+  `# Wayfinder completion report` heading); the planning subtype resources
+  instead carry the `type: task` / `subtype:` frontmatter that `tests/skills.test.ts`
+  pins. `tests/wayfinder-reconcile-resource.test.ts` sweeps the directory:
+  every relative markdown link in the skill and its resources resolves, every
+  resource that is not a planning subtype is named from `SKILL.md` (so a new
+  resource must be linked from the skill or it is flagged as an orphan), and
+  every `resources/*.md` path `docs/engineering/wayfinder.md` names exists.
+  `resources/reconcile.md` is the reconcile step's single copy; a new
+  instruction resource for the command, or the docs-page sync for one, is
+  added the same way.
 - **Pin pseudocode call shapes with regex assertions.** When a slice's
   deliverable is dispatch pseudocode (chain prose for a subagent API), no
   test can execute it, so retired API shapes survive the rewrite silently
