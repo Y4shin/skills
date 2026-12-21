@@ -385,6 +385,27 @@ suite normally; do not exclude this file.
   `PI_CODING_AGENT_DIR` pointed at an empty temp directory so the machine's
   own global settings never answer. See `tests/provider-landing.test.ts`; the
   agent-dir isolation also appears in `tests/branch-gate.test.ts`.
+- **Map-valued settings tests inject both settings paths, not the
+  environment:** `readSettingsMap` and every settings reader take
+  `globalSettingsPath` and `projectSettingsPath` on `ReadGateConfigDeps`, so a
+  test writes two settings files into temp dirs and passes their paths instead
+  of pointing `PI_CODING_AGENT_DIR` at an empty dir. The same `deps` object
+  then drives the sibling readers (`readGitSettings`, `readLoopSettings`) over
+  that fixture, which is how an opt-in claim ("a repository that sets neither
+  key behaves as today") is proven: the siblings come back with empty
+  diagnostics, not only the new reader with an empty map. Write a fixture that
+  depends on file key order as raw JSON text, because `JSON.stringify` of an
+  object literal already puts integer-like keys (`"10"`) first, so a fixture
+  built from a literal cannot demonstrate `JSON.parse` reordering anything. See
+  `tests/settings-map.test.ts`.
+- **Optional request fields are omitted, not nulled:** an optional field on
+  `DelegateRequest` or `DispatchableRequest` is spread onto the
+  `prompt-template:subagent:request` payload only when it is not `undefined`,
+  so an absent value leaves no key on the wire. Pin both directions in the
+  same harness (stub the response on `DELEGATION_RESPONSE_EVENT`, read the
+  captured request off `bus.emitted`): assert the value when set, and
+  `"model" in request` is `false` when not, so a later `model: null` or
+  `model: undefined` key fails loudly. See `tests/loop-delegation.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
