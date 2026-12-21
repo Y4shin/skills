@@ -314,30 +314,47 @@ Existing modules, and what this effort does to each:
   loop, through `effortBranchFor` and `ensureEffortBranch` (exported with the
   `EffortBranchTarget` and `EnsureEffortBranchResult` shapes) and the same
   resolution `chainBriefFor` reads. Resume reads the journal before the tree's
-  selection. The command handler hands every non-accepted ending to the
-  main-thread agent and records the stop feedback row. The hand-back gains the
-  ladder menu. `DriveDeps.run` and `DriveDeps.runCommand` are the timeout-arg
-  `CommandRun` the close-out and the chain's gate read through (the gate runner
-  defaults to `run`), and `command.ts` builds it with `shellRunner(exec,
-  findRoot(ctx.cwd))`, closing over the directory the runner no longer takes.
-  The drive derives each ticket's dependency level through `ticketLevels(facts)`
-  for the journal row and threads `settingsDeps` into the chain, the close-out,
-  the end-of-effort pass and the level reconcile; it reads
-  `readLoopSettings(root, settingsDeps).ladder` and passes it to
-  `ticketBudgetMs`.
+  selection through the private `journalResumeFor(root, effort, facts)`, which
+  asks `unfinishedTicket` for the journal's unfinished ticket, looks it up over
+  `allTickets(facts)`, drops the resume when the tree no longer holds the
+  ticket or marks it done (`itemDone`), and then asks `startingRung` for the
+  rung; the rung rule applies to every selection (`resumed?.rung ??
+  startingRung(effort, ticket.slug, root)`), so a ticket the tree picks whose
+  journal rows end in a finished rung starts at the next rung, and the rung
+  reaches the chain through `runChainForTicket`'s trailing argument into
+  `TicketChainInput.rung`. The command handler hands every non-accepted ending
+  to the main-thread agent and records the stop feedback row. The hand-back
+  gains the ladder menu. `DriveDeps.run` and `DriveDeps.runCommand` are the
+  timeout-arg `CommandRun` the close-out and the chain's gate read through (the
+  gate runner defaults to `run`), and `command.ts` builds it with
+  `shellRunner(exec, findRoot(ctx.cwd))`, closing over the directory the runner
+  no longer takes. The drive derives each ticket's dependency level through
+  `ticketLevels(facts)` for the journal row and threads `settingsDeps` into the
+  chain, the close-out, the end-of-effort pass and the level reconcile; it
+  reads `readLoopSettings(root, settingsDeps).ladder` and passes it to
+  `ticketBudgetMs`. The pre-run report's `eligible` (the `next:` line) still
+  derives from `nextTicket(facts)`, so a run that resumes a ticket the tree
+  would not pick names the tree's pick on `next:` until `workTickets` sets
+  `report.eligible` to the worked ticket.
 - `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
   report text. The report renders `chain.findings` for a verification refusal,
   and the hand-back carries the stop hand-off, `stopHandOff`, for every ending
   that is not the accepted one, with the `EFFORT_LOOP_STOP_MESSAGE` and
   `STOP_HAND_OFF_INSTRUCTION` constants that `src/loop/command.ts` re-exports;
   the stop path appends the same `EFFORT_LOOP_ENTRY` timeline entry with
-  `accepted: false`. The report renders the gate through `gateBrief` and
-  `gateDetailLines`, with `gate warning:` and `gate diagnostic:` lines and a
-  `command config` chain line. On an escalated chain the report says the ticket
-  stays in progress and the loop stops, then renders `escalationLines`: the
-  ladder attempts with budgets, the last failure's output, the diagnostic
-  proposal and the hand-back menu. `src/loop/handback.ts` is untouched by the
-  ladder.
+  `accepted: false`. `src/loop/report.ts` gains the exported `ResumeRecord`
+  (`{ ticket, rung }`) and the `resume` field on `LoopReport` (default `null`
+  in `emptyReport`), which the drive sets when the journal drove the selection
+  or the rung exceeds 1 and which `renderReport` renders as an indented
+  `resume: <ticket> at rung <rung>` line between the `next:` and `preflight:`
+  lines, so a fresh selection renders as it did before and a preflight refusal
+  before any chain names only the tree's pick. The report renders the gate
+  through `gateBrief` and `gateDetailLines`, with `gate warning:` and
+  `gate diagnostic:` lines and a `command config` chain line. On an escalated
+  chain the report says the ticket stays in progress and the loop stops, then
+  renders `escalationLines`: the ladder attempts with budgets, the last
+  failure's output, the diagnostic proposal and the hand-back menu.
+  `src/loop/handback.ts` is untouched by the ladder.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; `spendSegment` is one more source, and `src/pi.ts`'s
   session-start handler calls `resetSpendTotals()` beside
@@ -347,12 +364,15 @@ Existing modules, and what this effort does to each:
   `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
 - `src/tools/gates.ts` owns `tw_open`, the phase briefs and the opener's gates;
   the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
-  `src/disclosure.ts`. Ticket 15 adds four private helpers (`deprecationGate`,
-  `recordDeprecationOutcome`, `deprecationRefusal` and the `tw_open` call) and
-  keeps `gateTools` as the module's only export; the `/wayfinder` command opens
-  the wayfinder phase by calling `gateTools(false).tw_open` in process, so the
-  opener stays a closure inside `gateTools`. The deprecation question, its route
-  table, its per-session answer memory and its feedback row live in
+  `src/disclosure.ts`. Ticket 15 adds three private helpers (`deprecationGate`,
+  `recordDeprecationOutcome` and `deprecationRefusal`) and the `deprecationGate`
+  call in the `tw_open` handler, placed between the `branchGate` refusal block
+  and the toolset disclosure, so an open the earlier checks refuse asks
+  nothing, records nothing and consumes no session answer; it keeps `gateTools`
+  as the module's only export, and the `/wayfinder` command opens the wayfinder
+  phase by calling `gateTools(false).tw_open` in process, so the opener stays a
+  closure inside `gateTools`. The deprecation question, its route table, its
+  per-session answer memory and its feedback row live in
   `src/tools/deprecation.ts`.
 - `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
   calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
