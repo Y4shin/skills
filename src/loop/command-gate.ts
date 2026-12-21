@@ -129,10 +129,15 @@ export function readCommandConfig(
   const diagnostics: string[] = [...map.diagnostics];
   const present = new Set<string>();
   for (const { name, value } of map.entries) {
-    present.add(name);
     const parsed = parseEntry(name, value);
     if (parsed.diagnostic !== undefined) diagnostics.push(parsed.diagnostic);
-    if (parsed.entry !== undefined) entries.push(parsed.entry);
+    if (parsed.entry !== undefined) {
+      entries.push(parsed.entry);
+      present.add(name);
+    } else if (value === null) {
+      // Assigning null is the explicit way to silence a name's warning.
+      present.add(name);
+    }
   }
   const warnings: string[] = [];
   for (const name of CONVENTIONAL_COMMANDS) {
