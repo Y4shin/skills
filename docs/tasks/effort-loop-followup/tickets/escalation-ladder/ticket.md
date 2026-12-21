@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Escalation ladder for stuck tickets
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - prompt-layers
 - run-journal-and-spend-rows
@@ -50,3 +50,8 @@ agent's proposal, leaves the ticket in progress, and stops the loop.
 ## Implementation notes
 
 Reviewed against the updated architecture after the first scope stop: all reported deviations are blessed and recorded, so no code change is needed on the next run; keep the current implementation and tests, verify, and let the deviation step re-check against the updated architecture. Recorded: the ladder settings live nested at `taskWorkflow.loop.ladder.{rungTwoMultiplier, redeployMinPercent, redeployMaxPercent, sizeMinutes.{s,m,l,xl}}` via `readLadderSettings`/`LoopSettings.ladder` with `LADDER_SETTINGS_DEFAULTS` beside `LOOP_SETTINGS_DEFAULTS` and the non-object, non-positive/non-finite and min-greater-than-max diagnostics; the ladder module is `src/loop/ladder.ts` with its full export list; the redeploy run is rung 4 (`REDEPLOY_RUNG`) and `rungBudgetMs` answers the original budget for rung 1 and every rung past 2 and the multiplier for rung 2; start rows carry `budgetMs` and end rows carry `outcome`, `reason`, `step`, `detail`, `created`, `proposal` and `nextBudgetMs`; `ChainStepName` gains `diagnostic`, `ChainResult` gains `escalation`, `TicketChainInput.rung` is the starting rung, `ticketBudgetMs(size, settings?)` takes the ladder settings, `StepPointers` gains `attempts`, `last_failure` and `proposal`, and `steps.ts` exports the diagnostic and split schemas and composers; `splitSeedsFor`, `acceptanceCriteriaOf` and `RETRY_TIMEOUT_FACTOR` are removed; the loop now dispatches fifteen agents (`loop-diagnostic` and `loop-split` join `LOOP_AGENTS` and resolve through `roleModelFor`); a cancelled diagnostic or split dispatch returns a refused stop while any other failure settles into an escalation stop; and the final hand-back is the exported menu data plus `escalationLines` report text, with `handback.ts` untouched.
+
+Landed the escalation ladder: rungs 1 and 2 run the size budget and 1.5x it, rung 3 dispatches `loop-diagnostic` with redeploy/escalate/split outcomes, and a redeploy runs rung 4 at a code-clamped 100 to 150 percent; verifier refusal and scope stop never climb, an exhausted budget does, and each attempt writes its journal `rung` start and end rows.
+The load-bearing decision is the single climb boundary inside `runTicketChain`: verify, deviation and land receive the current rung's budget, `ChainResult.refs` is cleared per rung so attempt history lives only in the journal, and any diagnostic or split dispatch failure other than `cancelled` settles into an escalation stop with the redeploy/split/return-to-planning menu.
+Next tickets: `runTicketChain` reads `taskWorkflow.loop.ladder` itself through `deps.settingsDeps`, `ladderAttempts` pairs rows by rung so a resumed rung leaves a `running` attempt (ticket 10 should expect it), and `tests/prompt-layers.test.ts`'s `COMPOSERS` list still omits `diagnosticRequest` and `splitRequest`.
+Ticket 16 should document that a rung raises the budget of every dispatch in the attempt, and reconcile `docs/engineering/implement-ticket.md` and its `SKILL.md`, which still describe the removed failure toolbelt and automatic split.

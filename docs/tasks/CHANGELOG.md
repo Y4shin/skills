@@ -109,6 +109,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Escalation ladder for stuck tickets (escalation-ladder)
+
+Landed the escalation ladder: rungs 1 and 2 run the size budget and 1.5x it, rung 3 dispatches `loop-diagnostic` with redeploy/escalate/split outcomes, and a redeploy runs rung 4 at a code-clamped 100 to 150 percent; verifier refusal and scope stop never climb, an exhausted budget does, and each attempt writes its journal `rung` start and end rows.
+The load-bearing decision is the single climb boundary inside `runTicketChain`: verify, deviation and land receive the current rung's budget, `ChainResult.refs` is cleared per rung so attempt history lives only in the journal, and any diagnostic or split dispatch failure other than `cancelled` settles into an escalation stop with the redeploy/split/return-to-planning menu.
+Next tickets: `runTicketChain` reads `taskWorkflow.loop.ladder` itself through `deps.settingsDeps`, `ladderAttempts` pairs rows by rung so a resumed rung leaves a `running` attempt (ticket 10 should expect it), and `tests/prompt-layers.test.ts`'s `COMPOSERS` list still omits `diagnosticRequest` and `splitRequest`.
+Ticket 16 should document that a rung raises the budget of every dispatch in the attempt, and reconcile `docs/engineering/implement-ticket.md` and its `SKILL.md`, which still describe the removed failure toolbelt and automatic split.
+
 ## 2026-12-21, Run journal and the per-dispatch spend rows (run-journal-and-spend-rows)
 
 `src/loop/journal.ts` lands the append-only run journal at `docs/tasks/<effort>/.work/journal.jsonl` (the archived copy once the live directory is gone), and `dispatchStep` appends one `dispatch` row per settled dispatch, failures and timeouts included, swallowing any write failure. Each row carries all eighteen settled fields with nullable ones present as `null`; `provider` and `model` are split from the response's `model` at the first `/` because the peer's response has no provider field, provider-reported `usage.cost` wins, a token-only response prices off `models-store.json` at USD per million tokens with `priced: false`, and nothing is emitted to telemetry. `DelegationResult` gained a required `meta` (`requestId`, `runId`, `model`, `usage`), `DelegateDeps` gained `modelsStorePath`, and `effort`/`level`/`rung` reach the row through `StepRequest` and `DispatchableRequest`, with `drive.ts` taking the level from `ticketLevels(facts)`. Ahead of tickets 8 and 10 the module also exports `spendTotals`/`resetSpendTotals` (`{ effortCost, ticketCost, currentTicket }`, module state seeded from the journal and updated on append) and `unfinishedTicket`/`startingRung`, which read the last `rung` row's `event: "start" | "end"` and `ticket`, so ticket 9's rung rows must carry both; `readJournal` skips every unparseable or kind-less line, not only a truncated last one.
