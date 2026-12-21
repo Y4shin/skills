@@ -371,7 +371,7 @@ suite normally; do not exclude this file.
   in `tests/skills.test.ts`.
 - **Generated agent files:** part of every agent definition is generated, so
   a hand edit there either gets overwritten or fails a test. The frontmatter
-  `outputSchema` block of the thirteen `agents/loop-*.md` files is rendered from
+  `outputSchema` block of the fifteen `agents/loop-*.md` files is rendered from
   the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
   (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
   shares with its `loop-*` counterpart lives once under
@@ -380,7 +380,12 @@ suite normally; do not exclude this file.
   source and run `npm run agents:sync`. `tests/loop-agents.test.ts` pins each
   agent file against `renderAgentFile`, so drift fails naming that command. A
   loop agent that differs from its role states the difference under
-  `## Loop differences` rather than repeating the procedure. The sync script
+  `## Loop differences` rather than repeating the procedure. Adding a preset
+  also updates two order-pinned role lists: `AGENTS` in
+  `tests/loop-agents.test.ts` (asserted equal to `LOOP_AGENTS` in order) and
+  `LOOP_ROLE_NAMES` in `tests/loop-delegation.test.ts` (the roles the empty-map
+  dispatch test walks, fifteen with the ladder's `loop-diagnostic` and
+  `loop-split`). The sync script
   (`scripts/sync-loop-agents.mjs`) loads its TypeScript source through
   `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
   resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
@@ -388,8 +393,10 @@ suite normally; do not exclude this file.
 - **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
   three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
   phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
-  pins that shape across all thirteen step composers in `src/loop/steps.ts`: the
-  layers render in order, the task layer puts `effort:` first, then the
+  pins that shape across the step composers in its `COMPOSERS` array (thirteen
+  of the module's fifteen today: the ladder's `diagnosticRequest` and
+  `splitRequest` are not in the list): the layers render in order, the task
+  layer puts `effort:` first, then the
   effort-stable pointers (`architecture`, `effort_branch`, `map`,
   `merge_flag`, `spec`, `testing_guide`), then `ticket:`, then the volatile
   ones, two tickets of one effort share every byte up to `ticket:`, the first
@@ -524,7 +531,7 @@ suite normally; do not exclude this file.
   `models` block or a non-string entry dispatches as today with nothing shown
   to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
   does not). The "no default model ids ship" claim is pinned twice: over an
-  empty map each of the thirteen loop role names sends no `model` key at all, and
+  empty map each of the fifteen loop role names sends no `model` key at all, and
   a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
   frontmatter line, so a new preset that carries one fails it. See
   `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the
@@ -595,6 +602,38 @@ suite normally; do not exclude this file.
   (provider-reported, store price, unpriced at zero) and that a truncated final
   line leaves the earlier rows readable while a later append starts its own
   line. See `tests/loop-journal.test.ts`.
+- **The escalation ladder climbs on a transport failure, and chain fixtures
+  isolate the ladder settings.** `runTicketChain` reads
+  `taskWorkflow.loop.ladder` itself through `deps.settingsDeps` (there is no
+  ladder field on `TicketChainInput`), so a chain fixture that can climb passes
+  `settingsDeps: isolatedSettings(repo)`; without it rung 2's multiplier and
+  the redeploy clamp come from the operator's real `~/.pi/agent/settings.json`.
+  A per-test override is written nested under `taskWorkflow.loop.ladder` in the
+  fixture repo's `.pi/settings.json`, never at `taskWorkflow` top level. The
+  simplest climb is a `loop-tdd-worker` stub answering a transport failure
+  (`{ transport: { status: "failed", error } }`); the diagnostic stub answers
+  structured `{ outcome, proposal }` (`budget_percent` is required on
+  `redeploy` and clamped in code to the configured `redeployMinPercent` to
+  `redeployMaxPercent` window), and the split stub answers `{ sub_tickets: [...] }`
+  that `tw_split_ticket` writes in process. Assert the rung budgets off
+  `bus.requests` filtered by agent and `timeoutMs` (rung 1 the size budget, rung
+  2 at `rungTwoMultiplier`, a redeploy at the clamped percentage of the original
+  budget) and the attempt history off
+  `readJournal(effort, repo).filter((row) => row.kind === "rung")` as
+  `${event}:${rung}` pairs, `start` rows carrying `budgetMs` and `end` rows
+  `outcome` plus the evidence. A verifier `refuse` or a deviation
+  `out_of_scope: true` writes only `["start:1", "end:1"]` and dispatches no
+  diagnostic; a landed ticket writes `["start:1", "end:1"]` with
+  `outcome: "landed"`. Climbing re-dispatches the same step inside one chain,
+  so `delegationNodeId` suffixes the attempt (`tdd.one`, `tdd-2.one`,
+  `tdd-3.one`) and `resetDelegationNodeIds()` in `beforeEach` keeps runs apart;
+  `ChainResult.refs` is cleared per rung and names only the final attempt's
+  node ids, so the history comes from the journal. `ladderAttempts` pairs the
+  rows by rung number, so a resumed rung writing a second `start` for the same
+  rung leaves the first as a `running` attempt: the diagnostic's `attempts`
+  pointer filters `running` out while `report.ts`'s `escalationLines` renders
+  it, and `startingRung` reads the last row. See
+  `tests/escalation-ladder.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
