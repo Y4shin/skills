@@ -14,7 +14,7 @@ import { afterAll, describe, expect, test } from "vitest";
 
 import { createLoopCommandHandler } from "../src/loop/command.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
-import { emptyReport, refuseReport } from "../src/loop/report.js";
+import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
 import { stopFeedbackRow } from "../src/loop/stop-feedback.js";
 import { cleanupTempDirs, isolatedSettings, makeLoopRepo } from "./lib/loop-fixtures.js";
 
@@ -124,5 +124,127 @@ describe("the feedback kind", () => {
     expect(report.ok).toBe(false);
     expect(bus.emitted).toHaveLength(1);
     expect(bus.emitted[0]!.data).toMatchObject({ source: "workflow", kind: "expected" });
+  });
+});
+
+// ─── Criterion 3: the data carries the settled fields ────────────────────────
+
+describe("the stop feedback data", () => {
+  test("carries the settled fields, taking the last close-out and review round", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.ok = false;
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.eligible = "two";
+    report.refusal = "the chain failed";
+    report.stopped = false;
+    report.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+      findings: ["tests/one.test.ts failed"],
+    };
+    report.closeouts = [
+      {
+        ok: true,
+        outcome: "closed",
+        ticket: "one",
+        step: "done",
+        reason: "",
+        ciCommand: "npm test",
+        ciSource: "package-json",
+        ciAttempts: 1,
+        fixForward: false,
+        documentationUpdates: [],
+        anomalies: [],
+        commits: [],
+        pushed: true,
+        tag: "ticket-one",
+      },
+      {
+        ok: false,
+        outcome: "ci-red",
+        ticket: "two",
+        step: "ci",
+        reason: "the CI gate stayed red",
+        ciCommand: "npm test",
+        ciSource: "package-json",
+        ciAttempts: 2,
+        fixForward: true,
+        documentationUpdates: [],
+        anomalies: ["one anomaly"],
+        commits: [],
+        pushed: false,
+        tag: null,
+      },
+    ] as unknown as LoopReport["closeouts"];
+    report.effortPass = {
+      ok: false,
+      outcome: "coherence-stopped",
+      effort: "demo",
+      step: "coherence",
+      reason: "the refactoring drifted",
+    } as unknown as LoopReport["effortPass"];
+    report.reviewLoops = [
+      { outcome: "loopback", reason: "" } as unknown as LoopReport["reviewLoops"][number],
+      { outcome: "stop", reason: "the triage waived a major finding" } as unknown as LoopReport["reviewLoops"][number],
+    ];
+    report.worked = ["one", "two"];
+
+    expect(stopFeedbackRow(report).data).toEqual({
+      event: "effort-loop-stop",
+      effort: "demo",
+      state: "open-tickets",
+      eligible: "two",
+      stopped: false,
+      refusal: "the chain failed",
+      chain: {
+        ticket: "one",
+        step: "verify",
+        outcome: "refused",
+        reason: "verification refused",
+      },
+      closeout: {
+        ticket: "two",
+        step: "ci",
+        outcome: "ci-red",
+        reason: "the CI gate stayed red",
+      },
+      effortPass: {
+        step: "coherence",
+        outcome: "coherence-stopped",
+        reason: "the refactoring drifted",
+      },
+      reviewLoop: {
+        outcome: "stop",
+        reason: "the triage waived a major finding",
+      },
+      worked: ["one", "two"],
+    });
+  });
+
+  test("nulls the outcome slots the report never filled", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.eligible = "one";
+    refuseReport(report, "the architecture document (architecture.md) is missing");
+
+    expect(stopFeedbackRow(report).data).toEqual({
+      event: "effort-loop-stop",
+      effort: "demo",
+      state: "open-tickets",
+      eligible: "one",
+      stopped: false,
+      refusal: "the architecture document (architecture.md) is missing",
+      chain: null,
+      closeout: null,
+      effortPass: null,
+      reviewLoop: null,
+      worked: [],
+    });
   });
 });
