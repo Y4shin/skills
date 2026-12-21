@@ -4,7 +4,8 @@ subtype: feature
 title: Deprecation acknowledgement at open time
 status: stable
 workflow_state: ready
-blocked_by: [wayfinder-slash-command]
+blocked_by:
+- wayfinder-slash-command
 size: s
 ---
 
@@ -31,3 +32,7 @@ unchanged.
 ## Blocked by
 
 - `wayfinder-slash-command`
+
+## Implementation notes
+
+Reviewed against the updated architecture after the first scope stop: all reported deviations are blessed and recorded, so no code change is needed on the next run; keep the implementation and tests, verify, and let the deviation step re-check against the updated architecture. Recorded: the question, route table, per-session answer memory and feedback row live in `src/tools/deprecation.ts` (exports `DEPRECATION_ROUTES`, `deprecationCommandFor`, `deprecationQuestion`, `deprecationFeedbackRow`, `deprecationAnswerFor`, `rememberDeprecationAnswer`, `answeredDeprecationSkills`, `resetDeprecationAnswers` and the types `DeprecationQuestion`, `DeprecationOutcome`, `DeprecationFeedbackRow`), while `src/tools/gates.ts` keeps `gateTools` as its only export and calls the question from `tw_open` through four private helpers; `src/pi.ts`'s session-start handler calls `resetDeprecationAnswers()` beside `resetSpendTotals()` and `resetStatusDiagnosticMemory()`; the feedback row uses kind `"friction"` with data `{ event: "deprecation-acknowledgement", skill, command, outcome }` (`continued`, `refused` or `unanswered`) through `sendWorkflowFeedback`, best effort, with the outcome remembered even when no `executeTool` seam exists and no row then, and one row per skill per session where the feedback route is reachable; the question runs after the gated restriction, `validateOpenArgs`, duplicate/conflict checks, tree precondition and branch gate, before toolset disclosure, so earlier refusals ask nothing and consume no answer; a remembered refusal refuses again without re-asking or a second row; a command-originated open is detected by the in-process context having no `hasUI`, no `confirm` and no `executeTool`, so it skips the question, writes no row and consumes no session answer; the question title is `Continue on the <skill> skill route?` and the declined open is a `GateRefusal` with `legal_next: [question.command]`. The `tests/opener-gate.test.ts` fixture adjustments are recorded in the harvest note.
