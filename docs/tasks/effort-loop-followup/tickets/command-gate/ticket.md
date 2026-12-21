@@ -3,8 +3,10 @@ type: ticket
 subtype: feature
 title: Mechanical command gate from the repository's command config
 status: stable
-workflow_state: ready
-blocked_by: [settings-map-and-delegation-passthrough, prompt-layers]
+workflow_state: done
+blocked_by:
+- settings-map-and-delegation-passthrough
+- prompt-layers
 size: l
 ---
 
@@ -41,3 +43,7 @@ does not. The gate runs through one command runner seam the chain gains.
 
 - `settings-map-and-delegation-passthrough`
 - `prompt-layers`
+
+## Implementation notes
+
+Landed the mechanical command gate in `src/loop/command-gate.ts`: `readCommandConfig` (through `readSettingsMap`), `runCommandGate`, `gateBrief`/`gateDetailLines`, `gateOutputFilePath`, the absent-config stop, and the one runner seam `CommandRun = (command, timeoutMs) => { code, output, durationMs, outputFile? }` (re-exported from `closeout.ts`, so `closeout.ts`'s old cwd-arg type is gone and `DriveDeps.run` is now a timeout-arg runner); the chain runs it between tdd and verify in file key order, passes failures back to tdd inside one mutable remaining budget shared by tdd and the gate only, and stops when the config has zero runnable entries. Decisions a later ticket needs: an entry is a string or `{ command, timeout? }` with the timeout in seconds and `null` is the sole silencer (a malformed entry for a conventional name is diagnosed and still warns); a long output (>1200 chars) is written by the gate to `tmpdir()/task-workflow-gate/<effort>/<ticket>/<name>.log` with a 12-line/800-char head inline; the absent-config stop fires on zero runnable entries, so an all-`null` config stops the ticket chain while the close-out CI gate falls back to `detectCiCommand`; the config is read through the shared map reader, so global-only `taskWorkflow.commands` entries are merged in.
