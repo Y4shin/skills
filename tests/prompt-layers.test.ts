@@ -297,9 +297,77 @@ describe("two tickets of one effort", () => {
   });
 });
 
+// ─── AC4: nothing run-specific in the first two layers ──────────────────────
+
+const STEP_KEYS = [
+  "tdd",
+  "verify",
+  "deviation",
+  "land",
+  "ci-fix",
+  "harvest",
+  "reconcile",
+  "advisory-review",
+  "coherence",
+  "suite-gate",
+  "effort-review",
+  "triage",
+];
+
+describe("the two stable layers", () => {
+  const volatilePointers: StepPointers = {
+    ...ALL_POINTERS,
+    base: "base-branch-424242",
+    branch: "ticket/volatile-ticket",
+    budget: 987654321,
+    context: [
+      "2026-05-01T12:00:00Z",
+      "request-id-abc123",
+      "tdd.volatile-ticket",
+      "failed step tdd-2.volatile-ticket: retry 3",
+    ],
+    deviation_reports: [
+      "docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
+    ],
+    failing_tests: ["tests/failing.test.ts"],
+    review: "docs/tasks/effort-one/.work/review-volatile.md",
+  };
+
+  test("carry no timestamp, request or node id, step key, budget number, retry count, failing output or deviation report", () => {
+    for (const entry of COMPOSERS) {
+      const prompt = entry.composer({
+        effort: "effort-one",
+        ...(entry.ticketScoped ? { ticket: "volatile-ticket" } : {}),
+        pointers: volatilePointers,
+      }).task;
+      const task = taskLayerOf(prompt);
+      const stable = stableLayersOf(prompt, task);
+
+      for (const forbidden of [
+        "987654321",
+        "tests/failing.test.ts",
+        "deviation-reports",
+        "volatile-ticket",
+        "2026-05-01",
+        "request-id-abc123",
+        "failed step",
+        "retry",
+        "base-branch-424242",
+        "review-volatile",
+      ]) {
+        expect(stable, `${entry.step}: ${forbidden}`).not.toContain(forbidden);
+      }
+      expect(stable, entry.step).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+      for (const stepKey of STEP_KEYS) {
+        expect(stable, `${entry.step}: step key ${stepKey}`).not.toContain(stepKey);
+      }
+      expect(stable, `${entry.step}: node id`).not.toContain(`${entry.step}.`);
+    }
+  });
+});
+
 // Keep the imported source walker and readFileSync used once AC5 lands.
 void readFileSync;
 void readdirSync;
 void statSync;
 void join;
-void stableLayersOf;
