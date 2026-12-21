@@ -199,18 +199,30 @@ phase's brief, so none of them is a fixed rule here: the effort branch (the
 brief's required branch), the trunk, the merge flag, the push policy, and the
 trunk-merge mode.
 
+Call `tw_land_effort` with `{ effort: "<effort-slug>" }`. The tool reads the
+same brief and the normalised origin remote, and its answer decides what is
+left for you to do:
+
 **The `local` mode**, the default, merges the effort branch into the trunk with
 the merge flag the brief reports, deletes the effort branch, and pushes the
-trunk when the brief's push step names a command. Complete the tree first: the
-archive commit is on the effort branch, so the merge carries it.
+trunk when the brief's push step names a command. The tool opens nothing and
+touches no branch in this mode: you perform that landing. Complete the tree
+first: the archive commit is on the effort branch, so the merge carries it.
 
-**The `handoff` mode** is for a repository that forbids a local trunk merge. Do
-not merge and do not delete the effort branch. Push the effort branch when the
-brief's push step names a command, and print the pull-request instruction with
+**The `handoff` mode** is for a repository that forbids a local trunk merge.
+The tool pushes the effort branch when the brief's push step names a command,
+and when the origin host is `github.com`, `gh` is installed and authenticated,
+and the push policy names a push command it opens a pull request from the
+effort branch into the trunk and reports the URL. In every other case (an
+unrecognised host, a missing or unauthenticated `gh`, a failed call, or a push
+policy that names no push command) it prints the pull-request instruction with
 the branch and trunk names filled in, for the human to open:
 
 > Open a pull request from `<effort-branch>` into `<trunk>`: the effort's
 tickets are landed, reviewed, and archived.
+
+Never merge and never delete the effort branch in `handoff`: approval and
+merge stay the operator's acts, and the tool performs neither.
 
 A profile that carries no merge flag carries no landing step at all: report
 that the close leaves the branches alone, and stop there.
@@ -242,9 +254,12 @@ updates the root index.
    tree and git makes it history:
    `git add docs/tasks/ && git commit -m "chore: archive <effort>"`. A close
    that leaves the archive uncommitted hands the next phase a dirty tree.
-7. Land the effort branch: merge it into the trunk with the merge flag the
-   brief reports and push when its push step names a command, or hand off per
-   the trunk-merge mode (see [Land the effort branch](#land-the-effort-branch)).
+7. Land the effort branch through `tw_land_effort`, then carry out what its
+   answer leaves to you: in `local` mode merge into the trunk with the merge
+   flag the brief reports, delete the effort branch, and push when the push
+   step names a command; in `handoff` mode never merge or delete, and report
+   the pull-request URL or the printed instruction it answers (see
+   [Land the effort branch](#land-the-effort-branch)).
 8. Close the phase with `tw_close finalize-effort`, naming the effort, and
    write the report.
 

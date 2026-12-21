@@ -1805,6 +1805,9 @@ const SURVIVING_TOOLS = new Set([
   // changeset-proposal-and-dedupe: the effort close's changeset writer, named
   // by the close's prose for the proposal (its dry run) and the write.
   "tw_write_changesets",
+  // provider-aware-landing: the effort close's landing tool, named by the
+  // skill's landing step for the handoff pull request and its fallback.
+  "tw_land_effort",
   // workflow-prose: the read-only phase brief every branch-bearing phase asks
   // for before it opens, and the effort close reads for its landing step.
   "tw_phase_brief",

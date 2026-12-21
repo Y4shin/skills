@@ -5,11 +5,12 @@
  * leaves local mode untouched, and never merges or deletes the effort branch.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { SKILL_REGISTRY } from "../src/disclosure.js";
 import {
   detectProvider,
   pullRequestInstruction,
@@ -421,5 +422,35 @@ describe("local mode behaves exactly as today", () => {
     expect(result.text).not.toContain("Open a pull request");
     expect(gitRun.calls).toEqual([]);
     expect(exec.calls).toEqual([]);
+  });
+});
+
+// ─── Criterion 5: the phase discloses the tool and the skill calls it ────────
+
+describe("the finalize-effort phase discloses the landing tool and calls it", () => {
+  test("tw_land_effort is disclosed by finalize-effort and sits behind the opener", () => {
+    const entry = SKILL_REGISTRY.find((skill) => skill.name === "finalize-effort")!;
+    expect(entry.toolset).toContain("tw_land_effort");
+    const tools = createTools() as unknown as Record<
+      string,
+      { activeByDefault?: boolean }
+    >;
+    expect(tools.tw_land_effort).toBeDefined();
+    // It is not declared in every state: only the open finalize-effort phase
+    // discloses it, as the close's landing tool.
+    expect(tools.tw_land_effort.activeByDefault ?? false).toBe(false);
+  });
+
+  test("the skill's landing step calls tw_land_effort", () => {
+    const skill = readFileSync(
+      join(process.cwd(), "skills", "engineering", "finalize-effort", "SKILL.md"),
+      "utf-8",
+    );
+    expect(skill).toContain("tw_land_effort");
+    const landing = skill.slice(skill.indexOf("## Land the effort branch"));
+    expect(landing).toContain("tw_land_effort");
+    // The call names the effort and nothing else: the brief already carries
+    // the branch, the trunk, the merge mode, and the push policy.
+    expect(landing).toMatch(/effort: "<effort-slug>"/);
   });
 });
