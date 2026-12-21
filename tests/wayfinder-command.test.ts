@@ -17,7 +17,7 @@ import {
   envelopeSchema,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { journalPath } from "../src/loop/journal.js";
+import { journalPath, spendTotals } from "../src/loop/journal.js";
 import {
   WAYFINDER_CHILD_AGENTS,
   WAYFINDER_CHILD_FIELDS_SCHEMA,
@@ -858,5 +858,79 @@ describe("criterion 6: a ready map with nothing open is a no-op; an argument run
     expect(human.message.content).toContain("argument: focus on the API boundary");
     const reconcile = reconcileMessage(session)!;
     expect(reconcile.message.content).toContain("argument: focus on the API boundary");
+  });
+});
+
+// ─── AC7: no journal, and no state kept between invocations ──────────────────
+
+describe("criterion 7: wayfinder keeps no journal and no state between invocations", () => {
+  test("a dispatched child writes no journal row and creates no journal or .work directory", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    expect("effort" in session.bus.requests[0]!).toBe(false);
+    session.bus.respond(0, OK_FIELDS("ask-docs"));
+    const result = await run;
+
+    expect(result.completed).toEqual(["ask-docs"]);
+    expect(existsSync(journalPath(root, "demo"))).toBe(false);
+    expect(existsSync(join(root, "docs", "tasks", "demo", ".work"))).toBe(false);
+    expect(spendTotals("demo", root)).toEqual({ effortCost: 0, ticketCost: 0, currentTicket: null });
+  });
+
+  test("a second invocation re-derives the frontier from the tree instead of the first invocation", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "first", "research");
+    const session = fakeSession(root);
+
+    // First invocation: works the ready task and ends in the reconcile.
+    const run1 = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, OK_FIELDS("first"));
+    const result1 = await run1;
+    expect(result1.dispatched).toEqual(["first"]);
+    expect(result1.completed).toEqual(["first"]);
+    expect(result1.reconciled).toBe(true);
+    expect(session.sent).toHaveLength(1);
+
+    // A new ready task appears; the next invocation sees only that one.
+    writeTask(root, "demo", "second", "research");
+    const run2 = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 2);
+    expect(session.bus.requests[1]!.nodeId).toBe("research.second");
+    session.bus.respond(1, OK_FIELDS("second"));
+    const result2 = await run2;
+    expect(result2.dispatched).toEqual(["second"]);
+    expect(result2.completed).toEqual(["second"]);
+    expect(result2.reconciled).toBe(true);
+    expect(session.sent).toHaveLength(2);
+
+    // With nothing left ready, a third invocation dispatches nothing.
+    const result3 = await session.handler("demo");
+    expect(session.bus.requests).toHaveLength(2);
+    expect(result3.dispatched).toEqual([]);
+    expect(result3.completed).toEqual([]);
+    expect(result3.reconciled).toBe(true);
+    // The session's builder skips the stable layers it already sent, so the
+    // third reconcile carries the task layer alone; nothing carried over from
+    // the earlier passes but the tree's own state.
+    expect(session.sent).toHaveLength(3);
+    const thirdReconcile = session.sent[2]!.message.content;
+    expect(thirdReconcile).toContain("effort: demo");
+    expect(thirdReconcile).toContain("map: docs/tasks/demo/map.md");
+    expect(thirdReconcile).not.toContain("worked:");
+    expect(existsSync(journalPath(root, "demo"))).toBe(false);
+
+    // A fresh session derives the same empty frontier from the tree alone.
+    const fresh = fakeSession(root);
+    const result4 = await fresh.handler("demo");
+    expect(result4.dispatched).toEqual([]);
+    expect(result4.completed).toEqual([]);
+    expect(result4.reconciled).toBe(true);
+    expect(fresh.bus.requests).toHaveLength(0);
+    expect(reconcileMessage(fresh)).toBeDefined();
   });
 });
