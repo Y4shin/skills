@@ -340,6 +340,27 @@ suite normally; do not exclude this file.
   `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
   resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
   for any script that imports `src/` modules.
+- **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
+  three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
+  phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
+  pins that shape across all twelve step composers in `src/loop/steps.ts`: the
+  layers render in order, the task layer puts `effort:` first, then the
+  effort-stable pointers (`architecture`, `effort_branch`, `map`,
+  `merge_flag`, `spec`, `testing_guide`), then `ticket:`, then the volatile
+  ones, two tickets of one effort share every byte up to `ticket:`, the first
+  two layers carry no run-specific value, and the library's block text has no
+  second copy under `src/`. A new step composer renders through
+  `subagentPrompt` and joins that test's `COMPOSERS` list; a composer that
+  serves more than one phase passes `phase` on its `StepRequestInput`
+  (`reconcileRequest` does, from `closeout.ts`); a new pointer key is volatile
+  by default, so a key belongs above `ticket:` only when it joins
+  `EFFORT_STABLE_POINTERS` in `steps.ts` and the test's
+  `EFFORT_STABLE_KEYS`/`VOLATILE_KEYS` sets. A phase's instruction text lives
+  in `PHASE_INSTRUCTIONS`, which holds entries for `implement-ticket` and
+  `finalize-effort` only (`phaseInstruction` answers `""` for the rest), so
+  add an entry there rather than passing text from a step. The layer's `role`
+  is a display label (`implementer`, `verifier`, and the rest), not the agent
+  preset name.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
