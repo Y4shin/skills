@@ -18,7 +18,8 @@
  * `oneLine` is the one whitespace collapse every single-line surface calls: the
  * status note, the live line's position segment, the subagent client's child
  * rows, the changesets refusals, the effort tools' reconcile record, the
- * loop's step request lines, the layered prompt blocks, the end-of-effort
+ * loop's step request lines, the layered prompt blocks, the main-thread
+ * prompt builder's pointer lines, the end-of-effort
  * pass's inconsistency list, the review loop's disposition mapping, and the
  * command gate's brief. It
  * replaced five hand-rolled copies,
