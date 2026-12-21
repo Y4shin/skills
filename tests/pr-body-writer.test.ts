@@ -6,7 +6,7 @@
  * dispatch fails.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -117,16 +117,22 @@ const EFFORT_DIFF = [
   "",
 ].join("\n");
 
+interface RepoOptions {
+  settings?: Record<string, unknown>;
+  origin?: string;
+}
+
 /**
  * A scratch repository holding one archived effort with a map and a landed
- * ticket, a github.com origin, and a written changeset entry.
+ * ticket, a origin remote, and a written changeset entry.
  */
-function landingRepo(settings: Record<string, unknown> = { git: { trunkMerge: "handoff" } }): string {
+function landingRepo(options: RepoOptions = {}): string {
   const repo = tempDir("pr-writer-repo");
+  const settings = options.settings ?? { git: { trunkMerge: "handoff" } };
   writeText(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: settings }));
   writeText(
     join(repo, ".git", "config"),
-    '[remote "origin"]\n\turl = https://github.com/acme/demo.git\n',
+    `[remote "origin"]\n\turl = ${options.origin ?? "https://github.com/acme/demo.git"}\n`,
   );
   writeText(
     join(repo, "package.json"),
@@ -298,5 +304,150 @@ describe("the body writer's request", () => {
 
     // The changeset entries are the ones the close wrote under `.changeset/`.
     expect(request.task).toContain("changesets: @scope/demo minor: Added the widget toggle.");
+  });
+});
+
+// ─── Criterion 3: pr-body.md under the archived effort's .work/ ──────────────
+
+describe("the written pull-request body file", () => {
+  test("the landing writes pr-body.md under the archived effort's .work/ and passes the title and the file to gh pr create", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "Add the widget toggle", body: "## Summary\n\nThe widget toggles.\n" },
+    }));
+    const exec = ghExec();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    expect(readFileSync(bodyPath, "utf-8")).toBe(
+      "# Add the widget toggle\n\n## Summary\n\nThe widget toggles.\n",
+    );
+    expect(flagValue(exec.calls, "--title")).toBe("Add the widget toggle");
+    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+    // The file wins over the inline body: gh is never given both.
+    expect(flagValue(exec.calls, "--body")).toBeUndefined();
+    expect(result.details).toMatchObject({
+      opened: true,
+      url: "https://github.com/acme/demo/pull/7",
+    });
+  });
+
+  test("no body is dispatched or written when the landing opens no pull request", async () => {
+    const localRepo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
+    const localBus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const localGit = gitSeam();
+    await land(
+      { effort: "demo" },
+      { directory: localRepo, git: localGit.git, exec: ghExec().exec, events: localBus },
+    );
+    expect(localBus.requests).toEqual([]);
+    expect(localGit.calls).toEqual([]);
+    expect(existsSync(join(localRepo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
+
+    const otherHost = landingRepo({
+      settings: { git: { trunkMerge: "handoff" } },
+      origin: "https://codeberg.org/acme/demo.git",
+    });
+    const otherBus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    await land(
+      { effort: "demo" },
+      { directory: otherHost, git: gitSeam().git, exec: ghExec().exec, events: otherBus },
+    );
+    expect(otherBus.requests).toEqual([]);
+    expect(existsSync(join(otherHost, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
+  });
+});
+
+// ─── Criterion 4: a rerun reuses the written body file ──────────────────────
+
+describe("a rerun", () => {
+  const WRITTEN = "# First run title\n\n## Summary\n\nWritten on the first run.\n";
+
+  test("reuses the written body file without dispatching the body writer again", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    writeText(bodyPath, WRITTEN);
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "Second title", body: "Second body" },
+    }));
+    const exec = ghExec();
+
+    await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(bus.requests).toEqual([]);
+    expect(readFileSync(bodyPath, "utf-8")).toBe(WRITTEN);
+    expect(flagValue(exec.calls, "--title")).toBe("First run title");
+    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+  });
+
+  test("a written file with no heading keeps the effort title and is still reused", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    writeText(bodyPath, "## Summary\n\nA hand-written body.\n");
+    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const exec = ghExec();
+
+    await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(bus.requests).toEqual([]);
+    expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
+    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+  });
+});
+
+// ─── Criterion 5: a failed dispatch falls back to the short body ────────────
+
+describe("a failed body dispatch", () => {
+  test("falls back to the short body made from the effort title and the landed ticket list", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bus = stubBus(() => ({
+      status: "failed",
+      fields: { reason: "the diff was unreadable" },
+    }));
+    const exec = ghExec();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(bus.requests).toHaveLength(1);
+    expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
+    const body = flagValue(exec.calls, "--body") ?? "";
+    expect(body).toContain("# Demo effort");
+    expect(body).toContain("First ticket");
+    expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
+    expect(
+      existsSync(join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md")),
+    ).toBe(false);
+    expect(result.text).toContain("fell back to the short body");
+  });
+
+  test("a session with no delegation bus falls back to the short body", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const exec = ghExec();
+
+    await land({ effort: "demo" }, { directory: repo, git: gitSeam().git, exec: exec.exec });
+
+    expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
+    expect(flagValue(exec.calls, "--body") ?? "").toContain("First ticket");
+    expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
   });
 });
