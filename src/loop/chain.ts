@@ -21,6 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
+import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { messageOf } from "../core/err.js";
 import { cutTo, ELLIPSIS } from "../core/shape.js";
 import {
@@ -37,6 +38,15 @@ import {
   type DispatchResult,
   type JsonSchema,
 } from "./delegation.js";
+import {
+  absentCommandConfigReason,
+  gateBrief,
+  readCommandConfig,
+  recommendedCommands,
+  runCommandGate,
+  type CommandRun,
+  type GateRecord,
+} from "./command-gate.js";
 import { createLoopGit, type LoopGit } from "./git.js";
 import {
   DEVIATION_FIELDS_SCHEMA,
@@ -110,6 +120,7 @@ export type ChainStepName =
   | "gate"
   | "state"
   | "tdd"
+  | "command-gate"
   | "uncertainty"
   | "planning-work"
   | "verify"
@@ -124,6 +135,7 @@ export type ChainOutcomeKind =
   | "planning-work"
   | "scope-stop"
   | "gate-refusal"
+  | "command-config"
   | "refused"
   | "split"
   | "escalated"
@@ -150,6 +162,14 @@ export interface ChainResult {
   findings?: string[];
   /** Present on a split: the sub-ticket paths the splitter created. */
   created?: string[];
+  /** The command gate's last record, once the gate ran. */
+  gate?: GateRecord;
+  /** The missing-conventional-name warnings the command config produced. */
+  gate_warnings?: string[];
+  /** The command config reader's diagnostics (an integer-like name, a malformed entry). */
+  gate_diagnostics?: string[];
+  /** Present on the absent-config stop: the recommended commands to configure. */
+  recommended_commands?: string[];
   /** Present on an escalation: the fixed question and the diagnosis behind it. */
   question?: string;
   diagnosis?: string;
@@ -180,6 +200,10 @@ export interface TicketChainDeps {
   cwd: string;
   events: DelegationEventBus;
   git: GitRun;
+  /** The command runner seam the gate runs the declared commands through. */
+  runCommand?: CommandRun;
+  /** Explicit settings paths, for tests; production reads the default seam. */
+  settingsDeps?: ReadGateConfigDeps;
   ownerRunId?: string;
   /** The operator stop signal: an aborted run halts at the next step boundary. */
   signal?: AbortSignal;
@@ -398,6 +422,9 @@ export async function runTicketChain(
   const uncertaintyAbs = join(root, uncertaintyRel);
 
   let resolutionPath: string | undefined;
+  let gateRecord: GateRecord | undefined;
+  let gateWarnings: string[] = [];
+  let gateDiagnostics: string[] = [];
 
   const position = (step: ChainStepName): void => {
     deps.onPosition?.({ step, refs: { ...refs } });
@@ -416,6 +443,9 @@ export async function runTicketChain(
     refs: { ...refs },
     reason,
     ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
+    ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
+    ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
+    ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
     ...extra,
   });
 
@@ -638,17 +668,20 @@ export async function runTicketChain(
     return { ok: true, resolutionPath: recorded };
   };
 
-  // ── 4. The tdd step, under the size-derived budget. An uncertainty stop
-  //      asks the operator, records the resolution through the named writer,
-  //      and re-dispatches the tdd worker with the resolution path as extra
-  //      context, so the worker reads what was decided rather than guessing. ──
+  // ── 4. The tdd step and the mechanical command gate, under one mutable
+  //      remaining wall-clock budget. An uncertainty stop asks the operator,
+  //      records the resolution through the named writer, and re-dispatches
+  //      the tdd worker with the resolution path as extra context. After the
+  //      implementation the declared commands run in config order; a failing
+  //      command passes back to implementation with the failure brief and the
+  //      remaining budget, repeatedly, until the gate passes or the budget is
+  //      spent (the one thing that escalates from the gate). ──
+  let remainingMs = input.budgetMs;
   let tddContext: string[] = [...initialContext];
-  const composeTdd = (extra: readonly string[]): StepRequest =>
-    tddRequest({
-      effort,
-      ticket,
-      pointers: withContext({ ...basePointers, budget: input.budgetMs }, extra),
-    });
+  let gateFailureBrief: string | undefined;
+  const config = readCommandConfig(root, deps.settingsDeps ?? {});
+  gateWarnings = [...config.warnings];
+  gateDiagnostics = [...config.diagnostics];
   const uncertaintyNow = (fields: TddFields | null): boolean =>
     existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
   const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
@@ -656,47 +689,126 @@ export async function runTicketChain(
     position("planning-work");
     return stop("planning-work", "tdd", planningWorkReason(ticket, detail));
   };
-  let tdd: StepOutcome<TddFields> | null = null;
-  while (tdd === null) {
-    const first = await dispatchStep<TddFields>(
-      deps,
-      composeTdd(tddContext),
-      TDD_FIELDS_SCHEMA,
-      input.budgetMs,
-    );
-    if (first.ok) {
-      const planning = planningNow(first.fields);
-      if (planning !== "") return planningStop(planning);
-    }
-    if (uncertaintyNow(first.ok ? first.fields : null)) {
-      const asked = await uncertaintyStop();
-      if (!asked.ok) return asked.stop;
-      tddContext = [...tddContext, asked.resolutionPath];
-      continue;
-    }
-    const recovered = first.ok
-      ? first
-      : await recover<TddFields>(
+  const commandGateQuestion = (): string =>
+    `The command gate for ticket ${ticket} spent the ticket's wall-clock budget before the checks passed. ` +
+    "How should the ticket proceed?";
+  const gateWarningsList = (): string[] => [...gateWarnings, ...gateDiagnostics];
+
+  for (;;) {
+    let tdd: StepOutcome<TddFields> | null = null;
+    while (tdd === null) {
+      const attemptBudget = remainingMs;
+      const gatePointer =
+        gateFailureBrief ??
+        (gateWarningsList().length > 0
+          ? gateWarningsList()
+              .map((warning) => `warning: ${warning}`)
+              .join("; ")
+          : undefined);
+      const composeTdd = (extra: readonly string[]): StepRequest =>
+        tddRequest({
+          effort,
+          ticket,
+          pointers: withContext(
+            {
+              ...basePointers,
+              budget: attemptBudget,
+              ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
+            },
+            extra,
+          ),
+        });
+      const dispatchStarted = Date.now();
+      const first = await dispatchStep<TddFields>(
+        deps,
+        composeTdd(tddContext),
+        TDD_FIELDS_SCHEMA,
+        attemptBudget,
+      );
+      remainingMs = Math.max(0, remainingMs - (Date.now() - dispatchStarted));
+      if (first.ok) {
+        const planning = planningNow(first.fields);
+        if (planning !== "") return planningStop(planning);
+      }
+      if (uncertaintyNow(first.ok ? first.fields : null)) {
+        const asked = await uncertaintyStop();
+        if (!asked.ok) return asked.stop;
+        tddContext = [...tddContext, asked.resolutionPath];
+        continue;
+      }
+      let recovered: StepOutcome<TddFields>;
+      if (first.ok) {
+        recovered = first;
+      } else {
+        const recoverStarted = Date.now();
+        recovered = await recover<TddFields>(
           "tdd",
           first,
           composeTdd,
           TDD_FIELDS_SCHEMA,
-          input.budgetMs,
+          attemptBudget,
           tddContext,
         );
-    if (!recovered.ok) return recovered.stop;
-    const planning = planningNow(recovered.fields);
-    if (planning !== "") return planningStop(planning);
-    if (uncertaintyNow(recovered.fields)) {
-      const asked = await uncertaintyStop();
-      if (!asked.ok) return asked.stop;
-      tddContext = [...tddContext, asked.resolutionPath];
-      continue;
+        remainingMs = Math.max(0, remainingMs - (Date.now() - recoverStarted));
+      }
+      if (!recovered.ok) return recovered.stop;
+      const planning = planningNow(recovered.fields);
+      if (planning !== "") return planningStop(planning);
+      if (uncertaintyNow(recovered.fields)) {
+        const asked = await uncertaintyStop();
+        if (!asked.ok) return asked.stop;
+        tddContext = [...tddContext, asked.resolutionPath];
+        continue;
+      }
+      tdd = recovered;
     }
-    tdd = recovered;
+    refs.tdd = tdd.nodeId;
+    position("tdd");
+
+    // The command gate: declared commands in config order, then either verify
+    // or another implementation pass inside the remaining budget.
+    if (config.entries.length === 0) {
+      position("command-gate");
+      return stop("command-config", "command-gate", absentCommandConfigReason(), {
+        recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
+      });
+    }
+    if (deps.runCommand === undefined) {
+      position("command-gate");
+      return stop(
+        "failed",
+        "command-gate",
+        "the command gate has no command runner seam to run the declared commands through",
+      );
+    }
+    if (remainingMs <= 0) {
+      position("command-gate");
+      const question = commandGateQuestion();
+      return stop("escalated", "command-gate", question, {
+        question,
+        diagnosis: "the ticket's wall-clock budget was spent before the command gate ran",
+      });
+    }
+    const gate = await runCommandGate({
+      effort,
+      ticket,
+      config,
+      run: deps.runCommand,
+      remainingMs,
+    });
+    remainingMs = gate.remainingMs;
+    gateRecord = gate.record;
+    position("command-gate");
+    if (gate.ok) break;
+    if (remainingMs <= 0) {
+      const question = commandGateQuestion();
+      return stop("escalated", "command-gate", question, {
+        question,
+        diagnosis: `command gate: ${gateBrief(gate.record, gateWarningsList())}`,
+      });
+    }
+    gateFailureBrief = gateBrief(gate.record, gateWarningsList());
   }
-  refs.tdd = tdd.nodeId;
-  position("tdd");
 
   // ── 5. Verification (every ticket), verdict-gated fail-closed ─────────────
   const composeVerify = (extra: readonly string[]): StepRequest =>
@@ -823,6 +935,9 @@ export async function runTicketChain(
     reason: "",
     ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
     ...(deviation !== undefined ? { deviation } : {}),
+    ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
+    ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
+    ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
     merged: landStep.fields.merged === true,
     branch_deleted: landStep.fields.branch_deleted === true,
   };

@@ -50,10 +50,20 @@ function read(path: string): string {
   return readFileSync(path, "utf-8");
 }
 
+/** The test command config every chain fixture declares. */
+const HANDBACK_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+  check: "npm run check",
+};
+
 /** A scratch git repository holding one schema-5 effort. */
 function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): string {
   return makeLoopRepo({
     prefix: "loop-handback",
+    commands: HANDBACK_COMMANDS,
     ...options,
     origin: true,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
@@ -197,7 +207,7 @@ function workedTicketResponder(repo: string) {
 }
 
 function commandRun() {
-  return async () => ({ code: 0, stdout: "", stderr: "" });
+  return async () => ({ code: 0, output: "", durationMs: 0 });
 }
 
 // ─── Criterion 1: the close tools are activated without dropping the rest ────

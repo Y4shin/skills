@@ -52,6 +52,13 @@ function write(path: string, content: string): void {
 function makeRepo(options: LoopRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-review-loop",
+    commands: {
+      typecheck: null,
+      lint: null,
+      test: null,
+      format: null,
+      check: "npm run check",
+    },
     ...options,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
   }).repo;
@@ -730,7 +737,7 @@ describe("the budget stop reaches the operator", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -1026,7 +1033,7 @@ describe("the command's review loopback", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -1087,7 +1094,7 @@ describe("the command's follow-up stop", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
       operatorYes: (proposal) => {
         asked.push(proposal.target);
         return true;
@@ -1128,7 +1135,7 @@ describe("the command's follow-up stop", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});

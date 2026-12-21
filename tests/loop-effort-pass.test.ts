@@ -49,6 +49,13 @@ function write(path: string, content: string): void {
 function makeRepo(options: LoopRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-effort-pass",
+    commands: {
+      typecheck: null,
+      lint: null,
+      test: null,
+      format: null,
+      check: "npm run check",
+    },
     ...options,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
   }).repo;
@@ -323,7 +330,7 @@ describe("the end-of-effort pass", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});

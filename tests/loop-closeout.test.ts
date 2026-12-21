@@ -188,10 +188,14 @@ function commandStub(answer: (command: string) => { code: number; stdout?: strin
   const run: CommandRun = async (command) => {
     calls.push(command);
     const result = answer(command);
+    const output = [result.stderr ?? "", result.stdout ?? ""]
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .join("\n");
     return {
       code: result.code,
-      stdout: result.stdout ?? "",
-      stderr: result.stderr ?? "",
+      output,
+      durationMs: 0,
     };
   };
   return Object.assign(run, { calls });
@@ -268,7 +272,10 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
 
 describe("the inlined close-out", () => {
   test("closes out the first ticket, marks it done, tags it, commits the note and cleared pointer together, pushes without tags, and works the second", async () => {
-    const { repo, origin } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const { repo, origin } = makeRepo({
+      tickets: [{ slug: "one" }, { slug: "two" }],
+      commands: { typecheck: null, lint: null, test: "npm test", format: null },
+    });
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
     const run = commandStub();
@@ -289,10 +296,10 @@ describe("the inlined close-out", () => {
       "one:closed",
       "two:closed",
     ]);
-    // The CI command was detected from the package scripts and run once per ticket.
-    expect(run.calls).toEqual(["npm test", "npm test"]);
+    // The declared command ran as each ticket's gate and as its close-out CI gate.
+    expect(run.calls).toEqual(["npm test", "npm test", "npm test", "npm test"]);
     expect(report.closeouts[0]!.ciCommand).toBe("npm test");
-    expect(report.closeouts[0]!.ciSource).toBe("package-scripts");
+    expect(report.closeouts[0]!.ciSource).toBe("commands");
 
     // Both tickets are done through the done writer, with a changelog entry each.
     const changelog = read(join(repo, "docs", "tasks", "CHANGELOG.md"));
@@ -622,7 +629,11 @@ describe("the push step", () => {
   });
 
   test("the command's flat profile resolves no push policy, so nothing is pushed", async () => {
-    const { repo, origin } = makeRepo({ profile: "flat", tickets: [{ slug: "one" }] });
+    const { repo, origin } = makeRepo({
+      profile: "flat",
+      tickets: [{ slug: "one" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
     const handler = createLoopCommandHandler({
@@ -655,6 +666,7 @@ describe("the level barrier", () => {
         // `a` is done, and only the level barrier can hold it back for `b`.
         { slug: "c", blocked_by: ["a"] },
       ],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
     });
     const stateAtTdd = new Map<string, string>();
     const bus = stubBus((request) => {
@@ -861,7 +873,10 @@ describe("the level-close reconcile", () => {
   });
 
   test("a level-close reconcile failure stops the command's loop", async () => {
-    const { repo } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }, { slug: "two" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const bus = stubBus((request) => {
       if (request.agent === "loop-architecture-reconciler") {
         return { transport: { status: "failed", error: "reconciler crashed" } };
@@ -903,7 +918,7 @@ describe("the close-out order", () => {
     });
     const run: CommandRun = async (command) => {
       timeline.push(`ci:${command}`);
-      return { code: 0, stdout: "", stderr: "" };
+      return { code: 0, output: "", durationMs: 0 };
     };
     const git = async (args: string[]): Promise<string> => {
       const target = args.at(-1) ?? "";
@@ -941,7 +956,10 @@ describe("the close-out order", () => {
 
   test("surfaces the effort graph's anomalies from the finalizable check in the report", async () => {
     // A blocked_by edge that dangles is a graph anomaly the check reports.
-    const { repo } = makeRepo({ tickets: [{ slug: "one", blocked_by: ["ghost"] }] });
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one", blocked_by: ["ghost"] }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const bus = stubBus(happyResponder(repo));
     const handler = createLoopCommandHandler({
       cwd: repo,

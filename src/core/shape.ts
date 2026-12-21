@@ -19,11 +19,13 @@
  * status note, the live line's position segment, the subagent client's child
  * rows, the changesets refusals, the effort tools' reconcile record, the
  * loop's step request lines, the layered prompt blocks, the end-of-effort
- * pass's inconsistency list, and the review loop's disposition mapping. It
+ * pass's inconsistency list, the review loop's disposition mapping, and the
+ * command gate's brief. It
  * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
  * the effort block, the child goals, the status note, the close-out excerpt,
- * and the chain split titles all cut through them, so a cut value is marked
+ * the command gate's long-output head, and the chain split titles all cut
+ * through them, so a cut value is marked
  * one way wherever a surface is bounded.
  */
 
