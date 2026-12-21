@@ -143,8 +143,13 @@ export function createLoopCommandHandler(
       | { hasUI?: unknown; signal?: AbortSignal; ui?: { notify?: (message: string, level?: NotifyLevel) => void } }
       | undefined;
     const stop = deps.stop ?? context?.signal;
-    const effectiveDeps: LoopCommandDeps =
+    const notify = deps.notify ?? context?.ui?.notify;
+    const baseDeps: LoopCommandDeps =
       stop !== undefined && stop !== deps.stop ? { ...deps, stop } : deps;
+    const effectiveDeps: LoopCommandDeps =
+      typeof notify === "function" && notify !== baseDeps.notify
+        ? { ...baseDeps, notify }
+        : baseDeps;
     const report = runLoopCommand(effectiveDeps, args);
     if (
       report.ok &&
@@ -159,14 +164,14 @@ export function createLoopCommandHandler(
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
       report.summary = await handBack(effectiveDeps, report, live);
       report.text = renderReport(report);
+      notify?.(report.text, "info");
     } else {
       report.text = renderReport(report);
       recordStopFeedback(effectiveDeps.events, report);
+      // The stop hand-off routes a warning through the warning seam, which
+      // notifies the operator and hands it to the model in a live session; an
+      // operator stop is not a warning to hand to the model.
       await stopHandOff(effectiveDeps, report, live);
-    }
-    const notify = effectiveDeps.notify ?? context?.ui?.notify;
-    if (typeof notify === "function") {
-      notify(report.text, report.ok ? "info" : "warning");
     }
     return report;
   };
