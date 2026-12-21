@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Create the effort branch when the loop finds it missing
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -51,3 +51,5 @@ the base it was created off, not raw git stderr.
 - `LoopGit.branchExists(branch)` in `src/loop/git.ts` answers with `git rev-parse --verify --quiet refs/heads/<branch>`, a runner failure answering false.
 - The ensure runs once per drive run, before the first ticket chain, the end-of-effort pass, or the review loop; it is not repeated per round.
 - `ChainBrief` is unchanged: the `What to build` sentence asking to thread the base through it is superseded, because the field had no consumer inside the chain and the architecture contract says the brief gains none.
+
+The drive now ensures the effort branch exists before the first ticket chain, the end-of-effort pass, or the review loop: a missing branch is created off the profile's trunk without switching the checkout, an existing one is left untouched, a profile naming no branch (flat) does nothing, and a failed creation stops the run with `the effort branch '<branch>' could not be created off '<base>'` instead of raw git stderr. The decision that mattered: `effortBranchFor` is the one resolution, shared by `chainBriefFor` and `ensureEffortBranch`, so the branch ensured and the branch the chain uses cannot drift for a custom profile; `ChainBrief` gained no base field (the brief field in the ticket's What to build was dropped as dead). Later tickets: `LoopGit` gained `branchExists(branch)` (`git rev-parse --verify --quiet refs/heads/<branch>`, a runner failure answering false), so any hand-rolled LoopGit fake must supply it; the ensure runs once per drive run and resolves with the next ready ticket's slug, so a profile naming the effort branch only on a ticket-level row is covered on ticket rounds and not on a first round that goes straight to the end-of-effort pass. `docs/git-workflows.md` now documents this branch step.

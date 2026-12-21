@@ -96,6 +96,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Create the effort branch when the loop finds it missing (loop-creates-effort-branch)
+
+The drive now ensures the effort branch exists before the first ticket chain, the end-of-effort pass, or the review loop: a missing branch is created off the profile's trunk without switching the checkout, an existing one is left untouched, a profile naming no branch (flat) does nothing, and a failed creation stops the run with `the effort branch '<branch>' could not be created off '<base>'` instead of raw git stderr. The decision that mattered: `effortBranchFor` is the one resolution, shared by `chainBriefFor` and `ensureEffortBranch`, so the branch ensured and the branch the chain uses cannot drift for a custom profile; `ChainBrief` gained no base field (the brief field in the ticket's What to build was dropped as dead). Later tickets: `LoopGit` gained `branchExists(branch)` (`git rev-parse --verify --quiet refs/heads/<branch>`, a runner failure answering false), so any hand-rolled LoopGit fake must supply it; the ensure runs once per drive run and resolves with the next ready ticket's slug, so a profile naming the effort branch only on a ticket-level row is covered on ticket rounds and not on a first round that goes straight to the end-of-effort pass. `docs/git-workflows.md` now documents this branch step.
+
 ## 2026-12-20, Point README, the overview router, and the loop tdd worker at /effort-loop and the real output fields (loop-prose-names-effort-loop-as-the-path)
 
 README steps 5 and 6 now name `/effort-loop` as the implementation and close path and mark `/skill:implement-ticket` and `/skill:finalize-effort` as the deprecated fallback; the context-hygiene sentence after the list follows.
