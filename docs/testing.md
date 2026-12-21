@@ -749,6 +749,35 @@ suite normally; do not exclude this file.
   pointer filters `running` out while `report.ts`'s `escalationLines` renders
   it, and `startingRung` reads the last row. See
   `tests/escalation-ladder.test.ts`.
+- **A resumed run reads the journal before the tree's selection, and the rung
+  rule applies to every selection.** `drive.ts`'s private
+  `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
+  for the ticket, looks it up over `allTickets(facts)`, and drops the resume
+  when the tree no longer holds it or `itemDone(ticket)` is true, so an
+  unterminated journal row for a ticket the tree marks done resumes nothing and
+  `nextTicket(facts)` decides. The rung is `resumed?.rung ??
+  startingRung(effort, ticket.slug, root)`, so a ticket the tree picks whose
+  journal rows end in an ended rung also starts at the next rung: that is how
+  an escalated ticket continues its ladder on the next run, and it reaches the
+  chain through `runChainForTicket`'s trailing `rung` argument into
+  `TicketChainInput.rung`. `LoopReport.resume: ResumeRecord | null` (`{ ticket,
+  rung }`) is defaulted to `null` by `emptyReport`, so a hand-built `LoopReport`
+  literal needs the field, and the drive sets it only when the journal drove
+  the selection or the rung is above 1; `renderReport` pushes `  resume:
+  <ticket> at rung <rung>` between the `next:` and `preflight:` lines and emits
+  nothing when it is null, so a fresh selection's report text is unchanged. It
+  is written on the iteration that starts the resumed chain and no later
+  iteration on another ticket overwrites it. `src/loop/command.ts` still
+  derives the pre-run `eligible` (the `next:` line) from `nextTicket(facts)`, so
+  a run that resumes a different ticket renders the tree's pick there until
+  `workTickets` sets `report.eligible`. A drive fixture seeds resume state by
+  calling `appendJournalRow(effort, { kind: "rung", event: "start" | "end",
+  ticket, rung, outcome? }, repo)` before `driveEffort`, asserts the resumed
+  budget off the `loop-tdd-worker` request's `timeoutMs` (m is 30 minutes,
+  rung 2 at `rungTwoMultiplier`, and a restarted rung keeps its own full
+  budget), and reads the rows back through `readJournal(effort, repo)` filtered
+  to `kind === "rung"`. See `tests/loop-drive.test.ts` and
+  `tests/loop-report.test.ts`.
 - **Opening a deprecated skill asks an in-memory question, so opener
   fixtures reset the answer store and filter its feedback row.** `tw_open`
   asks a yes/no deprecation question for `wayfinder`, `implement-ticket` and
