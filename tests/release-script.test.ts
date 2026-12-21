@@ -64,9 +64,13 @@ function fixture(): string {
   git(repo, "init", "-q");
   git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
   // The finisher commits and tags with the environment's identity, which a
-  // clean CI runner does not have. Pin one in the fixture repository.
+  // clean CI runner does not have. Pin one in the fixture repository, and pin
+  // signing off there too: the operator's git config may sign tags, and a
+  // signing program that prompts or hangs blocks the fixture forever.
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");
+  git(repo, "config", "commit.gpgsign", "false");
+  git(repo, "config", "tag.gpgsign", "false");
 
   write(repo, "package.json", `${JSON.stringify({ name: "@scope/fixture-pkg", version: "1.0.0" }, null, 2)}\n`);
   write(repo, "README.md", "# Fixture\n\nThe npm page.\n");
