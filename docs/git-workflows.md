@@ -95,6 +95,21 @@ phase asks it twice: once for itself (the effort branch), and once per ticket,
 naming the worker that will run, to learn the ticket branch it creates and
 checks out before dispatching the chain.
 
+`/effort-loop` opens no phase, so it performs the effort branch step itself:
+once per run, before the first ticket chain, the end-of-effort pass, or the
+review loop, it creates a missing effort branch off the profile's trunk without
+switching the checkout, because the chain's branch step checks out the ticket
+branch right after. An existing effort branch is left untouched, and a profile
+that names no branch (`flat`) creates nothing. The loop resolves the branch
+through the same profile resolution the chain uses, so the branch it creates
+and the branch the chain works on cannot drift. When the creation fails, the
+run stops with a reason naming the branch and the base it was created off,
+rather than git's own error. The ensure resolves with the next ready ticket's
+slug when the round has one and without a ticket on a round that has no open
+tickets, so a custom profile that names the effort branch template only on a
+ticket-level agent row is covered on ticket rounds and not on a first round
+that goes straight to the end-of-effort pass.
+
 ## What is refused
 
 The guards block, they do not warn, and nothing latches: perform the step the
