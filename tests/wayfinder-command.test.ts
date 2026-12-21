@@ -179,6 +179,8 @@ interface SessionOptions {
   live?: boolean;
   waitForIdle?: () => Promise<void>;
   nextAgentEnd?: () => Promise<void>;
+  /** Runs after each recorded send, so a test can snapshot state at send time. */
+  onSend?: (record: SentRecord) => void;
 }
 
 interface Session {
@@ -211,7 +213,9 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
     },
     events: bus,
     sendMessage: (message, opts) => {
-      sent.push({ message, options: opts, active: [...active] });
+      const record: SentRecord = { message, options: opts, active: [...active] };
+      sent.push(record);
+      options.onSend?.(record);
     },
     waitForIdle: () => idleImpl(),
     ...(options.nextAgentEnd !== undefined ? { nextAgentEnd: () => nextImpl!() } : {}),
@@ -624,5 +628,149 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
     expect(result.outcome).toBe("pass");
     expect(result.foreground).toBe("grill-one");
     expect(session.sent.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ─── AC5: the reconcile pass waits for the foreground and every child ────────
+
+function reconcileMessage(session: Session): SentRecord | undefined {
+  return session.sent.find((record) => /^role: reconcile$/m.test(record.message.content));
+}
+
+describe("criterion 5: the reconciliation pass runs after the foreground task and every child", () => {
+  test("injects the reconcile resource after the foreground turn and every child, and ends there", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    writeTask(root, "demo", "ask-docs", "research");
+    const firstIdle = deferred();
+    const secondIdle = deferred();
+    let idleCalls = 0;
+    const session = fakeSession(root, {
+      waitForIdle: () => {
+        idleCalls++;
+        return idleCalls === 1 ? firstIdle.promise : secondIdle.promise;
+      },
+    });
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1 && session.sent.length === 1);
+    expect(reconcileMessage(session)).toBeUndefined();
+
+    // The foreground turn ends with the grilling written back and marked done.
+    const grillPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+    writeFileSync(
+      grillPath,
+      readFileSync(grillPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+    );
+    firstIdle.resolve();
+    await tick();
+    // Still no reconcile: the background child has not answered yet.
+    expect(session.sent).toHaveLength(1);
+
+    session.bus.respond(requestIndex(session, "research.ask-docs"), OK_FIELDS("ask-docs"));
+    await waitFor(() => session.sent.length === 2);
+    // The child's result landed before the reconcile instruction went out.
+    expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("done");
+
+    const reconcile = session.sent[1]!;
+    expect(reconcile.message.customType).toBe(WAYFINDER_MESSAGE);
+    expect(reconcile.message.display).toBe(true);
+    expect(reconcile.options).toEqual({ triggerTurn: true });
+    const content = reconcile.message.content;
+    expect(content).toContain("phase: wayfinder");
+    expect(content).toContain("role: reconcile");
+    expect(content).toContain("# Wayfinder Planning Resource, Reconcile");
+    // The effort block was sent this session; the builder skips it.
+    expect(content).not.toContain("## Effort");
+    expect(content).toContain("effort: demo");
+    expect(content).toContain("map: docs/tasks/demo/map.md");
+    expect(content).toContain("worked: grill-one, ask-docs");
+    expect(content).not.toContain("ticket:");
+    // The reconcile turn's toolset is open for its write-back.
+    for (const tool of wayfinderToolset()) {
+      expect(reconcile.active, tool).toContain(tool);
+    }
+
+    // The invocation ends after the reconciliation turn completes.
+    secondIdle.resolve();
+    const result = await run;
+    expect(result.outcome).toBe("pass");
+    expect(result.reconciled).toBe(true);
+    expect(idleCalls).toBe(2);
+    expect(session.sent).toHaveLength(2);
+    expect(reconcileMessage(session)).toBe(session.sent[1]);
+  });
+
+  test("runs the reconciliation pass on an empty frontier with no foreground or child", async () => {
+    const root = seedRepo();
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("pass");
+    expect(result.reconciled).toBe(true);
+    expect(result.foreground).toBeNull();
+    expect(result.dispatched).toEqual([]);
+    expect(session.sent).toHaveLength(1);
+    const content = session.sent[0]!.message.content;
+    expect(content).toContain("role: reconcile");
+    expect(content).toContain("# Wayfinder Planning Resource, Reconcile");
+    expect(content).toContain("map: docs/tasks/demo/map.md");
+    expect(content).not.toContain("worked:");
+    expect(content).not.toContain("failed:");
+    for (const tool of wayfinderToolset()) {
+      expect(session.active, tool).toContain(tool);
+    }
+  });
+
+  test("waits for a grilling across operator turns before running the reconcile", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const nextGate = deferred();
+    let nextCalls = 0;
+    const session = fakeSession(root, {
+      live: true,
+      nextAgentEnd: async () => {
+        nextCalls++;
+        await nextGate.promise;
+        const taskPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+        writeFileSync(
+          taskPath,
+          readFileSync(taskPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+        );
+      },
+    });
+
+    const run = session.handler("demo");
+    await waitFor(() => session.sent.length === 1 && nextCalls === 1);
+    // The first turn ended with questions; the grilling is not settled yet.
+    expect(reconcileMessage(session)).toBeUndefined();
+
+    nextGate.resolve();
+    await waitFor(() => session.sent.length === 2);
+    const reconcile = reconcileMessage(session)!;
+    expect(reconcile).toBeDefined();
+    expect(reconcile.message.content).toContain("worked: grill-one");
+    const result = await run;
+    expect(result.reconciled).toBe(true);
+    expect(nextCalls).toBe(1);
+  });
+
+  test("still runs the reconciliation pass when a child failed", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "bad", "research");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.fail(0, "failed", "no sources were reachable");
+    const result = await run;
+
+    expect(result.reconciled).toBe(true);
+    expect(result.failed).toHaveLength(1);
+    const reconcile = reconcileMessage(session)!;
+    expect(reconcile).toBeDefined();
+    expect(reconcile.message.content).toContain("failed: bad");
+    expect(session.sent).toHaveLength(1);
   });
 });

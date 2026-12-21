@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readMapSection } from "../core/art.js";
 import { messageOf } from "../core/err.js";
-import { effortFrontier } from "../core/graph.js";
+import { effortFrontier, itemDone } from "../core/graph.js";
 import { effortFacts } from "../core/phase-state.js";
 import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
@@ -331,6 +331,27 @@ async function applyChildResult(
   await tickets.tw_mark_done.execute({ selector: slug }, ctx);
 }
 
+// ─── The main-thread turn ─────────────────────────────────────────────────────
+
+/** Send one instruction to the main thread with a triggered turn, then wait for the turn. */
+async function sendMainThread(deps: WayfinderCommandDeps, content: string): Promise<void> {
+  await deps.sendMessage!(
+    { customType: WAYFINDER_MESSAGE, content, display: true },
+    { triggerTurn: true },
+  );
+  await deps.waitForIdle?.();
+}
+
+/** True when a foreground planning task is settled: done or marked blocked. */
+function taskSettled(taskPath: string): boolean {
+  try {
+    const { art } = parseArtifactFile(taskPath);
+    return itemDone(art) || art.workflow_state === "blocked";
+  } catch {
+    return true;
+  }
+}
+
 // ─── The phase open ───────────────────────────────────────────────────────────
 
 /**
@@ -419,7 +440,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     // one is ready, otherwise a manual task. The rest wait for the next pass.
     const foreground = ready.find((a) => a.subtype === "grilling") ?? ready.find((a) => a.subtype === "manual") ?? null;
 
-    if (foreground !== null && deps.sendMessage === undefined) {
+    if (deps.sendMessage === undefined) {
       const refused = refusedResult(
         effort,
         "wayfinder: the session has no message seam to inject the main-thread instruction",
@@ -494,12 +515,14 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
           ...(argument !== "" ? { argument } : {}),
         },
       });
-      await deps.sendMessage!({
-        customType: WAYFINDER_MESSAGE,
-        content: prompt,
-        display: true,
-      }, { triggerTurn: true });
-      await deps.waitForIdle?.();
+      await sendMainThread(deps, prompt);
+      // A grilling spans the operator's turns: keep waiting until the task is
+      // settled (done or blocked), re-reading the tree after each turn ends.
+      if (deps.live === true && foreground.path !== undefined && deps.nextAgentEnd !== undefined) {
+        while (!taskSettled(foreground.path)) {
+          await deps.nextAgentEnd();
+        }
+      }
     }
 
     const settled = await Promise.all(childRuns);
@@ -525,13 +548,50 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       }
     }
 
+    // The reconciliation pass always ends the invocation: it runs after the
+    // foreground task and every child, whatever their outcomes.
+    const settledForeground =
+      foreground !== null && foreground.path !== undefined && taskSettled(foreground.path);
+    const workedSlugs = [
+      ...(settledForeground && foreground !== null ? [foreground.slug] : []),
+      ...result.completed,
+    ];
+    const contextPaths: string[] = [];
+    if (settledForeground && foreground?.path !== undefined) {
+      contextPaths.push(relPosix(root, foreground.path));
+    }
+    for (const task of delegated) {
+      if (result.completed.includes(task.slug) && task.path !== undefined) {
+        contextPaths.push(relPosix(root, task.path));
+      }
+    }
+    const reconcilePrompt = builder.compose({
+      effort,
+      phase: WAYFINDER_PHASE,
+      role: "reconcile",
+      instructionFile: resourcePath(deps, "reconcile"),
+      pointers: {
+        ...(mapRel !== "" ? { map: mapRel } : {}),
+        ...(argument !== "" ? { argument } : {}),
+        ...(contextPaths.length > 0 ? { context: contextPaths } : {}),
+        ...(workedSlugs.length > 0 ? { worked: workedSlugs.join(", ") } : {}),
+        ...(result.failed.length > 0
+          ? { failed: result.failed.map((failure) => failure.slug).join(", ") }
+          : {}),
+      },
+    });
+    await sendMainThread(deps, reconcilePrompt);
+    result.reconciled = true;
+
     const parts: string[] = [];
     if (result.dispatched.length > 0) {
       parts.push(`dispatched ${result.dispatched.length} background task(s): ${result.dispatched.join(", ")}`);
     }
+    if (result.foreground !== null) parts.push(`ran ${result.foreground} on the main thread`);
     if (result.completed.length > 0) parts.push(`wrote ${result.completed.length} task result(s)`);
     if (result.failed.length > 0) parts.push(`failed: ${result.failed.map((f) => f.slug).join(", ")}`);
-    result.text = `wayfinder: ${effort}${parts.length > 0 ? ` ${parts.join("; ")}` : ""}`;
+    parts.push("reconciled the map");
+    result.text = `wayfinder: ${effort} ${parts.join("; ")}`;
     return result;
   };
 }
