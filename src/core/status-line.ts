@@ -14,6 +14,7 @@
  */
 
 import type { ArtifactRef, PhaseKind } from "./phase-state.js";
+import type { SpendTotals } from "../loop/journal.js";
 import { oneLine } from "./shape.js";
 
 /** The detail levels, least to most. Each level includes the one before it. */
@@ -39,12 +40,56 @@ export interface LiveLinePosition {
   inFlight: LiveLineArtifact | null;
 }
 
-/** Everything the composition reads: the derived facts and the two optional slots. */
+/**
+ * One optional segment a source hands the line: the text to draw and the
+ * priority that keeps it after the derived facts. A source with nothing to say
+ * answers null rather than an empty segment.
+ */
+export interface LiveSegment {
+  text: string;
+  priority: number;
+}
+
+/** Where the spend segment sits among the optional segments: after the derived facts. */
+export const SPEND_SEGMENT_PRIORITY = 15;
+
+/** One cost as the footer draws it: two decimals, with sub-cent totals kept readable. */
+function formatSpendCost(amount: number): string {
+  const value = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  if (value === 0) return "$0.00";
+  if (value < 0.01) {
+    const four = value.toFixed(4);
+    return `$${four === "0.0000" ? value.toFixed(6) : four}`;
+  }
+  return `$${value.toFixed(2)}`;
+}
+
+/**
+ * The spend segment: the effort's running total and the current ticket's
+ * running total, read from the journal's in-memory spend totals. An effort
+ * with no spend yet draws nothing rather than inventing a zero total.
+ */
+export function spendSegment(totals: SpendTotals): LiveSegment | null {
+  const effortCost = Number.isFinite(totals.effortCost) && totals.effortCost > 0 ? totals.effortCost : 0;
+  const ticketCost = Number.isFinite(totals.ticketCost) && totals.ticketCost > 0 ? totals.ticketCost : 0;
+  const currentTicket =
+    typeof totals.currentTicket === "string" && totals.currentTicket.trim() !== ""
+      ? totals.currentTicket.trim()
+      : null;
+  if (effortCost === 0 && currentTicket === null) return null;
+  const parts = [`${formatSpendCost(effortCost)} effort`];
+  if (currentTicket !== null) parts.push(`${formatSpendCost(ticketCost)} ticket`);
+  return { text: parts.join(" · "), priority: SPEND_SEGMENT_PRIORITY };
+}
+
+/** Everything the composition reads: the derived facts and the optional slots. */
 export interface LiveLineInput {
   phase: PhaseKind;
   effort: string;
   position: LiveLinePosition;
   detail: LiveDetail;
+  /** The spend segment, drawn after the derived facts and before the children. */
+  spend?: string | null;
   /** The running children segment, drawn after the derived one. */
   children?: string | null;
   /** The manual note, drawn last. */
@@ -110,6 +155,9 @@ export function composeLiveLine(input: LiveLineInput): string {
   if (input.detail === "detail") {
     const detail = detailSegment(input);
     if (detail !== "") parts.push(detail);
+  }
+  if (input.spend !== null && input.spend !== undefined && input.spend !== "") {
+    parts.push(input.spend);
   }
   if (input.children !== null && input.children !== undefined && input.children !== "") {
     parts.push(input.children);
