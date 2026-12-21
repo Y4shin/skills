@@ -25,6 +25,7 @@ describe("the loop report literal", () => {
       stateHolds: [],
       preflightHolds: [],
       eligible: null,
+      resume: null,
       ticketBudget: 5,
       budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
       refusal: null,
@@ -86,6 +87,25 @@ describe("the loop report text", () => {
         "  next: none",
         "  preflight: no-architecture",
         "  refusal: the architecture document (architecture.md) is missing",
+        "  budget: 5",
+      ].join("\n"),
+    );
+  });
+
+  test("names the ticket and the rung a resumed run took from the journal", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.eligible = "one";
+    report.resume = { ticket: "one", rung: 2 };
+    expect(renderReport(report)).toBe(
+      [
+        "effort-loop: effort demo",
+        "  state: open-tickets (holds: tickets-unfinished)",
+        "  next: one",
+        "  resume: one at rung 2",
+        "  preflight: ok",
         "  budget: 5",
       ].join("\n"),
     );
