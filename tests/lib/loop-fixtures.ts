@@ -161,6 +161,9 @@ export function makeLoopRepo(
     );
   }
   write(join(repo, "README.md"), "# fixture\n");
+  // Mirror the repository's own ignore rule: `.work/` holds the loop's local
+  // scratch (the journal, uncertainty files), never committed with the tree.
+  write(join(repo, ".gitignore"), ".work/\n");
 
   runGit(repo, ["init", "-q"]);
   runGit(repo, ["config", "user.email", "loop@example.com"]);

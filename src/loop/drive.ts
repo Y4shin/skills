@@ -26,6 +26,7 @@ import {
   loopStateOf,
   nextTicket,
   preflightHolds,
+  ticketLevels,
 } from "../core/loop-state.js";
 import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
@@ -359,6 +360,9 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     }
     report.eligible = ticket.slug;
 
+    const levelIndex = ticketLevels(facts).findIndex((level) => level.includes(ticket.slug));
+    const ticketLevel = levelIndex === -1 ? null : levelIndex;
+
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
@@ -371,6 +375,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       subtype,
       size,
       brief,
+      ticketLevel,
     );
     report.chain = chain;
     if (stopRequested(deps)) {
@@ -397,7 +402,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
         settingsDeps,
         ...(signal !== undefined ? { signal } : {}),
       },
-      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
+      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief, level: ticketLevel },
     );
     report.closeouts.push(closeout);
     if (stopRequested(deps)) {
@@ -449,6 +454,7 @@ async function runChainForTicket(
   subtype: "feature" | "bug",
   size: string | null,
   brief: ChainBrief,
+  level: number | null,
 ): Promise<ChainResult> {
   const root = findRoot(deps.cwd);
   const budgetMs = ticketBudgetMs(size);
@@ -474,6 +480,6 @@ async function runChainForTicket(
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },
     },
-    { effort, ticket, subtype, size, brief, budgetMs },
+    { effort, ticket, subtype, size, brief, budgetMs, level },
   );
 }

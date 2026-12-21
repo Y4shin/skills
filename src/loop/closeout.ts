@@ -248,6 +248,8 @@ export interface CloseoutInput {
   title: string;
   /** The profile's brief: the effort branch the push names and the push policy. */
   brief: Pick<ChainBrief, "effortBranch" | "pushPolicy">;
+  /** The ticket's dependency level, carried on the close-out dispatches' journal rows. */
+  level?: number | null;
 }
 
 /** What one level-close reconcile returns. */
@@ -460,6 +462,7 @@ export async function closeOutTicket(
     const fixRequest = ciFixRequest({
       effort,
       ticket,
+      ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
         failing_tests: [`${failure.command} exited ${failure.code}`],
@@ -501,6 +504,7 @@ export async function closeOutTicket(
     harvestRequest({
       effort,
       ticket,
+      ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
         ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
