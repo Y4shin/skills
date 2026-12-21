@@ -440,6 +440,24 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     // one is ready, otherwise a manual task. The rest wait for the next pass.
     const foreground = ready.find((a) => a.subtype === "grilling") ?? ready.find((a) => a.subtype === "manual") ?? null;
 
+    // A map already ready for the specification with nothing open is done: no
+    // argument is a no-op naming the argument form; any argument becomes the
+    // operator's input to the reconciliation path (an addition clears the flag
+    // through the model's writers).
+    const openTasks = facts.graph.tasks.filter((task) => !itemDone(task));
+    const mapReady = facts.graph.map?.ready_for_spec === true;
+    if (openTasks.length === 0 && mapReady && argument === "") {
+      const result: WayfinderResult = {
+        ...baseResult(effort),
+        outcome: "no-op",
+        text:
+          `wayfinder: effort '${effort}' is fully planned and its map is ready for the specification; ` +
+          `nothing is open. Pass planning input with ${WAYFINDER_USAGE}.`,
+      };
+      deps.notify?.(result.text, "info");
+      return result;
+    }
+
     if (deps.sendMessage === undefined) {
       const refused = refusedResult(
         effort,

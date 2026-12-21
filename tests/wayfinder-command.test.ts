@@ -774,3 +774,89 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     expect(session.sent).toHaveLength(1);
   });
 });
+
+// ─── AC6: the ready-map no-op, and the argument as operator input ────────────
+
+describe("criterion 6: a ready map with nothing open is a no-op; an argument runs reconcile", () => {
+  test("a ready map with nothing open gives the no-op message naming the argument form", async () => {
+    const root = seedRepo({ readyForSpec: true });
+    writeTask(root, "demo", "finished", "research", { state: "done" });
+    const before = readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8");
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("no-op");
+    expect(result.ok).toBe(true);
+    expect(result.reconciled).toBe(false);
+    expect(result.text).toContain("/wayfinder <effort> [argument]");
+    expect(result.text).toContain("ready for the specification");
+    expect(result.dispatched).toEqual([]);
+    expect(result.foreground).toBeNull();
+    expect(session.sent).toHaveLength(0);
+    expect(session.bus.requests).toHaveLength(0);
+    expect(session.active).toEqual([]);
+    expect(session.notifies.at(-1)?.message).toBe(result.text);
+    expect(session.notifies.at(-1)?.level).toBe("info");
+    // The no-op changes nothing.
+    expect(readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8")).toBe(before);
+  });
+
+  test("an argument on a ready map runs the reconciliation path with the text as operator input", async () => {
+    const root = seedRepo({ readyForSpec: true });
+    writeTask(root, "demo", "finished", "research", { state: "done" });
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo add a prototype task for the parser");
+
+    expect(result.outcome).toBe("pass");
+    expect(result.reconciled).toBe(true);
+    expect(result.foreground).toBeNull();
+    expect(result.dispatched).toEqual([]);
+    expect(session.sent).toHaveLength(1);
+    const content = session.sent[0]!.message.content;
+    expect(content).toContain("role: reconcile");
+    expect(content).toContain("# Wayfinder Planning Resource, Reconcile");
+    expect(content).toContain("map: docs/tasks/demo/map.md");
+    expect(content).toContain("argument: add a prototype task for the parser");
+    // The command itself does not clear the ready flag: adding a task through
+    // the model's writers does that.
+    expect(mapDocOf(root).data.ready_for_spec).toBe(true);
+  });
+
+  test("an open ready task or an unready map is never a no-op", async () => {
+    // A ready flag with a ready research task: the task is still open.
+    const withTask = seedRepo({ readyForSpec: true });
+    writeTask(withTask, "demo", "still-open", "research");
+    const sessionA = fakeSession(withTask);
+    const runA = sessionA.handler("demo");
+    await waitFor(() => sessionA.bus.requests.length === 1);
+    expect(sessionA.bus.requests[0]!.nodeId).toBe("research.still-open");
+    sessionA.bus.respond(0, OK_FIELDS("still-open"));
+    const resultA = await runA;
+    expect(resultA.outcome).toBe("pass");
+    expect(resultA.reconciled).toBe(true);
+
+    // Nothing open, but the map is not ready: the reconcile runs.
+    const unready = seedRepo({ readyForSpec: false });
+    const sessionB = fakeSession(unready);
+    const resultB = await sessionB.handler("demo");
+    expect(resultB.outcome).toBe("pass");
+    expect(resultB.reconciled).toBe(true);
+    expect(reconcileMessage(sessionB)).toBeDefined();
+  });
+
+  test("the argument reaches both the foreground instruction and the reconcile instruction", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo focus on the API boundary");
+
+    expect(result.outcome).toBe("pass");
+    const human = humanInjection(session)!;
+    expect(human.message.content).toContain("argument: focus on the API boundary");
+    const reconcile = reconcileMessage(session)!;
+    expect(reconcile.message.content).toContain("argument: focus on the API boundary");
+  });
+});
