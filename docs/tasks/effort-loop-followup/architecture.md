@@ -337,10 +337,21 @@ New modules this effort adds:
 
 ## Seams and their contracts
 
-- **Settings seam.** `readSettingsMap(key)` returns the entries in file key
-  order (`{ name, value, line? }[]`) plus diagnostics (an integer-like name, a
-  malformed value). Callers know nothing of files. Project settings beat global
-  settings; no guard distinguishes the two.
+- **Settings seam.** `readSettingsMap(cwd, key, deps = {})` in
+  `src/core/repo-gate.ts` returns `{ entries: { name, value: unknown }[],
+  diagnostics: string[] }` for a map-valued key under `taskWorkflow` (`key` is
+  the bare name; a `taskWorkflow.<key>` prefix reads the same). Callers know
+  nothing of files. Entries come back in merge order: the project file's
+  entries in the project file's key order, then the entries only the global
+  file names in the global file's key order; a name both files name appears
+  once, at the project's position, with the project's value. Project settings
+  beat global settings with no guard, and a malformed project entry is
+  diagnosed and skipped while still shadowing the global entry of the same
+  name. A block that is not an object, `null` included, is diagnosed as not an
+  object and reads as absent. "Integer-like" means a canonical array index
+  (`0` to `4294967294`), which `JSON.parse` reorders; `01`, `-1`, and `1.5` are
+  ordinary names. Entry values stay raw (`unknown`): a string, `null`, or a
+  plain entry object; any other value is malformed, diagnosed and skipped.
 - **Command runner seams.** The chain gains `runCommand(line, timeoutMs)` that
   returns exit status, combined output, and duration, with a written file path
   when the output is long; the gate and the close-out CI gate run through it.
@@ -353,9 +364,11 @@ New modules this effort adds:
 - **Gate record.** `{ commands: [{ name, ok, exitCode, output?, outputFile? }],
   line: string }` is produced by the gate step. The brief composers render
   `line` first and the details after it, in the task layer.
-- **Dispatch request.** `DelegateRequest` gains `model?` and `skill?`; the
-  response's `model`, `runId` and `usage` are read for the journal row. Absent
-  values are omitted from the forwarded request, not sent as null.
+- **Dispatch request.** `DelegateRequest` and `DispatchableRequest` gain
+  `model?: string` and `skill?: string | string[]`; `dispatchStep` forwards both
+  to `delegate`. The response's `model`, `runId` and `usage` are read for the
+  journal row. Absent values are omitted from the forwarded request, not sent
+  as null.
 - **Journal seam.** `appendJournalRow(effort, row)` appends one line; `readJournal(effort)`
   parses it, tolerating a truncated final line; `unfinishedTicket(effort)` and
   `startingRung(effort, ticket)` derive the resume state. A missing file is an
@@ -378,9 +391,14 @@ New modules this effort adds:
 ## Per-ticket contracts
 
 1. **Shared settings map reader and delegation passthrough.** Exports
-   `readSettingsMap` and the two new optional fields on `DelegateRequest`
-   (`model`, `skill`) forwarded to the peer. Later tickets assume both exist and
-   assume the reader keeps file key order.
+   `readSettingsMap(cwd, key, deps)` in `src/core/repo-gate.ts` returning
+   `{ entries: { name, value: unknown }[], diagnostics: string[] }`, and
+   `model?` and `skill?` (`string | string[]`) on both `DelegateRequest` and
+   `DispatchableRequest`, forwarded by `delegate` and `dispatchStep`. Later
+   tickets assume both exist and assume the reader keeps file key order with
+   project entries ahead of global-only entries, a malformed project entry
+   shadowing the global entry of the same name, and a non-object block
+   diagnosed as absent.
 2. **Three-layer prompt layout.** Exports the block library and the sub-agent
    builder so every step composer renders through it. Later tickets add values
    only to the task block.
