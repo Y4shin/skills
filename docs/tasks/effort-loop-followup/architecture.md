@@ -69,8 +69,8 @@ the material below disagree, the material below is what is built.
   failures it handled (a failed implementation, deviation, or landing step) plus
   an exhausted budget. A verifier refusal and a scope stop do not climb.
 - The ladder's light settings sit beside `taskWorkflow.loop.ticketBudget` on the
-  same settings seam, with the values above as defaults and per-repository
-  override.
+  same settings seam, nested under `taskWorkflow.loop.ladder`, with the values
+  above as defaults and per-repository override.
 - The ladder's position lives in memory for one invocation. A resumed
   invocation reads the journal for which rung to start at.
 - The final hand-back offers redeploy, split, or return to planning as a new
@@ -83,7 +83,7 @@ the material below disagree, the material below is what is built.
 - `taskWorkflow.models` is one map from role name to model id string, the same
   shape as `taskWorkflow.commands`.
 - The workflow passes an entry as the `model` on the sub-agent request for the
-  thirteen roles the loop dispatches itself, keyed by the exact agent names it
+  fifteen roles the loop dispatches itself, keyed by the exact agent names it
   already uses.
 - Skill-facing agents keep `subagents.agentOverrides.<name>.model`.
 - No shipped default models: a role with no entry resolves as today, and a map
@@ -228,8 +228,16 @@ Existing modules, and what this effort does to each:
   (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
   reader `readSettingsMap`, whose return shape is also exported as the
   interfaces `SettingsMapEntry` and `SettingsMap`, the host split of the
-  normalised remote, and the ladder's light settings beside
-  `GIT_SETTINGS_DEFAULTS`.
+  normalised remote, and the ladder's light settings beside the ticket budget:
+  `LadderSettings`, `LADDER_SETTINGS_DEFAULTS` beside `LOOP_SETTINGS_DEFAULTS`,
+  `readLadderSettings(cwd, deps)` and the `ladder` field on `LoopSettings`,
+  read from the nested `taskWorkflow.loop.ladder` block (`rungTwoMultiplier`,
+  `redeployMinPercent`, `redeployMaxPercent`, `sizeMinutes.{s,m,l,xl}`). A
+  non-object `ladder` or `sizeMinutes` block, a non-number, non-finite or
+  non-positive value, and `redeployMinPercent > redeployMaxPercent` are each
+  diagnosed and fall back to defaults (both percentages reset together in the
+  last case); the diagnostics ride `readLoopSettings`' diagnostics into the
+  report's budget diagnostics.
 - `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
   and `delegationNodeId`, and now the per-role model map: `roleModelFor(cwd,
   role, deps)` and the `MODELS_SETTINGS_KEY` constant (`"models"`), applied in
@@ -251,21 +259,38 @@ Existing modules, and what this effort does to each:
   overriding the phase for a step that runs in more than one; `StepRequest`
   gains an optional `skill`, the dispatch's `effort` and the journal row's
   `level` and `rung`, forwarded by `dispatchStep` to `delegate`, and
-  `StepPointers` gains `gate`, `changesets` and `diff` for the task layer; new
-  composers arrive for the ladder's diagnostic and split agents and for
-  `loop-pr-writer` (`prWriterRequest`, its field schema exported as
-  `PR_WRITER_FIELDS_SCHEMA`).
-- `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES`,
-  `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
-  step lands between tdd and verify; the budget becomes one mutable remaining
-  value shared by the tdd dispatch and the gate, spent down around each tdd
-  dispatch and each command run, while verify, deviation and land still
-  receive the full `input.budgetMs`; the ladder replaces the retry path.
-  `ChainResult` gains `gate`, `gate_warnings`, `gate_diagnostics` and
-  `recommended_commands`, `ChainStepName` gains `command-gate`,
-  `ChainOutcomeKind` gains `command-config`, and `TicketChainInput` gains
-  `level` and `rung` for the journal row. `ChainBrief` keeps its four fields
-  (`ticketBranch`, `effortBranch`, `mergeFlag`, `pushPolicy`).
+  `StepPointers` gains `gate`, `changesets`, `diff`, `attempts`,
+  `last_failure` and `proposal` for the task layer. New exports: the ladder's
+  `DIAGNOSTIC_FIELDS_SCHEMA`, `SPLIT_FIELDS_SCHEMA`, `diagnosticRequest` (step
+  `diagnostic`, agent `loop-diagnostic`, phase `implement-ticket`, role label
+  `diagnostician`, pointers `architecture`, `attempts`, `gate`, `last_failure`
+  and `ticket_doc`) and `splitRequest` (step `split`, agent `loop-split`, phase
+  `implement-ticket`, role label `splitter`, pointers `architecture`,
+  `attempts`, `last_failure`, `proposal` and `ticket_doc`); and
+  `prWriterRequest` with `PR_WRITER_FIELDS_SCHEMA`.
+- `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES` (now
+  `LADDER_SETTINGS_DEFAULTS.sizeMinutes`) and `ticketBudgetMs(size, settings?)`,
+  and the escalation ladder around the attempts replaces the failure toolbelt's
+  retry and automatic split. The gate step lands between tdd and verify; the
+  budget becomes one mutable remaining value shared by the tdd dispatch and the
+  gate, spent down around each tdd dispatch and each command run, while verify,
+  deviation and land still receive the full `input.budgetMs`. `ChainResult` gains
+  `gate`, `gate_warnings`, `gate_diagnostics`, `recommended_commands` and
+  `escalation` (an `EscalationSummary` of `attempts`, `last_failure`, `proposal`
+  and `menu`, present on an escalation stop), `ChainStepName` gains
+  `command-gate` and `diagnostic`, `ChainOutcomeKind` gains `command-config`,
+  and `TicketChainInput` gains `level`, while its `rung` is now the starting
+  rung (default 1) carried on every dispatch row. `ChainBrief` keeps its four
+  fields (`ticketBranch`, `effortBranch`, `mergeFlag`, `pushPolicy`). The
+  toolbelt exports `splitSeedsFor`, `acceptanceCriteriaOf` and
+  `RETRY_TIMEOUT_FACTOR` and the private `ticketBodyAt` are removed;
+  `escalationQuestion(ticket)` names redeploy, split and return to planning.
+  Rung 1 runs the size budget, rung 2 runs it at `rungTwoMultiplier`, rung 3
+  dispatches `loop-diagnostic`, and a diagnostic redeploy runs rung 4 at the
+  clamped redeploy budget; a diagnostic or split dispatch whose reason is
+  `cancelled` returns a refused stop, while any other dispatch failure
+  (including `blocked`) settles into an escalation stop, and a diagnostic
+  `redeploy` whose dispatch fails escalates.
 - `src/loop/closeout.ts` owns `detectCiCommand` and `closeOutTicket`. The CI
   gate reads the command config first and falls back to the heuristic;
   `CiSource` gains `"commands"`, `CloseoutDeps` gains `settingsDeps` and
@@ -290,7 +315,9 @@ Existing modules, and what this effort does to each:
   findRoot(ctx.cwd))`, closing over the directory the runner no longer takes.
   The drive derives each ticket's dependency level through `ticketLevels(facts)`
   for the journal row and threads `settingsDeps` into the chain, the close-out,
-  the end-of-effort pass and the level reconcile.
+  the end-of-effort pass and the level reconcile; it reads
+  `readLoopSettings(root, settingsDeps).ladder` and passes it to
+  `ticketBudgetMs`.
 - `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
   report text. The report renders `chain.findings` for a verification refusal,
   and the hand-back carries the stop hand-off, `stopHandOff`, for every ending
@@ -299,7 +326,11 @@ Existing modules, and what this effort does to each:
   the stop path appends the same `EFFORT_LOOP_ENTRY` timeline entry with
   `accepted: false`. The report renders the gate through `gateBrief` and
   `gateDetailLines`, with `gate warning:` and `gate diagnostic:` lines and a
-  `command config` chain line.
+  `command config` chain line. On an escalated chain the report says the ticket
+  stays in progress and the loop stops, then renders `escalationLines`: the
+  ladder attempts with budgets, the last failure's output, the diagnostic
+  proposal and the hand-back menu. `src/loop/handback.ts` is untouched by the
+  ladder.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; the spend segment is one more source.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
@@ -324,8 +355,10 @@ Existing modules, and what this effort does to each:
   module-private `sessionWarning` wrapper builds the warning deps for the
   extension's own warning sites.
 - `agents/` holds the agent presets (`loop-*.md`, `tdd-worker.md`, and the
-  rest). New presets: the ladder's diagnostic agent and split agent, and
-  `loop-pr-writer`.
+  rest). New presets: the ladder's diagnostic agent `loop-diagnostic` and split
+  agent `loop-split`, and `loop-pr-writer`; `LOOP_AGENTS` now names fifteen
+  agents, and the two ladder presets resolve through `roleModelFor` by agent
+  name.
 - `skills/engineering/wayfinder/resources/` holds the instruction resources;
   `reconcile.md` joins them, and `skills/engineering/wayfinder/SKILL.md` points
   at it in place of its reconcile text.
@@ -344,12 +377,26 @@ New modules this effort adds:
   `dispatchRow`, `journalPath`, `unfinishedTicket`, `startingRung`, the
   in-memory `spendTotals` and `resetSpendTotals`, and the `DispatchRow`,
   `RungRow`, `NoteRow`, `SpendTotals`, `JournalUsage` and `ModelPricing` types;
+- `src/loop/ladder.ts`, the escalation ladder module: the rung constants
+  `FIRST_RUNG` (1), `SECOND_RUNG` (2), `DIAGNOSTIC_RUNG` (3) and `REDEPLOY_RUNG`
+  (4), `LADDER_DEFAULTS`, `LadderState` and `ladderState`, `rungBudgetMs`,
+  `clampRedeployPercent`, `redeployBudgetMs`, `writeRungStart` and
+  `writeRungEnd`, `ticketRungRows`, `ladderAttempts`, `ladderHistoryText`,
+  `lastFailureOf`, `escalationSummary`, `escalationMenu` and
+  `ESCALATION_MENU_ITEMS`, with the types `LadderAttempt`, `RungStartInput`,
+  `RungEndInput`, `EscalationMenuItem` and `EscalationSummary`. `rungBudgetMs`
+  answers the original budget for rung 1 and every rung past 2 and the
+  multiplier for rung 2; `redeployBudgetMs` clamps the diagnostic's percentage
+  to the configured window and applies it to the original budget. Start rows
+  carry `rung` and optional `budgetMs`; end rows carry `rung` and `outcome`
+  with optional `reason`, `step`, `detail`, `created`, `proposal` and
+  `nextBudgetMs`; both are written through `appendJournalRow`, and a journal
+  write failure never breaks the attempt;
 - `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
   builder: `createMainThreadPromptBuilder`, `injectEffort` and
   `loadInstructionFile`;
 - `src/loop/stop-feedback.ts`, the stop feedback row and its emitter;
 - `src/warning.ts`, the one warning seam;
-- a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
 - a provider module (`src/loop/provider.ts`: host detection, the push-policy
   gate, the `gh` invocation, the printed instruction, the short pull-request
   body composer, the body-writer preparation with its body and title files, and
@@ -419,22 +466,25 @@ New modules this effort adds:
   `src/core/repo-gate.ts` returns `{ entries: { name, value: unknown }[],
   diagnostics: string[] }` for a map-valued key under `taskWorkflow` (`key` is
   the bare name; a `taskWorkflow.<key>` prefix reads the same). The return
-  shape is also exported as the interfaces `SettingsMapEntry` and `SettingsMap`.
-  Callers know nothing of files. Entries come back in merge order: the project
-  file's entries in the project file's key order, then the entries only the
-  global file names in the global file's key order; a name both files name
-  appears once, at the project's position, with the project's value. Project
-  settings beat global settings with no guard, and a malformed project entry is
-  diagnosed and skipped while still shadowing the global entry of the same
-  name. A block that is not an object, `null` included, is diagnosed as not an
-  object and reads as absent, reading `taskWorkflow.<key> is not an object in
-  <scope> settings, ignoring` (the sibling block readers end theirs `using
-  defaults`; a map-valued key has no default to fall back on), and the entry
-  diagnostics reuse `UNKNOWN_VALUE_MARKER`. "Integer-like" means a canonical
-  array index (`0` to `4294967294`), which `JSON.parse` reorders; `01`, `-1`,
-  and `1.5` are ordinary names. Entry values stay raw (`unknown`): a string,
-  `null`, or a plain entry object; any other value is malformed, diagnosed and
-  skipped.
+  shape is also exported as the interfaces `SettingsMapEntry` and
+  `SettingsMap`. Callers know nothing of files. Entries come back in merge
+  order: the project file's entries in the project file's key order, then the
+  entries only the global file names in the global file's key order; a name
+  both files name appears once, at the project's position, with the project's
+  value. Project settings beat global settings with no guard, and a malformed
+  project entry is diagnosed and skipped while still shadowing the global
+  entry of the same name. A block that is not an object, `null` included, is
+  diagnosed as not an object and reads as absent, reading
+  `taskWorkflow.<key> is not an object in <scope> settings, ignoring` (the
+  sibling block readers end theirs `using defaults`; a map-valued key has no
+  default to fall back on), and the entry diagnostics reuse
+  `UNKNOWN_VALUE_MARKER`. "Integer-like" means a canonical array index (`0` to
+  `4294967294`), which `JSON.parse` reorders; `01`, `-1`, and `1.5` are
+  ordinary names. Entry values stay raw (`unknown`): a string, `null`, or a
+  plain entry object; any other value is malformed, diagnosed and skipped. The
+  loop's `taskWorkflow.loop` block, including the nested ladder settings, reads
+  through `readLoopSettings` and `readLadderSettings` in the same module with
+  `pickSetting`.
 - **Command runner seams.** One seam serves both the chain's gate and the
   close-out CI gate: `CommandRun = (command: string, timeoutMs: number) =>
   Promise<CommandOutcome>` with `CommandOutcome` (`{ code, output, durationMs,
@@ -498,8 +548,10 @@ New modules this effort adds:
   root?)` and `startingRung(effort, ticket, root?)` derive the resume state.
   The trailing `root` is a test seam defaulting to the process directory. A
   missing file is an empty journal, never an error. Ticket 10 consumes
-  `unfinishedTicket` and `startingRung`; no rung-row writer ships yet, so
-  ticket 9 writes its `rung` rows through `appendJournalRow`.
+  `unfinishedTicket` and `startingRung`; the ladder's `writeRungStart` and
+  `writeRungEnd` in `src/loop/ladder.ts` write the `rung` rows through
+  `appendJournalRow` and catch a write failure so a local record never breaks an
+  attempt.
 - **Live-line seam.** A segment source returns `{ text, priority }` from the
   in-memory totals; it is refreshed when the journal append happens. The totals
   live beside the journal as `spendTotals(effort, root?)`, returning
@@ -518,23 +570,23 @@ New modules this effort adds:
   `implement-ticket` and `finalize-effort` and `phaseInstruction` answers `""`
   for any other phase, so a caller passes a phase's instruction through
   `phaseRoleBlock`'s explicit `instruction`. A block's `role` is a display
-  label (`implementer`, `verifier`, and the eleven others), not an agent preset
-  name, and nothing keys on it. Both builders read the library; the main-thread
-  builder orders its own pointers through `taskBlock` (the ordered pointer list
-  is built by `composeTask`, private to `src/loop/steps.ts`) and keeps a
-  per-session set of the block ids it has already sent. The main-thread side
-  lives in `src/loop/main-thread-prompt.ts`: `createMainThreadPromptBuilder()`
-  answers a `MainThreadPromptBuilder` (`compose`, `sentBlocks`, `reset`), with
-  `injectEffort(text, values)` and `loadInstructionFile(path, values)` for the
-  instruction files. `compose` takes `{ effort, phase, role, instruction?,
-  instructionFile?, ticket?, pointers? }`, `instructionFile` winning over
-  `instruction`, and records only the two stable layer ids as sent, so the task
-  block is always re-emitted. The injected placeholders are `<effort>` and
-  `<effort-slug>` (the effort slug) and `<task-slug>` (the task slug), literal
-  replacements, each left as written when its value is absent. Its stable-key
-  set (`architecture`, `effort_branch`, `map`, `merge_flag`, `spec`,
-  `testing_guide`) and its pointer renderer are private copies of
-  `src/loop/steps.ts`'s, kept in step by hand.
+  label (`implementer`, `verifier`, and the thirteen others), not an agent
+  preset name, and nothing keys on it. Both builders read the library; the
+  main-thread builder orders its own pointers through `taskBlock` (the ordered
+  pointer list is built by `composeTask`, private to `src/loop/steps.ts`) and
+  keeps a per-session set of the block ids it has already sent. The main-thread
+  side lives in `src/loop/main-thread-prompt.ts`:
+  `createMainThreadPromptBuilder()` answers a `MainThreadPromptBuilder`
+  (`compose`, `sentBlocks`, `reset`), with `injectEffort(text, values)` and
+  `loadInstructionFile(path, values)` for the instruction files. `compose` takes
+  `{ effort, phase, role, instruction?, instructionFile?, ticket?, pointers? }`,
+  `instructionFile` winning over `instruction`, and records only the two stable
+  layer ids as sent, so the task block is always re-emitted. The injected
+  placeholders are `<effort>` and `<effort-slug>` (the effort slug) and
+  `<task-slug>` (the task slug), literal replacements, each left as written
+  when its value is absent. Its stable-key set (`architecture`, `effort_branch`,
+  `map`, `merge_flag`, `spec`, `testing_guide`) and its pointer renderer are
+  private copies of `src/loop/steps.ts`'s, kept in step by hand.
 - **Phase tool disclosure.** The phase toolsets and `HAND_BACK_CLOSE_TOOLS`
   live in `src/disclosure.ts`, which `src/tools/gates.ts` reads. A new tool is
   disclosed by the phase that needs it: the landing tool by finalize-effort
@@ -600,7 +652,7 @@ New modules this effort adds:
    `PHASE_INSTRUCTIONS` holds `implement-ticket` and `finalize-effort` only and
    `phaseInstruction` answers `""` for any other phase, with `phaseRoleBlock`'s
    explicit `instruction` the way a caller supplies one; and a block's `role`
-   is one of thirteen display labels (`implementer`, `verifier`, and the rest),
+   is one of fifteen display labels (`implementer`, `verifier`, and the rest),
    not an agent preset name.
 3. **Reconcile resource extraction.** Produces
    `skills/engineering/wayfinder/resources/reconcile.md`, headed `# Wayfinder
@@ -639,17 +691,25 @@ New modules this effort adds:
    `model` wins over the map, and a non-string entry (`null`, a blank string, an
    entry object) resolves as no entry with the shared reader's diagnostics
    dropped. `settingsDeps` on `DelegateDeps`, `EffortPassDeps` and
-   `LevelReconcileDeps` is the settings seam, threaded from the drive. Ticket 12
-   and the ladder's new roles resolve through `roleModelFor` by agent name.
+   `LevelReconcileDeps` is the settings seam, threaded from the drive. The loop
+   dispatches fifteen agents, all keyed by agent preset name; ticket 12's
+   `loop-pr-writer` and the ladder's `loop-diagnostic` and `loop-split` resolve
+   through `roleModelFor` by agent name.
 7. **Run journal and spend rows.** Shipped as `src/loop/journal.ts`:
    `appendJournalRow(effort, row, root?)`, `readJournal(effort, root?)`,
    `dispatchRow(input)`, `journalPath(root, effort)`, `unfinishedTicket(effort,
    root?)`, `startingRung(effort, ticket, root?)`, `spendTotals(effort, root?)`
    and `resetSpendTotals()`, with the `DispatchRow` (`kind: "dispatch"` plus the
    settled eighteen fields), `RungRow`, `NoteRow`, `SpendTotals` (`{ effortCost,
-   ticketCost, currentTicket }`), `JournalUsage` and `ModelPricing` types. The
-   row is written by `dispatchStep` after `delegate` settles, so a failed or
-   timed-out dispatch still gets one with zero tokens, `cost: 0` and
+   ticketCost, currentTicket }`), `JournalUsage` and `ModelPricing` types. A
+   `RungRow` has `kind: "rung"`, `event: "start"` or `"end"`, `ticket` and
+   `rung`; a start row carries optional `budgetMs`, and an end row carries
+   `outcome` with optional `reason`, `step`, `detail`, `created`, `proposal`
+   and `nextBudgetMs`, which a resumed redeploy rung reads for its budget. The
+   ladder writes rows through `writeRungStart` and `writeRungEnd` in
+   `src/loop/ladder.ts`, which call `appendJournalRow` and swallow a write
+   failure. The row is written by `dispatchStep` after `delegate` settles, so a
+   failed or timed-out dispatch still gets one with zero tokens, `cost: 0` and
    `priced: false`; `provider` and `model` are split from the response's `model`
    at the first `/`; the journal appends to the archived effort's `.work/` when
    the live effort directory is gone. Tickets 8 and 10 consume it: 8 renders the
@@ -659,12 +719,52 @@ New modules this effort adds:
 8. **Live-line spend segment.** Exports the spend segment source over
    `SpendTotals` from `src/loop/journal.ts`, the in-memory totals the journal
    append updates, with `resetSpendTotals()` as the fresh-session seam.
-9. **Escalation ladder.** Exports the ladder state (ticket, rung, remaining
-   budget), the rung progression with its journal `rung` rows, the two new
-   agent presets and their envelopes, and the hand-back menu items. Ticket 10
-   reads the rung rows. `handback.ts`'s `stopHandOff`, `EFFORT_LOOP_STOP_MESSAGE`
-   and `STOP_HAND_OFF_INSTRUCTION` are where the final hand-back's message can
-   be refined, and `stopHandOff` does not special-case an escalation stop.
+9. **Escalation ladder.** Shipped as `src/loop/ladder.ts`: exports `LadderState`
+   and `ladderState`, `rungBudgetMs`, `clampRedeployPercent`, `redeployBudgetMs`,
+   `writeRungStart`, `writeRungEnd`, `ticketRungRows`, `ladderAttempts`,
+   `ladderHistoryText`, `lastFailureOf`, `escalationSummary`, `escalationMenu`,
+   `ESCALATION_MENU_ITEMS`, the constants `FIRST_RUNG` (1), `SECOND_RUNG` (2),
+   `DIAGNOSTIC_RUNG` (3), `REDEPLOY_RUNG` (4) and `LADDER_DEFAULTS`, and the
+   types `LadderAttempt`, `RungStartInput`, `RungEndInput`,
+   `EscalationMenuItem` and `EscalationSummary`. Rung 1 runs the size budget,
+   rung 2 runs it at `rungTwoMultiplier`, rung 3 dispatches the diagnostic agent
+   on the original budget, and a redeploy runs as rung 4 at `redeployBudgetMs`,
+   clamped to `[redeployMinPercent, redeployMaxPercent]` of the original budget;
+   `rungBudgetMs` answers the original budget for rung 1 and every rung past 2
+   and the multiplier for rung 2. The ladder settings live at
+   `taskWorkflow.loop.ladder.{rungTwoMultiplier, redeployMinPercent,
+   redeployMaxPercent, sizeMinutes.{s,m,l,xl}}`, read by `readLadderSettings` and
+   the `ladder` field on `LoopSettings` in `src/core/repo-gate.ts`, defaults 1.5,
+   100, 150 and s 15 / m 30 / l 45 / xl 60 (`LADDER_SETTINGS_DEFAULTS` beside
+   `LOOP_SETTINGS_DEFAULTS`); a non-object `ladder` or `sizeMinutes` block, a
+   non-number, non-finite or non-positive value, and `redeployMinPercent >
+   redeployMaxPercent` are each diagnosed and fall back to defaults (both
+   percentages reset together in the last case), and the diagnostics ride
+   `readLoopSettings`' diagnostics into the report's budget diagnostics. The
+   chain wiring: `ticketBudgetMs(size, settings?)` takes the ladder settings the
+   drive reads through `readLoopSettings(root, settingsDeps).ladder`,
+   `ChainStepName` gains `"diagnostic"`, `ChainResult` gains `escalation?` (an
+   `EscalationSummary` of `attempts`, `last_failure`, `proposal` and `menu`),
+   `TicketChainInput.rung` is the starting rung (default 1) carried on every
+   dispatch row, `StepPointers` gains `attempts`, `last_failure` and `proposal`,
+   and `src/loop/steps.ts` exports `DIAGNOSTIC_FIELDS_SCHEMA`,
+   `SPLIT_FIELDS_SCHEMA`, `diagnosticRequest` and `splitRequest`; the two
+   presets `loop-diagnostic` and `loop-split` register in `LOOP_AGENTS`. The
+   chain no longer exports `splitSeedsFor`, `acceptanceCriteriaOf` or
+   `RETRY_TIMEOUT_FACTOR` (and drops the private `ticketBodyAt`);
+   `escalationQuestion(ticket)` names redeploy, split and return to planning;
+   `tw_split_ticket` is called only with the split agent's seeds. A diagnostic
+   or split dispatch whose transport reason is `cancelled` returns a refused
+   stop; any other failure (including `blocked`) settles into an escalation stop
+   naming the failure; a diagnostic `redeploy` whose dispatch fails also
+   escalates. The final hand-back is exported data plus report text:
+   `ESCALATION_MENU_ITEMS` and `escalationMenu()` carry the three moves
+   (redeploy, split, return to planning), `report.ts` renders `escalationLines`
+   (attempt history, last failure output, diagnostic proposal and the menu) on
+   an escalated chain and says the ticket stays in progress and the loop stops,
+   and the chain's `question` names the three moves; no interactive menu exists
+   and `src/loop/handback.ts` is untouched, so `stopHandOff` does not
+   special-case an escalation stop.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
     starting rung) used by the drive loop before its tree selection. The two
     halves already exist as `unfinishedTicket(effort, root?)` and
@@ -767,8 +867,10 @@ New modules this effort adds:
     skill, the per-session answered set and the feedback row. It names
     `/wayfinder` and `/effort-loop`.
 16. **Documentation sync.** Updates the wayfinder docs page, the settings
-    documentation for the two new keys and the ladder settings, and the
-    affected skill prose; no code export.
+    documentation for the two new keys and the ladder settings (nested at
+    `taskWorkflow.loop.ladder.*`, beside the ticket budget, with the per-role
+    model map naming all fifteen loop agents), and the affected skill prose; no
+    code export.
 17. **The loop creates a missing effort branch.** Exports
     `effortBranchFor(root, effort, settingsDeps, ticket?)` and
     `ensureEffortBranch(root, effort, settingsDeps, git, ticket?)` in
