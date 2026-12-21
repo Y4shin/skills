@@ -387,7 +387,7 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
     expect(bus.requests.filter((request) => request.agent === "loop-tdd-worker")).toHaveLength(4);
   });
 
-  test("a spent budget escalates and skips verify", async () => {
+  test("a spent budget climbs the ladder and skips verify", async () => {
     const { repo } = makeRepo({
       commands: { ...SILENT_COMMANDS, check: "npm run check" },
     });
@@ -405,9 +405,15 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    expect(result.step).toBe("command-gate");
-    expect(calls).toHaveLength(1);
-    expect(bus.requests.map((request) => request.agent)).toEqual(["loop-tdd-worker"]);
+    // The spent budget climbs rung 1 to rung 2 and then dispatches the diagnostic agent.
+    expect(result.step).toBe("diagnostic");
+    expect(calls).toHaveLength(3);
+    expect(bus.requests.map((request) => request.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-tdd-worker",
+      "loop-tdd-worker",
+      "loop-diagnostic",
+    ]);
     expect(result.gate?.commands[0]?.ok).toBe(false);
     expect(result.reason).not.toBe("");
   });

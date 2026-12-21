@@ -225,23 +225,23 @@ describe("the journal row for every finished dispatch", () => {
     expect(path).toBe(join(repo, "docs", "tasks", "demo", ".work", JOURNAL_FILE_NAME));
     expect(existsSync(path)).toBe(true);
     const lines = readFileSync(path, "utf-8").split("\n").filter((line) => line !== "");
-    expect(lines).toHaveLength(4);
-    for (const line of lines) {
-      const row = JSON.parse(line) as { kind: string; step: string };
-      expect(row.kind).toBe("dispatch");
-    }
-    expect(lines.map((line) => (JSON.parse(line) as { step: string }).step)).toEqual([
+    const rows = lines.map((line) => JSON.parse(line) as { kind: string; step?: string; event?: string; rung?: number });
+    // The landed attempt writes its rung 1 start and end row beside the dispatches.
+    const rungRows = rows.filter((row) => row.kind === "rung");
+    expect(rungRows.map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    const dispatchRows = rows.filter((row) => row.kind === "dispatch");
+    expect(dispatchRows).toHaveLength(4);
+    expect(dispatchRows.map((row) => row.step)).toEqual([
       "tdd",
       "verify",
       "deviation",
       "land",
     ]);
-    for (const line of lines) {
-      const row = JSON.parse(line) as DispatchRow;
+    for (const row of dispatchRows as unknown as DispatchRow[]) {
       expect(row.effort).toBe("demo");
       expect(row.ticket).toBe("one");
       expect(row.level).toBe(1);
-      expect(row.rung).toBeNull();
+      expect(row.rung).toBe(1);
       expect(row.role).toMatch(/^loop-/);
       expect(row.provider).toBeNull();
       expect(row.model).toBeNull();

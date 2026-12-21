@@ -547,14 +547,35 @@ export function readStatusSettings(
   return { live, diagnostics };
 }
 
+/** The escalation ladder's light settings: the rung budgets, multiplier and redeploy bounds. */
+export interface LadderSettings {
+  /** Rung 2's wall-clock multiplier over the size-derived rung 1 budget. */
+  rungTwoMultiplier: number;
+  /** The smallest redeploy budget, as a percentage of the original budget. */
+  redeployMinPercent: number;
+  /** The largest redeploy budget, as a percentage of the original budget. */
+  redeployMaxPercent: number;
+  /** The rung 1 wall-clock budget in minutes by ticket size. */
+  sizeMinutes: { s: number; m: number; l: number; xl: number };
+}
+
+/** The built-in ladder settings: rung 1 s 15/m 30/l 45/xl 60 minutes, rung 2 at 1.5x, redeploy 100-150%. */
+export const LADDER_SETTINGS_DEFAULTS: LadderSettings = {
+  rungTwoMultiplier: 1.5,
+  redeployMinPercent: 100,
+  redeployMaxPercent: 150,
+  sizeMinutes: { s: 15, m: 30, l: 45, xl: 60 },
+};
+
 /** The loop's settings block, read through the same seam as the git block. */
 export interface LoopSettings {
   ticketBudget: number;
+  ladder: LadderSettings;
   diagnostics: string[];
 }
 
 /** The built-in loop settings: five extra tickets beyond the first review. */
-export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics"> = {
+export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics" | "ladder"> = {
   ticketBudget: 5,
 };
 
@@ -602,7 +623,113 @@ export function readLoopSettings(
       typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null,
     diagnostics,
   });
-  return { ticketBudget, diagnostics };
+  const ladder = readLadderBlock(projectLoop, globalLoop, diagnostics);
+  return { ticketBudget, ladder, diagnostics };
+}
+
+/** The `ladder` block of one settings file's loop block, or an empty block. */
+function ladderBlockOf(
+  loop: Record<string, unknown>,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  if (!("ladder" in loop)) return {};
+  const ladder = loop.ladder;
+  if (isPlainObject(ladder)) return ladder;
+  diagnostics.push(`taskWorkflow.loop.ladder is not an object in ${scope} settings, using defaults`);
+  return {};
+}
+
+/** One `sizeMinutes` block out of a ladder block, or an empty block. */
+function sizeMinutesBlockOf(
+  ladder: Record<string, unknown>,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  if (!("sizeMinutes" in ladder)) return {};
+  const block = ladder.sizeMinutes;
+  if (isPlainObject(block)) return block;
+  diagnostics.push(
+    `taskWorkflow.loop.ladder.sizeMinutes is not an object in ${scope} settings, using defaults`,
+  );
+  return {};
+}
+
+/** Read the ladder's light settings from the already-read loop blocks. */
+function readLadderBlock(
+  projectLoop: Record<string, unknown>,
+  globalLoop: Record<string, unknown>,
+  diagnostics: string[],
+): LadderSettings {
+  const projectLadder = ladderBlockOf(projectLoop, "project", diagnostics);
+  const globalLadder = ladderBlockOf(globalLoop, "global", diagnostics);
+  const positive = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  const rungTwoMultiplier = pickSetting({
+    key: "rungTwoMultiplier",
+    path: "rungTwoMultiplier",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.rungTwoMultiplier,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.rungTwoMultiplier",
+  });
+  let redeployMinPercent = pickSetting({
+    key: "redeployMinPercent",
+    path: "redeployMinPercent",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.redeployMinPercent,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.redeployMinPercent",
+  });
+  let redeployMaxPercent = pickSetting({
+    key: "redeployMaxPercent",
+    path: "redeployMaxPercent",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.redeployMaxPercent,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.redeployMaxPercent",
+  });
+  if (redeployMinPercent > redeployMaxPercent) {
+    diagnostics.push(
+      `taskWorkflow.loop.ladder.redeployMinPercent (${redeployMinPercent}) exceeds ` +
+        `taskWorkflow.loop.ladder.redeployMaxPercent (${redeployMaxPercent}), using defaults`,
+    );
+    redeployMinPercent = LADDER_SETTINGS_DEFAULTS.redeployMinPercent;
+    redeployMaxPercent = LADDER_SETTINGS_DEFAULTS.redeployMaxPercent;
+  }
+  const projectSizes = sizeMinutesBlockOf(projectLadder, "project", diagnostics);
+  const globalSizes = sizeMinutesBlockOf(globalLadder, "global", diagnostics);
+  const sizeMinutes = { ...LADDER_SETTINGS_DEFAULTS.sizeMinutes };
+  for (const size of ["s", "m", "l", "xl"] as const) {
+    sizeMinutes[size] = pickSetting({
+      key: size,
+      path: `sizeMinutes.${size}`,
+      project: projectSizes,
+      global: globalSizes,
+      fallback: LADDER_SETTINGS_DEFAULTS.sizeMinutes[size],
+      valid: positive,
+      diagnostics,
+      label: `taskWorkflow.loop.ladder.sizeMinutes.${size}`,
+    });
+  }
+  return { rungTwoMultiplier, redeployMinPercent, redeployMaxPercent, sizeMinutes };
+}
+
+/**
+ * Read just the escalation ladder settings through the shared settings seam,
+ * beside the ticket budget. Never throws.
+ */
+export function readLadderSettings(
+  cwd: string,
+  deps: ReadGateConfigDeps = {},
+): LadderSettings {
+  return readLoopSettings(cwd, deps).ladder;
 }
 
 /** One entry of a map-valued settings key, in the settings file's key order. */

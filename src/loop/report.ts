@@ -223,6 +223,8 @@ function chainLines(chain: ChainResult): string[] {
       break;
     case "escalated":
       lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
+      lines.push("  the ticket stays in progress; the loop stops here.");
+      lines.push(...escalationLines(chain.escalation));
       break;
     default:
       lines.push(`  chain: ${chain.outcome} ${chain.ticket}: ${chain.reason}`);
@@ -233,6 +235,40 @@ function chainLines(chain: ChainResult): string[] {
   }
   for (const diagnostic of chain.gate_diagnostics ?? []) {
     lines.push(`  gate diagnostic: ${diagnostic}`);
+  }
+  return lines;
+}
+
+/**
+ * The report lines for an escalation hand-back: the attempt history, the last
+ * failure's output, the diagnostic agent's proposal, and the three moves the
+ * operator is offered. The ticket stays in progress and the loop stops.
+ */
+function escalationLines(escalation: ChainResult["escalation"]): string[] {
+  if (escalation === undefined) return [];
+  const lines: string[] = [];
+  if (escalation.attempts.length > 0) {
+    lines.push("  ladder attempts:");
+    for (const attempt of escalation.attempts) {
+      const budget = attempt.budgetMs === null ? "" : ` (budget ${attempt.budgetMs}ms)`;
+      const step = attempt.step === undefined ? "" : ` at ${attempt.step}`;
+      lines.push(`    rung ${attempt.rung}${budget}: ${attempt.outcome}${step}`);
+    }
+  }
+  if (escalation.last_failure !== "") {
+    lines.push("  last failure:");
+    for (const line of escalation.last_failure.replace(/\r\n/g, "\n").split("\n")) {
+      lines.push(line.trim() === "" ? "" : `    ${line}`);
+    }
+  }
+  if (escalation.proposal !== "") {
+    lines.push(`  diagnostic proposal: ${escalation.proposal}`);
+  }
+  if (escalation.menu.length > 0) {
+    lines.push("  hand-back options:");
+    for (const item of escalation.menu) {
+      lines.push(`    - ${item.label}: ${item.description}`);
+    }
   }
   return lines;
 }

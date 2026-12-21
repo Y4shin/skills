@@ -21,12 +21,12 @@
  * loop's step request lines, the layered prompt blocks, the main-thread
  * prompt builder's pointer lines, the end-of-effort
  * pass's inconsistency list, the review loop's disposition mapping, the
- * pull-request body file's title, and the
- * command gate's brief. It
+ * pull-request body file's title, the command gate's brief, and the
+ * ladder's attempt history. It
  * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
  * the effort block, the child goals, the status note, the close-out excerpt,
- * the command gate's long-output head, and the chain split titles all cut
+ * and the command gate's long-output head all cut
  * through them, so a cut value is marked
  * one way wherever a surface is bounded.
  */
