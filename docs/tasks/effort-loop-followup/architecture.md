@@ -387,6 +387,20 @@ New modules this effort adds:
 - **Command registration.** `/wayfinder` registers through the same
   `pi.registerCommand` path as `/effort-loop` and takes an effort slug plus an
   optional argument string.
+- **Stop feedback seam.** `src/loop/stop-feedback.ts` exports
+  `stopFeedbackRow(report)` returning `{ kind, data }` and
+  `recordStopFeedback(bus, report)` returning whether it emitted. Every report
+  with `ok === false` records exactly one workflow-feedback row before the
+  stop hand-off: `recordStopFeedback` emits `pi-telemetry:submit-feedback`
+  with `{ source: "workflow", kind, data }` on the command's events bus
+  (`DelegationEventBus`); an absent bus is skipped and the call never throws.
+  The kind is `"expected"` for an operator stop and `"bad"` otherwise. The data
+  is one JSON object: `event: "effort-loop-stop"`, `effort`, `state`,
+  `eligible`, `stopped`, `refusal`, `chain` (the chain's `ticket`, `step`,
+  `outcome`, `reason`, or null), `closeout` (the last close-out's `ticket`,
+  `step`, `outcome`, `reason`, or null), `effortPass` (`step`, `outcome`,
+  `reason`, or null), `reviewLoop` (the last review round's `outcome`,
+  `reason`, or null), and `worked`.
 
 ## Per-ticket contracts
 
@@ -484,3 +498,9 @@ New modules this effort adds:
     operator's explicit permission. `report.ts` renders `chain.findings` for a
     verification refusal. Print mode sends no message, and the accepted
     hand-back keeps its shape.
+19. **Stop feedback row.** Exports `stopFeedbackRow(report)` and
+    `recordStopFeedback(bus, report)` in `src/loop/stop-feedback.ts`. The
+    command handler calls `recordStopFeedback` once for every report with
+    `ok === false`, before the stop hand-off; accepted and `ok` runs record
+    nothing. An operator stop is kind `"expected"`, every other stop `"bad"`.
+    The emitted event and the data fields are the stop feedback seam's list.
