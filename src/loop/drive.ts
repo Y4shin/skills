@@ -106,6 +106,33 @@ export function stopRequested(deps: DriveDeps): boolean {
   return deps.stop?.aborted === true;
 }
 
+/** The effort branch and the trunk it is created off, as the profile resolves them. */
+export interface EffortBranchTarget {
+  branch: string | null;
+  base: string | null;
+}
+
+/**
+ * The effort branch the drive ensures and the chain creates ticket branches
+ * off: the implement-ticket phase's branch, or, when the profile names none
+ * there, the effort-level template the ticket brief resolves as its base. One
+ * resolution for both call sites, so the branch ensured and the branch the
+ * chain uses cannot drift for a custom profile.
+ */
+export function effortBranchFor(
+  root: string,
+  effort: string,
+  settingsDeps: ReadGateConfigDeps,
+  ticket?: string,
+): EffortBranchTarget {
+  const phase = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+  if (phase.branch !== null) return { branch: phase.branch, base: phase.trunk };
+  if (ticket === undefined) return { branch: null, base: null };
+  const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
+  const fallback = brief.base !== null && brief.base !== "the effort branch" ? brief.base : null;
+  return fallback === null ? { branch: null, base: null } : { branch: fallback, base: phase.trunk };
+}
+
 /** The resolved git brief for one ticket chain, from the profile alone. */
 export function chainBriefFor(
   root: string,
@@ -114,14 +141,10 @@ export function chainBriefFor(
   settingsDeps: ReadGateConfigDeps,
 ): ChainBrief {
   const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
-  const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const fallback =
-    brief.base !== null && brief.base !== "the effort branch" ? brief.base : null;
-  const effortBranch = effortBrief.branch ?? fallback;
+  const target = effortBranchFor(root, effort, settingsDeps, ticket);
   return {
     ticketBranch: brief.branch,
-    effortBranch: brief.branch === null ? null : effortBranch,
-    effortBase: brief.branch === null || effortBranch === null ? null : effortBrief.trunk,
+    effortBranch: brief.branch === null ? null : target.branch,
     mergeFlag: brief.merge,
     pushPolicy: brief.push,
   };
@@ -139,26 +162,24 @@ export interface EnsureEffortBranchResult {
 /**
  * Ensure the effort branch exists locally, off the profile's trunk.
  *
- * The effort branch and its base come from the implement-ticket phase brief,
- * the same brief that answers the branch for the chain, so the drive, the
- * ticket chain, the end-of-effort pass and the review loop cannot disagree
- * about it. A profile that names no branch (flat) does nothing; an existing
- * effort branch is left untouched; a missing one is created off the trunk
- * without switching the checkout, because the chain's branch step checks out
- * the ticket branch right after.
+ * The effort branch and its base come from `effortBranchFor`, the same
+ * resolution the chain uses, so the drive, the ticket chain, the end-of-effort
+ * pass and the review loop cannot disagree about it. A profile that names no
+ * branch (flat) does nothing; an existing effort branch is left untouched; a
+ * missing one is created off the trunk without switching the checkout, because
+ * the chain's branch step checks out the ticket branch right after.
  */
 export async function ensureEffortBranch(
   root: string,
   effort: string,
   settingsDeps: ReadGateConfigDeps,
   git: GitRun,
+  ticket?: string,
 ): Promise<EnsureEffortBranchResult> {
-  const brief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const branch = brief.branch;
-  if (branch === null) {
+  const { branch, base } = effortBranchFor(root, effort, settingsDeps, ticket);
+  if (branch === null || base === null) {
     return { ok: true, created: false, branch: null, base: null, reason: "" };
   }
-  const base = brief.trunk;
   const loopGit = createLoopGit(git);
   if (await loopGit.branchExists(branch)) {
     return { ok: true, created: false, branch, base, reason: "" };
@@ -196,6 +217,7 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
   const root = findRoot(deps.cwd);
   const settingsDeps = deps.settingsDeps ?? {};
   const signal = deps.stop;
+  let effortEnsured = false;
 
   for (;;) {
     if (stopRequested(deps)) {
@@ -210,13 +232,18 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     report.text = renderReport(report);
     if (report.state === "accepted-for-archival") return;
 
-    // The effort branch exists before the first ticket chain runs, so the
-    // chain's branch step can create the ticket branch off it, and the
-    // end-of-effort pass and the review loop see it too.
-    const ensured = await ensureEffortBranch(root, effort, settingsDeps, git);
-    if (!ensured.ok) {
-      refuseReport(report, ensured.reason);
-      return;
+    // The effort branch exists before the first ticket chain, the end-of-effort
+    // pass, or the review loop runs, once per run and resolved the same way
+    // the chain resolves it, so the branch ensured and the branch used cannot
+    // drift.
+    if (!effortEnsured) {
+      const ready = report.state === "open-tickets" ? nextTicket(facts) : null;
+      const ensured = await ensureEffortBranch(root, effort, settingsDeps, git, ready?.slug);
+      if (!ensured.ok) {
+        refuseReport(report, ensured.reason);
+        return;
+      }
+      effortEnsured = true;
     }
 
     if (report.state === "open-tickets") {

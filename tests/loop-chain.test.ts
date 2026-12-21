@@ -402,7 +402,6 @@ describe("resuming an interrupted ticket passes the branch step", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
-    effortBase: "main",
     mergeFlag: "--no-ff",
     pushPolicy: "always",
   };
@@ -1164,7 +1163,6 @@ describe("a gate refusal", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
-    effortBase: "main",
     mergeFlag: "--no-ff",
     pushPolicy: "always",
   };
@@ -1226,7 +1224,6 @@ describe("the preconditions gate", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
-    effortBase: "main",
     mergeFlag: "--no-ff",
     pushPolicy: "always",
   };
@@ -1286,7 +1283,6 @@ describe("the failure toolbelt", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
-    effortBase: "main",
     mergeFlag: "--no-ff",
     pushPolicy: "always",
   };
@@ -1388,7 +1384,6 @@ describe("the verdict gate", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
-    effortBase: "main",
     mergeFlag: "--no-ff",
     pushPolicy: "always",
   };

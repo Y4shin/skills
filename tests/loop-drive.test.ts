@@ -148,18 +148,16 @@ describe("the chain brief from the git profile", () => {
     expect(chainBriefFor(repo, "demo", "one", {})).toEqual({
       ticketBranch: "ticket/one",
       effortBranch: "effort/demo",
-      effortBase: "main",
       mergeFlag: "--no-ff",
       pushPolicy: "always",
     });
   });
 
-  test("a profile that requires no branch yields no branch, no base, no merge flag, and no push policy", () => {
+  test("a profile that requires no branch yields no branch, no merge flag, and no push policy", () => {
     const repo = makeRepo({ profile: "flat" });
     expect(chainBriefFor(repo, "demo", "one", {})).toEqual({
       ticketBranch: null,
       effortBranch: null,
-      effortBase: null,
       mergeFlag: null,
       pushPolicy: null,
     });
@@ -382,5 +380,31 @@ describe("ensuring the effort branch exists", () => {
     expect(report.refusal).not.toContain("fatal");
     expect(report.chain).toBeNull();
     expect(report.worked).toEqual([]);
+  });
+
+  test("ensures the branch the chain uses when the profile names it in another phase", async () => {
+    const repo = repoWithoutEffortBranch();
+    const profilesDir = tempDir("loop-drive-profiles");
+    write(
+      join(profilesDir, "custom.json"),
+      JSON.stringify({
+        name: "custom",
+        phases: { "finalize-effort": { branch: "effort/{effort}" } },
+        agents: { "tdd-worker": { branch: "ticket/{ticket}" } },
+      }),
+    );
+    write(
+      join(repo, ".pi", "settings.json"),
+      JSON.stringify({ taskWorkflow: { git: { profile: "custom" } } }),
+    );
+    const deps = { ...isolatedSettings(repo), profilesDir };
+
+    expect(chainBriefFor(repo, "demo", "one", deps).effortBranch).toBe("effort/demo");
+    const result = await ensureEffortBranch(repo, "demo", deps, gitRunner(repo), "one");
+
+    expect(result.ok).toBe(true);
+    expect(result.branch).toBe("effort/demo");
+    expect(result.base).toBe("main");
+    expect(branchNames(repo)).toContain("effort/demo");
   });
 });
