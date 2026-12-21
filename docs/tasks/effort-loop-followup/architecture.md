@@ -518,13 +518,24 @@ New modules this effort adds:
   `gateDetailLines(record)` the per-command details; the brief composers render
   `line` first and the details after it, in the task layer, through
   `StepPointers.gate`. The tdd composer already carries it; ticket 5 renders the
-  same `gateBrief` into the verify, deviation, land and effort-reviewer briefs
-  and adds no second rendering. The record is absent (`chain.gate` undefined) on
-  the gate's pre-run escalation, which returns `outcome: "escalated"` with a
-  `question` and `diagnosis`. `readCommandConfig` answers `{ entries, warnings,
-  diagnostics }`, whose warnings and diagnostics ride `ChainResult.gate_warnings`
-  and `gate_diagnostics`; a string entry is the command line and an object
-  entry is `{ command, timeout? }` with the timeout in seconds.
+  same `gateBrief` into the verify, deviation and land briefs from
+  `chain.gate` through `StepPointers.gate` (the `gate` pointer is allowlisted
+  by each composer), and into the advisory review and effort review briefs
+  through the additive optional `EffortPassInput.gate` and `ReviewLoopInput.gate`
+  fields, with `advisoryReviewRequest` and `effortReviewRequest` allowlisting
+  the `gate` pointer. `drive.ts` renders the last ticket chain's
+  `ChainResult.gate` once through its private `effortGateBrief` and hands the
+  same string to both the end-of-effort pass and the review loop, so the effort
+  reviewers see one ticket's gate record rather than a roll-up across the
+  effort; it unions `chain.gate_warnings` and `chain.gate_diagnostics` into the
+  warnings argument, matching the chain's `gateWarningsList()`. The record is
+  absent (`chain.gate` undefined) on the gate's pre-run escalation, which
+  returns `outcome: "escalated"` with a `question` and `diagnosis`, and an
+  absent `gate` field renders no pointer. `readCommandConfig` answers `{
+  entries, warnings, diagnostics }`, whose warnings and diagnostics ride
+  `ChainResult.gate_warnings` and `gate_diagnostics`; a string entry is the
+  command line and an object entry is `{ command, timeout? }` with the timeout
+  in seconds.
 - **Dispatch request.** `DelegateRequest` and `DispatchableRequest` gain
   `model?: string` and `skill?: string | string[]`; `dispatchStep` forwards both
   to `delegate`. The response's `model`, `runId` and `usage` are read for the
@@ -679,12 +690,24 @@ New modules this effort adds:
    spent before the first command escalates with a `question` and `diagnosis`
    and no `gate` record. Ticket 5 consumes the record and renders `gateBrief`
    from `chain.gate`; ticket 9 replaces the retry path.
-5. **Gate record to reviewing agents.** The rendering ships in the command-gate
-   module as `gateBrief(record, warnings?)` and `gateDetailLines(record)`, and
+5. **Gate record to reviewing agents.** Shipped as `gateBrief(record,
+   warnings?)` and `gateDetailLines(record)` in `src/loop/command-gate.ts`, and
    the tdd composer already carries it through `StepPointers.gate`. Ticket 5
-   wires the same rendering into the verify, deviation, land and effort-reviewer
-   briefs from `chain.gate`, with no second rendering and no gate value outside
-   the task layer.
+   wires the same rendering into the verify, deviation and land briefs from the
+   chain's `gateRecord` through `StepPointers.gate`, passing
+   `gateBrief(gateRecord, gateWarningsList())`, and adds the additive optional
+   `gate?: string` field to `EffortPassInput` in `src/loop/effort-pass.ts` and
+   `ReviewLoopInput` in `src/loop/review-loop.ts` for the effort reviewers;
+   `verifyRequest`, `deviationRequest`, `landRequest`, `advisoryReviewRequest`
+   and `effortReviewRequest` allowlist the `gate` pointer in their task layer.
+   `drive.ts` renders the last ticket chain's `ChainResult.gate` once through a
+   private `effortGateBrief` and hands the same string to both the
+   end-of-effort pass and the review loop, so the effort reviewers see the last
+   ticket's gate record rather than a roll-up across the effort; `effortGateBrief`
+   unions `chain.gate_warnings` and `chain.gate_diagnostics` as the warnings
+   argument, matching the chain's `gateWarningsList()`. An absent gate renders
+   no pointer, there is no second rendering, and no gate value sits outside the
+   task layer.
 6. **Per-role model map.** Exports `roleModelFor(cwd, role, deps)` and
    `MODELS_SETTINGS_KEY` (`"models"`) from `src/loop/delegation.ts`, applied by
    `dispatchStep` to the composed request's agent name; an explicit composed
@@ -909,20 +932,20 @@ New modules this effort adds:
 20. **Warning seam.** Exports `src/warning.ts`: `warn(deps, message, options?)`
     (async), `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
     `WarningMessage`, `WarningMessageOptions`, `WarningDeps` and
-    `WarningOptions`. `warn` notifies the operator at warning level and, when
-    `deps.live === true` and a `sendMessage` seam is present, sends a display
-    message with `{ triggerTurn: true }`; callers may override `customType` and
-    `content` (the stop hand-off passes `task-workflow.effort-loop-stop` and the
-    instruction text). `ToolContext` gains optional `sendMessage`
-    (`WarningMessage`, `WarningMessageOptions`), wired to `pi.sendMessage` in
-    `src/pi.ts`; `HandBackDeps` gains optional `notify`. The loop command
-    notifies at `"info"` only on the accepted hand-back; every other ending
-    goes through `stopHandOff`, which notifies at `"warning"` and, except an
-    operator stop, calls `warn`. Every warning call site routes through `warn`:
-    the stop hand-off, the manifest diagnostics, the missing `subagent` and
-    `submit_feedback` warnings, the gated skill invocation and skill-strip
-    warnings in `src/pi.ts`, the gate refusal in `src/tools/gates.ts`, and the
-    `/effort-status` refusal in `src/status.ts`. Info-level notifications stay
-    notifications, and the spawn-guard pass-through diagnostics stay info-level
-    notifications, not warnings. Print mode and a session with no message seam
-    send no message.
+    `WarningOptions`. `warn` notifies the operator first at warning level and,
+    when `deps.live === true` and a `sendMessage` seam is present, sends a
+    display message with `{ triggerTurn: true }`; callers may override
+    `customType` and `content` (the stop hand-off passes
+    `task-workflow.effort-loop-stop` and the instruction text). `ToolContext`
+    gains optional `sendMessage` (`WarningMessage`, `WarningMessageOptions`),
+    wired to `pi.sendMessage` in `src/pi.ts`; `HandBackDeps` gains optional
+    `notify`. The loop command notifies at `"info"` only on the accepted
+    hand-back; every other ending goes through `stopHandOff`, which notifies at
+    `"warning"` and, except an operator stop, calls `warn`. Every warning call
+    site routes through `warn`: the stop hand-off, the manifest diagnostics, the
+    missing `subagent` and `submit_feedback` warnings, the gated skill invocation
+    and skill-strip warnings in `src/pi.ts`, the gate refusal in
+    `src/tools/gates.ts`, and the `/effort-status` refusal in `src/status.ts`.
+    Info-level notifications stay notifications, and the spawn-guard
+    pass-through diagnostics stay info-level notifications, not warnings. Print
+    mode and a session with no message seam send no message.
