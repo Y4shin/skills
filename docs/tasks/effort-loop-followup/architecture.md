@@ -1,0 +1,407 @@
+---
+type: architecture
+title: "Architecture: effort loop follow-up"
+status: stable
+---
+
+# Architecture: effort loop follow-up
+
+Produced by `to-tickets` from the specification at `../spec.md`, whose
+`## Implementation Decisions` section is inlined below in full and is archival
+from this point. Everything after the inlined content is the
+implementation-facing material: the module layout, the existing abstractions to
+stand on, the seams, and the per-ticket contracts. Where the inlined text and
+the material below disagree, the material below is what is built.
+
+## Inlined from the specification
+
+### Command gate
+
+- The command config is `taskWorkflow.commands` in the repository's committed
+  project settings: a map from a name to a command line, run in the file's JSON
+  key order. `JSON.parse` preserves key order for ordinary names and moves
+  integer-like keys to the front, so an integer-like name is diagnosed.
+- Per-project settings live in the project settings file and per-user settings
+  (such as a model choice) in the global settings file. No reserved ordering
+  names exist.
+- The names `typecheck`, `lint`, `test`, and `format` carry only a one-line
+  warning when missing, shown to the operator and to the implementation agent,
+  and assigning `null` to one of them silences the warning.
+- An entry is a command line plus an optional timeout. There is no setup
+  command and no environment block.
+- A repository with no command config stops the loop at the gate with
+  recommended commands. The loop does not write the config. This is the one
+  amendment to the opt-in fact.
+- The gate is a step of the per-ticket chain, placed after the tdd step and
+  before the verify dispatch, so a failing command skips every agent review and
+  every downstream commitment. The chain gains a command runner seam it does not
+  have today.
+- Any gate failure passes back to implementation, repeatedly, inside the rung's
+  remaining wall-clock budget; each implementation dispatch receives the
+  remaining budget. Only a spent budget climbs the ladder.
+- The gate leaves one record per run: for each declared command its name, exit
+  status, and output, where a short output is carried inline and a long output
+  keeps its first lines plus the path of a file the gate wrote.
+- The gate's record is carried into the brief of every agent the chain
+  dispatches after the gate that reviews the ticket (the verifier, the deviation
+  report where it runs, the landing step, and the effort reviewers), with one
+  line saying the commands ran and their statuses, so the agent knows not to
+  re-run them, plus the readable output or its file path.
+- The gate results are per-ticket values and sit in the task layer of the prompt
+  layout, never in the effort or phase layer.
+- The close-out CI gate reads the config when it exists and falls back to
+  today's single-command heuristic when it does not.
+- A failing gate command feeds the diagnostic agent's evidence.
+
+### Escalation ladder
+
+- Rung 1 is a run at the size-derived wall-clock budget (s 15, m 30, l 45,
+  xl 60 minutes). Rung 2 is 1.5 times that budget. Rung 3 is the diagnostic
+  agent. A rung raises the wall-clock budget only; model and thinking level are
+  not ladder knobs.
+- The diagnostic agent has three outcomes: redeploy (one more run with a budget
+  between 100 and 150 percent of the original, clamped in code, with an
+  automatic escalation if it fails), escalate (high bar, one instruction in its
+  prompt), or split (it only says a split is needed).
+- A separate split agent carries the split out; it replaces the toolbelt's
+  automatic split.
+- The ladder replaces the failure toolbelt's retry. It governs the same
+  failures it handled (a failed implementation, deviation, or landing step) plus
+  an exhausted budget. A verifier refusal and a scope stop do not climb.
+- The ladder's light settings sit beside `taskWorkflow.loop.ticketBudget` on the
+  same settings seam, with the values above as defaults and per-repository
+  override.
+- The ladder's position lives in memory for one invocation. A resumed
+  invocation reads the journal for which rung to start at.
+- The final hand-back offers redeploy, split, or return to planning as a new
+  planning task; it carries the attempt history, the last failure's output and
+  the diagnostic agent's proposal, leaves the ticket in progress, and stops the
+  loop.
+
+### Per-role model settings
+
+- `taskWorkflow.models` is one map from role name to model id string, the same
+  shape as `taskWorkflow.commands`.
+- The workflow passes an entry as the `model` on the sub-agent request for the
+  twelve roles the loop dispatches itself, keyed by the exact agent names it
+  already uses.
+- Skill-facing agents keep `subagents.agentOverrides.<name>.model`.
+- No shipped default models: a role with no entry resolves as today, and a map
+  entry wins for the role it names.
+- The key is read through the existing settings seam, so a project settings
+  entry would also set the model and win over global, with no guard and no
+  warning.
+- An entry is the model id string alone, with no thinking level.
+- The spend record's per-role totals use these role names.
+
+### Local spend record and live line
+
+- One row per finished dispatch: timestamp, effort, ticket, step, dispatch node
+  id, role, provider, model, input tokens, output tokens, cache read tokens,
+  cache write tokens, cost, a priced flag, the request id, the ticket's
+  dependency level, the ladder rung (null outside the ladder), and the child's
+  run id when the response carries one.
+- Cost is the provider-reported number in the dispatch response; otherwise a
+  price lookup in the model store with the row marked `priced: false`.
+- Nothing is written to telemetry.
+- The loop appends the row when a dispatch finishes and updates the in-memory
+  running total then; no timer or polling redraw.
+- The live line gains one segment with the effort total and the current ticket
+  total.
+
+### Run journal and resume
+
+- The journal sits at `docs/tasks/<effort>/.work/journal.jsonl`,
+  newline-delimited JSON with a `kind` on every row: `dispatch`, `rung` (a start
+  row and an end row per attempt), and `note`.
+- One row per line; no pruning and no rotation; gitignored; travels into the
+  archive with the effort.
+- The tree remains the source of what is done and what is ready. The journal
+  carries the attempt history, the ladder position of a ticket in flight, and
+  the identity of the unfinished ticket.
+- A resumed run works the journal's unfinished ticket first. An unterminated
+  rung restarts that rung with its full budget; an ended rung advances; no rows
+  means rung 1. The journal is absent-safe. The report names the ticket and rung
+  it resumed from.
+
+### Prompt layout
+
+- Three layers by what varies: the effort layer (nothing about the phase), the
+  phase-and-role layer (the phase, the role, and the instruction for that role's
+  task type, state-specific instruction text included), the task layer (every
+  per-ticket, per-retry and per-step value, with `effort:` first, then the
+  effort-stable pointers, then `ticket:`, then the volatile ones last).
+- Nothing run-specific may enter the first two layers.
+- The same three-layer shape applies to the implementation chain's sub-agents.
+- The sub-agent prompt builder (the dispatch seam plus the agent presets) is
+  stateless and always emits all three layers. It owns the task text order; the
+  agent presets own the static role block; nothing in pi-subagents changes.
+- The main-thread prompt builder is a separate, context-aware code path: it
+  tracks in memory for the session which layer blocks it already sent, skips
+  those, sends everything in a fresh session, always sends the task layer, and
+  injects the concrete effort into the markdown instruction files it loads.
+- Both builders read one shared block library.
+- No preheat API exists; the first dispatch of a role warms its prefix.
+- No measurement gate; the spend record's cache columns are the instrument.
+
+### Provider-aware close
+
+- `trunkMerge` keeps its two values. In `handoff`, a normalised `origin` remote
+  whose host is exactly `github.com` opens a pull request; `local` is unchanged.
+  Any other host, a missing or unauthenticated `gh`, a failed call, or a push
+  policy that names no push command ends at today's printed instruction.
+- The effort close gains a landing tool beside the changeset and archive
+  writers, invoked from the skill's landing step. It gates on the push policy,
+  dispatches the body writer, writes the body, runs `gh pr create` with the
+  returned title and the body file, and reports the URL.
+- The body writer is a new loop agent (`loop-pr-writer`) dispatched with the
+  `pr` skill attached through the sub-agent request's `skill` field, given the
+  effort branch's diff against the trunk and the changeset entries the close
+  wrote. It returns the title and the body.
+- The body file is `pr-body.md` under the archived effort's `.work/` directory,
+  written before the call and reused by a rerun.
+- A failed body dispatch falls back to a short body composed in code from the
+  effort title and the landed ticket list.
+- Approval and merge stay the operator's: the landing never merges or deletes
+  the effort branch.
+
+### The `/wayfinder` command
+
+- One Pi slash command, `/wayfinder <effort> [argument]`, registered by the
+  extension. It never interviews the operator and never runs a grilling in a
+  sub-agent.
+- On invocation it derives the open planning tasks from the tree and takes the
+  ready frontier. If nothing is open and the map is already ready for the
+  specification: no argument gives a no-op message naming the argument form; an
+  argument runs the reconciliation path with that text as the operator's input.
+- Every ready research and prototype task goes to a background child in
+  parallel. Each child returns a structured result carrying its notes body and
+  its map write-back sentence, and calls no workflow tool; the command writes
+  the notes, writes the map statement, and marks the task done.
+- Exactly one human-facing task runs on the main thread per invocation: a
+  grilling or a manual task, a grilling preferred when both are ready.
+- The extension injects the task's context and the matching resource
+  instruction from the wayfinder resources directory instead of the wayfinder
+  skill text. It opens the wayfinder phase so the toolset is present for the
+  model's write-back.
+- Wait for the foreground task and every background child, then run the
+  reconciliation pass: the extension injects a new `reconcile.md` resource; the
+  model first writes back the foreground task, then re-evaluates the map,
+  resolves fog, promotes fog lines into new tasks, folds what belongs elsewhere,
+  records what is out of scope, and marks the map ready for the specification
+  when nothing remains.
+- Every invocation ends after the reconciliation pass. State is in memory for
+  the invocation only, and wayfinder gets no journal.
+- The wayfinder skill's reconcile step moves into `reconcile.md`, which both
+  entry points read; the skill text otherwise stays and gains the sentence
+  naming the command.
+
+### Deprecation acknowledgement
+
+- `tw_open` asks a yes/no question for `wayfinder`, `implement-ticket`, and
+  `finalize-effort`, naming `/wayfinder` or `/effort-loop` as the normal route
+  and asking whether to continue on the skill route anyway.
+- Yes opens and records; no refuses the open and names the command as the legal
+  next call; no answer (print mode, no UI, a sub-agent) opens and records.
+- The question is asked once per session per skill, held in memory.
+- Each outcome is one workflow feedback row naming the skill.
+
+### Shared contracts
+
+- One dispatch identity runs through the spend row, the journal row, the prompt
+  layering, and the live line: the dispatch node id.
+- The two settings keys share one shape and one reader.
+- Every piece is opt-in except the absent-command-config stop.
+- Schema-5 trees only; no migration is added by this effort.
+
+## Module layout
+
+Existing modules, and what this effort does to each:
+
+- `src/core/repo-gate.ts` owns the settings seam (`pickSetting`,
+  `readSettingsJson`, `settingsPaths`, `walkToGitRoot`) and the remote helpers
+  (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
+  reader, the host split of the normalised remote, and the ladder's light
+  settings beside `GIT_SETTINGS_DEFAULTS`.
+- `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
+  and `delegationNodeId`. The request type gains optional `model` and `skill`,
+  forwarded on the delegation request event; `dispatchStep` gains the per-role
+  model resolution and the journal row on completion.
+- `src/loop/steps.ts` owns the step composers and `composeTask`. The composers
+  move onto the layered prompt builder; new composers arrive for the ladder's
+  diagnostic and split agents and for `loop-pr-writer`.
+- `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES`,
+  `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
+  step lands between tdd and verify; the budget becomes a mutable remaining
+  budget shared by implementation and gate; the ladder replaces the retry path.
+- `src/loop/closeout.ts` owns `detectCiCommand` and `closeOutTicket`. The CI
+  gate reads the command config first and falls back to the heuristic.
+- `src/loop/drive.ts` and `src/loop/command.ts` own the loop's state derivation
+  and the command handler. Resume reads the journal before the tree's selection;
+  the hand-back gains the ladder menu.
+- `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
+  report text.
+- `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
+  segment sources; the spend segment is one more source.
+- `src/tools/gates.ts` owns `tw_open`, the phase briefs, the disclosed toolset
+  per phase, and the deprecation question. It gains the yes/no question, the
+  landing tool's disclosure in the finalize-effort phase, and the phase open
+  the `/wayfinder` command calls.
+- `src/pi.ts` owns the extension registration and the command registrations
+  (`/effort-loop` is the precedent). `/wayfinder` registers beside it.
+- `agents/` holds the agent presets (`loop-*.md`, `tdd-worker.md`, and the
+  rest). New presets: the ladder's diagnostic agent and split agent, and
+  `loop-pr-writer`.
+- `skills/engineering/wayfinder/resources/` holds the instruction resources;
+  `reconcile.md` joins them.
+
+New modules this effort adds:
+
+- a prompt-layer module shared by both prompt builders (the block library);
+- a command-config module (config reading, gate runner, gate record);
+- a journal module (append, read, unfinished ticket, rung position);
+- a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
+- a provider module (host detection, push-policy gate, `gh` invocation, URL
+  reporting);
+- the wayfinder command module (state machine, child results, write-back,
+  reconciliation hand-off);
+- the main-thread prompt builder.
+
+## Existing abstractions to stand on
+
+- The settings seam in the repo gate: `pickSetting`, `readSettingsJson`,
+  `settingsPaths` with project-beats-global precedence, and the diagnostic
+  string shape. Both new keys go through it; nothing reads settings directly.
+- `readOriginRemote` and `normalizeRemote` already give the lowercased
+  `host/org/repo`; the host is the first segment. No new remote reading.
+- The structured delegation contract: `delegate` sends a request over the
+  `prompt-template:subagent:request` event with a JSON schema, awaits the
+  matching response, and `dispatchStep` validates the envelope. It already
+  accepts `model` and `skill` on the peer's `SubagentDelegationRequest`; this
+  effort only forwards them.
+- `delegationNodeId` builds the dispatch identity (`<step>.<ticket>` with an
+  attempt suffix). It is the one id the journal row, the spend row, the prompt
+  layering and the live line share.
+- The agent presets in `agents/` and their source registry
+  (`src/agents/loop-agent-sources.ts`): a new role is a new preset plus its
+  registry entry, with its output schema in the preset's frontmatter.
+- The writer boundary: children hold no `tw_*` tools; the loop's code calls
+  every named writer in process (`tw_write_section`, `tw_mark_done`,
+  `tw_write_task_note`, `tw_write_ticket_note`, `tw_split_ticket`, and the
+  rest). Every new child result is written by the command, not the child.
+- The command precedent: `/effort-loop` registers with `pi.registerCommand`,
+  drives a state machine in the handler, and reports through `pi.sendMessage`
+  with `triggerTurn` for the main-thread turn. `/wayfinder` follows it.
+- The phase openers in `src/tools/gates.ts`: the same function that `tw_open`
+  calls activates a phase's toolset, so the `/wayfinder` command can open the
+  wayfinder phase in process.
+- `ctx.ui.confirm` behind a `ctx.hasUI` check is the one interactive confirm
+  available to a tool; the deprecation question uses it and treats a missing UI
+  as no answer.
+
+## Do not reimplement
+
+- The settings reader: one reader for map-valued keys, used by both new keys.
+  Do not write a second JSON settings reader beside the repo gate's.
+- The remote normaliser and origin reader: the host comes from
+  `normalizeRemote`'s existing output.
+- The dispatch identity: `delegationNodeId` already exists; do not build a
+  second id format for the journal or the spend row.
+- The prompt prefix: Pi and pi-subagents own the system prompt tail (the agent
+  name tag, the date line, the cwd, the child boundary). This effort owns only
+  the task text and the block library it composes from.
+- The toolbelt's existing split and retry helpers: the ladder replaces their
+  call sites; no second copy of the split logic.
+- The tree's state derivation and frontier computation (`src/core/loop-state.ts`,
+  `src/core/graph.ts`, `tw_frontier`): the `/wayfinder` command calls them.
+- The writers: every write to `docs/tasks/` goes through the existing named
+  writers; the command calls them in process.
+- The `pr` skill: the body writer follows the skill; the skill's prose is not
+  copied into code.
+- The model-overrides machinery of pi-subagents: the workflow only passes a
+  `model` on its own requests; it does not touch the peer's resolution order.
+
+## Seams and their contracts
+
+- **Settings seam.** `readSettingsMap(key)` returns the entries in file key
+  order (`{ name, value, line? }[]`) plus diagnostics (an integer-like name, a
+  malformed value). Callers know nothing of files. Project settings beat global
+  settings; no guard distinguishes the two.
+- **Command runner seam.** The chain gains `runCommand(line, timeoutMs)` that
+  returns exit status, combined output, and duration, with a written file path
+  when the output is long. The gate, the close-out CI gate, and the provider
+  landing tool all run through it; nothing shells out directly.
+- **Gate record.** `{ commands: [{ name, ok, exitCode, output?, outputFile? }],
+  line: string }` is produced by the gate step. The brief composers render
+  `line` first and the details after it, in the task layer.
+- **Dispatch request.** `DelegateRequest` gains `model?` and `skill?`; the
+  response's `model`, `runId` and `usage` are read for the journal row. Absent
+  values are omitted from the forwarded request, not sent as null.
+- **Journal seam.** `appendJournalRow(effort, row)` appends one line; `readJournal(effort)`
+  parses it, tolerating a truncated final line; `unfinishedTicket(effort)` and
+  `startingRung(effort, ticket)` derive the resume state. A missing file is an
+  empty journal, never an error.
+- **Live-line seam.** A segment source returns `{ text, priority }` from the
+  in-memory totals; it is refreshed when the journal append happens.
+- **Prompt builder seam.** One block library exports the effort block, the
+  phase-and-role block (parameterised by phase, role and instruction), and the
+  task block (parameterised by the ordered pointer list). Both builders read
+  it; the main-thread builder keeps a per-session set of block ids it has
+  already sent.
+- **Phase tool disclosure.** A new tool is disclosed by the phase that needs
+  it: the landing tool by finalize-effort, the wayfinder word by nothing (the
+  command opens the existing wayfinder phase).
+- **Command registration.** `/wayfinder` registers through the same
+  `pi.registerCommand` path as `/effort-loop` and takes an effort slug plus an
+  optional argument string.
+
+## Per-ticket contracts
+
+1. **Shared settings map reader and delegation passthrough.** Exports
+   `readSettingsMap` and the two new optional fields on `DelegateRequest`
+   (`model`, `skill`) forwarded to the peer. Later tickets assume both exist and
+   assume the reader keeps file key order.
+2. **Three-layer prompt layout.** Exports the block library and the sub-agent
+   builder so every step composer renders through it. Later tickets add values
+   only to the task block.
+3. **Reconcile resource extraction.** Produces `resources/reconcile.md` and the
+   skill sentence; ticket 14 reads that file by name.
+4. **Command gate.** Exports the command config reader, the gate runner through
+   the command runner seam, the gate record, and the absent-config stop; the
+   chain's remaining budget is a single mutable value handed to both the
+   implementation dispatch and the gate. Ticket 5 consumes the record.
+5. **Gate record to reviewing agents.** Exports the brief rendering of the gate
+   record; every later step composer calls it.
+6. **Per-role model map.** Exports the role-to-model lookup used by
+   `dispatchStep`; ticket 12 and the ladder's new roles resolve through it.
+7. **Run journal and spend rows.** Exports the journal writer, reader and the
+   dispatch row builder; the `dispatch` row's fields are the settled list.
+   Tickets 8, 9 and 10 consume it.
+8. **Live-line spend segment.** Exports the spend segment source and the
+   in-memory totals the journal append updates.
+9. **Escalation ladder.** Exports the ladder state (ticket, rung, remaining
+   budget), the rung progression with its journal `rung` rows, the two new
+   agent presets and their envelopes, and the hand-back menu items. Ticket 10
+   reads the rung rows.
+10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
+    starting rung) used by the drive loop before its tree selection.
+11. **Provider-aware landing.** Exports the provider detection (host from the
+    normalised origin), the push-policy gate and the `gh` invocation; the tool
+    `tw_land_effort` is disclosed by the finalize-effort phase. Ticket 12 plugs
+    the body writer in.
+12. **Pull request body writer.** Exports the `loop-pr-writer` preset with its
+    output schema (title, body), the request composer with `skill: pr`, the
+    body-file write and the short-body fallback.
+13. **Context-aware main-thread prompt builder.** Exports the builder with its
+    per-session sent-block set and the effort injection into loaded instruction
+    files. Ticket 14 composes every injection through it.
+14. **The `/wayfinder` command.** Exports the command registration, the state
+    machine, the child result envelopes (notes body and map write-back
+    sentence), the in-process writer calls, the phase open, the reconciliation
+    hand-off and the no-op or argument path.
+15. **Deprecation acknowledgement.** Exports the open-time question keyed by
+    skill, the per-session answered set and the feedback row. It names
+    `/wayfinder` and `/effort-loop`.
+16. **Documentation sync.** Updates the wayfinder docs page, the settings
+    documentation for the two new keys and the ladder settings, and the
+    affected skill prose; no code export.

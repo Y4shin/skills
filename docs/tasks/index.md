@@ -14,6 +14,7 @@ title: docs/tasks
 - build-eval-creator-skill
 - coding-taste
 - conventions-and-writer-cleanups
+- effort-loop-followup
 - eval-scorer-feedback
 - migration-surface-polish
 
