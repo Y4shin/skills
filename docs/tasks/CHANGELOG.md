@@ -101,6 +101,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Shared settings map reader and delegation model/skill passthrough (settings-map-and-delegation-passthrough)
+
+Landed `readSettingsMap(cwd, key, deps)` in `src/core/repo-gate.ts` (with exported `SettingsMapEntry`/`SettingsMap`, a `taskWorkflow.<key>` prefix trimmed) and optional `model`/`skill` on `DelegateRequest` and `DispatchableRequest`, spread onto the wire request only when set. Entries come back in file key order, project before global-only, and a canonical array index name (`0` to `4294967294`; `01`, `-1`, `1.5` are ordinary) is diagnosed because `JSON.parse` reorders it; a malformed entry is diagnosed with `UNKNOWN_VALUE_MARKER`, skipped, and still shadows the global entry of the same name. A `null` or non-object block is diagnosed as not an object and reads as absent, like the sibling block readers. Tickets 4 and 6 read both keys through this one reader, and ticket 16 still owns the settings documentation for them, so no `docs/` page names them yet. Two conventions went into `docs/testing.md`: settings tests inject both settings paths through `ReadGateConfigDeps` (and prove opt-in by the sibling readers staying diagnostics-empty), and optional delegation fields are asserted omitted (`"model" in request` false) rather than nulled.
+
 ## 2026-12-21, Every loop stop records a workflow feedback row (loop-stop-feedback-row)
 
 Landed `src/loop/stop-feedback.ts` (`stopFeedbackRow`, `recordStopFeedback`), called once from the command handler's stop branch before `stopHandOff`, so every `ok === false` report emits one `pi-telemetry:submit-feedback` row on the events bus; an operator stop is kind `expected`, every other stop `bad`, and accepted or `ok` runs record nothing. A command handler has no `executeTool` seam, so the row goes over the `DelegationEventBus` rather than through `tw_feedback`; an absent or throwing bus skips silently. Tests are in `tests/loop-stop-feedback.test.ts`. The kind-guidance corpus sweep now exempts `deviation-reports/` (recorded in `docs/testing.md`) because a deviation report describing the new `kind` field tripped it, and the bypass sweep still covers them.

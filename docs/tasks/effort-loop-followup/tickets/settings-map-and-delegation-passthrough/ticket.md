@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Shared settings map reader and delegation model/skill passthrough
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 ---
@@ -44,3 +44,5 @@ Settled shape, now named in the architecture:
 Two fixes to make before the deviation step is rerun:
 - `taskWorkflow.<key>: null` must be diagnosed as not an object and read as absent, like the sibling block readers (`git`, `loop`, `status`): drop the silent null exemption in `settingsMapBlockOf`.
 - A malformed project entry must shadow the global entry of the same name: diagnose and skip the project entry, and still record the name as seen so the global entry is not appended (the first scope that carries the key decides, as `pickSetting` does for every other key).
+
+Landed `readSettingsMap(cwd, key, deps)` in `src/core/repo-gate.ts` (with exported `SettingsMapEntry`/`SettingsMap`, a `taskWorkflow.<key>` prefix trimmed) and optional `model`/`skill` on `DelegateRequest` and `DispatchableRequest`, spread onto the wire request only when set. Entries come back in file key order, project before global-only, and a canonical array index name (`0` to `4294967294`; `01`, `-1`, `1.5` are ordinary) is diagnosed because `JSON.parse` reorders it; a malformed entry is diagnosed with `UNKNOWN_VALUE_MARKER`, skipped, and still shadows the global entry of the same name. A `null` or non-object block is diagnosed as not an object and reads as absent, like the sibling block readers. Tickets 4 and 6 read both keys through this one reader, and ticket 16 still owns the settings documentation for them, so no `docs/` page names them yet. Two conventions went into `docs/testing.md`: settings tests inject both settings paths through `ReadGateConfigDeps` (and prove opt-in by the sibling readers staying diagnostics-empty), and optional delegation fields are asserted omitted (`"model" in request` false) rather than nulled.
