@@ -34,6 +34,7 @@ import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
 import type { GitRun } from "../core/git-profile.js";
 import { duplicateReason } from "../disclosure.js";
+import { warn } from "../warning.js";
 import { effortTools } from "../tools/effort.js";
 import { gateTools } from "../tools/gates.js";
 import {
@@ -291,6 +292,21 @@ function refusedResult(effort: string | null, text: string): WayfinderResult {
   return { ...baseResult(effort), outcome: "refused", ok: false, text };
 }
 
+/**
+ * Refuse one invocation through the warning seam: the operator sees a warning
+ * notification and, in a live session with a message seam, the main-thread
+ * agent gets the refusal as a triggered-turn message.
+ */
+async function refuse(
+  deps: WayfinderCommandDeps,
+  effort: string | null,
+  text: string,
+): Promise<WayfinderResult> {
+  const result = refusedResult(effort, text);
+  await warn(deps, result.text);
+  return result;
+}
+
 // ─── The child result write-back ──────────────────────────────────────────────
 
 /**
@@ -402,24 +418,19 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     resetDelegationNodeIds();
     const { effort: effortArg, argument } = parseWayfinderArgs(args);
     if (effortArg === "") {
-      const result = refusedResult(null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
-      deps.notify?.(result.text, "warning");
-      return result;
+      return refuse(deps, null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
     }
     const root = findRoot(deps.cwd);
     const resolution = resolveEffort(root, effortArg);
     if (resolution.kind === "refused") {
-      const result = refusedResult(effortArg, `wayfinder: ${resolution.reason}`);
-      deps.notify?.(result.text, "warning");
-      return result;
+      return refuse(deps, effortArg, `wayfinder: ${resolution.reason}`);
     }
     if (resolution.archived) {
-      const result = refusedResult(
+      return refuse(
+        deps,
         resolution.effort,
         `wayfinder: effort '${resolution.effort}' is archived; the command works a live effort`,
       );
-      deps.notify?.(result.text, "warning");
-      return result;
     }
 
     const effort = resolution.effort;
@@ -427,12 +438,11 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     const facts = effortFacts(index, resolution.dir, resolution.archived);
     const mapPath = facts.graph.map?.path ?? null;
     if (mapPath === null) {
-      const result = refusedResult(
+      return refuse(
+        deps,
         effort,
         `wayfinder: no map in effort '${effort}': the map is the effort's anchor, and intake creates it`,
       );
-      deps.notify?.(result.text, "warning");
-      return result;
     }
     const mapRel = relPosix(root, mapPath);
     const ready = effortFrontier(facts.graph).filter((a) => a.type === "task");
@@ -463,24 +473,22 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     }
 
     if (deps.sendMessage === undefined) {
-      const refused = refusedResult(
+      return refuse(
+        deps,
         effort,
         "wayfinder: the session has no message seam to inject the main-thread instruction",
       );
-      deps.notify?.(refused.text, "warning");
-      return refused;
     }
 
     // The opener is the one path that activates a phase's toolset; a refusal
     // stops the pass before any child is dispatched or any instruction sent.
     const opened = await openWayfinderPhase(deps, effort);
     if (!opened.ok) {
-      const refused = refusedResult(
+      return refuse(
+        deps,
         effort,
         `wayfinder: cannot open the wayfinder phase: ${opened.reason}`,
       );
-      deps.notify?.(refused.text, "warning");
-      return refused;
     }
 
     const result = baseResult(effort);

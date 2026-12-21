@@ -34,6 +34,7 @@ import {
   type WayfinderResult,
 } from "../src/loop/wayfinder-command.js";
 import taskWorkflow from "../src/pi.js";
+import { WARNING_MESSAGE } from "../src/warning.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
@@ -182,6 +183,8 @@ interface SessionOptions {
   live?: boolean;
   waitForIdle?: () => Promise<void>;
   nextAgentEnd?: () => Promise<void>;
+  /** Omit the sendMessage seam, as a session with no message seam does. */
+  noMessageSeam?: boolean;
 }
 
 interface Session {
@@ -213,9 +216,13 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
       active = [...names];
     },
     events: bus,
-    sendMessage: (message, opts) => {
-      sent.push({ message, options: opts, active: [...active] });
-    },
+    ...(options.noMessageSeam === true
+      ? {}
+      : {
+          sendMessage: (message: WayfinderMessage, opts?: WayfinderMessageOptions) => {
+            sent.push({ message, options: opts, active: [...active] });
+          },
+        }),
     waitForIdle: () => idleImpl(),
     ...(options.nextAgentEnd !== undefined ? { nextAgentEnd: () => nextImpl!() } : {}),
     notify: (message, level) => notifies.push({ message, level }),
@@ -273,6 +280,28 @@ const OK_FIELDS = (slug: string) => ({
     map_statement: `Decided ${slug}: answered the question.`,
   },
 });
+
+/** The warning-level messages the warning seam sent to the main thread. */
+function warningsSent(session: Session): SentRecord[] {
+  return session.sent.filter((record) => record.message.customType === WARNING_MESSAGE);
+}
+
+/** Assert the operator saw the warning and the main thread got the one triggered-turn warning message. */
+function expectWarningRefusal(session: Session, result: WayfinderResult): void {
+  expect(result.outcome).toBe("refused");
+  expect(result.ok).toBe(false);
+  expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+  const warnings = warningsSent(session);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]!.message).toEqual({
+    customType: WARNING_MESSAGE,
+    content: result.text,
+    display: true,
+  });
+  expect(warnings[0]!.options).toEqual({ triggerTurn: true });
+  // No wayfinder instruction rides a warning: the refusal sent no pass turn.
+  expect(session.sent.filter((record) => record.message.customType === WAYFINDER_MESSAGE)).toHaveLength(0);
+}
 
 // ─── AC1: the command registers and takes an effort slug plus an argument ────
 
@@ -349,22 +378,18 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
     const root = seedRepo();
     const session = fakeSession(root);
     const result = await session.handler("   ");
-    expect(result.outcome).toBe("refused");
-    expect(result.ok).toBe(false);
     expect(result.text).toContain("/wayfinder <effort> [argument]");
-    expect(session.sent).toHaveLength(0);
+    expectWarningRefusal(session, result);
     expect(session.bus.requests).toHaveLength(0);
     expect(session.active).toEqual([]);
-    expect(session.notifies.at(-1)?.level).toBe("warning");
   });
 
   test("an effort that does not resolve is refused with the resolver's reason", async () => {
     const root = seedRepo();
     const session = fakeSession(root);
     const result = await session.handler("nope");
-    expect(result.outcome).toBe("refused");
     expect(result.text).toContain("no effort 'nope'");
-    expect(session.sent).toHaveLength(0);
+    expectWarningRefusal(session, result);
     expect(session.bus.requests).toHaveLength(0);
     expect(session.active).toEqual([]);
   });
@@ -375,17 +400,40 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
     mkdirSync(join(root, "docs", "tasks", "empty"), { recursive: true });
     const archived = fakeSession(root);
     const archivedResult = await archived.handler("old");
-    expect(archivedResult.outcome).toBe("refused");
     expect(archivedResult.text).toContain("archived");
-    expect(archived.sent).toHaveLength(0);
+    expectWarningRefusal(archived, archivedResult);
     expect(archived.active).toEqual([]);
 
     const mapLess = fakeSession(root);
     const mapLessResult = await mapLess.handler("empty");
-    expect(mapLessResult.outcome).toBe("refused");
     expect(mapLessResult.text).toContain("no map in effort 'empty'");
-    expect(mapLess.sent).toHaveLength(0);
+    expectWarningRefusal(mapLess, mapLessResult);
     expect(mapLess.active).toEqual([]);
+  });
+
+  test("print mode refusal notifies at warning level and sends no model message", async () => {
+    const root = seedRepo();
+    const session = fakeSession(root, { live: false });
+    const result = await session.handler("   ");
+
+    expect(result.outcome).toBe("refused");
+    expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+    expect(session.sent).toEqual([]);
+    expect(session.active).toEqual([]);
+  });
+
+  test("a session with no message seam refuses at warning level without opening the phase", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "grill-one", "grilling");
+    const session = fakeSession(root, { active: ["read", "bash"], noMessageSeam: true });
+    const result = await session.handler("demo");
+
+    expect(result.outcome).toBe("refused");
+    expect(result.text).toContain("no message seam");
+    expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+    expect(session.sent).toEqual([]);
+    expect(session.bus.requests).toHaveLength(0);
+    expect(session.active).toEqual(["read", "bash"]);
   });
 });
 
@@ -629,11 +677,10 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
 
     const result = await session.handler("demo");
 
-    expect(result.outcome).toBe("refused");
     expect(result.text).toContain("conflicts");
     expect(result.text).toContain("intake");
+    expectWarningRefusal(session, result);
     expect(session.bus.requests).toHaveLength(0);
-    expect(session.sent).toHaveLength(0);
     expect(session.active).toEqual([...intakeTools]);
   });
 
