@@ -454,3 +454,55 @@ describe("the finalize-effort phase discloses the landing tool and calls it", ()
     expect(landing).toMatch(/effort: "<effort-slug>"/);
   });
 });
+
+// ─── Criterion 6: approval and merge remain the operator's acts ──────────────
+
+describe("approval and merge remain the operator's acts", () => {
+  test("the landing tool reports no merge and no deletion in every mode", async () => {
+    const handoff = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const opened = await land(
+      { effort: "demo" },
+      {
+        directory: handoff,
+        git: fakeGit().git,
+        exec: fakeExec(ghOpens()).exec,
+      },
+    );
+    expect(opened.details).toMatchObject({ merged: false, deleted: false });
+
+    const fallbackRepo = landingRepo({
+      settings: { git: { trunkMerge: "handoff" } },
+      origin: "https://codeberg.org/acme/demo.git",
+    });
+    const fallback = await land(
+      { effort: "demo" },
+      {
+        directory: fallbackRepo,
+        git: fakeGit().git,
+        exec: fakeExec(ghOpens()).exec,
+      },
+    );
+    expect(fallback.details).toMatchObject({ merged: false, deleted: false });
+
+    const localRepo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
+    const local = await land(
+      { effort: "demo" },
+      {
+        directory: localRepo,
+        git: fakeGit().git,
+        exec: fakeExec(ghOpens()).exec,
+      },
+    );
+    expect(local.details).toMatchObject({ merged: false, deleted: false });
+  });
+
+  test("the skill states that approval and merge stay the operator's in handoff", () => {
+    const skill = readFileSync(
+      join(process.cwd(), "skills", "engineering", "finalize-effort", "SKILL.md"),
+      "utf-8",
+    );
+    const landing = skill.slice(skill.indexOf("## Land the effort branch"));
+    expect(landing).toMatch(/approval and\s+merge stay the operator's/i);
+    expect(landing).toMatch(/never merge and never delete/i);
+  });
+});
