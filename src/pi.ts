@@ -537,6 +537,16 @@ export default function (pi: ExtensionAPI) {
           ...(typeof ctx.ui?.notify === "function"
             ? { notify: (message: string, level: "info" | "warning" | "error") => ctx.ui.notify(message, level) }
             : {}),
+          // The session's message seam: the warning seam hands a tool's warning
+          // to the main-thread agent through it.
+          ...(typeof pi.sendMessage === "function"
+            ? {
+                sendMessage: (
+                  message: WarningMessage,
+                  options?: WarningMessageOptions,
+                ) => pi.sendMessage(message, options),
+              }
+            : {}),
         });
         if (typeof result === "string") {
           return { content: [{ type: "text", text: result }], details: {} };

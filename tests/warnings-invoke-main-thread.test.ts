@@ -13,6 +13,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import factory from "../src/pi.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
+import { registerEffortStatus } from "../src/status.js";
+import { gateTools } from "../src/tools/gates.js";
 import { cleanupTempDirs, isolatedSettings, makeLoopRepo } from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
@@ -408,5 +410,133 @@ describe("the extension's warnings", () => {
     );
 
     expect(stub.notifications.some((n) => n.level === "warning")).toBe(true);
+    expect(stub.messages).toEqual([]);
+  });
+});
+
+// ─── The gate refusal and the effort-status refusal ──────────────────────────
+
+describe("the tool and command warnings", () => {
+  test("the gate refusal in tw_open reaches the main thread with a triggered turn", async () => {
+    const notifications = notificationLog();
+    const messages: SentMessage[] = [];
+    const result = (await gateTools(true).tw_open.execute(
+      { skill: "wayfinder", effort: "ready-effort" },
+      {
+        directory: extraDir("warning-gate"),
+        getActiveTools: () => ["tw_open", "tw_close"],
+        setActiveTools: () => {},
+        notify: (message, level) => notifications.push({ message, level }),
+        hasUI: true,
+        sendMessage: (message, options) => messages.push({ message, options }),
+      },
+    )) as { details: Record<string, unknown> };
+
+    expect(result.details.opened).toBe(false);
+    expect(notifications).toEqual([
+      { message: "task-workflow is gated in this work repo; not opening wayfinder", level: "warning" },
+    ]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options).toEqual({ triggerTurn: true });
+    expect(messages[0]!.message.content ?? "").toContain("not opening wayfinder");
+  });
+
+  test("the gate refusal sends no message in print mode or without a message seam", async () => {
+    const notifications = notificationLog();
+    const messages: SentMessage[] = [];
+    const print = (await gateTools(true).tw_open.execute(
+      { skill: "wayfinder", effort: "ready-effort" },
+      {
+        directory: extraDir("warning-gate"),
+        notify: (message, level) => notifications.push({ message, level }),
+        hasUI: false,
+        sendMessage: (message, options) => messages.push({ message, options }),
+      },
+    )) as { details: Record<string, unknown> };
+    expect(print.details.opened).toBe(false);
+    expect(messages).toEqual([]);
+    expect(notifications).toHaveLength(1);
+
+    const noSeamNotifications = notificationLog();
+    const noSeam = (await gateTools(true).tw_open.execute(
+      { skill: "wayfinder", effort: "ready-effort" },
+      {
+        directory: extraDir("warning-gate"),
+        notify: (message, level) => noSeamNotifications.push({ message, level }),
+        hasUI: true,
+      },
+    )) as { details: Record<string, unknown> };
+    expect(noSeam.details.opened).toBe(false);
+    expect(noSeamNotifications).toHaveLength(1);
+  });
+
+  test("the /effort-status refusal reaches the main thread with a triggered turn", async () => {
+    const root = extraDir("warning-status");
+    writeFile(
+      join(root, "docs", "tasks", "alpha-one", "map.md"),
+      "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+    );
+    const commands = new Map<
+      string,
+      { handler: (args: string, ctx: unknown) => Promise<void> }
+    >();
+    const messages: SentMessage[] = [];
+    registerEffortStatus({
+      registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) =>
+        commands.set(name, options),
+      registerEntryRenderer: () => {},
+      appendEntry: () => {},
+      sendMessage: (message: SentMessage["message"], options?: SentMessage["options"]) =>
+        messages.push({ message, options }),
+    } as unknown as Parameters<typeof registerEffortStatus>[0]);
+    const notifications = notificationLog();
+
+    await commands.get("effort-status")!.handler("nope", {
+      cwd: root,
+      hasUI: true,
+      ui: {
+        notify: (message: string, level?: string) => notifications.push({ message, level }),
+      },
+    });
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options).toEqual({ triggerTurn: true });
+    expect(messages[0]!.message.content ?? "").toContain("effort-status:");
+    expect(messages[0]!.message.content ?? "").toContain("alpha-one");
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]!.level).toBe("warning");
+  });
+
+  test("the /effort-status refusal sends no message in print mode", async () => {
+    const root = extraDir("warning-status");
+    writeFile(
+      join(root, "docs", "tasks", "alpha-one", "map.md"),
+      "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+    );
+    const commands = new Map<
+      string,
+      { handler: (args: string, ctx: unknown) => Promise<void> }
+    >();
+    const messages: SentMessage[] = [];
+    registerEffortStatus({
+      registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) =>
+        commands.set(name, options),
+      registerEntryRenderer: () => {},
+      appendEntry: () => {},
+      sendMessage: (message: SentMessage["message"], options?: SentMessage["options"]) =>
+        messages.push({ message, options }),
+    } as unknown as Parameters<typeof registerEffortStatus>[0]);
+    const notifications = notificationLog();
+
+    await commands.get("effort-status")!.handler("nope", {
+      cwd: root,
+      hasUI: false,
+      ui: {
+        notify: (message: string, level?: string) => notifications.push({ message, level }),
+      },
+    });
+
+    expect(messages).toEqual([]);
+    expect(notifications).toHaveLength(1);
   });
 });

@@ -17,6 +17,7 @@ import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, re
 import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
+import { warn } from "../warning.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
 // does not register, so the gate family reads the factory's own record. The binding is a
 // function declaration and it is only read when a tool runs, so the cycle is bound by then.
@@ -524,7 +525,14 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // unknown-skill error.
         if (gated && GATED_SKILL_NAMES.includes(String(p.skill))) {
           const skill = String(p.skill);
-          ctx.notify?.(`task-workflow is gated in this work repo; not opening ${skill}`, "warning");
+          await warn(
+            {
+              ...(ctx.notify !== undefined ? { notify: ctx.notify } : {}),
+              ...(ctx.sendMessage !== undefined ? { sendMessage: ctx.sendMessage } : {}),
+              live: ctx.hasUI === true,
+            },
+            `task-workflow is gated in this work repo; not opening ${skill}`,
+          );
           const reason = gatedReason(skill);
           const legalNext = openableWhenGated().map((s) => `tw_open ${s.name}`);
           return outcome(refusedOuttext(reason, legalNext), {

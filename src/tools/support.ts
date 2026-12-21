@@ -19,6 +19,7 @@ import { toObject, fromObject, freshState, type WorkflowState } from "../core/st
 import { FrontmatterError, ResolutionError } from "../core/err.js";
 import { feedbackCall } from "../core/feedback.js";
 import { type GitRun } from "../core/git-profile.js";
+import type { WarningMessage, WarningMessageOptions } from "../warning.js";
 
 // ─── File system helpers ──────────────────────────────────────────────────────
 
@@ -534,6 +535,14 @@ export interface ToolContext {
   confirm?(title: string, message: string): Promise<boolean>;
   /** Best-effort operator notification, wired from the session UI when present. */
   notify?(message: string, level: "info" | "warning" | "error"): void;
+  /**
+   * The session's custom-message seam, wired to the harness's sendMessage: the
+   * warning seam raises a warning to the main-thread agent through it.
+   */
+  sendMessage?: (
+    message: WarningMessage,
+    options?: WarningMessageOptions,
+  ) => void | Promise<void>;
 }
 
 interface ToolInfo {

@@ -19,6 +19,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { renderEffortBlock } from "./core/effort-view.js";
 import { effortFacts, phaseState, type EffortPhaseState } from "./core/phase-state.js";
 import { findRoot, resolveEffort, scanMemo } from "./tools/support.js";
+import { warn } from "./warning.js";
 
 /** The custom entry type the command appends and the renderer draws. */
 export const EFFORT_STATUS_ENTRY = "task-workflow.effort-status";
@@ -79,9 +80,19 @@ export function registerEffortStatus(pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       const view = effortStatusView(findRoot(ctx.cwd), args);
       if (view.kind === "refused") {
-        // A refusal changes nothing: no entry is appended, and the operator
-        // reads the candidates in the notification.
-        ctx.ui.notify(`effort-status: ${view.reason}`, "warning");
+        // A refusal changes nothing: no entry is appended, and the warning seam
+        // notifies the operator with the candidates and, in a live session,
+        // hands the refusal to the main-thread agent.
+        await warn(
+          {
+            notify: (message, level) => ctx.ui.notify(message, level),
+            ...(typeof pi.sendMessage === "function"
+              ? { sendMessage: (message, options) => pi.sendMessage(message, options) }
+              : {}),
+            live: ctx.hasUI === true,
+          },
+          `effort-status: ${view.reason}`,
+        );
         return;
       }
       pi.appendEntry(EFFORT_STATUS_ENTRY, view.entry);
