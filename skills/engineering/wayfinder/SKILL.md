@@ -18,7 +18,12 @@ runs the reconcile pass. There is no `plan-task`: the planning half of
 `implement-task` is folded in here.
 
 Wayfinder stays user-invoked: the human types `/skill:wayfinder` for each
-pass. One invocation is one bounded pass, never a background loop.
+pass. One invocation is one bounded pass, never a background loop. The
+`/wayfinder` command is the other entry point: the command drives the pass
+automatically, sending each ready research or prototype task to a background
+child and running the one human-facing task and the reconcile in the live
+session, while `/skill:wayfinder` stays the manual route where the model works
+the pass itself through this skill and its resources.
 
 ## Open first
 

@@ -104,6 +104,26 @@ describe("criterion 2: the wayfinder skill points at the resource and behaves as
   });
 });
 
+// ─── Criterion 3: the skill names /wayfinder as the other entry point ──────
+
+describe("criterion 3: the skill names the /wayfinder command as the other entry point", () => {
+  const skill = flat(readFile(SKILL_PATH));
+
+  test("names the /wayfinder command beside the /skill:wayfinder route", () => {
+    // The command token, not the skill invocation (`/skill:wayfinder`).
+    expect(skill).toMatch(/`\/wayfinder`/);
+    expect(skill).toMatch(/`\/wayfinder`[^.]*other entry point/i);
+    expect(skill).toContain("/skill:wayfinder");
+  });
+
+  test("says which rule applies to which entry point", () => {
+    // The command drives the pass automatically; the skill stays the manual
+    // route where the model works the pass itself.
+    expect(skill).toMatch(/manual route/i);
+    expect(skill).toMatch(/`\/wayfinder`[^.]*automatic|`\/wayfinder`[^.]*drives/i);
+  });
+});
+
 // ─── Criterion 4: resource directory docs and references stay consistent ────
 
 describe("criterion 4: the resource directory's docs and references stay consistent", () => {
