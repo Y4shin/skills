@@ -27,3 +27,7 @@ A missing events bus (print mode, tests without a bus) or a telemetry-less sessi
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Implemented: `src/loop/stop-feedback.ts` exports `stopFeedbackRow(report)` returning `{ kind, data }` (kind `expected` for an operator stop, `bad` otherwise) and `recordStopFeedback(bus, report)` emitting `pi-telemetry:submit-feedback` with `{ source: "workflow", kind, data }`; the command handler calls it for every report with `ok === false` before the stop hand-off. The row lands in the same pi-telemetry feedback store as the `tw_feedback` tool, via the events bus because a command handler has no `executeTool` seam.
