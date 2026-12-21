@@ -259,3 +259,53 @@ describe("an effort with no spend yet shows no invented total", () => {
     expect(line).not.toContain("$");
   });
 });
+
+// ─── Criterion 4: the derived facts are never displaced ──────────────────────
+
+describe("the spend segment never displaces the derived facts", () => {
+  const base = {
+    phase: "implement-ticket" as const,
+    effort: "workflow-visibility",
+    position: POSITION,
+  };
+
+  test("the line starts with the unchanged derived facts at every level", () => {
+    for (const detail of ["phase", "position", "detail"] as const) {
+      const derived = composeLiveLine({ ...base, detail });
+      const withSpend = composeLiveLine({ ...base, detail, spend: "$1.87 effort · $0.42 ticket" });
+      expect(withSpend.startsWith(derived)).toBe(true);
+      expect(withSpend).toContain("$1.87 effort · $0.42 ticket");
+    }
+  });
+
+  test("the spend segment sits after the derived facts and the note stays last", () => {
+    const line = composeLiveLine({
+      ...base,
+      detail: "detail",
+      spend: "$1.87 effort · $0.42 ticket",
+      children: "1 child: tdd-worker (implement alpha)",
+      note: "waiting on review",
+    });
+    expect(line.startsWith("implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining")).toBe(true);
+    expect(line.indexOf("$1.87 effort · $0.42 ticket")).toBeLessThan(line.indexOf("1 child:"));
+    expect(line.endsWith("waiting on review")).toBe(true);
+  });
+
+  test("the spend segment never draws a line at the off level", () => {
+    expect(composeLiveLine({ ...base, detail: "off", spend: "$1.87 effort · $0.42 ticket" })).toBe("");
+  });
+
+  test("a refreshed line keeps the phase, position and note beside the spend segment", () => {
+    const root = fixtureRoot("live-spend-derive");
+    seedEffort(root);
+    addDispatch(root, "demo", "beta", 0.42);
+    const ui = surface();
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, {
+      note: () => "waiting on review",
+    });
+    const line = ui.calls.at(-1)![1]!;
+    expect(line.startsWith("implement-ticket: beta (ticket 2 of 2)")).toBe(true);
+    expect(line).toContain("$0.42 effort · $0.42 ticket");
+    expect(line.endsWith("waiting on review")).toBe(true);
+  });
+});
