@@ -261,3 +261,75 @@ describe("criterion 2: yes opens and records; no refuses and names the command a
     });
   }
 });
+
+// ─── Criterion 3: no operator able to answer proceeds and records unanswered ─
+
+describe("criterion 3: with no operator able to answer, the open proceeds and the outcome is recorded as unanswered", () => {
+  test("print mode (no UI) opens the phase and records the outcome as unanswered", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const { ctx, active } = headlessCtx(root, { feedback });
+
+    const result = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+
+    expect(result.details.opened).toBe(true);
+    expect(active).toContain("tw_close");
+    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("wayfinder");
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
+  });
+
+  test("a sub-agent context with no hasUI at all opens and records unanswered", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const active = [...ALWAYS_DECLARED];
+    const executed = feedback.calls;
+    const ctx = {
+      directory: root,
+      getActiveTools: () => [...active],
+      setActiveTools: (names: string[]) => {
+        active.splice(0, active.length, ...names);
+      },
+      git: effortBranch,
+      executeTool: async (name: string, args: unknown) => {
+        executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
+        return { isError: false };
+      },
+      tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+    };
+
+    const result = await tools().tw_open.execute(OPEN_ARGS["implement-ticket"]!, ctx);
+
+    expect(result.details.opened).toBe(true);
+    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("implement-ticket");
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
+  });
+
+  test("a confirm that returns no answer opens and records unanswered instead of refusing", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const { ctx, active } = interactiveCtx(root, { answer: undefined, feedback });
+
+    const result = await tools().tw_open.execute(OPEN_ARGS["finalize-effort"]!, ctx);
+
+    expect(result.details.opened).toBe(true);
+    expect(active).toContain("tw_close");
+    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("finalize-effort");
+    expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
+  });
+
+  test("a command-route open with no UI and no executor opens without asking", async () => {
+    const root = fixtureRepo();
+    const { ctx, active } = commandCtx(root);
+
+    const result = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+
+    expect(result.details.opened).toBe(true);
+    expect(active).toContain("tw_close");
+  });
+});

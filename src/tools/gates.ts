@@ -388,18 +388,25 @@ function deprecationRefusal(question: DeprecationQuestion): GateRefusal {
 async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<GateRefusal | null> {
   const question = deprecationQuestion(entry.name);
   if (question === null) return null;
-  if (!(ctx.hasUI === true && ctx.confirm !== undefined)) return null;
-  let approved: unknown;
-  try {
-    approved = await ctx.confirm(question.title, question.message);
-  } catch {
-    approved = undefined;
+  // The `/wayfinder` command opens the wayfinder phase in process with no ui,
+  // hasUI, confirm or executeTool: that is the command route, not a skill-route
+  // open, so it asks nothing, records nothing and consumes no session answer.
+  if (ctx.hasUI !== true && ctx.confirm === undefined && ctx.executeTool === undefined) return null;
+  const interactive = ctx.hasUI === true && ctx.confirm !== undefined;
+  let outcome: DeprecationOutcome;
+  if (!interactive) {
+    outcome = "unanswered";
+  } else {
+    let approved: unknown;
+    try {
+      approved = await ctx.confirm!(question.title, question.message);
+    } catch {
+      approved = undefined;
+    }
+    outcome = approved === true ? "continued" : approved === false ? "refused" : "unanswered";
   }
-  if (approved === false) {
-    await recordDeprecationOutcome(ctx, question.skill, "refused");
-    return deprecationRefusal(question);
-  }
-  await recordDeprecationOutcome(ctx, question.skill, "continued");
+  await recordDeprecationOutcome(ctx, question.skill, outcome);
+  if (outcome === "refused") return deprecationRefusal(question);
   return null;
 }
 
