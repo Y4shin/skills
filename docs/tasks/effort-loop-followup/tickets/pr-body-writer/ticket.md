@@ -4,7 +4,10 @@ subtype: feature
 title: Pull request body writer agent
 status: stable
 workflow_state: ready
-blocked_by: [settings-map-and-delegation-passthrough, prompt-layers, provider-aware-landing]
+blocked_by:
+- settings-map-and-delegation-passthrough
+- prompt-layers
+- provider-aware-landing
 size: m
 ---
 
@@ -31,3 +34,9 @@ body composed in code from the effort title and the landed ticket list.
 - `settings-map-and-delegation-passthrough`
 - `prompt-layers`
 - `provider-aware-landing`
+
+## Implementation notes
+
+Reviewed against the architecture after this ticket's first scope stop. Settled: `tw_land_effort` keeps `{ effort }` alone (the handler derives the path, dispatches the writer, writes the body file and passes `LandEffortInput.bodyFile`; no body-file parameter is added); `ToolContext.events` is the optional events seam wired from `pi.events`; the writer dispatch runs over it only when the landing will open a pull request; `pr-diff.patch` under `.work/` carries the branch diff the `diff:` pointer names; `effortBaseDir` is the archived effort directory when it exists, else the live `docs/tasks/<effort>`; the writer dispatch defaults to `PR_WRITER_TIMEOUT_MS` (15 minutes) through `timeoutMs`; the prompt-layer role label `pull request writer` is the thirteenth display label and the loop dispatches thirteen agents. Contracts 11 and 12, the module layout and the seams record all of this.
+
+One fix on the next chain run: `pr-body.md` must carry the body alone, with the title in `pr-title.txt` beside it (same `.work/` directory), so `gh pr create --body-file pr-body.md` does not post the title heading as the first line of the pull-request body. Export `PR_TITLE_FILE_NAME = "pr-title.txt"`; write `pr-body.md` as the trimmed body (no leading H1) plus a trailing newline, and `pr-title.txt` as the one-line title; `preparePullRequestBody` reads both files on the reuse path (a missing or empty title file falls back to `fallbackTitle`, and the body still comes from `pr-body.md`) and writes both on the dispatch path; update `renderPullRequestBody`/`pullRequestTitleOf` and the body-file layout comments and `tests/pr-body-writer.test.ts` to assert the posted body file starts with the body, a rerun reuses both files with no dispatch, and the missing-title-file fallback.
