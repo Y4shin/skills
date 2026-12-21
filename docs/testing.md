@@ -406,6 +406,41 @@ suite normally; do not exclude this file.
   add an entry there rather than passing text from a step. The layer's `role`
   is a display label (`implementer`, `verifier`, and the rest), not the agent
   preset name.
+- **Context-aware main-thread prompts (`src/loop/main-thread-prompt.ts`):** the
+  main-thread counterpart to `subagentPrompt` composes the same three library
+  blocks but keeps a per-session sent-block set. `createMainThreadPromptBuilder()`
+  returns `{ compose, sentBlocks, reset }`: one builder per session, so a fresh
+  builder is a fresh session and `reset()` exists for tests. The set records
+  only the two stable block ids (the library's `effort:<slug>` and
+  `phase:<phase>:<role>`); the task block is never recorded, so it is always
+  re-emitted. `compose` takes `{ effort, phase, role, instruction?,
+  instructionFile?, ticket?, pointers? }`, an `instructionFile` wins over
+  `instruction`, and with neither it falls back to `phaseInstruction(phase)`.
+  Pointer ordering matches `composeTask` (`effort:`, then the six effort-stable
+  keys sorted, then `ticket:`, then the volatile keys sorted), and an `effort`
+  or `ticket` key in the pointer bag is ignored. The stable-key set and
+  `renderPointer` are hand-kept copies of the private ones in
+  `src/loop/steps.ts`, so adding an effort-stable pointer key means editing
+  both modules and the `EFFORT_STABLE_POINTERS` sets the prompt-layers test
+  pins. A loaded instruction file has exactly three tokens substituted,
+  literally, with an absent value left as written: `<effort>` and
+  `<effort-slug>` become the effort slug and `<task-slug>` the task slug. The
+  other angle-bracket tokens in the wayfinder resources (`<question>`,
+  `<task-path>`, and the rest) are prose for the model and stay untouched; the
+  suite loads the real `skills/engineering/wayfinder/resources/grilling.md`, so
+  dropping one of the three tokens from a resource fails it. The `/wayfinder`
+  command composes every injection through this builder, passing the resource
+  path as `instructionFile` and the resource stem (`grilling`, `reconcile`) as
+  `role` so the block id stays stable per task type. See
+  `tests/main-thread-prompt.test.ts`.
+- **A new `oneLine` consumer edits the shape docstring:** the module docstring
+  of `src/core/shape.ts` names every module that imports it and every surface
+  that collapses through `oneLine` or cuts through `cutTo`, and the
+  `shape-docstring-truth` block in `tests/skills.test.ts` reads the importers
+  out of the tree and pins the exact list. A module that adds
+  `import { oneLine } from "../core/shape.js"` updates the docstring's consumer
+  list plus the test's importer and phrase lists in the same change (as
+  `src/loop/main-thread-prompt.ts` did).
 - **Tool command seams (`ToolContext.exec`):** a tool that runs an external
   command takes the argv seam off its context, never `child_process`.
   `ToolContext.exec` (`ToolExec`, `ToolExecResult` in `src/tools/support.ts`)
