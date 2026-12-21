@@ -91,6 +91,13 @@ export function wayfinderResourcePath(name: WayfinderResourceName): string {
   return join(RESOURCES_DIR, `${name}.md`);
 }
 
+/** One deps object's instruction resource path, overridable for tests. */
+function resourcePath(deps: WayfinderCommandDeps, name: WayfinderResourceName): string {
+  return deps.resourcesDir === undefined
+    ? wayfinderResourcePath(name)
+    : join(deps.resourcesDir, `${name}.md`);
+}
+
 // ─── Child results and requests ───────────────────────────────────────────────
 
 /** The planning subtypes the command dispatches as background children. */
@@ -332,9 +339,13 @@ async function applyChildResult(
  * invocation derives its state from the tree and nothing is carried over.
  */
 export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): WayfinderHandler {
+  // One builder per handler, which is one builder per session: its sent-block
+  // set is the session's, and a fresh handler is a fresh session.
+  const builder = deps.builder ?? createMainThreadPromptBuilder();
+
   return async (args: string): Promise<WayfinderResult> => {
     resetDelegationNodeIds();
-    const { effort: effortArg } = parseWayfinderArgs(args);
+    const { effort: effortArg, argument } = parseWayfinderArgs(args);
     if (effortArg === "") {
       const result = refusedResult(null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
       deps.notify?.(result.text, "warning");
@@ -366,6 +377,18 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       (a): a is typeof a & { subtype: WayfinderChildSubtype } =>
         a.subtype === "research" || a.subtype === "prototype",
     );
+    // At most one human-facing task runs on the main thread: a grilling when
+    // one is ready, otherwise a manual task. The rest wait for the next pass.
+    const foreground = ready.find((a) => a.subtype === "grilling") ?? ready.find((a) => a.subtype === "manual") ?? null;
+
+    if (foreground !== null && deps.sendMessage === undefined) {
+      const refused = refusedResult(
+        effort,
+        "wayfinder: the session has no message seam to inject the main-thread instruction",
+      );
+      deps.notify?.(refused.text, "warning");
+      return refused;
+    }
 
     const result = baseResult(effort);
     result.dispatched = delegated.map((task) => task.slug);
@@ -403,6 +426,31 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         deps.childTimeoutMs ?? WAYFINDER_CHILD_TIMEOUT_MS,
       );
     });
+
+    // The one human-facing task runs on the main thread alongside the children,
+    // with its context and the matching resource instruction injected.
+    if (foreground !== null) {
+      result.foreground = foreground.slug;
+      const subtype = foreground.subtype === "grilling" ? "grilling" : "manual";
+      const prompt = builder.compose({
+        effort,
+        phase: WAYFINDER_PHASE,
+        role: subtype,
+        instructionFile: resourcePath(deps, subtype),
+        ticket: foreground.slug,
+        pointers: {
+          ...(mapRel !== "" ? { map: mapRel } : {}),
+          ...(foreground.path !== undefined ? { context: [relPosix(root, foreground.path)] } : {}),
+          ...(argument !== "" ? { argument } : {}),
+        },
+      });
+      await deps.sendMessage!({
+        customType: WAYFINDER_MESSAGE,
+        content: prompt,
+        display: true,
+      }, { triggerTurn: true });
+      await deps.waitForIdle?.();
+    }
 
     const settled = await Promise.all(childRuns);
     for (let i = 0; i < delegated.length; i++) {

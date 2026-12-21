@@ -479,3 +479,70 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
     expect(decisions.join("\n")).not.toContain("bad");
   });
 });
+
+// ─── AC3: one human-facing task on the main thread, resource injected ────────
+
+/** The main-thread message that carries a human-facing task's resource. */
+function humanInjection(session: Session): SentRecord | undefined {
+  return session.sent.find((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+}
+
+describe("criterion 3: at most one human-facing task runs on the main thread with its resource injected", () => {
+  test("runs one grilling when both a grilling and a manual task are ready, injecting the grilling resource", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "manual-one", "manual");
+    writeTask(root, "demo", "grill-one", "grilling");
+    writeTask(root, "demo", "grill-two", "grilling");
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo");
+
+    expect(result.foreground).toBe("grill-one");
+    const human = session.sent.filter((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+    expect(human).toHaveLength(1);
+    const injection = human[0]!;
+    expect(injection.message.customType).toBe(WAYFINDER_MESSAGE);
+    expect(injection.message.display).toBe(true);
+    expect(injection.options).toEqual({ triggerTurn: true });
+    const content = injection.message.content;
+    expect(content).toContain("## Effort");
+    expect(content).toContain("phase: wayfinder");
+    expect(content).toContain("role: grilling");
+    expect(content).toContain("# Wayfinder Planning Resource, Grilling");
+    // The resource's placeholder tokens are injected with the effort and task.
+    expect(content).toContain("docs/tasks/demo/tasks/grill-one/task.md");
+    expect(content).not.toContain("<effort>");
+    expect(content).not.toContain("<task-slug>");
+    // The task layer points at the map and the task's context.
+    expect(content).toContain("effort: demo");
+    expect(content).toContain("map: docs/tasks/demo/map.md");
+    expect(content).toContain("ticket: grill-one");
+    expect(content).toContain("context: docs/tasks/demo/tasks/grill-one/task.md");
+    // Exactly one: the manual task and the second grilling wait for the next pass.
+    expect(content).not.toContain("manual-one");
+    expect(content).not.toContain("grill-two");
+    expect(content).not.toContain("# Wayfinder Planning Resource, Manual");
+    expect(taskDocOf(root, "grill-one").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "manual-one").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "grill-two").data.workflow_state).toBe("ready");
+  });
+
+  test("runs a ready manual task when no grilling is ready, injecting the manual resource", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "manual-one", "manual");
+    // A grilling behind the manual task is not on the ready frontier.
+    writeTask(root, "demo", "grill-later", "grilling", { blockedBy: ["manual-one"] });
+    const session = fakeSession(root);
+
+    const result = await session.handler("demo");
+
+    expect(result.foreground).toBe("manual-one");
+    const human = session.sent.filter((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+    expect(human).toHaveLength(1);
+    const content = human[0]!.message.content;
+    expect(content).toContain("role: manual");
+    expect(content).toContain("# Wayfinder Planning Resource, Manual");
+    expect(content).toContain("docs/tasks/demo/tasks/manual-one/task.md");
+    expect(content).not.toContain("grill-later");
+  });
+});
