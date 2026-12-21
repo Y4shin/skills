@@ -112,7 +112,7 @@ interface CtxOptions {
 
 /** A live interactive session context: UI present, operator answers. */
 function interactiveCtx(root: string, options: CtxOptions = {}) {
-  const active = options.active ?? [...ALWAYS_DECLARED];
+  const active: string[] = options.active ?? [...ALWAYS_DECLARED];
   const questions: Array<{ title: string; message: string }> = [];
   const executed = options.feedback?.calls ?? [];
   const ctx = {
@@ -138,7 +138,7 @@ function interactiveCtx(root: string, options: CtxOptions = {}) {
 
 /** A session with no operator able to answer: print mode, no UI, a sub-agent. */
 function headlessCtx(root: string, options: CtxOptions = {}) {
-  const active = options.active ?? [...ALWAYS_DECLARED];
+  const active: string[] = options.active ?? [...ALWAYS_DECLARED];
   const executed = options.feedback?.calls ?? [];
   const ctx = {
     directory: root,
@@ -159,7 +159,7 @@ function headlessCtx(root: string, options: CtxOptions = {}) {
 
 /** The in-process context the `/wayfinder` command builds: no UI, no executor. */
 function commandCtx(root: string, options: { active?: string[] } = {}) {
-  const active = options.active ?? [...ALWAYS_DECLARED];
+  const active: string[] = options.active ?? [...ALWAYS_DECLARED];
   const ctx = {
     directory: root,
     getActiveTools: () => [...active],
@@ -283,7 +283,7 @@ describe("criterion 3: with no operator able to answer, the open proceeds and th
   test("a sub-agent context with no hasUI at all opens and records unanswered", async () => {
     const root = fixtureRepo();
     const feedback: FakeFeedback = { calls: [] };
-    const active = [...ALWAYS_DECLARED];
+    const active: string[] = [...ALWAYS_DECLARED];
     const executed = feedback.calls;
     const ctx = {
       directory: root,
