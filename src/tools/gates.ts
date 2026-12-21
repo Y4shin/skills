@@ -396,18 +396,17 @@ async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<Gat
   if (known !== undefined) {
     return known === "refused" ? deprecationRefusal(question) : null;
   }
-  const interactive = ctx.hasUI === true && ctx.confirm !== undefined;
   let outcome: DeprecationOutcome;
-  if (!interactive) {
-    outcome = "unanswered";
-  } else {
+  if (ctx.hasUI === true && ctx.confirm !== undefined) {
     let approved: unknown;
     try {
-      approved = await ctx.confirm!(question.title, question.message);
+      approved = await ctx.confirm(question.title, question.message);
     } catch {
       approved = undefined;
     }
     outcome = approved === true ? "continued" : approved === false ? "refused" : "unanswered";
+  } else {
+    outcome = "unanswered";
   }
   rememberDeprecationAnswer(question.skill, outcome);
   await recordDeprecationOutcome(ctx, question.skill, outcome);
