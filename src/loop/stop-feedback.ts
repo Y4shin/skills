@@ -11,13 +11,16 @@ const STOP_FEEDBACK_EVENT = "pi-telemetry:submit-feedback";
 
 /** One workflow-feedback row for a stop: the signal kind and the settled data. */
 export interface StopFeedbackRow {
-  kind: "bad";
+  kind: "expected" | "bad";
   data: { event: "effort-loop-stop" };
 }
 
 /** Build the stop feedback row for a report. */
-export function stopFeedbackRow(_report: LoopReport): StopFeedbackRow {
-  return { kind: "bad", data: { event: "effort-loop-stop" } };
+export function stopFeedbackRow(report: LoopReport): StopFeedbackRow {
+  return {
+    kind: report.stopped ? "expected" : "bad",
+    data: { event: "effort-loop-stop" },
+  };
 }
 
 /** Emit the stop feedback row on the events bus; true when it emitted. */

@@ -14,6 +14,8 @@ import { afterAll, describe, expect, test } from "vitest";
 
 import { createLoopCommandHandler } from "../src/loop/command.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
+import { emptyReport, refuseReport } from "../src/loop/report.js";
+import { stopFeedbackRow } from "../src/loop/stop-feedback.js";
 import { cleanupTempDirs, isolatedSettings, makeLoopRepo } from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
@@ -68,5 +70,59 @@ describe("the stop feedback row on the events bus", () => {
       data: { event: "effort-loop-stop" },
     });
     expect(order).toEqual(["emit", "hand-off"]);
+  });
+});
+
+// ─── Criterion 2: an operator stop is expected, every other stop is bad ──────
+
+describe("the feedback kind", () => {
+  test("an operator stop is expected and every other stop is bad", () => {
+    const stopped = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    stopped.effort = "demo";
+    stopped.stopped = true;
+    refuseReport(stopped, "operator stop: the run was cancelled");
+    expect(stopFeedbackRow(stopped).kind).toBe("expected");
+
+    const refused = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    refused.effort = "demo";
+    refuseReport(refused, "the architecture document (architecture.md) is missing");
+    expect(stopFeedbackRow(refused).kind).toBe("bad");
+
+    const chainStop = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    chainStop.effort = "demo";
+    chainStop.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+    };
+    refuseReport(chainStop, "verification refused");
+    expect(stopFeedbackRow(chainStop).kind).toBe("bad");
+  });
+
+  test("an operator stop through the command emits kind expected", async () => {
+    const { repo } = makeLoopRepo({
+      prefix: "loop-stop-feedback",
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const bus = recordingBus();
+    const controller = new AbortController();
+    controller.abort();
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      hasUI: false,
+      stop: controller.signal,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.stopped).toBe(true);
+    expect(report.ok).toBe(false);
+    expect(bus.emitted).toHaveLength(1);
+    expect(bus.emitted[0]!.data).toMatchObject({ source: "workflow", kind: "expected" });
   });
 });
