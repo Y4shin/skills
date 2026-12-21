@@ -9,12 +9,14 @@
  * acknowledgement.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { LOOP_AGENTS } from "../src/agents/loop-agent-sources.js";
 
 const PROJECT = process.cwd();
 const WAYFINDER_PAGE = "docs/engineering/wayfinder.md";
+const SETTINGS_PAGE = "docs/workflow-settings.md";
 
 function readFile(relativePath: string): string {
   return readFileSync(join(PROJECT, relativePath), "utf-8");
@@ -22,6 +24,11 @@ function readFile(relativePath: string): string {
 
 function flat(text: string): string {
   return text.replace(/\s+/g, " ");
+}
+
+/** One `## ` section of a markdown page, found by a marker inside it. */
+function sectionOf(page: string, marker: string): string {
+  return page.split(/^## /m).slice(1).find((section) => section.includes(marker)) ?? "";
 }
 
 // ─── Criterion 1: the wayfinder docs page covers the command and resource ────
@@ -74,5 +81,104 @@ describe("criterion 1: the wayfinder docs page covers the /wayfinder command and
     expect(text).toMatch(/yes\/no question/i);
     expect(text).toMatch(/skill route/i);
     expect(text).toMatch(/once per session/i);
+  });
+});
+
+// ─── Criterion 2: the settings documentation names the new keys ──────────────
+
+describe("criterion 2: the settings documentation names both new keys, the conventional command names, and the ladder settings", () => {
+  const exists = existsSync(join(PROJECT, SETTINGS_PAGE));
+  const page = exists ? readFile(SETTINGS_PAGE) : "";
+  const text = flat(page);
+
+  test("the settings page exists, is shipped and is linked from the README", () => {
+    expect(exists, `${SETTINGS_PAGE} is missing`).toBe(true);
+    const pkg = JSON.parse(readFile("package.json"));
+    expect(pkg.files).toContain(SETTINGS_PAGE);
+    expect(readFile("README.md")).toContain("docs/workflow-settings.md");
+  });
+
+  test("names both new keys and the loop block beside the ticket budget", () => {
+    for (const key of [
+      "taskWorkflow.commands",
+      "taskWorkflow.models",
+      "taskWorkflow.loop.ticketBudget",
+      "taskWorkflow.loop.ladder",
+    ]) {
+      expect(page, `${SETTINGS_PAGE} never names ${key}`).toContain(key);
+    }
+  });
+
+  test("the command config names the conventional commands and their warning", () => {
+    const commands = sectionOf(page, "taskWorkflow.commands");
+    expect(commands).not.toBe("");
+    for (const name of ["typecheck", "lint", "test", "format"]) {
+      expect(commands, `the command config never names ${name}`).toContain(name);
+    }
+    const commandsText = flat(commands);
+    expect(commandsText).toMatch(/one-line warning/i);
+    expect(commandsText).toMatch(/null/i);
+    expect(commandsText).toMatch(/silences?/i);
+    expect(commandsText).toMatch(/seconds/i);
+    expect(commandsText).toMatch(/key order/i);
+    // The shared reader merges global entries in; the doc must say so.
+    expect(commandsText).toMatch(/global/i);
+  });
+
+  test("the command config states the absent-config stop and its recommended commands", () => {
+    const commandsText = flat(sectionOf(page, "taskWorkflow.commands"));
+    expect(commandsText).toMatch(/recommended commands/i);
+    expect(commandsText).toMatch(/stops? the (loop|ticket chain)/i);
+    expect(commandsText).toMatch(/never writes/i);
+    // Every recommended command line is named.
+    for (const line of ["npm run typecheck", "npm run lint", "npm test", "npm run format"]) {
+      expect(commandsText).toContain(line);
+    }
+  });
+
+  test("the per-role model map names all fifteen loop agents and the wayfinder worker", () => {
+    const models = sectionOf(page, "taskWorkflow.models");
+    expect(models).not.toBe("");
+    const roles = LOOP_AGENTS.map((agent) => agent.name);
+    expect(roles).toHaveLength(15);
+    for (const role of roles) {
+      expect(models, `the model map never names ${role}`).toContain(role);
+    }
+    expect(models).toContain("worker");
+    expect(flat(models)).toMatch(/no default model ids/i);
+    // The models diagnostics are dropped by roleModelFor: no warning promise.
+    expect(flat(models)).toMatch(/not shown to the operator|without a warning|silently/i);
+  });
+
+  test("the ladder settings sit nested beside the ticket budget with their defaults", () => {
+    const loop = sectionOf(page, "taskWorkflow.loop.ladder");
+    expect(loop).not.toBe("");
+    const loopText = flat(loop);
+    expect(loopText).toMatch(/beside\s+`?taskWorkflow\.loop\.ticketBudget`?/i);
+    for (const key of ["rungTwoMultiplier", "redeployMinPercent", "redeployMaxPercent", "sizeMinutes"]) {
+      expect(loop, `the ladder section never names ${key}`).toContain(key);
+    }
+    expect(loopText).toMatch(/`redeployMinPercent` 100/);
+    expect(loopText).toMatch(/`redeployMaxPercent` 150/);
+    expect(loopText).toMatch(/`rungTwoMultiplier` 1\.5/);
+    expect(loopText).toMatch(/"s": 15/);
+    expect(loopText).toMatch(/"m": 30/);
+    expect(loopText).toMatch(/"l": 45/);
+    expect(loopText).toMatch(/"xl": 60/);
+    expect(loopText).toMatch(/falls back to (its |the )?default/i);
+    expect(loopText).toMatch(/diagnos/i);
+  });
+
+  test("the ladder section states the rungs and what does not climb", () => {
+    const loopText = flat(sectionOf(page, "taskWorkflow.loop.ladder"));
+    for (const rung of ["rung 1", "rung 2", "rung 3", "rung 4"]) {
+      expect(loopText, `the ladder section never states ${rung}`).toMatch(new RegExp(rung, "i"));
+    }
+    expect(loopText).toMatch(/diagnostic/i);
+    expect(loopText).toMatch(/redeploy/i);
+    expect(loopText).toMatch(/split/i);
+    expect(loopText).toMatch(/verifier refusal/i);
+    expect(loopText).toMatch(/scope stop/i);
+    expect(loopText).toMatch(/every dispatch in the attempt/i);
   });
 });
