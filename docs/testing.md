@@ -361,6 +361,21 @@ suite normally; do not exclude this file.
   add an entry there rather than passing text from a step. The layer's `role`
   is a display label (`implementer`, `verifier`, and the rest), not the agent
   preset name.
+- **Tool command seams (`ToolContext.exec`):** a tool that runs an external
+  command takes the argv seam off its context, never `child_process`.
+  `ToolContext.exec` (`ToolExec`, `ToolExecResult` in `src/tools/support.ts`)
+  is wired to `pi.exec` in `src/pi.ts` only when `typeof pi.exec === "function"`,
+  and it parallels `ToolContext.git`; the chain's `runCommand` is the gate and
+  CI gate seam, not this one. `ProviderCommandRun` in `src/loop/provider.ts`
+  takes `cwd` as a positional third argument while `ToolExec` takes
+  `{ cwd?: string }`, so a handler adapts one to the other at the call site
+  (`src/tools/release.ts`). An absent seam is an absent dependency, not a
+  crash: the caller answers its fallback text. Tests drive the tool through
+  `createTools()` with a fake `ToolContext.exec` returning canned
+  `{ code, stdout, stderr }` answers and a fake `ToolContext.git`, with
+  `PI_CODING_AGENT_DIR` pointed at an empty temp directory so the machine's
+  own global settings never answer. See `tests/provider-landing.test.ts`; the
+  agent-dir isolation also appears in `tests/branch-gate.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest

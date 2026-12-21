@@ -34,7 +34,9 @@ come last.
 - **`taskWorkflow.git.trunkMerge`** is `local` or `handoff`, defaulting to
   `local`. `local` means the effort close merges into the trunk on your
   machine. `handoff` means it does not merge and does not delete the effort
-  branch; it pushes the branch and prints the pull request for you to open.
+  branch; it pushes the branch, opens a pull request on a `github.com` origin
+  when `gh` is installed and authenticated, and otherwise prints the pull
+  request for you to open.
 
 An unknown value for any key is a **diagnostic**, not a crash. The value falls
 back to its default, the diagnostics travel with the phase brief and appear in
@@ -154,7 +156,13 @@ commits stay local. `flat` therefore never pushes.
 The trunk merge is the effort close's last step. `local` merges the effort
 branch into the trunk with the profile's merge flag, deletes the effort branch,
 and pushes the trunk when the brief's push step names a command. `handoff` skips
-the merge and the deletion, pushes the effort branch when the brief's push step
-names a command, and prints the pull request from the effort branch into the
-trunk. The push step decides whether anything is pushed; the trunk-merge mode
-decides which branch a `local` landing pushes.
+the merge and the deletion and pushes the effort branch when the brief's push
+step names a command. When the host of the normalised origin is exactly
+`github.com`, `gh` is installed and authenticated, and the push policy names a
+push command (`always`), `tw_land_effort` opens a pull request from the effort
+branch into the trunk with `gh pr create` and reports the URL. Every other case
+(an unrecognised host, a missing or unauthenticated `gh`, a failed call, or a
+push policy that names no push command) ends at the printed pull-request
+instruction. Approval and merge stay with you: the landing never merges or
+deletes the effort branch. The push step decides whether anything is pushed;
+the trunk-merge mode decides which branch a `local` landing pushes.
