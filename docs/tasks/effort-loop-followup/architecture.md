@@ -221,15 +221,22 @@ Existing modules, and what this effort does to each:
 - `src/core/repo-gate.ts` owns the settings seam (`pickSetting`,
   `readSettingsJson`, `settingsPaths`, `walkToGitRoot`) and the remote helpers
   (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
-  reader, the host split of the normalised remote, and the ladder's light
-  settings beside `GIT_SETTINGS_DEFAULTS`.
+  reader `readSettingsMap`, whose return shape is also exported as the
+  interfaces `SettingsMapEntry` and `SettingsMap`, the host split of the
+  normalised remote, and the ladder's light settings beside
+  `GIT_SETTINGS_DEFAULTS`.
 - `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
   and `delegationNodeId`. The request type gains optional `model` and `skill`,
   forwarded on the delegation request event; `dispatchStep` gains the per-role
   model resolution and the journal row on completion.
-- `src/loop/steps.ts` owns the step composers and `composeTask`. The composers
-  move onto the layered prompt builder; new composers arrive for the ladder's
-  diagnostic and split agents and for `loop-pr-writer`.
+- `src/loop/steps.ts` owns the step composers, `composeTask` and the
+  module-private `EFFORT_STABLE_POINTERS` set. `composeTask` now returns
+  `TaskPointer[]`, ordering `effort:`, the effort-stable keys, `ticket:`, then
+  the volatile keys, so a new pointer key defaults to volatile; it stays
+  private to that module. The composers move onto the layered prompt builder,
+  each naming a fixed `{ phase, role }` with `StepRequestInput.phase`
+  overriding the phase for a step that runs in more than one; new composers
+  arrive for the ladder's diagnostic and split agents and for `loop-pr-writer`.
 - `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES`,
   `ticketBudgetMs` and the retry/toolbelt path the ladder replaces. The gate
   step lands between tdd and verify; the budget becomes a mutable remaining
@@ -245,32 +252,52 @@ Existing modules, and what this effort does to each:
 - `src/loop/drive.ts` and `src/loop/command.ts` own the loop's state derivation
   and the command handler. The drive ensures the effort branch exists once per
   run, before the first ticket chain, the end-of-effort pass, or the review
-  loop, through the same `effortBranchFor` resolution `chainBriefFor` reads.
-  Resume reads the journal before the tree's selection. The command handler
-  hands every non-accepted ending to the main-thread agent. The hand-back gains
-  the ladder menu.
+  loop, through `effortBranchFor` and `ensureEffortBranch` (exported with the
+  `EffortBranchTarget` and `EnsureEffortBranchResult` shapes) and the same
+  resolution `chainBriefFor` reads. Resume reads the journal before the tree's
+  selection. The command handler hands every non-accepted ending to the
+  main-thread agent and records the stop feedback row. The hand-back gains the
+  ladder menu.
 - `src/loop/handback.ts` and `src/loop/report.ts` own the hand-back and the
   report text. The report renders `chain.findings` for a verification refusal,
-  and the hand-back carries the stop hand-off for every ending that is not the
-  accepted one.
+  and the hand-back carries the stop hand-off, `stopHandOff`, for every ending
+  that is not the accepted one, with the `EFFORT_LOOP_STOP_MESSAGE` and
+  `STOP_HAND_OFF_INSTRUCTION` constants that `src/loop/command.ts` re-exports;
+  the stop path appends the same `EFFORT_LOOP_ENTRY` timeline entry with
+  `accepted: false`.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; the spend segment is one more source.
-- `src/tools/gates.ts` owns `tw_open`, the phase briefs, the disclosed toolset
-  per phase, and the deprecation question. It gains the yes/no question, the
-  landing tool's disclosure in the finalize-effort phase, and the phase open
-  the `/wayfinder` command calls.
+- `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
+  (`ToolExec`, `ToolExecResult`) and `sendMessage` (`WarningMessage`,
+  `WarningMessageOptions`) seams.
+- `src/tools/gates.ts` owns `tw_open`, the phase briefs and the deprecation
+  question; the phase toolsets it reads and `HAND_BACK_CLOSE_TOOLS` live in
+  `src/disclosure.ts`. It gains the yes/no question and the phase open the
+  `/wayfinder` command calls.
+- `src/tools/release.ts` owns `tw_land_effort`, which reads the profile and
+  calls `landEffort` in `src/loop/provider.ts`. It carries the `ToolExec` to
+  `ProviderCommandRun` adapter, and its title and body source,
+  `effortLandingContent`, is the placeholder ticket 12 replaces.
+- `src/status.ts` owns the `/effort-status` refusal, which now routes through
+  `src/warning.ts`.
 - `src/pi.ts` owns the extension registration and the command registrations
   (`/effort-loop` is the precedent). `/wayfinder` registers beside it. The tool
-  context gains the `exec` seam wired to `pi.exec`.
+  context gains the `exec` seam wired to `pi.exec` and the `sendMessage` seam
+  wired to `pi.sendMessage`, and a module-private `sessionWarning` wrapper
+  builds the warning deps for the extension's own warning sites.
 - `agents/` holds the agent presets (`loop-*.md`, `tdd-worker.md`, and the
   rest). New presets: the ladder's diagnostic agent and split agent, and
   `loop-pr-writer`.
 - `skills/engineering/wayfinder/resources/` holds the instruction resources;
-  `reconcile.md` joins them.
+  `reconcile.md` joins them, and `skills/engineering/wayfinder/SKILL.md` points
+  at it in place of its reconcile text.
 
 New modules this effort adds:
 
-- a prompt-layer module shared by both prompt builders (the block library);
+- `src/loop/prompt-layers.ts`, the prompt-layer module shared by both prompt
+  builders (the block library and the stateless sub-agent builder);
+- `src/loop/stop-feedback.ts`, the stop feedback row and its emitter;
+- `src/warning.ts`, the one warning seam;
 - a command-config module (config reading, gate runner, gate record);
 - a journal module (append, read, unfinished ticket, rung position);
 - a ladder module (rung progression, budget arithmetic, diagnostic outcomes);
@@ -306,9 +333,11 @@ New modules this effort adds:
 - The command precedent: `/effort-loop` registers with `pi.registerCommand`,
   drives a state machine in the handler, and reports through `pi.sendMessage`
   with `triggerTurn` for the main-thread turn. `/wayfinder` follows it.
-- The phase openers in `src/tools/gates.ts`: the same function that `tw_open`
-  calls activates a phase's toolset, so the `/wayfinder` command can open the
-  wayfinder phase in process.
+- The phase openers in `src/tools/gates.ts`: the `tw_open` handler is the one
+  path that activates a phase's toolset, so the `/wayfinder` command can open
+  the wayfinder phase in process by calling that path. `gateTools` is the
+  module's only export today, so the opener is a closure inside it and ticket
+  14 either extracts it or calls the tool in process.
 - `ctx.ui.confirm` behind a `ctx.hasUI` check is the one interactive confirm
   available to a tool; the deprecation question uses it and treats a missing UI
   as no answer.
@@ -340,16 +369,21 @@ New modules this effort adds:
 - **Settings seam.** `readSettingsMap(cwd, key, deps = {})` in
   `src/core/repo-gate.ts` returns `{ entries: { name, value: unknown }[],
   diagnostics: string[] }` for a map-valued key under `taskWorkflow` (`key` is
-  the bare name; a `taskWorkflow.<key>` prefix reads the same). Callers know
-  nothing of files. Entries come back in merge order: the project file's
-  entries in the project file's key order, then the entries only the global
-  file names in the global file's key order; a name both files name appears
-  once, at the project's position, with the project's value. Project settings
-  beat global settings with no guard, and a malformed project entry is
-  diagnosed and skipped while still shadowing the global entry of the same
-  name. A block that is not an object, `null` included, is diagnosed as not an
-  object and reads as absent. "Integer-like" means a canonical array index
-  (`0` to `4294967294`), which `JSON.parse` reorders; `01`, `-1`, and `1.5` are
+  the bare name; a `taskWorkflow.<key>` prefix reads the same). The return
+  shape is also exported as the interfaces `SettingsMapEntry` and
+  `SettingsMap`. Callers know nothing of files. Entries come back in merge
+  order: the project file's entries in the project file's key order, then the
+  entries only the global file names in the global file's key order; a name
+  both files name appears once, at the project's position, with the project's
+  value. Project settings beat global settings with no guard, and a malformed
+  project entry is diagnosed and skipped while still shadowing the global
+  entry of the same name. A block that is not an object, `null` included, is
+  diagnosed as not an object and reads as absent, reading
+  `taskWorkflow.<key> is not an object in <scope> settings, ignoring` (the
+  sibling block readers end theirs `using defaults`; a map-valued key has no
+  default to fall back on), and the entry diagnostics reuse
+  `UNKNOWN_VALUE_MARKER`. "Integer-like" means a canonical array index (`0` to
+  `4294967294`), which `JSON.parse` reorders; `01`, `-1`, and `1.5` are
   ordinary names. Entry values stay raw (`unknown`): a string, `null`, or a
   plain entry object; any other value is malformed, diagnosed and skipped.
 - **Command runner seams.** The chain gains `runCommand(line, timeoutMs)` that
@@ -359,8 +393,13 @@ New modules this effort adds:
   phase rather than from the chain, so it runs `gh` through the tool context's
   argv seam instead: `ToolContext.exec` (`ToolExec`, `ToolExecResult` in
   `src/tools/support.ts`, `ProviderCommandRun` in `src/loop/provider.ts`),
-  wired to `pi.exec` in `src/pi.ts` and paralleling `ToolContext.git`. Nothing
-  shells out directly, and a missing exec seam ends at the printed instruction.
+  wired to `pi.exec` in `src/pi.ts` (only when `typeof pi.exec === "function"`)
+  and paralleling `ToolContext.git`. The two seam types do not match: `ToolExec`
+  takes an options bag (`(command, args, options?: { cwd?: string })`) while
+  `ProviderCommandRun` takes `cwd` positionally, so the `tw_land_effort`
+  handler in `src/tools/release.ts` carries a small adapter closure between
+  them. Nothing shells out directly, and a missing exec seam ends at the
+  printed instruction.
 - **Gate record.** `{ commands: [{ name, ok, exitCode, output?, outputFile? }],
   line: string }` is produced by the gate step. The brief composers render
   `line` first and the details after it, in the task layer.
@@ -375,60 +414,95 @@ New modules this effort adds:
   empty journal, never an error.
 - **Live-line seam.** A segment source returns `{ text, priority }` from the
   in-memory totals; it is refreshed when the journal append happens.
-- **Prompt builder seam.** One block library exports the effort block, the
-  phase-and-role block (parameterised by phase, role and instruction), and the
-  task block (parameterised by the ordered pointer list). Both builders read
-  it; the main-thread builder keeps a per-session set of block ids it has
-  already sent.
-- **Phase tool disclosure.** A new tool is disclosed by the phase that needs
-  it: the landing tool by finalize-effort, and `HAND_BACK_CLOSE_TOOLS` also
-  names `tw_land_effort` so the loop's hand-back grants it; the wayfinder word
-  by nothing (the command opens the existing wayfinder phase).
+- **Prompt builder seam.** `src/loop/prompt-layers.ts` is the block library:
+  `effortBlock(effort)`, `phaseRoleBlock({ phase, role, instruction? })` and
+  `taskBlock(pointers)`, each returning `{ id, text }`, plus `composePrompt`,
+  `subagentPrompt`, `PHASE_INSTRUCTIONS`, `phaseInstruction` and the types
+  `PromptBlock`, `TaskPointer`, `PhaseRoleInput` and `SubagentPromptInput`. The
+  block ids are `effort:<slug>`, `phase:<phase>:<role>` and `task`, so the
+  effort block's id is per effort rather than one shared id. `subagentPrompt`
+  is stateless and always emits all three layers. `PHASE_INSTRUCTIONS` holds
+  `implement-ticket` and `finalize-effort` and `phaseInstruction` answers `""`
+  for any other phase, so a caller passes a phase's instruction through
+  `phaseRoleBlock`'s explicit `instruction`. A block's `role` is a display
+  label (`implementer`, `verifier`, and the ten others), not an agent preset
+  name, and nothing keys on it. Both builders read the library; the main-thread
+  builder orders its own pointers through `taskBlock` (the ordered pointer list
+  is built by `composeTask`, private to `src/loop/steps.ts`) and keeps a
+  per-session set of the block ids it has already sent.
+- **Phase tool disclosure.** The phase toolsets and `HAND_BACK_CLOSE_TOOLS`
+  live in `src/disclosure.ts`, which `src/tools/gates.ts` reads. A new tool is
+  disclosed by the phase that needs it: the landing tool by finalize-effort
+  (and it stays out of the always-declared set), and `HAND_BACK_CLOSE_TOOLS`
+  also names `tw_land_effort` so the loop's hand-back grants it; the wayfinder
+  word by nothing (the command opens the existing wayfinder phase).
 - **Command registration.** `/wayfinder` registers through the same
   `pi.registerCommand` path as `/effort-loop` and takes an effort slug plus an
   optional argument string.
 - **Stop feedback seam.** `src/loop/stop-feedback.ts` exports
-  `stopFeedbackRow(report)` returning `{ kind, data }` and
-  `recordStopFeedback(bus, report)` returning whether it emitted. Every report
-  with `ok === false` records exactly one workflow-feedback row before the
-  stop hand-off: `recordStopFeedback` emits `pi-telemetry:submit-feedback`
-  with `{ source: "workflow", kind, data }` on the command's events bus
-  (`DelegationEventBus`); an absent bus is skipped and the call never throws.
-  The kind is `"expected"` for an operator stop and `"bad"` otherwise. The data
-  is one JSON object: `event: "effort-loop-stop"`, `effort`, `state`,
-  `eligible`, `stopped`, `refusal`, `chain` (the chain's `ticket`, `step`,
-  `outcome`, `reason`, or null), `closeout` (the last close-out's `ticket`,
-  `step`, `outcome`, `reason`, or null), `effortPass` (`step`, `outcome`,
-  `reason`, or null), `reviewLoop` (the last review round's `outcome`,
-  `reason`, or null), and `worked`.
-- **Warning seam.** `src/warning.ts` exports `warn(deps, message, options?)`,
-  `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
+  `stopFeedbackRow(report)` returning `{ kind, data }`, `recordStopFeedback(bus,
+  report)` returning whether it emitted, and the two supporting types
+  `StopFeedbackData` and `StopFeedbackRow`. Every report with `ok === false`
+  records exactly one workflow-feedback row before the stop hand-off:
+  `recordStopFeedback` emits `pi-telemetry:submit-feedback` with
+  `{ source: "workflow", kind, data }` on the command's events bus
+  (`DelegationEventBus`); it returns false for an absent bus or a report whose
+  `ok` is true, catches a bus whose emit throws, and never throws. The kind is
+  `"expected"` for an operator stop and `"bad"` otherwise. The data is one JSON
+  object: `event: "effort-loop-stop"`, `effort`, `state`, `eligible`, `stopped`,
+  `refusal`, `chain` (the chain's `ticket`, `step`, `outcome`, `reason`, or
+  null), `closeout` (the last close-out's `ticket`, `step`, `outcome`, `reason`,
+  or null), `effortPass` (`step`, `outcome`, `reason`, or null), `reviewLoop`
+  (the last review round's `outcome`, `reason`, or null), and `worked`.
+- **Warning seam.** `src/warning.ts` exports `warn(deps, message, options?)`
+  (async), `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
   `WarningMessage`, `WarningMessageOptions`, `WarningDeps` and
-  `WarningOptions`. `warn` notifies the operator at warning level and, when
-  `deps.live === true` and a `sendMessage` seam is present, sends a display
-  message with `{ triggerTurn: true }`; `options.customType` and
-  `options.content` override the message's type and text (the stop hand-off
-  passes `task-workflow.effort-loop-stop` and its instruction text).
-  `ToolContext.sendMessage`, wired to `pi.sendMessage` in `src/pi.ts`, and
-  `HandBackDeps.notify` are the seams it reads. Info-level notifications and
-  the spawn-guard pass-through diagnostics stay plain notifications.
+  `WarningOptions`. `warn` notifies the operator first at warning level and,
+  when `deps.live === true` and a `sendMessage` seam is present, then sends a
+  display message with `{ triggerTurn: true }`; `options.customType` and
+  `options.content` override the message's type and text. The stop hand-off
+  passes `EFFORT_LOOP_STOP_MESSAGE` (`"task-workflow.effort-loop-stop"`) and
+  `STOP_HAND_OFF_INSTRUCTION`, both from `src/loop/handback.ts` and re-exported
+  from `src/loop/command.ts`. `ToolContext.sendMessage`, wired to
+  `pi.sendMessage` in `src/pi.ts`, and `HandBackDeps.notify` are the seams it
+  reads; `HandBackMessage` and `HandBackMessageOptions` in `handback.ts` and
+  the `NotifyLevel` in `command.ts` are separate declarations parallel to the
+  warning module's. Info-level notifications and the spawn-guard pass-through
+  diagnostics stay plain notifications.
 
 ## Per-ticket contracts
 
 1. **Shared settings map reader and delegation passthrough.** Exports
    `readSettingsMap(cwd, key, deps)` in `src/core/repo-gate.ts` returning
-   `{ entries: { name, value: unknown }[], diagnostics: string[] }`, and
-   `model?` and `skill?` (`string | string[]`) on both `DelegateRequest` and
-   `DispatchableRequest`, forwarded by `delegate` and `dispatchStep`. Later
-   tickets assume both exist and assume the reader keeps file key order with
-   project entries ahead of global-only entries, a malformed project entry
-   shadowing the global entry of the same name, and a non-object block
-   diagnosed as absent.
-2. **Three-layer prompt layout.** Exports the block library and the sub-agent
-   builder so every step composer renders through it. Later tickets add values
-   only to the task block.
-3. **Reconcile resource extraction.** Produces `resources/reconcile.md` and the
-   skill sentence; ticket 14 reads that file by name.
+   `{ entries: { name, value: unknown }[], diagnostics: string[] }`, with that
+   shape also named by the exported interfaces `SettingsMapEntry` and
+   `SettingsMap`, and `model?` and `skill?` (`string | string[]`) on both
+   `DelegateRequest` and `DispatchableRequest`, forwarded by `delegate` and
+   `dispatchStep`. Later tickets assume both exist and assume the reader keeps
+   file key order with project entries ahead of global-only entries, a
+   malformed project entry shadowing the global entry of the same name, and a
+   non-object block (a `null` block included) diagnosed as absent.
+2. **Three-layer prompt layout.** Exports `src/loop/prompt-layers.ts` with
+   `effortBlock`, `phaseRoleBlock`, `taskBlock`, `composePrompt`,
+   `subagentPrompt`, `PHASE_INSTRUCTIONS`, `phaseInstruction` and the types
+   `PromptBlock`, `TaskPointer`, `PhaseRoleInput` and `SubagentPromptInput`, so
+   every step composer renders through the builder. The block ids are
+   `effort:<slug>`, `phase:<phase>:<role>` and `task`, and the effort block is
+   per effort. Later tickets add values only to the task block. Three things a
+   later ticket builds against: the ordered pointer list is built by
+   `composeTask` in `src/loop/steps.ts`, which is private to that module, so
+   the main-thread builder orders its own pointers through `taskBlock`;
+   `PHASE_INSTRUCTIONS` holds `implement-ticket` and `finalize-effort` only and
+   `phaseInstruction` answers `""` for any other phase, with `phaseRoleBlock`'s
+   explicit `instruction` the way a caller supplies one; and a block's `role`
+   is one of twelve display labels (`implementer`, `verifier`, and the rest),
+   not an agent preset name.
+3. **Reconcile resource extraction.** Produces
+   `skills/engineering/wayfinder/resources/reconcile.md`, headed `# Wayfinder
+   Planning Resource, Reconcile`, holding the reconcile text moved into it
+   verbatim, and the skill sentence naming `/wayfinder`; the skill's reconcile
+   section is a summary plus a relative link to the resource. Ticket 14 reads
+   that file by name; the wayfinder docs page prose stays ticket 16's.
 4. **Command gate.** Exports the command config reader, the gate runner through
    the command runner seam, the gate record, and the absent-config stop; the
    chain's remaining budget is a single mutable value handed to both the
@@ -445,38 +519,59 @@ New modules this effort adds:
 9. **Escalation ladder.** Exports the ladder state (ticket, rung, remaining
    budget), the rung progression with its journal `rung` rows, the two new
    agent presets and their envelopes, and the hand-back menu items. Ticket 10
-   reads the rung rows.
+   reads the rung rows. `handback.ts`'s `stopHandOff`, `EFFORT_LOOP_STOP_MESSAGE`
+   and `STOP_HAND_OFF_INSTRUCTION` are where the final hand-back's message can
+   be refined, and `stopHandOff` does not special-case an escalation stop.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
     starting rung) used by the drive loop before its tree selection.
 11. **Provider-aware landing.** Exports `src/loop/provider.ts`:
     `ProviderCommandRun`, `remoteHost`, `detectProvider`, `pushNamesCommand`,
     `pullRequestInstruction`, `ghPullRequestArgs`, `ghReady`,
     `openPullRequest`, `shortPullRequestBody`, `LandedTicket`,
-    `LandEffortInput`, `LandEffortDeps`, `LandEffortResult` and `landEffort`.
-    Exports the `tw_land_effort` tool, disclosed by the finalize-effort phase
-    and named in `HAND_BACK_CLOSE_TOOLS`, and the `ToolContext.exec` argv seam
-    (`ToolExec`, `ToolExecResult` in `src/tools/support.ts`) wired to `pi.exec`
-    in `src/pi.ts`; the chain's `runCommand` seam is not used because the
-    landing tool is called from the main-thread phase. In `handoff`, the
-    landing pushes the effort branch when the push policy is `always`, then
-    opens a pull request when the origin host is exactly `github.com` and `gh`
-    is installed and authenticated; every other case (an unrecognised host, a
-    missing or unauthenticated `gh`, a failed call, an absent exec or git seam,
-    a push policy that names no push command, or a failed push) ends at the
-    printed instruction. The landing never merges or deletes the effort branch,
-    and returns an additive structured envelope (`effort`, `mode`, `profile`,
+    `LandEffortInput`, `LandEffortDeps`, `LandEffortResult` and `landEffort`,
+    beside five additive exports: `GITHUB_HOST` (`"github.com"`), `ProviderId`
+    (`"github"`), `CommandResult`, `PullRequestInput` and
+    `OpenPullRequestResult`. `LandEffortResult` is a three-way union by `kind`
+    (`"local"`, `"opened"`, `"instruction"`), and the tool wraps it in the
+    envelope below. Exports the `tw_land_effort` tool, disclosed by the
+    finalize-effort phase and named in `HAND_BACK_CLOSE_TOOLS`, and the
+    `ToolContext.exec` argv seam (`ToolExec`, `ToolExecResult` in
+    `src/tools/support.ts`) wired to `pi.exec` in `src/pi.ts`; the chain's
+    `runCommand` seam is not used because the landing tool is called from the
+    main-thread phase. The handler lives in `src/tools/release.ts`, takes
+    `{ effort }` alone today, adapts `ToolExec` (an options bag) to
+    `ProviderCommandRun` (`cwd` positionally), and builds its title and body
+    through `effortLandingContent` (the archived effort's map title, then the
+    live one's, then the slug, with every directory under the effort's
+    `tickets/` listed unfiltered by state); ticket 12 replaces that source and
+    adds the body-file parameter. In `handoff`, the landing pushes the effort
+    branch when the push policy is `always`, then opens a pull request when the
+    origin host is exactly `github.com` and `gh` is installed and
+    authenticated; every other case (an unrecognised host, a missing or
+    unauthenticated `gh`, a failed call, an absent exec or git seam, a push
+    policy that names no push command, or a failed push) ends at the printed
+    instruction. The landing never merges or deletes the effort branch, and
+    returns an additive structured envelope (`effort`, `mode`, `profile`,
     `branch`, `trunk`, `push`, `opened`, `url`, `provider`, `reason`,
-    `instruction`, `merged: false`, `deleted: false`, `diagnostics`). The short
-    pull-request body composer ships here; ticket 12 reuses it, writes
-    `pr-body.md`, and passes it through `LandEffortInput.bodyFile`.
+    `instruction`, `merged: false`, `deleted: false`, `diagnostics`). A handoff
+    profile that names no effort branch answers `branch: null` with
+    `instruction: ""` and the sentence saying there is no branch to open from.
+    The short pull-request body composer ships here; ticket 12 reuses it, writes
+    `pr-body.md`, and passes it through `LandEffortInput.bodyFile`, which the
+    landing already accepts and which wins over the inline `body` when present.
 12. **Pull request body writer.** Exports the `loop-pr-writer` preset with its
     output schema (title, body), the request composer with `skill: pr`, the
     body-file write, and the pass-through of a written `pr-body.md` as
     `tw_land_effort`'s body file; the short-body fallback is the composer from
-    ticket 11, not a second one.
+    ticket 11, not a second one. The handler in `src/tools/release.ts` accepts
+    `{ effort }` alone today, so the body-file parameter is this ticket's to
+    add.
 13. **Context-aware main-thread prompt builder.** Exports the builder with its
     per-session sent-block set and the effort injection into loaded instruction
-    files. Ticket 14 composes every injection through it.
+    files. It reads the landed block library's `effortBlock`, `phaseRoleBlock`,
+    `taskBlock` and `composePrompt`, and orders its own task pointers
+    `effort:` first, then the effort-stable keys, then `ticket:`, then the
+    volatile ones. Ticket 14 composes every injection through it.
 14. **The `/wayfinder` command.** Exports the command registration, the state
     machine, the child result envelopes (notes body and map write-back
     sentence), the in-process writer calls, the phase open, the reconciliation
@@ -490,17 +585,20 @@ New modules this effort adds:
 17. **The loop creates a missing effort branch.** Exports
     `effortBranchFor(root, effort, settingsDeps, ticket?)` and
     `ensureEffortBranch(root, effort, settingsDeps, git, ticket?)` in
-    `src/loop/drive.ts`, and `LoopGit.branchExists(branch)` in
-    `src/loop/git.ts`. `chainBriefFor` resolves the effort branch through the
-    same `effortBranchFor`, so the branch ensured and the branch the chain uses
-    are one resolution: the implement-ticket phase's branch, else the
+    `src/loop/drive.ts` with the `EffortBranchTarget` and
+    `EnsureEffortBranchResult` result types, and `LoopGit.branchExists(branch)`
+    in `src/loop/git.ts`. `chainBriefFor` resolves the effort branch through
+    the same `effortBranchFor`, so the branch ensured and the branch the chain
+    uses are one resolution: the implement-ticket phase's branch, else the
     effort-level template the ticket brief resolves as its base. `ChainBrief`
     keeps its four fields and gains none. The ensure runs once per drive run,
     before the first ticket chain, the end-of-effort pass, or the review loop,
     leaves an existing branch untouched, does nothing for a profile that names
     no branch, and creates a missing branch off `PhaseBrief.trunk` without
     switching the checkout; a failed creation stops the run with a reason
-    naming the branch and its base.
+    naming the branch and its base. It resolves the effort branch with the next
+    ready ticket's slug when a round has one and without a ticket on a round
+    that has no open tickets.
 18. **Main-thread hand-off for every loop stop.** The command handler sends a
     triggered-turn message to the main-thread agent for every ending that is
     not the accepted hand-back, in a live session: the report text with the
@@ -511,20 +609,22 @@ New modules this effort adds:
     model: it notifies the operator at warning level and appends the timeline
     entry, and sends no triggered-turn message. Print mode sends no message,
     and the accepted hand-back keeps its shape.
-19. **Stop feedback row.** Exports `stopFeedbackRow(report)` and
-    `recordStopFeedback(bus, report)` in `src/loop/stop-feedback.ts`. The
-    command handler calls `recordStopFeedback` once for every report with
-    `ok === false`, before the stop hand-off; accepted and `ok` runs record
-    nothing. An operator stop is kind `"expected"`, every other stop `"bad"`.
-    The emitted event and the data fields are the stop feedback seam's list.
-20. **Warning seam.** Exports `src/warning.ts`: `warn(deps, message, options?)`,
-    `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
+19. **Stop feedback row.** Exports `stopFeedbackRow(report)`,
+    `recordStopFeedback(bus, report)` and the types `StopFeedbackData` and
+    `StopFeedbackRow` in `src/loop/stop-feedback.ts`. The command handler calls
+    `recordStopFeedback` once for every report with `ok === false`, before the
+    stop hand-off; accepted and `ok` runs record nothing, an absent bus or a
+    bus whose emit throws records nothing, and the call never throws. An
+    operator stop is kind `"expected"`, every other stop `"bad"`. The emitted
+    event and the data fields are the stop feedback seam's list.
+20. **Warning seam.** Exports `src/warning.ts`: `warn(deps, message, options?)`
+    (async), `WARNING_MESSAGE` (`"task-workflow.warning"`), `NotifyLevel`,
     `WarningMessage`, `WarningMessageOptions`, `WarningDeps` and
     `WarningOptions`. `warn` notifies the operator at warning level and, when
     `deps.live === true` and a `sendMessage` seam is present, sends a display
     message with `{ triggerTurn: true }`; callers may override `customType` and
-    `content` (the stop hand-off passes `task-workflow.effort-loop-stop` and
-    the instruction text). `ToolContext` gains optional `sendMessage`
+    `content` (the stop hand-off passes `task-workflow.effort-loop-stop` and the
+    instruction text). `ToolContext` gains optional `sendMessage`
     (`WarningMessage`, `WarningMessageOptions`), wired to `pi.sendMessage` in
     `src/pi.ts`; `HandBackDeps` gains optional `notify`. The loop command
     notifies at `"info"` only on the accepted hand-back; every other ending
