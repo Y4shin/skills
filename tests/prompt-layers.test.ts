@@ -53,6 +53,7 @@ const ALL_POINTERS: StepPointers = {
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
+  gate: "commands ran: check ok; check: ok",
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
   map: "docs/tasks/effort-one/map.md",
   merge_flag: "--no-ff",
@@ -190,6 +191,7 @@ const VOLATILE_KEYS = new Set([
   "deviation_reports",
   "diff",
   "failing_tests",
+  "gate",
   "inconsistencies",
   "review",
   "ticket_doc",
@@ -206,6 +208,7 @@ describe("the task layer's order", () => {
         "branch: ticket/one",
         "budget: 1800000",
         "context: docs/context/a.md, docs/context/b.md",
+        "gate: commands ran: check ok; check: ok",
         "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
       ].join("\n"),
     );
@@ -219,6 +222,7 @@ describe("the task layer's order", () => {
         "ticket: one",
         "branch: ticket/one",
         "context: docs/context/a.md, docs/context/b.md",
+        "gate: commands ran: check ok; check: ok",
         "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
       ].join("\n"),
     );
@@ -337,6 +341,7 @@ describe("the two stable layers", () => {
       "docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
     ],
     failing_tests: ["tests/failing.test.ts"],
+    gate: "commands ran: check ok; output: gate-secret-output",
     review: "docs/tasks/effort-one/.work/review-volatile.md",
   };
 
@@ -360,6 +365,8 @@ describe("the two stable layers", () => {
         "failed step",
         "retry",
         "base-branch-424242",
+        "gate-secret-output",
+        "commands ran:",
         "review-volatile",
       ]) {
         expect(stable, `${entry.step}: ${forbidden}`).not.toContain(forbidden);
@@ -369,6 +376,26 @@ describe("the two stable layers", () => {
         expect(stable, `${entry.step}: step key ${stepKey}`).not.toContain(stepKey);
       }
       expect(stable, `${entry.step}: node id`).not.toContain(`${entry.step}.`);
+    }
+  });
+
+  test("the gate record sits in the task layer and never in the effort or phase-and-role layers", () => {
+    const gateValue = "commands ran: check ok; check: ok; output: gate-layer-marker";
+    const postGate = COMPOSERS.filter((entry) =>
+      ["tdd", "verify", "deviation", "land", "advisory-review", "effort-review"].includes(entry.step),
+    );
+    expect(postGate).toHaveLength(6);
+    for (const entry of postGate) {
+      const prompt = entry.composer({
+        effort: "effort-one",
+        ...(entry.ticketScoped ? { ticket: "one" } : {}),
+        pointers: { ...ALL_POINTERS, gate: gateValue },
+      }).task;
+      const task = taskLayerOf(prompt);
+      const stable = stableLayersOf(prompt, task);
+      expect(task, entry.step).toContain(`gate: ${gateValue}`);
+      expect(stable, entry.step).not.toContain("gate-layer-marker");
+      expect(stable, entry.step).not.toContain("commands ran:");
     }
   });
 });
