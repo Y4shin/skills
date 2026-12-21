@@ -19,6 +19,7 @@ import { toObject, fromObject, freshState, type WorkflowState } from "../core/st
 import { FrontmatterError, ResolutionError } from "../core/err.js";
 import { feedbackCall } from "../core/feedback.js";
 import { type GitRun } from "../core/git-profile.js";
+import type { DelegationEventBus } from "../loop/delegation.js";
 import type { WarningMessage, WarningMessageOptions } from "../warning.js";
 
 // ─── File system helpers ──────────────────────────────────────────────────────
@@ -526,6 +527,12 @@ export interface ToolContext {
    * it to the harness's exec.
    */
   exec?: ToolExec;
+  /**
+   * The session's event bus, wired from the harness's events. The landing tool
+   * dispatches the pull-request body writer through the loop's structured
+   * delegation contract over it.
+   */
+  events?: DelegationEventBus;
   /**
    * The directory the git profiles are read from: the package's own by
    * default. The seam the profile fixtures are injected through.
