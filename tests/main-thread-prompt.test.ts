@@ -171,3 +171,32 @@ describe("a later injection in the same session", () => {
     ]);
   });
 });
+
+// ─── AC3: a fresh session sends everything again ─────────────────────────────
+
+describe("a fresh session", () => {
+  test("sends the effort block, the phase-and-role block and the task block again", () => {
+    const firstSession = createMainThreadPromptBuilder();
+    const first = firstSession.compose(inputOf());
+    const second = firstSession.compose(inputOf());
+    expect(second).not.toBe(first);
+
+    const freshSession = createMainThreadPromptBuilder();
+    const fresh = freshSession.compose(inputOf());
+    expect(fresh).toBe(first);
+    expect(fresh).toContain(effortBlock("effort-one").text);
+    expect(fresh).toContain("## Phase and role");
+    expect(fresh).toContain("effort: effort-one");
+    expect(freshSession.sentBlocks()).toEqual(["effort:effort-one", "phase:wayfinder:grilling"]);
+  });
+
+  test("a reset builder sends the stable layers again", () => {
+    const builder = createMainThreadPromptBuilder();
+    const first = builder.compose(inputOf());
+    builder.compose(inputOf());
+
+    builder.reset();
+    expect(builder.sentBlocks()).toEqual([]);
+    expect(builder.compose(inputOf())).toBe(first);
+  });
+});
