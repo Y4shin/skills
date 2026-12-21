@@ -101,6 +101,10 @@ export interface DelegateRequest {
   schema: JsonSchema;
   timeoutMs?: number;
   context?: "fresh" | "fork";
+  /** The model id the child runs on; omitted from the wire request when absent. */
+  model?: string;
+  /** The skill (or skills) attached to the child; omitted from the wire request when absent. */
+  skill?: string | string[];
 }
 
 export type DelegationFailureReason = "timeout" | "cancelled" | "error";
@@ -519,6 +523,8 @@ export function delegate<T = unknown>(
       cwd: deps.cwd,
       timeoutMs,
       result: { kind: "structured", schema: request.schema },
+      ...(request.model !== undefined ? { model: request.model } : {}),
+      ...(request.skill !== undefined ? { skill: request.skill } : {}),
     };
     try {
       deps.events.emit(DELEGATION_REQUEST_EVENT, wireRequest);
@@ -544,6 +550,10 @@ export interface DispatchableRequest {
   agent: string;
   task: string;
   schema: JsonSchema;
+  /** Forwarded as the wire request's `model` when set, omitted when absent. */
+  model?: string;
+  /** Forwarded as the wire request's `skill` when set, omitted when absent. */
+  skill?: string | string[];
 }
 
 /** The step's own status: blocked and cancelled are stated stops, failed is a failure. */
@@ -583,6 +593,8 @@ export async function dispatchStep<T>(
     task: composed.task,
     schema: composed.schema,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(composed.model !== undefined ? { model: composed.model } : {}),
+    ...(composed.skill !== undefined ? { skill: composed.skill } : {}),
   });
   if (!delegated.ok) {
     return {

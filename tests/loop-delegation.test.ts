@@ -16,8 +16,11 @@ import {
   checkEnvelope,
   delegate,
   delegationNodeId,
+  dispatchStep,
+  envelopeSchema,
   resetDelegationNodeIds,
   type DelegateDeps,
+  type DelegateRequest,
   type JsonSchema,
 } from "../src/loop/delegation.js";
 import { ticketFromKey } from "../src/core/spawn-guard.js";
@@ -158,6 +161,87 @@ describe("a structured delegation round-trip", () => {
   });
 });
 
+
+// ─── Optional model and skill passthrough ────────────────────────────────────
+
+describe("the optional model and skill passthrough", () => {
+  async function wireRequestFor(extra: Partial<DelegateRequest>): Promise<Record<string, unknown>> {
+    const bus = stubBus();
+    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+      const request = payload as Record<string, unknown>;
+      bus.emit(DELEGATION_RESPONSE_EVENT, {
+        requestId: request.requestId,
+        ownerRunId: request.ownerRunId,
+        nodeId: request.nodeId,
+        status: "completed",
+        result: { kind: "structured", value: { answer: "ok" } },
+      });
+    });
+    await delegate<{ answer: string }>(depsOf(bus), {
+      nodeId: "tdd.demo-ticket",
+      agent: "loop-tdd-worker",
+      task: "effort: demo",
+      schema: ANSWER_SCHEMA,
+      timeoutMs: 1000,
+      ...extra,
+    });
+    return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+  }
+
+  test("forwards model and skill on the wire request when both are set", async () => {
+    const request = await wireRequestFor({ model: "provider/model-x", skill: "pr" });
+    expect(request.model).toBe("provider/model-x");
+    expect(request.skill).toBe("pr");
+  });
+
+  test("omits model and skill from the wire request when neither is set", async () => {
+    const request = await wireRequestFor({});
+    expect("model" in request).toBe(false);
+    expect("skill" in request).toBe(false);
+  });
+
+  test("dispatchStep carries model and skill from the composed request and omits them when absent", async () => {
+    const bus = stubBus();
+    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+      const request = payload as Record<string, unknown>;
+      bus.emit(DELEGATION_RESPONSE_EVENT, {
+        requestId: request.requestId,
+        ownerRunId: request.ownerRunId,
+        nodeId: request.nodeId,
+        status: "completed",
+        result: { kind: "structured", value: { status: "ok", fields: { answer: "ok" } } },
+      });
+    });
+    const deps = depsOf(bus);
+    const composed = {
+      step: "pr-body",
+      agent: "loop-pr-writer",
+      task: "effort: demo",
+      schema: envelopeSchema(ANSWER_SCHEMA),
+    };
+
+    const carried = await dispatchStep<{ answer: string }>(
+      deps,
+      { ...composed, model: "provider/model-y", skill: "pr" },
+      ANSWER_SCHEMA,
+      1000,
+    );
+    expect(carried.ok).toBe(true);
+    const withFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+    expect(withFields.model).toBe("provider/model-y");
+    expect(withFields.skill).toBe("pr");
+
+    bus.emitted.length = 0;
+    const plain = await dispatchStep<{ answer: string }>(deps, composed, ANSWER_SCHEMA, 1000);
+    expect(plain.ok).toBe(true);
+    const withoutFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+    expect("model" in withoutFields).toBe(false);
+    expect("skill" in withoutFields).toBe(false);
+  });
+});
 
 // ─── Named failures ──────────────────────────────────────────────────────────
 

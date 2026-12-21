@@ -605,6 +605,138 @@ export function readLoopSettings(
   return { ticketBudget, diagnostics };
 }
 
+/** One entry of a map-valued settings key, in the settings file's key order. */
+export interface SettingsMapEntry {
+  /** The key as written in the settings file. */
+  name: string;
+  /** The entry's raw value: a string, null, or an entry object such as a timeout block. */
+  value: unknown;
+}
+
+/** One map-valued settings key's entries plus the diagnostics reading it produced. */
+export interface SettingsMap {
+  entries: SettingsMapEntry[];
+  diagnostics: string[];
+}
+
+/** The bare key under `taskWorkflow`; a dotted `taskWorkflow.<key>` reads the same. */
+function taskWorkflowKey(key: string): string {
+  const trimmed = key.trim();
+  const prefix = "taskWorkflow.";
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+}
+
+/**
+ * Whether a key name is a canonical array index. `JSON.parse` moves such keys
+ * to the front of the object in numeric order, so a map entry named this way
+ * does not keep the file's key order. Names like `01`, `-1`, and `1.5` are
+ * ordinary string keys and keep their place.
+ */
+function isIntegerLikeKey(name: string): boolean {
+  if (!/^(0|[1-9]\d*)$/.test(name)) return false;
+  const value = Number(name);
+  return value >= 0 && value <= 4294967294;
+}
+
+/** Whether a value is a plain object: not null, and not an array. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a map entry value is one the shared shape accepts: a string, `null`
+ * (which explicitly silences a key's meaning, such as a missing command
+ * warning), or an entry object (such as a command with a timeout). Every other
+ * value is malformed and the entry is skipped.
+ */
+function isSettingsMapValue(value: unknown): boolean {
+  return value === null || typeof value === "string" || isPlainObject(value);
+}
+
+/**
+ * The map block of one settings file for `key` under `taskWorkflow`, or an
+ * empty block. A block that is not an object is a diagnostic, not a crash: the
+ * block reads as absent, through the same failure shape the other blocks use.
+ */
+function settingsMapBlockOf(
+  settings: Record<string, unknown> | null,
+  key: string,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  const taskWorkflow = getTaskWorkflow(settings);
+  if (!taskWorkflow || !(key in taskWorkflow)) return {};
+  const block = taskWorkflow[key];
+  if (isPlainObject(block)) return block;
+  diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
+  return {};
+}
+
+/**
+ * Read one map-valued settings key under `taskWorkflow` from the global and
+ * project settings files: the shape both `taskWorkflow.commands` and
+ * `taskWorkflow.models` use. Entries come back in the settings file's key
+ * order; a name the project file names is the project's entry and keeps its
+ * place, and a name only the global file names follows in the global file's
+ * order. Project settings win with no guard. Never throws.
+ */
+export function readSettingsMap(
+  cwd: string,
+  key: string,
+  deps: ReadGateConfigDeps = {},
+): SettingsMap {
+  const diagnostics: string[] = [];
+  const readFile = deps.readFileSync ?? readFileSync;
+  const exists = deps.existsSync ?? existsSync;
+  const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
+  const name = taskWorkflowKey(key);
+  const project = settingsMapBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    name,
+    "project",
+    diagnostics,
+  );
+  const global = settingsMapBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    name,
+    "global",
+    diagnostics,
+  );
+
+  const entries: SettingsMapEntry[] = [];
+  const seen = new Set<string>();
+  const label = `taskWorkflow.${name}`;
+  const append = (
+    scope: "project" | "global",
+    block: Record<string, unknown>,
+  ): void => {
+    for (const [entryName, value] of Object.entries(block)) {
+      if (scope === "global" && seen.has(entryName)) continue;
+      if (!isSettingsMapValue(value)) {
+        diagnostics.push(
+          `${label}.${entryName}${UNKNOWN_VALUE_MARKER}${JSON.stringify(value)} in ${scope} settings, ` +
+            `skipping the entry`,
+        );
+        // The first scope that carries the key decides: a malformed project
+        // entry still shadows the global entry of the same name.
+        seen.add(entryName);
+        continue;
+      }
+      if (isIntegerLikeKey(entryName)) {
+        diagnostics.push(
+          `${label}.${entryName} is an integer-like key name in ${scope} settings, ` +
+            `so the file's key order is not preserved for it`,
+        );
+      }
+      entries.push({ name: entryName, value });
+      seen.add(entryName);
+    }
+  };
+  append("project", project);
+  append("global", global);
+  return { entries, diagnostics };
+}
+
 function readSettingsJson(
   path: string,
   readFile: (p: string, encoding: "utf-8") => string,
