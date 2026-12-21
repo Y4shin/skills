@@ -1704,8 +1704,18 @@ describe("workflow feedback routes through tw_feedback", () => {
   });
 
   test("every file that gives kind guidance names tw_feedback", () => {
+    // A deviation report records what a ticket built, including the fields it
+    // introduced. It is a record of the implementation, not an instructing
+    // surface, so a sentence about how a `kind` field is derived says nothing
+    // about the call a phase makes. The bypass check above still sweeps them.
+    const isDeviationReport = (rel: string) => rel.includes("/deviation-reports/");
     const offenders = corpus()
-      .filter(({ text }) => text.includes("`kind` is") && !text.includes("tw_feedback"))
+      .filter(
+        ({ rel, text }) =>
+          !isDeviationReport(rel) &&
+          text.includes("`kind` is") &&
+          !text.includes("tw_feedback"),
+      )
       .map(({ rel }) => rel);
     expect(offenders).toEqual([]);
   });
