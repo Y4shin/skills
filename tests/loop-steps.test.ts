@@ -14,6 +14,7 @@ import {
   delegate,
   type JsonSchema,
 } from "../src/loop/delegation.js";
+import { effortBlock } from "../src/loop/prompt-layers.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
   CI_FIX_FIELDS_SCHEMA,
@@ -121,7 +122,7 @@ interface StepCase {
 }
 
 const TASK_BASE = "effort: effort-one";
-const TASK_TICKET = `${TASK_BASE}\nticket: one`;
+const TICKET = "ticket: one";
 const ARCH = "architecture: docs/tasks/effort-one/architecture.md";
 const BASE = "base: effort/effort-one";
 const BRANCH = "branch: ticket/one";
@@ -144,7 +145,7 @@ const CASES: StepCase[] = [
     step: "tdd",
     agent: "loop-tdd-worker",
     ticketScoped: true,
-    task: [TASK_TICKET, ARCH, BRANCH, BUDGET, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BRANCH, BUDGET, CONTEXT, TICKET_DOC].join("\n"),
     schema: TDD_FIELDS_SCHEMA,
     valid: [
       {
@@ -181,7 +182,7 @@ const CASES: StepCase[] = [
     step: "verify",
     agent: "loop-slice-verifier",
     ticketScoped: true,
-    task: [TASK_TICKET, ARCH, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
     schema: VERIFY_FIELDS_SCHEMA,
     valid: [
       { verdict: "pass", findings: [] },
@@ -197,7 +198,7 @@ const CASES: StepCase[] = [
     step: "deviation",
     agent: "loop-deviation-reporter",
     ticketScoped: true,
-    task: [TASK_TICKET, ARCH, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
     schema: DEVIATION_FIELDS_SCHEMA,
     valid: [
       { divergences: [], out_of_scope: false, api_surface_changed: false },
@@ -213,7 +214,7 @@ const CASES: StepCase[] = [
     step: "land",
     agent: "loop-land-worker",
     ticketScoped: true,
-    task: [TASK_TICKET, BRANCH, CONTEXT, EFFORT_BRANCH, MERGE_FLAG, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, EFFORT_BRANCH, MERGE_FLAG, TICKET, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
     schema: LAND_FIELDS_SCHEMA,
     valid: [
       { merged: true, branch_deleted: true },
@@ -245,7 +246,7 @@ const CASES: StepCase[] = [
     step: "harvest",
     agent: "loop-harvest-worker",
     ticketScoped: true,
-    task: [TASK_TICKET, ARCH, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
     schema: HARVEST_FIELDS_SCHEMA,
     valid: [
       { documentation_updates: ["README.md"], ticket_note: "what landed" },
@@ -277,7 +278,7 @@ const CASES: StepCase[] = [
     step: "advisory-review",
     agent: "loop-advisory-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, BASE, CONTEXT, MAP, SPEC].join("\n"),
+    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT].join("\n"),
     schema: ADVISORY_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [] },
@@ -309,7 +310,7 @@ const CASES: StepCase[] = [
     step: "suite-gate",
     agent: "loop-test-runner",
     ticketScoped: false,
-    task: [TASK_BASE, CONTEXT, TESTING_GUIDE].join("\n"),
+    task: [TASK_BASE, TESTING_GUIDE, CONTEXT].join("\n"),
     schema: SUITE_GATE_FIELDS_SCHEMA,
     valid: [
       { verdict: "green" },
@@ -325,7 +326,7 @@ const CASES: StepCase[] = [
     step: "effort-review",
     agent: "loop-effort-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, BASE, CONTEXT, MAP, REVIEW, SPEC].join("\n"),
+    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, REVIEW].join("\n"),
     schema: EFFORT_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [], effort_claim: { verdict: "holds", evidence: "map and code agree" } },
@@ -344,7 +345,7 @@ const CASES: StepCase[] = [
     step: "triage",
     agent: "loop-triage",
     ticketScoped: false,
-    task: [TASK_BASE, CONTEXT, MAP, REVIEW, SPEC].join("\n"),
+    task: [TASK_BASE, MAP, SPEC, CONTEXT, REVIEW].join("\n"),
     schema: TRIAGE_FIELDS_SCHEMA,
     valid: [
       {
@@ -367,6 +368,11 @@ const CASES: StepCase[] = [
   },
 ];
 
+/** The last block of a layered prompt: the task layer's own lines. */
+function taskLayerOf(prompt: string): string {
+  return prompt.slice(prompt.lastIndexOf("\n\n") + 2);
+}
+
 // ─── Request composers ───────────────────────────────────────────────────────
 
 describe("the step request composers", () => {
@@ -380,9 +386,10 @@ describe("the step request composers", () => {
       expect(composed.step).toBe(entry.step);
       expect(composed.agent).toBe(entry.agent);
       expect(composed.ticketSlug).toBe(entry.ticketScoped ? "one" : undefined);
-      expect(composed.task).toBe(entry.task);
+      expect(composed.task.startsWith(effortBlock("effort-one").text)).toBe(true);
+      expect(taskLayerOf(composed.task)).toBe(entry.task);
       expect(composed.task).not.toContain("Write the code in prose");
-      for (const line of composed.task.split("\n")) {
+      for (const line of taskLayerOf(composed.task).split("\n")) {
         expect(line).toMatch(/^[a-z][a-z0-9_]*: .+$/);
       }
     });
@@ -397,14 +404,14 @@ describe("the step request composers", () => {
         ...(entry.ticketScoped ? { ticket: "one" } : {}),
         pointers: withExtra,
       });
-      expect(composed.task).toBe(entry.task);
+      expect(taskLayerOf(composed.task)).toBe(entry.task);
     });
   }
 
   test("an effort-level composer omits the ticket line when no ticket is given", () => {
     const composed = reconcileRequest({ effort: "effort-one", pointers: ALL_POINTERS });
-    expect(composed.task.split("\n")[0]).toBe("effort: effort-one");
-    expect(composed.task).not.toContain("ticket: ");
+    expect(taskLayerOf(composed.task).split("\n")[0]).toBe("effort: effort-one");
+    expect(taskLayerOf(composed.task)).not.toContain("ticket: ");
     expect(composed.ticketSlug).toBeUndefined();
   });
 });

@@ -632,6 +632,8 @@ export async function reconcileLevel(
   const specRel = `docs/tasks/${input.effort}/spec.md`;
   const composed = reconcileRequest({
     effort: input.effort,
+    // A level close runs inside the ticket phase, not at the effort's end.
+    phase: "implement-ticket",
     pointers: {
       architecture: architectureRel,
       ...(input.brief.effortBranch !== null ? { base: input.brief.effortBranch } : {}),

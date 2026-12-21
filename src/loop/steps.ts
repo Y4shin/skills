@@ -13,9 +13,11 @@
  * response through `checkEnvelope(value, fields)` before reading anything.
  */
 
+import type { PhaseKind } from "../core/phase-state.js";
 import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
+import { subagentPrompt, type TaskPointer } from "./prompt-layers.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────
 
@@ -274,6 +276,8 @@ export interface StepRequestInput {
   effort: string;
   ticket?: string;
   pointers?: StepPointers;
+  /** Override the composer's phase for a step that runs in more than one phase. */
+  phase?: PhaseKind;
 }
 
 /** One composed step request: identity, agent, and the envelope-wrapped schema. */
@@ -297,20 +301,50 @@ function renderPointer(value: unknown): string {
   return "";
 }
 
-/** Build the identity and pointer lines, keeping only the step's allowlisted keys. */
+/**
+ * The pointers that are stable across an effort for a step: the effort's own
+ * documents and the profile-resolved names that do not change from ticket to
+ * ticket. Every other pointer is volatile and sits behind `ticket:`.
+ */
+const EFFORT_STABLE_POINTERS: ReadonlySet<StepPointerKey> = new Set<StepPointerKey>([
+  "architecture",
+  "effort_branch",
+  "map",
+  "merge_flag",
+  "spec",
+  "testing_guide",
+]);
+
+/**
+ * The ordered task-layer pointers, keeping only the step's allowlisted keys.
+ * `effort:` is first, the effort-stable pointers follow, then `ticket:`, and
+ * the volatile pointers come last. Each group stays in key order.
+ */
 function composeTask(
   identity: { effort: string; ticket: string },
   pointers: StepPointers,
   allowed: readonly StepPointerKey[],
-): string {
-  const lines: string[] = [`effort: ${oneLine(identity.effort)}`];
-  if (identity.ticket !== "") lines.push(`ticket: ${identity.ticket}`);
+): TaskPointer[] {
+  const stable: TaskPointer[] = [];
+  const volatile: TaskPointer[] = [];
   for (const key of [...allowed].sort()) {
     const rendered = renderPointer(pointers[key]);
     if (rendered === "") continue;
-    lines.push(`${key}: ${rendered}`);
+    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({ key, value: rendered });
   }
-  return lines.join("\n");
+  const ordered: TaskPointer[] = [
+    { key: "effort", value: oneLine(identity.effort) },
+    ...stable,
+    ...(identity.ticket === "" ? [] : [{ key: "ticket", value: identity.ticket }]),
+    ...volatile,
+  ];
+  return ordered;
+}
+
+/** The phase and the role a step's phase-and-role layer names. */
+interface StepPrompt {
+  phase: PhaseKind;
+  role: string;
 }
 
 function compose(
@@ -318,6 +352,7 @@ function compose(
   agent: string,
   fieldsSchema: JsonSchema,
   allowed: readonly StepPointerKey[],
+  prompt: StepPrompt,
   input: StepRequestInput,
 ): StepRequest {
   const ticket = oneLine(input.ticket ?? "");
@@ -326,7 +361,12 @@ function compose(
     step,
     agent,
     ...(ticket === "" ? {} : { ticketSlug: ticket }),
-    task: composeTask({ effort: input.effort, ticket }, pointers, allowed),
+    task: subagentPrompt({
+      effort: input.effort,
+      phase: input.phase ?? prompt.phase,
+      role: prompt.role,
+      pointers: composeTask({ effort: input.effort, ticket }, pointers, allowed),
+    }),
     schema: envelopeSchema(fieldsSchema),
   };
 }
@@ -338,6 +378,7 @@ export function tddRequest(input: StepRequestInput): StepRequest {
     "loop-tdd-worker",
     TDD_FIELDS_SCHEMA,
     ["architecture", "branch", "budget", "context", "ticket_doc"],
+    { phase: "implement-ticket", role: "implementer" },
     input,
   );
 }
@@ -349,6 +390,7 @@ export function verifyRequest(input: StepRequestInput): StepRequest {
     "loop-slice-verifier",
     VERIFY_FIELDS_SCHEMA,
     ["architecture", "branch", "context", "ticket_doc"],
+    { phase: "implement-ticket", role: "verifier" },
     input,
   );
 }
@@ -360,6 +402,7 @@ export function deviationRequest(input: StepRequestInput): StepRequest {
     "loop-deviation-reporter",
     DEVIATION_FIELDS_SCHEMA,
     ["architecture", "base", "branch", "context", "ticket_doc"],
+    { phase: "implement-ticket", role: "reporter" },
     input,
   );
 }
@@ -371,6 +414,7 @@ export function landRequest(input: StepRequestInput): StepRequest {
     "loop-land-worker",
     LAND_FIELDS_SCHEMA,
     ["branch", "context", "effort_branch", "merge_flag", "ticket_doc"],
+    { phase: "implement-ticket", role: "branch merger" },
     input,
   );
 }
@@ -382,6 +426,7 @@ export function ciFixRequest(input: StepRequestInput): StepRequest {
     "loop-ci-fixer",
     CI_FIX_FIELDS_SCHEMA,
     ["branch", "context", "failing_tests"],
+    { phase: "implement-ticket", role: "ci fixer" },
     input,
   );
 }
@@ -393,6 +438,7 @@ export function harvestRequest(input: StepRequestInput): StepRequest {
     "loop-harvest-worker",
     HARVEST_FIELDS_SCHEMA,
     ["architecture", "base", "branch", "context", "ticket_doc"],
+    { phase: "implement-ticket", role: "documenter" },
     input,
   );
 }
@@ -404,6 +450,7 @@ export function reconcileRequest(input: StepRequestInput): StepRequest {
     "loop-architecture-reconciler",
     RECONCILE_FIELDS_SCHEMA,
     ["architecture", "base", "context", "deviation_reports", "review"],
+    { phase: "finalize-effort", role: "architecture editor" },
     input,
   );
 }
@@ -415,6 +462,7 @@ export function advisoryReviewRequest(input: StepRequestInput): StepRequest {
     "loop-advisory-reviewer",
     ADVISORY_REVIEW_FIELDS_SCHEMA,
     ["architecture", "base", "context", "map", "spec"],
+    { phase: "finalize-effort", role: "advisor" },
     input,
   );
 }
@@ -426,13 +474,21 @@ export function coherenceRequest(input: StepRequestInput): StepRequest {
     "loop-coherence-refactorer",
     COHERENCE_FIELDS_SCHEMA,
     ["architecture", "base", "context", "inconsistencies", "review"],
+    { phase: "finalize-effort", role: "refactorer" },
     input,
   );
 }
 
 /** Request composer for the suite gate runner. */
 export function suiteGateRequest(input: StepRequestInput): StepRequest {
-  return compose("suite-gate", "loop-test-runner", SUITE_GATE_FIELDS_SCHEMA, ["context", "testing_guide"], input);
+  return compose(
+    "suite-gate",
+    "loop-test-runner",
+    SUITE_GATE_FIELDS_SCHEMA,
+    ["context", "testing_guide"],
+    { phase: "finalize-effort", role: "test runner" },
+    input,
+  );
 }
 
 /** Request composer for the holistic effort reviewer. */
@@ -442,6 +498,7 @@ export function effortReviewRequest(input: StepRequestInput): StepRequest {
     "loop-effort-reviewer",
     EFFORT_REVIEW_FIELDS_SCHEMA,
     ["architecture", "base", "context", "map", "review", "spec"],
+    { phase: "finalize-effort", role: "effort claim reviewer" },
     input,
   );
 }
@@ -453,6 +510,7 @@ export function triageRequest(input: StepRequestInput): StepRequest {
     "loop-triage",
     TRIAGE_FIELDS_SCHEMA,
     ["context", "map", "review", "spec"],
+    { phase: "finalize-effort", role: "classifier" },
     input,
   );
 }
