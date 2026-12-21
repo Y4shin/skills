@@ -574,9 +574,10 @@ export interface LoopSettings {
   diagnostics: string[];
 }
 
-/** The built-in loop settings: five extra tickets beyond the first review. */
-export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics" | "ladder"> = {
+/** The built-in loop settings: five extra tickets beyond the first review, and the ladder defaults. */
+export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics"> = {
   ticketBudget: 5,
+  ladder: LADDER_SETTINGS_DEFAULTS,
 };
 
 /**
