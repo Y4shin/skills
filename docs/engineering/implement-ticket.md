@@ -7,6 +7,13 @@
 
 ## What it does
 
+Opening this skill through `tw_open` asks a yes/no question first: the
+deprecated skill route continues only after you answer, and the normal route is
+the `/effort-loop` command. Yes opens the phase; no refuses the open and names
+`/effort-loop` as the legal next call; a session with no operator able to
+answer (print mode, no UI, a sub-agent) opens. The question is asked once per
+session per skill, and each outcome is recorded as one workflow feedback row.
+
 `implement-ticket` is the implementation phase. It replaces the ticket half
 of the retired implementation router and all of the retired close-out skill:
 one skill works the ticket

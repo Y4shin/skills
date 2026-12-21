@@ -18,8 +18,9 @@ is short on purpose; stop here when it is all you need.
 ## The short version
 
 Every request, bugs included, enters as an effort through `/skill:intake`,
-the single front door. `/skill:wayfinder` settles the planning decisions,
-`/skill:to-spec` writes the specification, `/skill:to-tickets` produces the
+the single front door. `/wayfinder` settles the planning decisions (or
+`/skill:wayfinder` on the manual route), `/skill:to-spec` writes the
+specification, `/skill:to-tickets` produces the
 architecture document and the ticket graph, and `/effort-loop` is the
 preferred implementation and close path: it works the ticket frontier, runs
 the effort review and triage, and hands the effort back for the operator's
@@ -52,11 +53,13 @@ detail behind this flow: the artifact tree and its types, the gates, the
    grilling task. A bug report becomes the effort's `subtype: bug`
    implementation ticket. There is no triage queue and no rejection path.
 
-2. **`/skill:wayfinder`** is the planning phase. It works the planning
-   frontier, delegating `research` and `prototype` and running `grilling`
-   itself, writes each result back to the map, and runs the reconcile pass.
-   When the reconcile sets the effort ready for the spec, wayfinder hands
-   off; it does not build.
+2. **`/wayfinder`** (or **`/skill:wayfinder`** on the manual route) is the
+   planning phase. The command drives the pass automatically: ready research
+   and prototype tasks go to background children in parallel, at most one
+   grilling or manual task runs on the main thread, and the reconciliation
+   pass ends the invocation. The skill works the same frontier by hand. When
+   the reconcile sets the effort ready for the spec, wayfinder hands off; it
+   does not build.
 
 3. **`/skill:to-spec`** collapses the settled record into the specification
    at the effort root. It asks nothing planning already settled.
@@ -199,7 +202,7 @@ and the call.
 | Action | Skill |
 |---|---|
 | Start a new effort from a request (bug included) | `/skill:intake` |
-| Plan an idea or grow a planning-task graph (mandatory initial grilling) | `/skill:wayfinder` |
+| Plan an idea or grow a planning-task graph (mandatory initial grilling) | `/wayfinder <effort>` (or `/skill:wayfinder` on the manual route) |
 | Turn a conversation/map into a spec | `/skill:to-spec` |
 | Break a spec into tracer-bullet feature/bug tickets | `/skill:to-tickets` |
 | Work an effort from open tickets to accepted for archival (preferred) | `/effort-loop` |

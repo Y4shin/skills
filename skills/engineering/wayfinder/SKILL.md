@@ -25,6 +25,15 @@ child and running the one human-facing task and the reconcile in the live
 session, while `/skill:wayfinder` stays the manual route where the model works
 the pass itself through this skill and its resources.
 
+Opening the skill route through `tw_open` asks a yes/no question first: the
+skill is deprecated and the normal route is the `/wayfinder` command, so the
+question asks whether to continue on the skill route anyway. Yes opens the
+phase; no refuses the open and names `/wayfinder` as the legal next call; a
+session with no operator able to answer (print mode, no UI, a sub-agent)
+opens. The question is asked once per session per skill, and each outcome is
+recorded as one workflow feedback row. A `/wayfinder` command invocation skips
+the question because the command is the normal route.
+
 ## Open first
 
 Every pass starts by opening the skill: call `tw_open` with

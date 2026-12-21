@@ -182,3 +182,66 @@ describe("criterion 2: the settings documentation names both new keys, the conve
     expect(loopText).toMatch(/every dispatch in the attempt/i);
   });
 });
+
+// ─── Criterion 3: affected skills name the command and the acknowledgement ────
+
+const AFFECTED = [
+  {
+    skill: "wayfinder",
+    command: "/wayfinder",
+    skillFile: "skills/engineering/wayfinder/SKILL.md",
+    docsPage: "docs/engineering/wayfinder.md",
+  },
+  {
+    skill: "implement-ticket",
+    command: "/effort-loop",
+    skillFile: "skills/engineering/implement-ticket/SKILL.md",
+    docsPage: "docs/engineering/implement-ticket.md",
+  },
+  {
+    skill: "finalize-effort",
+    command: "/effort-loop",
+    skillFile: "skills/engineering/finalize-effort/SKILL.md",
+    docsPage: "docs/engineering/finalize-effort.md",
+  },
+] as const;
+
+describe("criterion 3: the affected skills' prose and docs pages name the command and the acknowledgement", () => {
+  test.each(AFFECTED)(
+    "$skill's skill prose names $command and the open-time acknowledgement",
+    ({ command, skillFile }) => {
+      const text = flat(readFile(skillFile));
+      expect(text).toContain(command);
+      expect(text).toMatch(new RegExp(`${command}[^.]*normal route|normal route[^.]*${command}`, "i"));
+      expect(text).toContain("tw_open");
+      expect(text).toMatch(/yes\/no question/i);
+      expect(text).toMatch(/skill route/i);
+      expect(text).toMatch(/once per session/i);
+      expect(text).toMatch(/workflow feedback row/i);
+    },
+  );
+
+  test.each(AFFECTED)(
+    "$skill's docs page names $command and the open-time acknowledgement",
+    ({ command, docsPage }) => {
+      const text = flat(readFile(docsPage));
+      expect(text).toContain(command);
+      expect(text).toMatch(new RegExp(`${command}[^.]*normal route|normal route[^.]*${command}`, "i"));
+      expect(text).toContain("tw_open");
+      expect(text).toMatch(/yes\/no question/i);
+      expect(text).toMatch(/skill route/i);
+      expect(text).toMatch(/once per session/i);
+      expect(text).toMatch(/workflow feedback row/i);
+    },
+  );
+
+  test("the router skill and its docs page name the /wayfinder command", () => {
+    for (const rel of [
+      "skills/engineering/task-workflow-overview/SKILL.md",
+      "docs/engineering/task-workflow-overview.md",
+    ]) {
+      const text = flat(readFile(rel));
+      expect(text, `${rel} never names the /wayfinder command`).toMatch(/`\/wayfinder`/);
+    }
+  });
+});
