@@ -428,7 +428,9 @@ describe("the tool and command warnings", () => {
         setActiveTools: () => {},
         notify: (message, level) => notifications.push({ message, level }),
         hasUI: true,
-        sendMessage: (message, options) => messages.push({ message, options }),
+        sendMessage: (message, options) => {
+          messages.push({ message, options });
+        },
       },
     )) as { details: Record<string, unknown> };
 
@@ -450,7 +452,9 @@ describe("the tool and command warnings", () => {
         directory: extraDir("warning-gate"),
         notify: (message, level) => notifications.push({ message, level }),
         hasUI: false,
-        sendMessage: (message, options) => messages.push({ message, options }),
+        sendMessage: (message, options) => {
+          messages.push({ message, options });
+        },
       },
     )) as { details: Record<string, unknown> };
     expect(print.details.opened).toBe(false);

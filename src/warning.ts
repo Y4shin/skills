@@ -30,7 +30,7 @@ export interface WarningMessageOptions {
 /** The session seams a warning reads: the operator notification and the message sender. */
 export interface WarningDeps {
   /** The operator notification seam; the session UI's notify in production. */
-  notify?: (message: string, level?: NotifyLevel) => void;
+  notify?: (message: string, level: NotifyLevel) => void;
   /** The session's message seam; the hand-back's sendMessage in production. */
   sendMessage?: (
     message: WarningMessage,
