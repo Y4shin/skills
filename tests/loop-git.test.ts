@@ -103,6 +103,21 @@ describe("branch and push operations", () => {
     ]);
   });
 
+  test("branchExists asks rev-parse for the local branch ref", async () => {
+    const { calls, git } = fakeRunner({ "rev-parse": "abc123\n" });
+    expect(await git.branchExists("effort/demo")).toBe(true);
+    expect(calls).toEqual([
+      ["rev-parse", "--verify", "--quiet", "refs/heads/effort/demo"],
+    ]);
+  });
+
+  test("branchExists answers false when the branch is not found", async () => {
+    const git = createLoopGit(async () => {
+      throw new Error("fatal: Needed a single revision");
+    });
+    expect(await git.branchExists("effort/demo")).toBe(false);
+  });
+
   test("push pushes the named branch and never carries tags", async () => {
     const { calls, git } = fakeRunner();
     await git.push("effort/demo");
@@ -156,6 +171,7 @@ describe("the LoopGit contract surface", () => {
     const git: LoopGit = createLoopGit(async () => "");
     for (const method of [
       "createBranch",
+      "branchExists",
       "checkout",
       "push",
       "createTag",

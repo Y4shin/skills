@@ -39,6 +39,7 @@ import {
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
+import { createLoopGit } from "./git.js";
 import { runReviewLoop, type FollowUpProposal } from "./review-loop.js";
 import {
   markStopped,
@@ -114,15 +115,66 @@ export function chainBriefFor(
 ): ChainBrief {
   const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
   const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const effortBranch =
-    effortBrief.branch ??
-    (brief.base !== null && brief.base !== "the effort branch" ? brief.base : null);
+  const fallback =
+    brief.base !== null && brief.base !== "the effort branch" ? brief.base : null;
+  const effortBranch = effortBrief.branch ?? fallback;
   return {
     ticketBranch: brief.branch,
     effortBranch: brief.branch === null ? null : effortBranch,
+    effortBase: brief.branch === null || effortBranch === null ? null : effortBrief.trunk,
     mergeFlag: brief.merge,
     pushPolicy: brief.push,
   };
+}
+
+/** What ensuring the effort branch did: created it, found it, or could not create it. */
+export interface EnsureEffortBranchResult {
+  ok: boolean;
+  created: boolean;
+  branch: string | null;
+  base: string | null;
+  reason: string;
+}
+
+/**
+ * Ensure the effort branch exists locally, off the profile's trunk.
+ *
+ * The effort branch and its base come from the implement-ticket phase brief,
+ * the same brief that answers the branch for the chain, so the drive, the
+ * ticket chain, the end-of-effort pass and the review loop cannot disagree
+ * about it. A profile that names no branch (flat) does nothing; an existing
+ * effort branch is left untouched; a missing one is created off the trunk
+ * without switching the checkout, because the chain's branch step checks out
+ * the ticket branch right after.
+ */
+export async function ensureEffortBranch(
+  root: string,
+  effort: string,
+  settingsDeps: ReadGateConfigDeps,
+  git: GitRun,
+): Promise<EnsureEffortBranchResult> {
+  const brief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+  const branch = brief.branch;
+  if (branch === null) {
+    return { ok: true, created: false, branch: null, base: null, reason: "" };
+  }
+  const base = brief.trunk;
+  const loopGit = createLoopGit(git);
+  if (await loopGit.branchExists(branch)) {
+    return { ok: true, created: false, branch, base, reason: "" };
+  }
+  try {
+    await loopGit.createBranch(branch, base);
+  } catch {
+    return {
+      ok: false,
+      created: false,
+      branch,
+      base,
+      reason: `the effort branch '${branch}' could not be created off '${base}'`,
+    };
+  }
+  return { ok: true, created: true, branch, base, reason: "" };
 }
 
 /**
@@ -157,6 +209,15 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     report.stateHolds = loopStateHolds(facts);
     report.text = renderReport(report);
     if (report.state === "accepted-for-archival") return;
+
+    // The effort branch exists before the first ticket chain runs, so the
+    // chain's branch step can create the ticket branch off it, and the
+    // end-of-effort pass and the review loop see it too.
+    const ensured = await ensureEffortBranch(root, effort, settingsDeps, git);
+    if (!ensured.ok) {
+      refuseReport(report, ensured.reason);
+      return;
+    }
 
     if (report.state === "open-tickets") {
       await workTickets(deps, report);

@@ -73,6 +73,8 @@ export const RETRY_TIMEOUT_FACTOR = 1.5;
 export interface ChainBrief {
   ticketBranch: string | null;
   effortBranch: string | null;
+  /** The base the effort branch is created off: the profile's trunk. */
+  effortBase: string | null;
   mergeFlag: string | null;
   pushPolicy: string | null;
 }
