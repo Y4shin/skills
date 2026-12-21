@@ -749,6 +749,31 @@ suite normally; do not exclude this file.
   pointer filters `running` out while `report.ts`'s `escalationLines` renders
   it, and `startingRung` reads the last row. See
   `tests/escalation-ladder.test.ts`.
+- **Opening a deprecated skill asks an in-memory question, so opener
+  fixtures reset the answer store and filter its feedback row.** `tw_open`
+  asks a yes/no deprecation question for `wayfinder`, `implement-ticket` and
+  `finalize-effort` through `ctx.confirm` when `ctx.hasUI === true`, and it
+  skips the question, the feedback row and the session answer only when the
+  context carries no `hasUI`, no `confirm` and no `executeTool` (the
+  in-process `/wayfinder` open). Anything else asks, including a print-mode
+  context with `executeTool` and `hasUI: false`, which records an `unanswered`
+  row without asking. Three consequences for a fixture in a file that opens one
+  of those skills: the answered map lives at module scope in
+  `src/tools/deprecation.ts` and resets only at `session_start`, so a test file
+  calls `resetDeprecationAnswers()` in `beforeEach`, or an earlier test's
+  answer silences a later test's question; a `confirm` stub shared with
+  `tw_request_tool` must branch on the title, because the deprecation title is
+  `Continue on the <skill> skill route?` and the tool-request question is
+  `Allow <tool>?`, so one fixed answer for both breaks one of the two; and a
+  test counting `submit_feedback` calls now sees one extra `kind: "friction"`
+  row carrying `data.event: "deprecation-acknowledgement"`, so it filters by
+  `data.event` or the field it asserts rather than counting every row. Drive
+  the question by giving the ctx `hasUI: true` and a recording `confirm`, plus
+  an `executeTool` stub and a `tools` entry declaring `submit_feedback` so the
+  row is observable; return `undefined` from `confirm` to exercise the
+  no-answer path, which opens and records `unanswered`. See
+  `tests/deprecation-acknowledgement.test.ts` and the fixture adjustments in
+  `tests/opener-gate.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest
