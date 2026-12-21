@@ -274,7 +274,10 @@ Existing modules, and what this effort does to each:
   retry and automatic split. The gate step lands between tdd and verify; the
   budget becomes one mutable remaining value shared by the tdd dispatch and the
   gate, spent down around each tdd dispatch and each command run, while verify,
-  deviation and land still receive the full `input.budgetMs`. `ChainResult` gains
+  deviation and land receive the current rung's budget (`attemptBudgetMs`,
+  which is `input.budgetMs` at rung 1 and the raised budget on rungs 2 and 4),
+  and `refs` is cleared at the start of each rung attempt, so `ChainResult.refs`
+  names the final attempt's node ids only. `ChainResult` gains
   `gate`, `gate_warnings`, `gate_diagnostics`, `recommended_commands` and
   `escalation` (an `EscalationSummary` of `attempts`, `last_failure`, `proposal`
   and `menu`, present on an escalation stop), `ChainStepName` gains
@@ -290,7 +293,11 @@ Existing modules, and what this effort does to each:
   clamped redeploy budget; a diagnostic or split dispatch whose reason is
   `cancelled` returns a refused stop, while any other dispatch failure
   (including `blocked`) settles into an escalation stop, and a diagnostic
-  `redeploy` whose dispatch fails escalates.
+  `redeploy` whose dispatch fails escalates. The ladder loop lives inside
+  `runTicketChain` around a private attempt helper, and the chain reads the
+  ladder settings itself through `readLoopSettings(root, deps.settingsDeps ??
+  {}).ladder` for the rung arithmetic, so `TicketChainInput` gains no ladder
+  field.
 - `src/loop/closeout.ts` owns `detectCiCommand` and `closeOutTicket`. The CI
   gate reads the command config first and falls back to the heuristic;
   `CiSource` gains `"commands"`, `CloseoutDeps` gains `settingsDeps` and
@@ -332,7 +339,9 @@ Existing modules, and what this effort does to each:
   proposal and the hand-back menu. `src/loop/handback.ts` is untouched by the
   ladder.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
-  segment sources; the spend segment is one more source.
+  segment sources; `spendSegment` is one more source, and `src/pi.ts`'s
+  session-start handler calls `resetSpendTotals()` beside
+  `resetStatusDiagnosticMemory()`.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
   (`ToolExec`, `ToolExecResult`), `sendMessage` (`WarningMessage`,
   `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
@@ -395,6 +404,9 @@ New modules this effort adds:
 - `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
   builder: `createMainThreadPromptBuilder`, `injectEffort` and
   `loadInstructionFile`;
+- `src/loop/progress.ts`, the loop's progress seam: `LoopProgress`,
+  `LoopProgressEvent`, the additive `LoopProgressKind` union,
+  `LOOP_PROGRESS_PREFIX` and `progressLine`;
 - `src/loop/stop-feedback.ts`, the stop feedback row and its emitter;
 - `src/warning.ts`, the one warning seam;
 - a provider module (`src/loop/provider.ts`: host detection, the push-policy
@@ -563,13 +575,27 @@ New modules this effort adds:
   `writeRungEnd` in `src/loop/ladder.ts` write the `rung` rows through
   `appendJournalRow` and catch a write failure so a local record never breaks an
   attempt.
-- **Live-line seam.** A segment source returns `{ text, priority }` from the
-  in-memory totals; it is refreshed when the journal append happens. The totals
-  live beside the journal as `spendTotals(effort, root?)`, returning
-  `SpendTotals` (`{ effortCost, ticketCost, currentTicket }`): seeded once from
-  the journal on first read, then updated by every `appendJournalRow` of a
-  `dispatch` row, with no timer and no redraw, and `resetSpendTotals()` clears
-  them for a fresh session. Ticket 8 builds the spend segment on that shape.
+- **Live-line seam.** The totals live beside the journal as `spendTotals(effort,
+  root?)`, returning `SpendTotals` (`{ effortCost, ticketCost, currentTicket }`):
+  seeded once from the journal on first read, then updated by every
+  `appendJournalRow` of a `dispatch` row, with no timer and no redraw, and
+  `resetSpendTotals()` clears them for a fresh session (called in `src/pi.ts`'s
+  session-start handler). Ticket 8's spend segment is
+  `spendSegment(totals: SpendTotals): LiveSegment | null` in
+  `src/core/status-line.ts`, re-exported from `src/live-line.ts`, with
+  `LiveSegment` (`{ text, priority }`) and `SPEND_SEGMENT_PRIORITY` (15): it
+  renders `$<effort> effort` and, when a ticket is named,
+  ` · $<ticket> ticket`, two decimals with four then six below one cent, and it
+  answers `null` when the effort total is zero and no ticket is named, so a
+  journal whose rows are only zero-cost still draws a `$0.00` segment.
+  `LiveLineInput` gains `spend?: string | null` and `LiveSegmentSources` gains
+  `spend?: () => string | LiveSegment | null`, defaulting to
+  `spendSegment(spendTotals(state.effort, root))` at draw time and skipped when
+  the state names no effort, so the text is computed at the next scheduled
+  refresh rather than scheduled by the journal append. The priority rides the
+  segment but nothing compares it: `composeLiveLine` takes the pre-rendered
+  text and places it after the derived facts and before the children and the
+  note, and `readSegment` unwraps a `LiveSegment` to its `text`.
 - **Prompt builder seam.** `src/loop/prompt-layers.ts` is the block library:
   `effortBlock(effort)`, `phaseRoleBlock({ phase, role, instruction? })` and
   `taskBlock(pointers)`, each returning `{ id, text }`, plus `composePrompt`,
@@ -645,22 +671,24 @@ New modules this effort adds:
   stay info-level. Info-level notifications and the spawn-guard pass-through
   diagnostics stay plain notifications.
 - **Loop progress seam.** `src/loop/progress.ts` exports `LoopProgress`
-  (`(event: LoopProgressEvent) => void`), `LoopProgressEvent`,
-  `LOOP_PROGRESS_PREFIX` (`"effort-loop:"`) and `progressLine(event)`.
-  `LoopProgressEvent` carries `kind` (`"effort-start"`, `"ticket-start"`,
-  `"step"`, `"ticket-closed"`, `"level-reconciled"`, `"effort-pass"` or
-  `"review"`), `effort`, and optional `ticket`, `step` and `detail`;
-  `progressLine(event)` renders one line starting with `effort-loop:` that
-  names the effort and, where the event has them, the ticket, the step and the
-  detail. `DriveDeps.progress` and `TicketChainDeps.progress` are the optional
-  seams. `driveEffort` emits `effort-start`, `ticket-start`, `ticket-closed`,
-  `level-reconciled`, `effort-pass` and `review`; `runTicketChain` emits `step`
-  when its step position changes (branch, gate, state, planning-work,
-  uncertainty, tdd, command-gate, verify, deviation, land, diagnostic, split).
-  `src/loop/command.ts` wires `progress` to `ctx.ui.notify(progressLine(event),
-  "info")` when the session exposes notify; an absent seam emits nothing, and
-  progress is info-level notification only, sending no triggered-turn message
-  and never routing through `warn`.
+  (`(event: LoopProgressEvent) => void`), `LoopProgressEvent`, the additive
+  `LoopProgressKind` union, `LOOP_PROGRESS_PREFIX` (`"effort-loop:"`) and
+  `progressLine(event)`. `LoopProgressEvent` carries `kind` (`"effort-start"`,
+  `"ticket-start"`, `"step"`, `"ticket-closed"`, `"level-reconciled"`,
+  `"effort-pass"` or `"review"`), `effort`, and optional `ticket`, `step` and
+  `detail`; `progressLine(event)` renders one line starting with `effort-loop:`
+  that names the effort and, where the event has them, the ticket, the step and
+  the detail. `DriveDeps.progress` and `TicketChainDeps.progress` are the
+  optional seams. `driveEffort` emits `effort-start`, `ticket-start`,
+  `ticket-closed`, `level-reconciled`, `effort-pass` and `review`;
+  `runTicketChain` emits `step` when its step position changes (branch, gate,
+  state, planning-work, uncertainty, tdd, command-gate, verify, deviation,
+  land, diagnostic, split). `src/loop/command.ts` wires `progress` to the
+  resolved notify seam (`deps.notify ?? ctx.ui.notify`) as
+  `notify(progressLine(event), "info")`, only when the session exposes a notify
+  and the caller supplied no `progress` of its own; an absent seam emits
+  nothing, and progress is info-level notification only, sending no
+  triggered-turn message and never routing through `warn`.
 
 ## Per-ticket contracts
 
