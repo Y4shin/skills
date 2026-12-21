@@ -536,6 +536,32 @@ describe("the gate record reaches the post-gate reviewing agents", () => {
       expect(request!.task, agent).toContain("check: ok; output: check clean");
     }
   });
+
+  test("the post-gate briefs advertise that the commands already ran and name each status", async () => {
+    const { repo } = makeRepo({
+      commands: { ...SILENT_COMMANDS, typecheck: "tsc --noEmit", check: "npm run check" },
+    });
+    const bus = stubBus(happyResponder(repo));
+    const { run } = scriptedRun(() => ({ code: 0, durationMs: 1 }));
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      chainInput(),
+    );
+
+    expect(result.ok).toBe(true);
+    const advertised = "commands ran: typecheck ok, check ok";
+    for (const agent of ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"]) {
+      const request = bus.requests.find((entry) => entry.agent === agent);
+      expect(request, agent).toBeDefined();
+      const taskLayer = request!.task.slice(request!.task.lastIndexOf("\n\n") + 2);
+      const gateLine = taskLayer.split("\n").find((line) => line.startsWith("gate: "));
+      expect(gateLine, agent).toBeDefined();
+      expect(gateLine!, agent).toContain(advertised);
+      expect(gateLine!, agent).toContain("typecheck: ok");
+      expect(gateLine!, agent).toContain("check: ok");
+    }
+  });
 });
 
 // ─── Criterion 5: a missing conventional name warns and null silences it ─────
