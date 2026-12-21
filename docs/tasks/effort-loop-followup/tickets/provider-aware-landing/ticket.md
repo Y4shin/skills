@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Provider-aware landing tool for handoff mode
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -39,3 +39,8 @@ untouched, and the tool never merges or deletes the effort branch.
 - `shortPullRequestBody` and `LandedTicket` ship in `src/loop/provider.ts`; ticket 12 reuses this composer, writes `pr-body.md`, and passes it through `LandEffortInput.bodyFile` (the input and `ghPullRequestArgs` already prefer a body file).
 - `tw_land_effort` is disclosed by the finalize-effort phase and named in `HAND_BACK_CLOSE_TOOLS`, and returns an additive structured envelope (`opened`, `url`, `provider`, `reason`, `instruction`, `merged: false`, `deleted: false`, `diagnostics`).
 - `pushNamesCommand` compares the policy literal `always`, matching the profile schema's `always` / `never` values.
+
+Landed the provider-aware landing (`src/loop/provider.ts`, `tw_land_effort` disclosed by finalize-effort and `HAND_BACK_CLOSE_TOOLS`): in `handoff` it pushes the effort branch when the push policy is `always`, then opens a pull request via `gh pr create` only when the origin host is exactly `github.com` and `gh` is installed and authenticated; every other case ends at today's printed instruction, `local` is untouched, and nothing merges or deletes the branch.
+The decision that mattered: `gh` runs through the new `ToolContext.exec` argv seam (wired to `pi.exec`) rather than the chain's `runCommand`, because the tool is called from the main-thread phase; the handler in `src/tools/release.ts` adapts `ProviderCommandRun`'s positional cwd to `ToolExec`'s options bag.
+Later tickets: ticket 12 reuses `shortPullRequestBody`/`LandedTicket`, writes `pr-body.md`, and passes it through `LandEffortInput.bodyFile` (the tool handler accepts only `effort` today); a handoff profile with no effort branch answers `branch: null`, `instruction: ""`.
+Still stale outside this harvest: `skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md` omits `tw_land_effort` from its finalize-effort row and tool table.

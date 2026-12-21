@@ -99,6 +99,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, Provider-aware landing tool for handoff mode (provider-aware-landing)
+
+Landed the provider-aware landing (`src/loop/provider.ts`, `tw_land_effort` disclosed by finalize-effort and `HAND_BACK_CLOSE_TOOLS`): in `handoff` it pushes the effort branch when the push policy is `always`, then opens a pull request via `gh pr create` only when the origin host is exactly `github.com` and `gh` is installed and authenticated; every other case ends at today's printed instruction, `local` is untouched, and nothing merges or deletes the branch.
+The decision that mattered: `gh` runs through the new `ToolContext.exec` argv seam (wired to `pi.exec`) rather than the chain's `runCommand`, because the tool is called from the main-thread phase; the handler in `src/tools/release.ts` adapts `ProviderCommandRun`'s positional cwd to `ToolExec`'s options bag.
+Later tickets: ticket 12 reuses `shortPullRequestBody`/`LandedTicket`, writes `pr-body.md`, and passes it through `LandEffortInput.bodyFile` (the tool handler accepts only `effort` today); a handoff profile with no effort branch answers `branch: null`, `instruction: ""`.
+Still stale outside this harvest: `skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md` omits `tw_land_effort` from its finalize-effort row and tool table.
+
 ## 2026-12-21, Three-layer prompt layout and the shared block library (prompt-layers)
 
 Landed the three-layer prompt layout: `src/loop/prompt-layers.ts` holds the shared block library (`effortBlock`, `phaseRoleBlock`, `taskBlock`, `composePrompt`, `subagentPrompt`, `PHASE_INSTRUCTIONS`) and all twelve step composers in `src/loop/steps.ts` render through it, with the task layer ordered `effort:`, the effort-stable pointers, `ticket:`, then the volatile pointers. Two tickets of one effort share every byte up to `ticket:`, and no run-specific value sits above the task layer. Decisions a later ticket needs: a new pointer key is volatile by default (`EFFORT_STABLE_POINTERS` in `steps.ts` is the stable set), `StepRequestInput.phase` overrides a composer's phase (`reconcileRequest` uses it from `closeout.ts`), the layer's `role` is a display label rather than the agent preset name, and `PHASE_INSTRUCTIONS` covers only `implement-ticket` and `finalize-effort`, so a wayfinder entry belongs there for tickets 13 and 14. The composer and pointer-key conventions are recorded in docs/testing.md.
