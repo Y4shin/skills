@@ -3,8 +3,12 @@ type: ticket
 subtype: feature
 title: Documentation sync for the new command, settings and question
 status: stable
-workflow_state: ready
-blocked_by: [command-gate, per-role-model-map, wayfinder-slash-command, deprecation-acknowledgement]
+workflow_state: done
+blocked_by:
+- command-gate
+- per-role-model-map
+- wayfinder-slash-command
+- deprecation-acknowledgement
 size: s
 ---
 
@@ -30,3 +34,7 @@ it now exists. Nothing in the pages describes a behaviour the code does not have
 - `per-role-model-map`
 - `wayfinder-slash-command`
 - `deprecation-acknowledgement`
+
+## Implementation notes
+
+Documentation sync landed: a new `docs/workflow-settings.md` page (listed in `package.json` `files` and README's "Where to read next") documents `taskWorkflow.commands` with the conventional names and their one-line warning, `taskWorkflow.models`, and the ladder settings nested under `taskWorkflow.loop.ladder` beside the ticket budget. `docs/engineering/wayfinder.md` now covers `/wayfinder <effort> [argument]`, the reconcile resource and the open-time acknowledgement, and the wayfinder, implement-ticket and finalize-effort skills and docs pages name their command and the yes/no question. `tests/wayfinder-command-docs-sync.test.ts` pins the four criteria over the prose, reading the fifteen role names from `LOOP_AGENTS` rather than a copied literal. A later pass naming the command everywhere must still sweep the remaining `/skill:wayfinder` next-step pointers in the intake, wayfinder and finalize-effort report resources and `src/loop/chain.ts`.
