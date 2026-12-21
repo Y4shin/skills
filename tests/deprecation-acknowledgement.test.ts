@@ -333,3 +333,82 @@ describe("criterion 3: with no operator able to answer, the open proceeds and th
     expect(active).toContain("tw_close");
   });
 });
+
+// ─── Criterion 4: once per session per skill; a fresh session asks ────────────
+
+describe("criterion 4: a reopened skill in the same session is not asked again; a fresh session asks", () => {
+  test("closing and reopening the same skill in one session asks once and records once", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const { ctx, questions } = interactiveCtx(root, { answer: true, feedback });
+
+    const first = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+    expect(first.details.opened).toBe(true);
+    await tools().tw_close.execute({ skill: "wayfinder" }, ctx);
+    const reopened = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+
+    expect(reopened.details.opened).toBe(true);
+    expect(questions).toHaveLength(1);
+    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    expect(rows).toHaveLength(1);
+  });
+
+  test("the question is asked once per skill, not once per session", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const first = interactiveCtx(root, { answer: true, feedback });
+
+    await tools().tw_open.execute(OPEN_ARGS.wayfinder!, first.ctx);
+    await tools().tw_close.execute({ skill: "wayfinder" }, first.ctx);
+    const second = interactiveCtx(root, { answer: true, feedback });
+    second.active.splice(0, second.active.length, ...first.active);
+    const other = await tools().tw_open.execute(OPEN_ARGS["implement-ticket"]!, second.ctx);
+
+    expect(other.details.opened).toBe(true);
+    expect(second.questions).toHaveLength(1);
+    expect(`${second.questions[0]!.title}\n${second.questions[0]!.message}`).toContain("implement-ticket");
+  });
+
+  test("a fresh session asks again", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const first = interactiveCtx(root, { answer: true, feedback });
+    await tools().tw_open.execute(OPEN_ARGS.wayfinder!, first.ctx);
+    expect(first.questions).toHaveLength(1);
+
+    resetDeprecationAnswers();
+
+    const second = interactiveCtx(root, { answer: true, feedback });
+    const reopened = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, second.ctx);
+    expect(reopened.details.opened).toBe(true);
+    expect(second.questions).toHaveLength(1);
+    expect(feedback.calls.filter((call) => call.name === "submit_feedback")).toHaveLength(2);
+  });
+
+  test("a command-route open does not consume the session's answer for the skill route", async () => {
+    const root = fixtureRepo();
+    const route = commandCtx(root);
+    await tools().tw_open.execute(OPEN_ARGS.wayfinder!, route.ctx);
+
+    const interactive = interactiveCtx(root, { answer: true });
+    const opened = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, interactive.ctx);
+
+    expect(opened.details.opened).toBe(true);
+    expect(interactive.questions).toHaveLength(1);
+  });
+
+  test("a remembered no refuses again without asking or recording a second row", async () => {
+    const root = fixtureRepo();
+    const feedback: FakeFeedback = { calls: [] };
+    const { ctx, questions } = interactiveCtx(root, { answer: false, feedback });
+
+    const first = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+    expect(first.details.opened).toBe(false);
+    const retry = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
+
+    expect(retry.details.opened).toBe(false);
+    expect(retry.details.legal_next).toContain("/wayfinder");
+    expect(questions).toHaveLength(1);
+    expect(feedback.calls.filter((call) => call.name === "submit_feedback")).toHaveLength(1);
+  });
+});

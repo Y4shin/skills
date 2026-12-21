@@ -16,7 +16,7 @@ import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
 import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
-import { deprecationFeedbackRow, deprecationQuestion, type DeprecationOutcome, type DeprecationQuestion } from "./deprecation.js";
+import { deprecationAnswerFor, deprecationFeedbackRow, deprecationQuestion, rememberDeprecationAnswer, type DeprecationOutcome, type DeprecationQuestion } from "./deprecation.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
 import { warn } from "../warning.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
@@ -392,6 +392,10 @@ async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<Gat
   // hasUI, confirm or executeTool: that is the command route, not a skill-route
   // open, so it asks nothing, records nothing and consumes no session answer.
   if (ctx.hasUI !== true && ctx.confirm === undefined && ctx.executeTool === undefined) return null;
+  const known = deprecationAnswerFor(question.skill);
+  if (known !== undefined) {
+    return known === "refused" ? deprecationRefusal(question) : null;
+  }
   const interactive = ctx.hasUI === true && ctx.confirm !== undefined;
   let outcome: DeprecationOutcome;
   if (!interactive) {
@@ -405,6 +409,7 @@ async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<Gat
     }
     outcome = approved === true ? "continued" : approved === false ? "refused" : "unanswered";
   }
+  rememberDeprecationAnswer(question.skill, outcome);
   await recordDeprecationOutcome(ctx, question.skill, outcome);
   if (outcome === "refused") return deprecationRefusal(question);
   return null;

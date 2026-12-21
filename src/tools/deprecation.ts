@@ -84,24 +84,24 @@ export function deprecationFeedbackRow(
 }
 
 /** The skills this session has already answered, held in memory only. */
-const answered = new Set<string>();
+const answers = new Map<string, DeprecationOutcome>();
 
-/** Whether this session already handled the question for a skill. */
-export function deprecationAnswered(skill: string): boolean {
-  return answered.has(skill);
+/** What this session already answered for a skill, or undefined when unasked. */
+export function deprecationAnswerFor(skill: string): DeprecationOutcome | undefined {
+  return answers.get(skill);
 }
 
-/** Mark one skill's question handled for the rest of the session. */
-export function rememberDeprecationAnswer(skill: string): void {
-  answered.add(skill);
+/** Remember one skill's answer for the rest of the session. */
+export function rememberDeprecationAnswer(skill: string, outcome: DeprecationOutcome): void {
+  answers.set(skill, outcome);
 }
 
 /** The skills this session has already answered. */
 export function answeredDeprecationSkills(): Set<string> {
-  return new Set(answered);
+  return new Set(answers.keys());
 }
 
 /** Forget every answer: a fresh session asks again. */
 export function resetDeprecationAnswers(): void {
-  answered.clear();
+  answers.clear();
 }

@@ -28,6 +28,7 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { resetDeprecationAnswers } from "./tools/deprecation.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLoopCommand } from "./loop/command.js";
@@ -675,6 +676,7 @@ export default function (pi: ExtensionAPI) {
     // once per session rather than once per process.
     resetStatusDiagnosticMemory();
     resetSpendTotals();
+    resetDeprecationAnswers();
     liveContext = ctx;
     subagentClient.ping();
     liveLine.schedule(ctx);
