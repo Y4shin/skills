@@ -4,7 +4,10 @@ subtype: feature
 title: The /wayfinder command
 status: stable
 workflow_state: ready
-blocked_by: [prompt-layers, wayfinder-reconcile-resource, main-thread-prompt-builder]
+blocked_by:
+- prompt-layers
+- wayfinder-reconcile-resource
+- main-thread-prompt-builder
 size: l
 ---
 
@@ -45,3 +48,9 @@ reconciliation path as the operator's input.
 - `prompt-layers`
 - `wayfinder-reconcile-resource`
 - `main-thread-prompt-builder`
+
+## Implementation notes
+
+Reviewed against the updated architecture after the first scope stop. Settled and blessed: `src/loop/wayfinder-command.ts` exports `registerWayfinderCommand`, `createWayfinderCommandHandler`, `parseWayfinderArgs`, `wayfinderResourcePath`, `wayfinderChildRequest`, the settled constants and types, and `src/pi.ts` registers it beside `/effort-loop`; `PHASE_INSTRUCTIONS` gains the `wayfinder` entry used by the background children's `subagentPrompt` fallback; background children run as pi-subagents' `worker` agent with `skill: research|prototype`, a 30-minute default timeout and no `effort` field (no journal row), so `taskWorkflow.models.worker` sets their model; the handler runs the whole pass in one invocation, including the live-session cross-turn `agent_end` wait until a grilling task is done or blocked; the no-op is "no task not done, `ready_for_spec: true`, empty argument"; child results write notes, the map `Decisions so far` line and `tw_mark_done` in that order; state stays in memory with no journal.
+
+Two fixes on the next chain run. First, the six warning-level refusal notifications (missing effort, unresolved effort, archived effort, no map, missing message seam, failed phase open) must route through `warn` from `src/warning.ts` using `WayfinderCommandDeps`' `live`, `notify` and `sendMessage` seams, so a live session notifies at warning level and sends a triggered-turn message through `pi.sendMessage`, while no-op and the pass summary stay info notifications; update the tests in `tests/wayfinder-command.test.ts` that currently assert the direct warning-level notify. Second, the pass path must notify its one-line `result.text` summary at info level (`deps.notify?.(result.text, "info")`) before returning, matching `/effort-loop`'s accepted report, and a test must assert it. The ticket 15 forward note is settled in architecture contract 15: the in-process `tw_open` from `/wayfinder` is a command-route open and writes no deprecation feedback row.
