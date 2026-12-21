@@ -30,6 +30,7 @@ import {
   effortReviewRequest,
   harvestRequest,
   landRequest,
+  prWriterRequest,
   reconcileRequest,
   suiteGateRequest,
   tddRequest,
@@ -46,8 +47,10 @@ const ALL_POINTERS: StepPointers = {
   base: "effort/effort-one",
   branch: "ticket/one",
   budget: 1800000,
+  changesets: "pkg-one patch: added a thing",
   context: ["docs/context/a.md", "docs/context/b.md"],
   deviation_reports: ["docs/tasks/effort-one/tickets/one/deviation-reports/one.md"],
+  diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
@@ -79,6 +82,7 @@ const COMPOSERS: ComposerCase[] = [
   { composer: suiteGateRequest, step: "suite-gate", ticketScoped: false, phase: "finalize-effort" },
   { composer: effortReviewRequest, step: "effort-review", ticketScoped: false, phase: "finalize-effort" },
   { composer: triageRequest, step: "triage", ticketScoped: false, phase: "finalize-effort" },
+  { composer: prWriterRequest, step: "pr-body", ticketScoped: false, phase: "finalize-effort" },
 ];
 
 function composeOf(entry: ComposerCase, ticket = "one"): StepRequest {
@@ -181,8 +185,10 @@ const VOLATILE_KEYS = new Set([
   "base",
   "branch",
   "budget",
+  "changesets",
   "context",
   "deviation_reports",
+  "diff",
   "failing_tests",
   "inconsistencies",
   "review",
@@ -312,6 +318,7 @@ const STEP_KEYS = [
   "suite-gate",
   "effort-review",
   "triage",
+  "pr-body",
 ];
 
 describe("the two stable layers", () => {

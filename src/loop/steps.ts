@@ -190,6 +190,17 @@ export const SUITE_GATE_FIELDS_SCHEMA: JsonSchema = {
   ],
 };
 
+/** Pull-request body writer: the pull request's title and its markdown body. */
+export const PR_WRITER_FIELDS_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title", "body"],
+  properties: {
+    title: { type: "string", minLength: 1 },
+    body: { type: "string", minLength: 1 },
+  },
+};
+
 /** Effort review: findings with severity and evidence, plus the effort-claim verdict. */
 export const EFFORT_REVIEW_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
@@ -261,6 +272,10 @@ export interface StepPointers {
   deviation_reports?: readonly string[];
   effort_branch?: string;
   failing_tests?: readonly string[];
+  /** The changeset entries the effort close wrote, rendered as one line. */
+  changesets?: string;
+  /** The path of the written diff of the effort branch against the trunk. */
+  diff?: string;
   /** The gate record's brief text, when the command gate ran or failed. */
   gate?: string;
   inconsistencies?: string;
@@ -289,6 +304,8 @@ export interface StepRequest {
   ticketSlug?: string;
   task: string;
   schema: JsonSchema;
+  /** The skill (or skills) the child receives; absent when the step attaches none. */
+  skill?: string | string[];
 }
 
 function renderPointer(value: unknown): string {
@@ -343,10 +360,12 @@ function composeTask(
   return ordered;
 }
 
-/** The phase and the role a step's phase-and-role layer names. */
+/** The phase and the role a step's phase-and-role layer names, and the skill it attaches. */
 interface StepPrompt {
   phase: PhaseKind;
   role: string;
+  /** The skill (or skills) the child receives; omitted when the step attaches none. */
+  skill?: string | string[];
 }
 
 function compose(
@@ -370,6 +389,7 @@ function compose(
       pointers: composeTask({ effort: input.effort, ticket }, pointers, allowed),
     }),
     schema: envelopeSchema(fieldsSchema),
+    ...(prompt.skill !== undefined ? { skill: prompt.skill } : {}),
   };
 }
 
@@ -513,6 +533,18 @@ export function triageRequest(input: StepRequestInput): StepRequest {
     TRIAGE_FIELDS_SCHEMA,
     ["context", "map", "review", "spec"],
     { phase: "finalize-effort", role: "classifier" },
+    input,
+  );
+}
+
+/** Request composer for the pull-request body writer, dispatched with the `pr` skill. */
+export function prWriterRequest(input: StepRequestInput): StepRequest {
+  return compose(
+    "pr-body",
+    "loop-pr-writer",
+    PR_WRITER_FIELDS_SCHEMA,
+    ["changesets", "diff"],
+    { phase: "finalize-effort", role: "pull request writer", skill: "pr" },
     input,
   );
 }

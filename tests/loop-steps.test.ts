@@ -23,6 +23,7 @@ import {
   EFFORT_REVIEW_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
+  PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
@@ -35,6 +36,7 @@ import {
   effortReviewRequest,
   harvestRequest,
   landRequest,
+  prWriterRequest,
   reconcileRequest,
   suiteGateRequest,
   tddRequest,
@@ -95,8 +97,10 @@ const ALL_POINTERS = {
   base: "effort/effort-one",
   branch: "ticket/one",
   budget: 20,
+  changesets: "pkg-one patch: added a thing",
   context: ["docs/context/a.md", "docs/context/b.md"],
   deviation_reports: ["docs/tasks/effort-one/tickets/one/deviation-reports/one.md"],
+  diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
@@ -127,6 +131,8 @@ const ARCH = "architecture: docs/tasks/effort-one/architecture.md";
 const BASE = "base: effort/effort-one";
 const BRANCH = "branch: ticket/one";
 const BUDGET = "budget: 20";
+const CHANGESETS = "changesets: pkg-one patch: added a thing";
+const DIFF = "diff: docs/tasks/effort-one/.work/pr-diff.patch";
 const CONTEXT = "context: docs/context/a.md, docs/context/b.md";
 const DEVIATION = "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
 const EFFORT_BRANCH = "effort_branch: effort/effort-one";
@@ -364,6 +370,22 @@ const CASES: StepCase[] = [
         dispositions: [{ finding: "one gap", disposition: "ticket" }],
       },
       field: "fields.ticket_proposals[0].subtype",
+    },
+  },
+  {
+    composer: prWriterRequest,
+    step: "pr-body",
+    agent: "loop-pr-writer",
+    ticketScoped: false,
+    task: [TASK_BASE, CHANGESETS, DIFF].join("\n"),
+    schema: PR_WRITER_FIELDS_SCHEMA,
+    valid: [
+      { title: "Add the widget", body: "## Summary\n\nThe widget now exists." },
+      { title: "Fix the widget", body: "## Evidence\n\n- **Before:** broken" },
+    ],
+    invalid: {
+      fields: { title: "", body: "## Summary" },
+      field: "fields.title",
     },
   },
 ];
