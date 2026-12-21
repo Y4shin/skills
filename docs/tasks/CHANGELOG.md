@@ -113,6 +113,15 @@ title: Task Changelog
 
 
 
+
+## 2026-12-21, The /wayfinder command (wayfinder-slash-command)
+
+`/wayfinder` landed as `src/loop/wayfinder-command.ts` and registers in `src/pi.ts` beside `/effort-loop`: one invocation parses `<effort> [argument]`, refuses six paths through `warn`, opens the wayfinder phase through in-process `tw_open`, dispatches every ready research/prototype task as a parallel `worker` child with `skill: research|prototype` and no `effort` field, runs at most one grilling (else manual) foreground task on the main thread, applies each child result in order notes (`tw_write_task_note`), `Decisions so far` line (`tw_write_section`), `tw_mark_done`, then always injects the reconcile resource and notifies its one-line summary at info level.
+The no-op check runs before the missing-message-seam refusal and the phase open, so a fully planned map with no argument answers `no-op` with an info notification and needs no session seams; any argument feeds the reconcile path as the operator's input, and the command itself never sets or clears `ready_for_spec`.
+An already-open wayfinder phase (a duplicate refusal equal to `duplicateReason("wayfinder")`) counts as success and the phase stays open after the pass; the in-process `tw_open` ctx carries no `ui`, `hasUI` or `executeTool`, which keeps the deprecation question, the feedback row and the telemetry skill-context row off a command-originated open.
+State is in memory only: `wayfinderChildRequest` omits `effort`, so `dispatchStep` writes no journal row and no `.work/` directory appears; child write-backs run sequentially and re-read the map section per child, and the handler calls `resetDelegationNodeIds()` at invocation start, sharing the module-global attempt counter with `/effort-loop`.
+`PHASE_INSTRUCTIONS` gained the `wayfinder` entry the children's `subagentPrompt` fallback renders, and `docs/testing.md` records the handler-over-stub-session test pattern, the corrected phase-instruction and main-thread role lists, and the no-journal consequence of omitting `effort` from a dispatch request.
+
 ## 2026-12-21, Progress notifications while the effort loop runs (loop-progress-messages)
 
 Landed the loop progress seam (`src/loop/progress.ts`: `LoopProgress`, `LoopProgressEvent`, `LOOP_PROGRESS_PREFIX`, `progressLine`) and wired it through `DriveDeps.progress` and `TicketChainDeps.progress`; the command handler maps it to the resolved notify seam at info level only when a caller passes no `progress` of its own or no notify exists. `progressLine` renders `effort-loop: effort <slug>: <kind>[: ticket <slug>][: step <step>][: <detail>]` through `core/shape.ts`'s `oneLine` with an additive `LoopProgressKind` union; `runTicketChain` emits `step` from its existing `position` closure behind a `lastStep` guard so a re-entry into the same step does not repeat, and a future step reports only if it calls that closure. Progress is display text only (no `warn`, no `sendMessage`, no triggered-turn message) and an absent seam emits nothing. The convention is recorded in `docs/testing.md`; the user-facing progress docs stay ticket 16's.
