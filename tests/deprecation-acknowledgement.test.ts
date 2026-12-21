@@ -1,0 +1,223 @@
+/**
+ * Deprecation acknowledgement at open time: `tw_open` asks a yes/no question
+ * when the phase being opened is `wayfinder`, `implement-ticket` or
+ * `finalize-effort`, naming the command that is the normal route.
+ *
+ * Driven through `createTools().tw_open` against a real fixture tree, with
+ * stub session seams for the operator's answer and the sibling
+ * `submit_feedback` tool. Each test resets the per-session answered memory, so
+ * no test depends on another's ordering.
+ */
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test } from "vitest";
+
+import { ALWAYS_DECLARED } from "../src/disclosure.js";
+import { createTools } from "../src/pi.js";
+import { resetDeprecationAnswers } from "../src/tools/deprecation.js";
+
+// ─── Fixture tree ─────────────────────────────────────────────────────────────
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function writeFile(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content, "utf-8");
+}
+
+function frontmatter(data: Record<string, unknown>): string {
+  return (
+    "---\n" +
+    Object.entries(data)
+      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
+      .join("\n") +
+    "\n---\n"
+  );
+}
+
+/**
+ * A live effort ready for every gated phase the deprecation question guards:
+ * a reconciled map, a stable spec, a stable architecture document, and one
+ * ready ticket.
+ */
+function fixtureRepo(): string {
+  const root = mkdtempSync(join(tmpdir(), "deprecation-ack-"));
+  roots.push(root);
+  const base = join(root, "docs", "tasks", "demo");
+  writeFile(join(base, "map.md"), frontmatter({ type: "map", title: "Demo", ready_for_spec: true }));
+  writeFile(join(base, "spec.md"), frontmatter({ type: "spec", title: "Demo spec", status: "stable" }));
+  writeFile(
+    join(base, "architecture.md"),
+    frontmatter({ type: "architecture", title: "Demo architecture", status: "stable" }),
+  );
+  writeFile(
+    join(base, "tickets", "one", "ticket.md"),
+    frontmatter({
+      type: "ticket",
+      subtype: "feature",
+      title: "One",
+      status: "stable",
+      workflow_state: "ready",
+      blocked_by: [],
+    }),
+  );
+  return root;
+}
+
+// ─── Stub seams ───────────────────────────────────────────────────────────────
+
+interface OpenDetails {
+  opened?: boolean;
+  reason?: string;
+  legal_next?: string[];
+  skill?: string;
+  active?: string[];
+}
+
+interface OpenResult {
+  text: string;
+  details: OpenDetails;
+}
+
+interface FakeFeedback {
+  calls: Array<{ name: string; args: Record<string, unknown> }>;
+}
+
+interface FakeTools {
+  tw_open: { execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult> };
+  tw_close: { execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult> };
+}
+
+function tools(): FakeTools {
+  return createTools() as unknown as FakeTools;
+}
+
+/** The git seam: a checkout on the effort branch the fixture resolves. */
+async function effortBranch(gitArgs: string[]): Promise<string> {
+  if (gitArgs.join(" ") === "rev-parse --abbrev-ref HEAD") return "effort/demo\n";
+  throw new Error(`unexpected git command: ${gitArgs.join(" ")}`);
+}
+
+interface CtxOptions {
+  active?: string[];
+  answer?: boolean | undefined;
+  feedback?: FakeFeedback;
+}
+
+/** A live interactive session context: UI present, operator answers. */
+function interactiveCtx(root: string, options: CtxOptions = {}) {
+  const active = options.active ?? [...ALWAYS_DECLARED];
+  const questions: Array<{ title: string; message: string }> = [];
+  const executed = options.feedback?.calls ?? [];
+  const ctx = {
+    directory: root,
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active.splice(0, active.length, ...names);
+    },
+    git: effortBranch,
+    hasUI: true,
+    confirm: async (title: string, message: string) => {
+      questions.push({ title, message });
+      return options.answer as boolean;
+    },
+    executeTool: async (name: string, args: unknown) => {
+      executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
+      return { isError: false };
+    },
+    tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+  };
+  return { ctx, active, questions, executed };
+}
+
+/** A session with no operator able to answer: print mode, no UI, a sub-agent. */
+function headlessCtx(root: string, options: CtxOptions = {}) {
+  const active = options.active ?? [...ALWAYS_DECLARED];
+  const executed = options.feedback?.calls ?? [];
+  const ctx = {
+    directory: root,
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active.splice(0, active.length, ...names);
+    },
+    git: effortBranch,
+    hasUI: false,
+    executeTool: async (name: string, args: unknown) => {
+      executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
+      return { isError: false };
+    },
+    tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+  };
+  return { ctx, active, executed };
+}
+
+/** The in-process context the `/wayfinder` command builds: no UI, no executor. */
+function commandCtx(root: string, options: { active?: string[] } = {}) {
+  const active = options.active ?? [...ALWAYS_DECLARED];
+  const ctx = {
+    directory: root,
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active.splice(0, active.length, ...names);
+    },
+    git: effortBranch,
+  };
+  return { ctx, active };
+}
+
+const OPEN_ARGS: Record<string, Record<string, unknown>> = {
+  wayfinder: { skill: "wayfinder", effort: "demo" },
+  "implement-ticket": { skill: "implement-ticket", effort: "demo", target: "one" },
+  "finalize-effort": { skill: "finalize-effort", effort: "demo" },
+};
+
+const EXPECTED_COMMAND: Record<string, string> = {
+  wayfinder: "/wayfinder",
+  "implement-ticket": "/effort-loop",
+  "finalize-effort": "/effort-loop",
+};
+
+const DEPRECATED_SKILLS = Object.keys(OPEN_ARGS) as Array<keyof typeof OPEN_ARGS>;
+
+beforeEach(() => {
+  resetDeprecationAnswers();
+});
+
+// ─── Criterion 1: the question is asked for the three skills, right command ──
+
+describe("criterion 1: the question is asked for the three skills and names the right command for each", () => {
+  for (const skill of DEPRECATED_SKILLS) {
+    test(`${skill} asks once, asking whether to continue on the skill route and naming ${EXPECTED_COMMAND[skill]}`, async () => {
+      const root = fixtureRepo();
+      const { ctx, questions } = interactiveCtx(root, { answer: true });
+
+      const result = await tools().tw_open.execute(OPEN_ARGS[skill], ctx);
+
+      expect(result.details.opened).toBe(true);
+      expect(questions).toHaveLength(1);
+      const asked = `${questions[0]!.title}\n${questions[0]!.message}`;
+      expect(asked).toContain(skill);
+      expect(asked).toContain(EXPECTED_COMMAND[skill]);
+      expect(asked).toMatch(/skill route/i);
+      expect(asked).toMatch(/continue/i);
+      const otherCommand = skill === "wayfinder" ? "/effort-loop" : "/wayfinder";
+      expect(asked).not.toContain(otherCommand);
+    });
+  }
+
+  test("a skill with no command successor asks no question", async () => {
+    const root = fixtureRepo();
+    const { ctx, questions } = interactiveCtx(root, { answer: true });
+
+    const result = await tools().tw_open.execute({ skill: "intake", effort: "demo" }, ctx);
+
+    expect(result.details.opened).toBe(true);
+    expect(questions).toHaveLength(0);
+  });
+});
