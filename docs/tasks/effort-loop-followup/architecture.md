@@ -578,9 +578,12 @@ New modules this effort adds:
   block ids are `effort:<slug>`, `phase:<phase>:<role>` and `task`, so the
   effort block's id is per effort rather than one shared id. `subagentPrompt`
   is stateless and always emits all three layers. `PHASE_INSTRUCTIONS` holds
-  `implement-ticket` and `finalize-effort` and `phaseInstruction` answers `""`
-  for any other phase, so a caller passes a phase's instruction through
-  `phaseRoleBlock`'s explicit `instruction`. A block's `role` is a display
+  `implement-ticket`, `finalize-effort` and `wayfinder`, and `phaseInstruction`
+  answers `""` for any other phase, so a caller passes a phase's instruction
+  through `phaseRoleBlock`'s explicit `instruction`. The `wayfinder` entry is
+  the byte-stable phase instruction the background children's `subagentPrompt`
+  fallback renders; the main-thread command always passes its resource file as
+  `instructionFile`, which wins over the fallback. A block's `role` is a display
   label (`implementer`, `verifier`, and the thirteen others), not an agent
   preset name, and nothing keys on it. Both builders read the library; the
   main-thread builder orders its own pointers through `taskBlock` (the ordered
@@ -635,8 +638,29 @@ New modules this effort adds:
   `pi.sendMessage` in `src/pi.ts`, and `HandBackDeps.notify` are the seams it
   reads; `HandBackMessage` and `HandBackMessageOptions` in `handback.ts` and
   the `NotifyLevel` in `command.ts` are separate declarations parallel to the
-  warning module's. Info-level notifications and the spawn-guard pass-through
+  warning module's. The `/wayfinder` command's warning-level refusal paths
+  (missing effort, unresolved effort, archived effort, no map, missing message
+  seam, failed phase open) route through `warn` using `WayfinderCommandDeps`'
+  `live`, `notify` and `sendMessage`; its no-op and pass-summary notifications
+  stay info-level. Info-level notifications and the spawn-guard pass-through
   diagnostics stay plain notifications.
+- **Loop progress seam.** `src/loop/progress.ts` exports `LoopProgress`
+  (`(event: LoopProgressEvent) => void`), `LoopProgressEvent`,
+  `LOOP_PROGRESS_PREFIX` (`"effort-loop:"`) and `progressLine(event)`.
+  `LoopProgressEvent` carries `kind` (`"effort-start"`, `"ticket-start"`,
+  `"step"`, `"ticket-closed"`, `"level-reconciled"`, `"effort-pass"` or
+  `"review"`), `effort`, and optional `ticket`, `step` and `detail`;
+  `progressLine(event)` renders one line starting with `effort-loop:` that
+  names the effort and, where the event has them, the ticket, the step and the
+  detail. `DriveDeps.progress` and `TicketChainDeps.progress` are the optional
+  seams. `driveEffort` emits `effort-start`, `ticket-start`, `ticket-closed`,
+  `level-reconciled`, `effort-pass` and `review`; `runTicketChain` emits `step`
+  when its step position changes (branch, gate, state, planning-work,
+  uncertainty, tdd, command-gate, verify, deviation, land, diagnostic, split).
+  `src/loop/command.ts` wires `progress` to `ctx.ui.notify(progressLine(event),
+  "info")` when the session exposes notify; an absent seam emits nothing, and
+  progress is info-level notification only, sending no triggered-turn message
+  and never routing through `warn`.
 
 ## Per-ticket contracts
 
@@ -656,11 +680,13 @@ New modules this effort adds:
    `PromptBlock`, `TaskPointer`, `PhaseRoleInput` and `SubagentPromptInput`, so
    every step composer renders through the builder. The block ids are
    `effort:<slug>`, `phase:<phase>:<role>` and `task`, and the effort block is
-   per effort. Later tickets add values only to the task block. Three things a
-   later ticket builds against: the ordered pointer list is built by
-   `composeTask` in `src/loop/steps.ts`, which is private to that module, so
-   the main-thread builder orders its own pointers through `taskBlock`;
-   `PHASE_INSTRUCTIONS` holds `implement-ticket` and `finalize-effort` only and
+   per effort. Later tickets add values to the task block, except that ticket 14
+   adds the `wayfinder` phase instruction the background children's
+   `subagentPrompt` fallback renders. Three things a later ticket builds
+   against: the ordered pointer list is built by `composeTask` in
+   `src/loop/steps.ts`, which is private to that module, so the main-thread
+   builder orders its own pointers through `taskBlock`; `PHASE_INSTRUCTIONS`
+   holds `implement-ticket`, `finalize-effort` and `wayfinder` only, and
    `phaseInstruction` answers `""` for any other phase, with `phaseRoleBlock`'s
    explicit `instruction` the way a caller supplies one; and a block's `role`
    is one of fifteen display labels (`implementer`, `verifier`, and the rest),
@@ -717,7 +743,10 @@ New modules this effort adds:
    `LevelReconcileDeps` is the settings seam, threaded from the drive. The loop
    dispatches fifteen agents, all keyed by agent preset name; ticket 12's
    `loop-pr-writer` and the ladder's `loop-diagnostic` and `loop-split` resolve
-   through `roleModelFor` by agent name.
+   through `roleModelFor` by agent name. The `/wayfinder` background children
+   go through `dispatchStep` as pi-subagents' `worker` agent (there is no
+   wayfinder preset), so `taskWorkflow.models.worker` sets their model through
+   the same lookup.
 7. **Run journal and spend rows.** Shipped as `src/loop/journal.ts`:
    `appendJournalRow(effort, row, root?)`, `readJournal(effort, root?)`,
    `dispatchRow(input)`, `journalPath(root, effort)`, `unfinishedTicket(effort,
@@ -882,13 +911,54 @@ New modules this effort adds:
     `src/loop/steps.ts`'s, kept in step by hand. Ticket 14 composes every
     injection through it with one builder per session, passing the resource file
     as `instructionFile` and the task slug as `ticket`.
-14. **The `/wayfinder` command.** Exports the command registration, the state
-    machine, the child result envelopes (notes body and map write-back
-    sentence), the in-process writer calls, the phase open, the reconciliation
-    hand-off and the no-op or argument path.
+14. **The `/wayfinder` command.** Shipped as `src/loop/wayfinder-command.ts`,
+    beside the `/effort-loop` precedent `src/loop/command.ts`. Exports
+    `registerWayfinderCommand(pi)`, `createWayfinderCommandHandler(deps)`,
+    `parseWayfinderArgs`, `wayfinderResourcePath`, `wayfinderChildRequest`, the
+    constants `WAYFINDER_COMMAND` (`"wayfinder"`), `WAYFINDER_MESSAGE`
+    (`"task-workflow.wayfinder"`), `WAYFINDER_PHASE` (`"wayfinder"`),
+    `WAYFINDER_USAGE` (`"/wayfinder <effort> [argument]"`),
+    `WAYFINDER_DECISIONS_SECTION` (`"Decisions so far"`),
+    `WAYFINDER_CHILD_TIMEOUT_MS` (30 minutes), `WAYFINDER_CHILD_AGENT`
+    (`"worker"`), `WAYFINDER_CHILD_FIELDS_SCHEMA` (`{ notes, map_statement }`)
+    and the types `WayfinderCommandDeps`, `WayfinderHandler`, `WayfinderResult`,
+    `WayfinderMessage`, `WayfinderMessageOptions`, `WayfinderNotifyLevel`,
+    `WayfinderOutcome`, `WayfinderFailure`, `WayfinderChildFields`,
+    `WayfinderChildInput`, `WayfinderChildSubtype`, `WayfinderResourceName` and
+    `WayfinderCommandApi`. `registerWayfinderCommand` registers in `src/pi.ts`
+    beside `/effort-loop` and builds its session seams (active tools, events,
+    exec-to-git adapter, sendMessage, waitForIdle, agent_end, ui.notify,
+    hasUI). The handler is one-pass and one invocation: it parses
+    `<effort> [argument]`; refuses on a missing effort, an unresolved effort, an
+    archived effort, an effort with no map, a missing message seam and a failed
+    phase open; computes the ready frontier; dispatches every ready research
+    and prototype task as a parallel background child through `dispatchStep`
+    with agent `worker`, the task subtype as `skill` (`research` or
+    `prototype`), a 30-minute default timeout and no `effort` field (so no
+    journal row), composing through the layered builder with the `wayfinder`
+    phase instruction; runs at most one ready grilling (else manual) foreground
+    task on the main thread through `sendMessage` and `waitForIdle`, and in a
+    live session keeps waiting on `agent_end` turns through `nextAgentEnd` until
+    the grilling task is done or blocked; waits for every background child;
+    applies each child result in process in the order notes
+    (`tw_write_task_note`), the `Decisions so far` map line
+    (`tw_write_section`), then `tw_mark_done`; then always injects the reconcile
+    resource with the argument, context, worked and failed pointers and ends the
+    invocation. A map with no open tasks, `ready_for_spec: true` and no argument
+    is a no-op naming the usage; any argument feeds the reconcile path as the
+    operator's input. The pass path notifies its one-line `result.text` summary
+    at info level. State lives in memory only; no journal and no `.work/`
+    directory is created. A `tw_open` made in process by this command carries no
+    ui or hasUI; because the command is already the normal route, ticket 15
+    skips the deprecation question or the feedback row for a command-originated
+    open.
 15. **Deprecation acknowledgement.** Exports the open-time question keyed by
     skill, the per-session answered set and the feedback row. It names
-    `/wayfinder` and `/effort-loop`.
+    `/wayfinder` and `/effort-loop`. A `tw_open` made in process by
+    `/wayfinder` (no ui, no hasUI) is the command route, not a skill-route open:
+    ticket 15 skips the deprecation question or records no feedback row for a
+    command-originated open, so `/wayfinder` invocations write no deprecation
+    row.
 16. **Documentation sync.** Updates the wayfinder docs page, the settings
     documentation for the two new keys and the ladder settings (nested at
     `taskWorkflow.loop.ladder.*`, beside the ticket budget, with the per-role
@@ -945,7 +1015,30 @@ New modules this effort adds:
     site routes through `warn`: the stop hand-off, the manifest diagnostics, the
     missing `subagent` and `submit_feedback` warnings, the gated skill invocation
     and skill-strip warnings in `src/pi.ts`, the gate refusal in
-    `src/tools/gates.ts`, and the `/effort-status` refusal in `src/status.ts`.
-    Info-level notifications stay notifications, and the spawn-guard
-    pass-through diagnostics stay info-level notifications, not warnings. Print
-    mode and a session with no message seam send no message.
+    `src/tools/gates.ts`, the `/effort-status` refusal in `src/status.ts`, and
+    the `/wayfinder` command's warning-level refusal paths (missing effort,
+    unresolved effort, archived effort, no map, missing message seam, failed
+    phase open). The `/wayfinder` command's no-op message and pass-summary
+    notification stay info-level. Info-level notifications stay notifications,
+    and the spawn-guard pass-through diagnostics stay info-level notifications,
+    not warnings. Print mode and a session with no message seam send no message.
+21. **Loop progress messages.** Exports `src/loop/progress.ts`: `LoopProgress`
+    (`(event: LoopProgressEvent) => void`), `LoopProgressEvent`,
+    `LOOP_PROGRESS_PREFIX` (`"effort-loop:"`) and `progressLine(event)`.
+    `LoopProgressEvent` carries `kind` (`"effort-start"`, `"ticket-start"`,
+    `"step"`, `"ticket-closed"`, `"level-reconciled"`, `"effort-pass"` or
+    `"review"`), `effort`, and optional `ticket`, `step` and `detail`.
+    `progressLine(event)` renders one line starting with `effort-loop:` that
+    names the effort and, where the event has them, the ticket, the step and the
+    detail. `DriveDeps.progress` and `TicketChainDeps.progress` are the optional
+    seams. `driveEffort` emits `effort-start` once at the start, `ticket-start`
+    before each ticket chain, `ticket-closed` after each close-out,
+    `level-reconciled` after each level reconcile, `effort-pass` after the
+    end-of-effort pass, and `review` after each review-loop round;
+    `runTicketChain` emits `step` when its step position changes (branch, gate,
+    state, planning-work, uncertainty, tdd, command-gate, verify, deviation,
+    land, diagnostic, split). `src/loop/command.ts` wires `progress` to
+    `ctx.ui.notify(progressLine(event), "info")` when the session exposes
+    notify; an absent seam emits nothing, and progress is info-level
+    notification only, sending no triggered-turn message and never routing
+    through `warn`.
