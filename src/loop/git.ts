@@ -48,7 +48,7 @@ export interface LoopGit {
   listTags(prefix?: string): Promise<string[]>;
   /** Delete the named local tags. */
   deleteTags(names: string[]): Promise<void>;
-  /** Read the partial diff (a stat summary) for the failure toolbelt's diagnosis. */
+  /** Read the partial diff (a stat summary) for the escalation ladder's evidence. */
   diff(): Promise<string>;
 }
 

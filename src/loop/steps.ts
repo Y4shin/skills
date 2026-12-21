@@ -190,6 +190,65 @@ export const SUITE_GATE_FIELDS_SCHEMA: JsonSchema = {
   ],
 };
 
+/** The ladder's diagnostic agent: redeploy (clamped budget percent), escalate, or split. */
+export const DIAGNOSTIC_FIELDS_SCHEMA: JsonSchema = {
+  anyOf: [
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["outcome", "budget_percent", "proposal"],
+      properties: {
+        outcome: { const: "redeploy" },
+        budget_percent: { type: "number" },
+        proposal: { type: "string", minLength: 1 },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["outcome", "proposal"],
+      properties: {
+        outcome: { const: "escalate" },
+        proposal: { type: "string", minLength: 1 },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["outcome", "proposal"],
+      properties: {
+        outcome: { const: "split" },
+        proposal: { type: "string", minLength: 1 },
+      },
+    },
+  ],
+};
+
+/** The ladder's split agent: the sub-tickets the separate splitter proposes. */
+export const SPLIT_FIELDS_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sub_tickets"],
+  properties: {
+    sub_tickets: {
+      type: "array",
+      minItems: 2,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["slug", "title", "size", "blocked_by", "content"],
+        properties: {
+          slug: { type: "string", minLength: 1 },
+          title: { type: "string", minLength: 1 },
+          size: { enum: ["s", "m", "l", "xl"] },
+          blocked_by: stringArray(),
+          content: { type: "string", minLength: 1 },
+        },
+      },
+    },
+  },
+};
+
 /** Pull-request body writer: the pull request's title and its markdown body. */
 export const PR_WRITER_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
@@ -278,6 +337,12 @@ export interface StepPointers {
   diff?: string;
   /** The gate record's brief text, when the command gate ran or failed. */
   gate?: string;
+  /** The ladder's attempt history, one line per attempt, for the diagnostic evidence. */
+  attempts?: string;
+  /** The last failure's output, for the diagnostic evidence and the hand-back. */
+  last_failure?: string;
+  /** The diagnostic agent's proposal, handed to the split agent and the hand-back. */
+  proposal?: string;
   inconsistencies?: string;
   map?: string;
   merge_flag?: string;
@@ -546,6 +611,30 @@ export function triageRequest(input: StepRequestInput): StepRequest {
     TRIAGE_FIELDS_SCHEMA,
     ["context", "map", "review", "spec"],
     { phase: "finalize-effort", role: "classifier" },
+    input,
+  );
+}
+
+/** Request composer for the ladder's diagnostic agent. */
+export function diagnosticRequest(input: StepRequestInput): StepRequest {
+  return compose(
+    "diagnostic",
+    "loop-diagnostic",
+    DIAGNOSTIC_FIELDS_SCHEMA,
+    ["architecture", "attempts", "gate", "last_failure", "ticket_doc"],
+    { phase: "implement-ticket", role: "diagnostician" },
+    input,
+  );
+}
+
+/** Request composer for the ladder's separate split agent. */
+export function splitRequest(input: StepRequestInput): StepRequest {
+  return compose(
+    "split",
+    "loop-split",
+    SPLIT_FIELDS_SCHEMA,
+    ["architecture", "attempts", "last_failure", "proposal", "ticket_doc"],
+    { phase: "implement-ticket", role: "splitter" },
     input,
   );
 }

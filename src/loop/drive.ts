@@ -28,7 +28,7 @@ import {
   preflightHolds,
   ticketLevels,
 } from "../core/loop-state.js";
-import type { ReadGateConfigDeps } from "../core/repo-gate.js";
+import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
 import {
   runTicketChain,
@@ -457,7 +457,8 @@ async function runChainForTicket(
   level: number | null,
 ): Promise<ChainResult> {
   const root = findRoot(deps.cwd);
-  const budgetMs = ticketBudgetMs(size);
+  const ladderSettings = readLoopSettings(root, deps.settingsDeps ?? {}).ladder;
+  const budgetMs = ticketBudgetMs(size, ladderSettings);
   chainRunCount += 1;
   const run = chainRunCount;
   chainPosition = { run, ticket, step: "start", refs: {} };
