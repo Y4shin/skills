@@ -8,6 +8,13 @@
  * failed call, or a push policy that names no push command ends at the printed
  * instruction, which is today's handoff behaviour. The landing never merges or
  * deletes the effort branch: approval and merge stay the operator's acts.
+ *
+ * The module also owns the pull-request body: `preparePullRequestBody`
+ * dispatches the `loop-pr-writer` agent with the `pr` skill attached, given
+ * the effort branch's diff against the trunk and the changeset entries the
+ * close wrote, writes the returned title and body to `pr-body.md` under the
+ * effort's `.work/` directory (reused by a rerun), and falls back to the short
+ * composed body when the dispatch fails.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
