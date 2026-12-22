@@ -16,7 +16,9 @@ import { renderMigrationReport } from "../migrate-report.js";
 import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
 import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
+import { deprecationAnswerFor, deprecationFeedbackRow, deprecationQuestion, rememberDeprecationAnswer, type DeprecationOutcome, type DeprecationQuestion } from "./deprecation.js";
 import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
+import { warn } from "../warning.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
 // does not register, so the gate family reads the factory's own record. The binding is a
 // function declaration and it is only read when a tool runs, so the cycle is bound by then.
@@ -351,6 +353,67 @@ function pushStepLine(brief: PhaseBrief, skill: string): string {
   return `Push step: git push origin ${brief.branch}.`;
 }
 
+/**
+ * Record one deprecation acknowledgement outcome as a workflow-feedback row.
+ * Best effort: a missing executor or a failing store never blocks the open.
+ */
+async function recordDeprecationOutcome(
+  ctx: ToolContext,
+  skill: string,
+  outcome: DeprecationOutcome,
+): Promise<void> {
+  if (!ctx.executeTool) return;
+  const row = deprecationFeedbackRow(skill, outcome);
+  try {
+    await sendWorkflowFeedback(ctx, row.kind, row.data);
+  } catch {
+    // The acknowledgement is never load-bearing for the open.
+  }
+}
+
+/** The refusal a declined deprecation question returns: the command is the legal next call. */
+function deprecationRefusal(question: DeprecationQuestion): GateRefusal {
+  return {
+    reason: `the '${question.skill}' skill route was declined: the normal route is the ${question.command} command`,
+    legalNext: [question.command],
+  };
+}
+
+/**
+ * The deprecation acknowledgement behind tw_open: a skill with a command
+ * successor asks the operator once per session whether to continue on the
+ * skill route. Returns the refusal when the operator declined, and null when
+ * the open may proceed.
+ */
+async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<GateRefusal | null> {
+  const question = deprecationQuestion(entry.name);
+  if (question === null) return null;
+  // The `/wayfinder` command opens the wayfinder phase in process with no ui,
+  // hasUI, confirm or executeTool: that is the command route, not a skill-route
+  // open, so it asks nothing, records nothing and consumes no session answer.
+  if (ctx.hasUI !== true && ctx.confirm === undefined && ctx.executeTool === undefined) return null;
+  const known = deprecationAnswerFor(question.skill);
+  if (known !== undefined) {
+    return known === "refused" ? deprecationRefusal(question) : null;
+  }
+  let outcome: DeprecationOutcome;
+  if (ctx.hasUI === true && ctx.confirm !== undefined) {
+    let approved: unknown;
+    try {
+      approved = await ctx.confirm(question.title, question.message);
+    } catch {
+      approved = undefined;
+    }
+    outcome = approved === true ? "continued" : approved === false ? "refused" : "unanswered";
+  } else {
+    outcome = "unanswered";
+  }
+  rememberDeprecationAnswer(question.skill, outcome);
+  await recordDeprecationOutcome(ctx, question.skill, outcome);
+  if (outcome === "refused") return deprecationRefusal(question);
+  return null;
+}
+
 /** The shared unknown-effort refusal every effort-taking phase starts with. */
 function requireLiveEffort(root: string, effort: string): GateRefusal | null {
   if (liveEffortDir(root, effort) !== null) return null;
@@ -512,7 +575,11 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         "artifact tree, refuses and names the legal next calls when they fail, and activates the phase's " +
         "toolset (plus tw_close) only when they pass; a refused open discloses nothing. " +
         "A wayfinder open carries only the effort; a ticket open carries the effort and the target. " +
-        "Also refuses a skill that is already open or conflicts with an open skill.",
+        "Also refuses a skill that is already open or conflicts with an open skill. " +
+        "Opening wayfinder, implement-ticket or finalize-effort asks the operator once per session whether to " +
+        "continue on the skill route, naming /wayfinder or /effort-loop as the normal route: yes opens and " +
+        "records the choice, no refuses and names the command as the legal next call, and a session with no " +
+        "operator able to answer (print mode, no UI, a sub-agent) opens and records unanswered.",
       buildOpenParameters(gated),
       async (p, ctx) => {
         // The gated restriction runs before every other check: in a work repo
@@ -524,7 +591,14 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // unknown-skill error.
         if (gated && GATED_SKILL_NAMES.includes(String(p.skill))) {
           const skill = String(p.skill);
-          ctx.notify?.(`task-workflow is gated in this work repo; not opening ${skill}`, "warning");
+          await warn(
+            {
+              ...(ctx.notify !== undefined ? { notify: ctx.notify } : {}),
+              ...(ctx.sendMessage !== undefined ? { sendMessage: ctx.sendMessage } : {}),
+              live: ctx.hasUI === true,
+            },
+            `task-workflow is gated in this work repo; not opening ${skill}`,
+          );
           const reason = gatedReason(skill);
           const legalNext = openableWhenGated().map((s) => `tw_open ${s.name}`);
           return outcome(refusedOuttext(reason, legalNext), {
@@ -580,6 +654,14 @@ export function gateTools(gated: boolean): Record<string, Tool> {
             required_branch: gate.brief.branch,
             profile: gate.brief.profile,
             diagnostics: gate.brief.diagnostics,
+          });
+        }
+        const deprecated = await deprecationGate(entry, ctx);
+        if (deprecated !== null) {
+          return outcome(refusedOuttext(deprecated.reason, deprecated.legalNext), {
+            opened: false,
+            reason: deprecated.reason,
+            legal_next: deprecated.legalNext,
           });
         }
         // The phase's toolset plus the closer and the tools every phase is

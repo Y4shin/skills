@@ -10,13 +10,27 @@
 
 import { HAND_BACK_CLOSE_TOOLS } from "../disclosure.js";
 import type { LoopState } from "../core/loop-state.js";
-import type { LoopReport } from "./report.js";
+import {
+  warn,
+  type NotifyLevel,
+  type WarningMessage,
+  type WarningMessageOptions,
+} from "../warning.js";
+import { JOURNAL_RESUME_NOTE, type LoopReport } from "./report.js";
 
 /** The custom entry type the hand-back appends for the run's timeline. */
 export const EFFORT_LOOP_ENTRY = "task-workflow.effort-loop";
 
 /** The custom message type the hand-back sends to the main-thread agent. */
 export const EFFORT_LOOP_SUMMARY_MESSAGE = "task-workflow.effort-loop-summary";
+
+/** The custom message type the stop hand-off sends to the main-thread agent. */
+export const EFFORT_LOOP_STOP_MESSAGE = "task-workflow.effort-loop-stop";
+
+/** The one instruction the stop hand-off carries: investigate and propose, change nothing. */
+export const STOP_HAND_OFF_INSTRUCTION =
+  "Investigate the cause and propose a fix to the operator. " +
+  "Change nothing (no code, no branch, no loop rerun) until the operator gives explicit permission.";
 
 /** What the hand-back's timeline entry records: state, what ran, what was created, and what needs a decision. */
 export interface EffortLoopEntryData {
@@ -29,16 +43,13 @@ export interface EffortLoopEntryData {
   accepted: boolean;
 }
 
-export interface HandBackMessage {
-  customType: string;
-  content: string;
-  display: boolean;
+/** The hand-back's message shape: the warning seam's message plus the entry's optional details. */
+export interface HandBackMessage extends WarningMessage {
   details?: unknown;
 }
 
-export interface HandBackMessageOptions {
-  triggerTurn?: boolean;
-}
+/** The hand-back's send options: the warning seam's options. */
+export type HandBackMessageOptions = WarningMessageOptions;
 
 /** The session seams the hand-back reads and calls. */
 export interface HandBackDeps {
@@ -52,6 +63,8 @@ export interface HandBackDeps {
     message: HandBackMessage,
     options?: HandBackMessageOptions,
   ) => void | Promise<void>;
+  /** The operator notification seam the stop hand-off warns through. */
+  notify?: (message: string, level?: NotifyLevel) => void;
 }
 
 /** Add the close tools to the session's active set without dropping what is already active. */
@@ -122,6 +135,45 @@ export async function handBack(
   await deps.sendMessage?.(
     { customType: EFFORT_LOOP_SUMMARY_MESSAGE, content: text, display: true },
     { triggerTurn: true },
+  );
+  return text;
+}
+
+/**
+ * The stop hand-off: whenever the loop ends without the accepted hand-back, the
+ * warning seam notifies the operator and, in a live session, sends the
+ * main-thread agent a triggered message carrying the rendered report and one
+ * instruction to investigate the cause and propose a fix, changing nothing
+ * until the operator allows it. A live session also appends the timeline entry;
+ * print mode appends nothing and sends no message, keeping the notification
+ * only. An operator stop is not a warning to hand to the model: the operator is
+ * notified and the timeline records the stop, and no turn starts.
+ */
+export async function stopHandOff(
+  deps: HandBackDeps,
+  report: LoopReport,
+  live: boolean,
+): Promise<string> {
+  const lines = [report.text];
+  if (!report.text.includes(JOURNAL_RESUME_NOTE)) lines.push("", JOURNAL_RESUME_NOTE);
+  lines.push("", STOP_HAND_OFF_INSTRUCTION);
+  const text = lines.join("\n");
+  if (live) {
+    const { entry } = handBackData(report);
+    deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);
+  }
+  if (report.stopped) {
+    deps.notify?.(report.text, "warning");
+    return text;
+  }
+  await warn(
+    {
+      ...(deps.notify !== undefined ? { notify: deps.notify } : {}),
+      ...(deps.sendMessage !== undefined ? { sendMessage: deps.sendMessage } : {}),
+      live,
+    },
+    report.text,
+    { customType: EFFORT_LOOP_STOP_MESSAGE, content: text },
   );
   return text;
 }

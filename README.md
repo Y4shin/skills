@@ -50,9 +50,10 @@ the deprecated fallback.
 
 1. `/skill:intake` makes the effort. It records the request, writes the map,
    and adds one grilling task about the non-negotiables.
-2. `/skill:wayfinder` asks the questions and writes each decision into the
-   map. It stops when the planning frontier is empty. The frontier is the set
-   of planning tasks that no other task blocks.
+2. `/wayfinder` (or `/skill:wayfinder` for the manual route) asks the
+   questions and writes each decision into the map. It stops when the
+   planning frontier is empty. The frontier is the set of planning tasks that
+   no other task blocks.
 3. `/skill:to-spec` writes `spec.md` from the settled decisions.
 4. `/skill:to-tickets` writes `architecture.md` and the ticket graph.
 5. `/effort-loop` is the implementation and close path. It works the ready
@@ -141,22 +142,43 @@ nitpick remains. The ticket budget, `taskWorkflow.loop.ticketBudget` in the
 project settings (default 5), stops the loop when the tickets created after
 the first review reach that count.
 
+The loop's settings live in
+[`docs/workflow-settings.md`](docs/workflow-settings.md): the command gate
+(`taskWorkflow.commands`), the per-role model map (`taskWorkflow.models`),
+the ticket budget and the ticket escalation ladder
+(`taskWorkflow.loop.ladder`). A ticket that outruns its wall-clock budget
+climbs the ladder: a second run at half again the budget, then the diagnostic
+agent, then a clamped redeploy. The final hand-back offers redeploy, split, or
+return to planning.
+
 The loop stops and hands the effort back to you at a ready human-owned ticket,
-planning work discovered mid-implementation (which points you at
-`/skill:wayfinder`), an uncertainty stop (where it reads the uncertainty file
+planning work discovered mid-implementation (which points you at `/wayfinder`),
+an uncertainty stop (where it reads the uncertainty file
 your TDD worker left, puts its contents to you, records your resolution
 through `tw_resolve_uncertainty`, and resumes the chain with the resolution as
 extra context; when no live session can answer, the report carries the
 contents and the stop stands), a red CI gate, an out-of-scope code change or
 an API surface the architecture did not name in a ticket's deviation report,
 an out-of-scope or large coherence refactor, a candidate follow-up effort, a
-spent ticket budget, or a failed or malformed step.
+missing command config (the gate stops with recommended commands and writes
+nothing), a spent ticket budget, or a failed or malformed step.
 
 The loop never archives the effort, writes the changesets, or lands the effort
 branch. When the review leaves nothing above a nitpick, it marks the review
 artifact accepted for archival, enables the close tools, and hands back with a
 timeline entry and a compact summary: the archive, the changesets, and the
 landing stay with your yes on the main thread.
+
+No ending leaves you to paste a warning by hand. Only that accepted hand-back
+sends the compact summary; every other ending (a refusal the loop derived
+before it drove anything, a preflight hold, a chain failure, an operator stop,
+or an end state that is not accepted-for-archival) also puts the rendered
+report into the main-thread agent's context and triggers a turn on it. The
+report names the refusal reason, and for a verification refusal it lists the
+verifier's findings. The message adds one instruction: investigate the cause
+and propose a fix, and change nothing (no code, no branch, no loop rerun)
+until you give explicit permission. Print mode sends no message, so there the
+report text stays the command's output.
 
 ## What the repo holds
 
@@ -260,6 +282,9 @@ the phases a request walks.
 - [`docs/repo-gating.md`](docs/repo-gating.md) is the gate in full.
 - [`docs/git-workflows.md`](docs/git-workflows.md) is the branch model in full:
   the two bundled profiles and the three `taskWorkflow.git` keys.
+- [`docs/workflow-settings.md`](docs/workflow-settings.md) is the loop's
+  settings in full: `taskWorkflow.commands`, `taskWorkflow.models`, the ticket
+  budget and the escalation ladder.
 - [`docs/releasing.md`](docs/releasing.md) is the release flow in full.
 
 ## Development

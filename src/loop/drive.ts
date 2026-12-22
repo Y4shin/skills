@@ -13,11 +13,13 @@
  * the loop.
  */
 
+import type { Artifact } from "../core/art.js";
 import {
   phaseBrief,
   ticketBrief as resolveTicketBrief,
   type GitRun,
 } from "../core/git-profile.js";
+import { itemDone } from "../core/graph.js";
 import {
   closedLevelOf,
   loopFacts,
@@ -26,8 +28,11 @@ import {
   loopStateOf,
   nextTicket,
   preflightHolds,
+  ticketLevels,
+  type LoopFacts,
 } from "../core/loop-state.js";
-import type { ReadGateConfigDeps } from "../core/repo-gate.js";
+import { allTickets } from "../core/phase-state.js";
+import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
 import {
   runTicketChain,
@@ -36,9 +41,13 @@ import {
   type ChainResult,
   type OperatorResolution,
 } from "./chain.js";
+import { gateBrief } from "./command-gate.js";
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
+import { createLoopGit } from "./git.js";
+import { startingRung, unfinishedTicket } from "./journal.js";
+import type { LoopProgress } from "./progress.js";
 import { runReviewLoop, type FollowUpProposal } from "./review-loop.js";
 import {
   markStopped,
@@ -82,6 +91,13 @@ export interface DriveDeps {
    */
   run?: CommandRun;
   /**
+   * The command runner the ticket chain's gate reads through. It defaults to
+   * `run` when absent, so production passes one runner seam for both; a test
+   * that exercises one chain without its close-out can name the gate runner
+   * alone.
+   */
+  runCommand?: CommandRun;
+  /**
    * The operator's yes for a follow-up effort the triage proposes. Absent or
    * false stops the loop with the proposal and creates nothing.
    */
@@ -98,11 +114,40 @@ export interface DriveDeps {
    * next step boundary, reports the stop, and leaves the tree re-derivable.
    */
   stop?: AbortSignal;
+  /** The progress sink; absent emits nothing. */
+  progress?: LoopProgress;
 }
 
 /** True when the operator stop signal has fired. */
 export function stopRequested(deps: DriveDeps): boolean {
   return deps.stop?.aborted === true;
+}
+
+/** The effort branch and the trunk it is created off, as the profile resolves them. */
+export interface EffortBranchTarget {
+  branch: string | null;
+  base: string | null;
+}
+
+/**
+ * The effort branch the drive ensures and the chain creates ticket branches
+ * off: the implement-ticket phase's branch, or, when the profile names none
+ * there, the effort-level template the ticket brief resolves as its base. One
+ * resolution for both call sites, so the branch ensured and the branch the
+ * chain uses cannot drift for a custom profile.
+ */
+export function effortBranchFor(
+  root: string,
+  effort: string,
+  settingsDeps: ReadGateConfigDeps,
+  ticket?: string,
+): EffortBranchTarget {
+  const phase = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+  if (phase.branch !== null) return { branch: phase.branch, base: phase.trunk };
+  if (ticket === undefined) return { branch: null, base: null };
+  const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
+  const fallback = brief.base !== null && brief.base !== "the effort branch" ? brief.base : null;
+  return fallback === null ? { branch: null, base: null } : { branch: fallback, base: phase.trunk };
 }
 
 /** The resolved git brief for one ticket chain, from the profile alone. */
@@ -113,16 +158,86 @@ export function chainBriefFor(
   settingsDeps: ReadGateConfigDeps,
 ): ChainBrief {
   const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
-  const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-  const effortBranch =
-    effortBrief.branch ??
-    (brief.base !== null && brief.base !== "the effort branch" ? brief.base : null);
+  const target = effortBranchFor(root, effort, settingsDeps, ticket);
   return {
     ticketBranch: brief.branch,
-    effortBranch: brief.branch === null ? null : effortBranch,
+    effortBranch: brief.branch === null ? null : target.branch,
     mergeFlag: brief.merge,
     pushPolicy: brief.push,
   };
+}
+
+/** What ensuring the effort branch did: created it, found it, or could not create it. */
+export interface EnsureEffortBranchResult {
+  ok: boolean;
+  created: boolean;
+  branch: string | null;
+  base: string | null;
+  reason: string;
+}
+
+/**
+ * Ensure the effort branch exists locally, off the profile's trunk.
+ *
+ * The effort branch and its base come from `effortBranchFor`, the same
+ * resolution the chain uses, so the drive, the ticket chain, the end-of-effort
+ * pass and the review loop cannot disagree about it. A profile that names no
+ * branch (flat) does nothing; an existing effort branch is left untouched; a
+ * missing one is created off the trunk without switching the checkout, because
+ * the chain's branch step checks out the ticket branch right after.
+ */
+export async function ensureEffortBranch(
+  root: string,
+  effort: string,
+  settingsDeps: ReadGateConfigDeps,
+  git: GitRun,
+  ticket?: string,
+): Promise<EnsureEffortBranchResult> {
+  const { branch, base } = effortBranchFor(root, effort, settingsDeps, ticket);
+  if (branch === null || base === null) {
+    return { ok: true, created: false, branch: null, base: null, reason: "" };
+  }
+  const loopGit = createLoopGit(git);
+  if (await loopGit.branchExists(branch)) {
+    return { ok: true, created: false, branch, base, reason: "" };
+  }
+  try {
+    await loopGit.createBranch(branch, base);
+  } catch {
+    return {
+      ok: false,
+      created: false,
+      branch,
+      base,
+      reason: `the effort branch '${branch}' could not be created off '${base}'`,
+    };
+  }
+  return { ok: true, created: true, branch, base, reason: "" };
+}
+
+/**
+ * The ticket a resumed run works before the tree's selection: the journal's
+ * last unterminated rung row names it, and the tree only has to hold the
+ * ticket and not mark it done. Without the journal, or for a ticket the tree
+ * marks done or no longer holds, the tree's selection decides.
+ */
+function journalResumeFor(
+  root: string,
+  effort: string,
+  facts: LoopFacts,
+): { ticket: Artifact; rung: number } | null {
+  const unfinished = unfinishedTicket(effort, root);
+  if (unfinished === null) return null;
+  const ticket = allTickets(facts).find((entry) => entry.slug === unfinished);
+  if (ticket === undefined || itemDone(ticket)) return null;
+  return { ticket, rung: startingRung(effort, unfinished, root) };
+}
+
+/** The last ticket chain's gate brief, rendered once through `gateBrief`. */
+function effortGateBrief(chain: ChainResult | null): string | undefined {
+  if (chain === null || chain.gate === undefined) return undefined;
+  const warnings = [...(chain.gate_warnings ?? []), ...(chain.gate_diagnostics ?? [])];
+  return gateBrief(chain.gate, warnings);
 }
 
 /**
@@ -144,6 +259,8 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
   const root = findRoot(deps.cwd);
   const settingsDeps = deps.settingsDeps ?? {};
   const signal = deps.stop;
+  let effortEnsured = false;
+  deps.progress?.({ kind: "effort-start", effort });
 
   for (;;) {
     if (stopRequested(deps)) {
@@ -158,6 +275,20 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     report.text = renderReport(report);
     if (report.state === "accepted-for-archival") return;
 
+    // The effort branch exists before the first ticket chain, the end-of-effort
+    // pass, or the review loop runs, once per run and resolved the same way
+    // the chain resolves it, so the branch ensured and the branch used cannot
+    // drift.
+    if (!effortEnsured) {
+      const ready = report.state === "open-tickets" ? nextTicket(facts) : null;
+      const ensured = await ensureEffortBranch(root, effort, settingsDeps, git, ready?.slug);
+      if (!ensured.ok) {
+        refuseReport(report, ensured.reason);
+        return;
+      }
+      effortEnsured = true;
+    }
+
     if (report.state === "open-tickets") {
       await workTickets(deps, report);
       report.text = renderReport(report);
@@ -170,11 +301,19 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
 
     const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
     const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
+    // The effort reviewers see the last ticket chain's gate record so they do
+    // not re-run the commands the gate already ran.
+    const gate = effortGateBrief(report.chain);
     const pass = await runEndOfEffortPass(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
-      { effort, brief },
+      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
+      { effort, brief, ...(gate !== undefined ? { gate } : {}) },
     );
     report.effortPass = pass;
+    deps.progress?.({
+      kind: "effort-pass",
+      effort,
+      detail: pass.ok ? pass.outcome : `${pass.outcome} (${pass.step}): ${pass.reason}`,
+    });
     report.text = renderReport(report);
     if (!pass.ok) {
       if (stopRequested(deps)) {
@@ -195,9 +334,19 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
         ...(signal !== undefined ? { signal } : {}),
         ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
       },
-      { effort, brief, advisoryReviewPath: pass.reviewPath },
+      {
+        effort,
+        brief,
+        advisoryReviewPath: pass.reviewPath,
+        ...(gate !== undefined ? { gate } : {}),
+      },
     );
     report.reviewLoops.push(loop);
+    deps.progress?.({
+      kind: "review",
+      effort,
+      detail: loop.outcome === "stop" ? `${loop.outcome}: ${loop.reason}` : loop.outcome,
+    });
     report.text = renderReport(report);
     if (loop.outcome === "accepted") {
       const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
@@ -250,7 +399,8 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     if (resolution.kind === "refused") return;
     const index = scanMemo(root)();
     const facts = loopFacts(index, resolution.dir, resolution.archived);
-    const ticket = nextTicket(facts);
+    const resumed = journalResumeFor(root, effort, facts);
+    const ticket = resumed?.ticket ?? nextTicket(facts);
     if (ticket === null) break;
 
     const state = loadState(root);
@@ -264,9 +414,15 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     }
     report.eligible = ticket.slug;
 
+    const levelIndex = ticketLevels(facts).findIndex((level) => level.includes(ticket.slug));
+    const ticketLevel = levelIndex === -1 ? null : levelIndex;
+
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
+    const rung = resumed?.rung ?? startingRung(effort, ticket.slug, root);
+    if (resumed !== null || rung > 1) report.resume = { ticket: ticket.slug, rung };
+    deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,
       events,
@@ -276,6 +432,8 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       subtype,
       size,
       brief,
+      ticketLevel,
+      rung,
     );
     report.chain = chain;
     if (stopRequested(deps)) {
@@ -294,8 +452,15 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     }
 
     const closeout = await closeOutTicket(
-      { cwd: root, events, git, run, ...(signal !== undefined ? { signal } : {}) },
-      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief },
+      {
+        cwd: root,
+        events,
+        git,
+        run,
+        settingsDeps,
+        ...(signal !== undefined ? { signal } : {}),
+      },
+      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief, level: ticketLevel },
     );
     report.closeouts.push(closeout);
     if (stopRequested(deps)) {
@@ -306,6 +471,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       refuseReport(report, closeout.reason);
       break;
     }
+    deps.progress?.({ kind: "ticket-closed", effort, ticket: ticket.slug });
 
     // The level-close reconcile: the level is re-read from a fresh scan so the
     // boundary reads what landed, not what this run intended.
@@ -321,7 +487,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       .filter((t): t is NonNullable<typeof t> => t !== undefined)
       .map((t) => ({ slug: t.slug, subtype: t.subtype }));
     const reconciled = await reconcileLevel(
-      { cwd: root, events, git, ...(signal !== undefined ? { signal } : {}) },
+      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
       { effort, level: level.index, tickets: members, brief },
     );
     report.reconciles.push(reconciled);
@@ -333,6 +499,12 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       refuseReport(report, reconciled.reason);
       break;
     }
+    deps.progress?.({
+      kind: "level-reconciled",
+      effort,
+      ticket: ticket.slug,
+      detail: `level ${level.index}`,
+    });
   }
   report.text = renderReport(report);
 }
@@ -347,9 +519,12 @@ async function runChainForTicket(
   subtype: "feature" | "bug",
   size: string | null,
   brief: ChainBrief,
+  level: number | null,
+  rung: number,
 ): Promise<ChainResult> {
   const root = findRoot(deps.cwd);
-  const budgetMs = ticketBudgetMs(size);
+  const ladderSettings = readLoopSettings(root, deps.settingsDeps ?? {}).ladder;
+  const budgetMs = ticketBudgetMs(size, ladderSettings);
   chainRunCount += 1;
   const run = chainRunCount;
   chainPosition = { run, ticket, step: "start", refs: {} };
@@ -358,14 +533,21 @@ async function runChainForTicket(
       cwd: root,
       events,
       git,
+      ...(deps.runCommand !== undefined
+        ? { runCommand: deps.runCommand }
+        : deps.run !== undefined
+          ? { runCommand: deps.run }
+          : {}),
+      ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
       ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
       ...(deps.operatorResolution !== undefined
         ? { operatorResolution: deps.operatorResolution }
         : {}),
+      ...(deps.progress !== undefined ? { progress: deps.progress } : {}),
       onPosition: ({ step, refs }) => {
         chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
       },
     },
-    { effort, ticket, subtype, size, brief, budgetMs },
+    { effort, ticket, subtype, size, brief, budgetMs, level, rung },
   );
 }

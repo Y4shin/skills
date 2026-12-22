@@ -49,6 +49,13 @@ function write(path: string, content: string): void {
 function makeRepo(options: LoopRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-effort-pass",
+    commands: {
+      typecheck: null,
+      lint: null,
+      test: null,
+      format: null,
+      check: "npm run check",
+    },
     ...options,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
   }).repo;
@@ -106,6 +113,7 @@ interface DelegationRequest {
   task: string;
   cwd: string;
   timeoutMs: number;
+  model?: string;
   result: { kind: string; schema: Record<string, unknown> };
 }
 
@@ -253,6 +261,7 @@ describe("the end-of-effort pass", () => {
 
     // The requests carry identity and pointers only.
     const advisoryRequest = bus.requests[0]!;
+    expect(advisoryRequest.task).toContain("phase: finalize-effort");
     expect(advisoryRequest.task).toContain("effort: demo");
     expect(advisoryRequest.task).toContain("architecture: docs/tasks/demo/architecture.md");
     expect(advisoryRequest.task).toContain("base: main");
@@ -322,7 +331,7 @@ describe("the end-of-effort pass", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "short gate output", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -348,6 +357,13 @@ describe("the end-of-effort pass", () => {
       "loop-coherence-refactorer",
       "loop-test-runner",
     ]);
+    // Both effort reviewers get the last ticket chain's gate brief in their task layer.
+    const advisory = bus.requests.find((r) => r.agent === "loop-advisory-reviewer")!;
+    const effortReview = bus.requests.find((r) => r.agent === "loop-effort-reviewer")!;
+    expect(advisory.task).toContain("commands ran: check ok");
+    expect(advisory.task).toContain("check: ok; output: short gate output");
+    expect(effortReview.task).toContain("commands ran: check ok");
+    expect(effortReview.task).toContain("check: ok; output: short gate output");
     expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
     expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
       "accepted_for_archival: true",
@@ -927,5 +943,44 @@ describe("the pass's remaining recorded shapes and stops", () => {
     expect(report.state).toBe("accepted-for-archival");
     expect(report.effortPass).toBeNull();
     expect(bus.requests).toEqual([]);
+  });
+});
+
+// ─── The per-role model map reaches the pass's dispatches ────────────────────
+
+describe("the per-role model map in the end-of-effort pass", () => {
+  test("a configured role's model reaches the pass's dispatch requests, and an unconfigured role carries none", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const settingsDir = tempDir("loop-effort-pass-settings");
+    const globalSettingsPath = join(settingsDir, "settings.json");
+    writeFileSync(
+      globalSettingsPath,
+      JSON.stringify({
+        taskWorkflow: {
+          models: {
+            "loop-advisory-reviewer": "requesty/opus@eu",
+            "loop-test-runner": "requesty/haiku@eu",
+          },
+        },
+      }),
+      "utf-8",
+    );
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: { globalSettingsPath },
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    const byAgent = new Map(bus.requests.map((request) => [request.agent, request]));
+    expect(byAgent.get("loop-advisory-reviewer")?.model).toBe("requesty/opus@eu");
+    expect(byAgent.get("loop-test-runner")?.model).toBe("requesty/haiku@eu");
+    expect("model" in byAgent.get("loop-architecture-reconciler")!).toBe(false);
   });
 });

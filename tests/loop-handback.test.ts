@@ -50,10 +50,20 @@ function read(path: string): string {
   return readFileSync(path, "utf-8");
 }
 
+/** The test command config every chain fixture declares. */
+const HANDBACK_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+  check: "npm run check",
+};
+
 /** A scratch git repository holding one schema-5 effort. */
 function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): string {
   return makeLoopRepo({
     prefix: "loop-handback",
+    commands: HANDBACK_COMMANDS,
     ...options,
     origin: true,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
@@ -197,7 +207,7 @@ function workedTicketResponder(repo: string) {
 }
 
 function commandRun() {
-  return async () => ({ code: 0, stdout: "", stderr: "" });
+  return async () => ({ code: 0, output: "", durationMs: 0 });
 }
 
 // ─── Criterion 1: the close tools are activated without dropping the rest ────
@@ -396,6 +406,189 @@ describe("the operator stop", () => {
     expect(derived.eligible).toBe("one");
     expect(derived.preflightHolds).toEqual([]);
     expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+  });
+});
+
+// ─── The stop hand-off: every non-accepted ending turns the main thread ─────
+
+interface SentMessage {
+  message: { customType?: string; content?: string; display?: boolean };
+  options?: { triggerTurn?: boolean };
+}
+
+describe("the stop hand-off", () => {
+  test("a refusal derived before the drive runs sends a triggered message with the report text and the instruction", async () => {
+    const repo = makeRepo();
+    const messages: SentMessage[] = [];
+    const entries: unknown[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      hasUI: true,
+      appendEntry: (_customType, data) => entries.push(data),
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("nope", { hasUI: true });
+
+    expect(report.ok).toBe(false);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options?.triggerTurn).toBe(true);
+    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    expect(messages[0]!.message.display).toBe(true);
+    const content = messages[0]!.message.content ?? "";
+    expect(content).toContain(report.text);
+    expect(content).toContain(report.refusal ?? "");
+    expect(content).toContain("Investigate the cause and propose a fix");
+    expect(content).toContain("no code, no branch, no loop rerun");
+    expect(content).toContain("explicit permission");
+    expect(entries).toHaveLength(1);
+  });
+
+  test("a preflight hold sends the stop hand-off", async () => {
+    const repo = makeRepo({ architecture: false, tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const messages: SentMessage[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      hasUI: true,
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(false);
+    expect(report.preflightHolds).toContain("no-architecture");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    const content = messages[0]!.message.content ?? "";
+    expect(content).toContain("architecture");
+    expect(content).toContain("explicit permission");
+  });
+
+  test("a chain failure sends the stop hand-off with the verifier's findings", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "-A"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        return structured({
+          changed_paths: ["ticket-one.txt"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        return structured({ verdict: "refuse", findings: ["tests/one.test.ts failed"] });
+      }
+      return acceptedResponder(request);
+    });
+    const messages: SentMessage[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("refused");
+    expect(report.chain?.findings).toEqual(["tests/one.test.ts failed"]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options?.triggerTurn).toBe(true);
+    const content = messages[0]!.message.content ?? "";
+    expect(content).toContain("verification refused");
+    expect(content).toContain("tests/one.test.ts failed");
+    expect(content).toContain("explicit permission");
+  });
+
+  test("an operator stop sends no model message", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const controller = new AbortController();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        controller.abort();
+        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false, planning_work: "" });
+      }
+      return acceptedResponder(request);
+    });
+    const messages: SentMessage[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      stop: controller.signal,
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    // An operator stop is not a warning to hand to the model: nothing starts a
+    // turn on the main thread.
+    expect(report.stopped).toBe(true);
+    expect(messages).toEqual([]);
+  });
+
+  test("a non-accepted end state sends the stop hand-off", async () => {
+    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const messages: SentMessage[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      hasUI: true,
+      sendMessage: (message, options) => {
+        messages.push({ message, options });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("open-tickets");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.options?.triggerTurn).toBe(true);
+    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    expect(messages[0]!.message.content ?? "").toContain("open-tickets");
+    expect(messages[0]!.message.content ?? "").toContain("explicit permission");
+  });
+
+  test("print mode sends no stop message and appends no entry", async () => {
+    const repo = makeRepo();
+    const messages: unknown[] = [];
+    const entries: unknown[] = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      hasUI: false,
+      appendEntry: (_customType, data) => entries.push(data),
+      sendMessage: (message) => {
+        messages.push(message);
+      },
+    });
+
+    const report = await handler("nope", { hasUI: false });
+
+    expect(report.ok).toBe(false);
+    expect(messages).toEqual([]);
+    expect(entries).toEqual([]);
   });
 });
 

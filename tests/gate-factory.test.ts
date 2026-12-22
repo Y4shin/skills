@@ -96,6 +96,7 @@ const FULL_TOOL_SURFACE = [
   "tw_write_architecture",
   "tw_write_changelog",
   "tw_write_changesets",
+  "tw_land_effort",
   "tw_write_review",
   "tw_write_task_note",
   "tw_write_ticket_note",

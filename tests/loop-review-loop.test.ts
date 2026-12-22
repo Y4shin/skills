@@ -52,6 +52,13 @@ function write(path: string, content: string): void {
 function makeRepo(options: LoopRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-review-loop",
+    commands: {
+      typecheck: null,
+      lint: null,
+      test: null,
+      format: null,
+      check: "npm run check",
+    },
     ...options,
     tickets: options.tickets ?? [{ slug: "one", workflow_state: "done" }],
   }).repo;
@@ -231,6 +238,40 @@ describe("the severity-to-disposition mapping", () => {
         dispositions: [{ finding: "Something else", disposition: "informational" }],
       }),
     ).toThrow(/not a finding/i);
+  });
+
+  test("matches a finding that echoes the rendered severity tag", () => {
+    const mapped = mapTriage([MINOR_ONE, NITPICK], {
+      ticket_proposals: [],
+      dispositions: [
+        { finding: `[minor] ${MINOR_ONE.finding}`, disposition: "informational", reason: "documentary" },
+        { finding: `[nitpick] ${NITPICK.finding}`, disposition: "informational" },
+      ],
+    });
+    expect(mapped.dispositions).toHaveLength(2);
+    expect(mapped.dispositions[0]).toMatchObject({
+      finding: MINOR_ONE.finding,
+      disposition: "informational",
+      waived: true,
+    });
+    expect(mapped.dispositions[1]).toMatchObject({
+      finding: NITPICK.finding,
+      disposition: "informational",
+    });
+
+    const proposal = mapTriage([MAJOR], {
+      ticket_proposals: [
+        {
+          title: "Close the gate hole",
+          subtype: "bug",
+          size: "s",
+          body: "Fix the gap.",
+          findings: [`[major] ${MAJOR.finding}`],
+        },
+      ],
+      dispositions: [{ finding: `[major] ${MAJOR.finding}`, disposition: "ticket" }],
+    });
+    expect(proposal.proposals[0]!.findings).toEqual([MAJOR.finding]);
   });
 
   test("a fix that would live under docs/tasks/ is informational by construction and never ticketed", () => {
@@ -730,7 +771,7 @@ describe("the budget stop reaches the operator", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -1026,7 +1067,7 @@ describe("the command's review loopback", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});
@@ -1087,7 +1128,7 @@ describe("the command's follow-up stop", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
       operatorYes: (proposal) => {
         asked.push(proposal.target);
         return true;
@@ -1128,7 +1169,7 @@ describe("the command's follow-up stop", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, stdout: "", stderr: "" }),
+      run: async () => ({ code: 0, output: "", durationMs: 0 }),
     });
 
     const report = await handler("demo", {});

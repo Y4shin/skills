@@ -28,12 +28,41 @@ import { skillCreatorTools } from "./tools/skill-creator.js";
 import { releaseTools } from "./tools/release.js";
 import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
+import { resetDeprecationAnswers } from "./tools/deprecation.js";
 import { statusTools } from "./tools/status.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLoopCommand } from "./loop/command.js";
+import { registerWayfinderCommand } from "./loop/wayfinder-command.js";
 import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
+import { resetSpendTotals } from "./loop/journal.js";
 import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
 import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
+import { warn, type WarningMessage, type WarningMessageOptions } from "./warning.js";
+
+/**
+ * Raise one warning through the session's seams: the operator notification and,
+ * in a live session, the triggered message to the main-thread agent. Print mode
+ * and a session with no message seam keep the notification only.
+ */
+function sessionWarning(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  message: string,
+): Promise<void> {
+  return warn(
+    {
+      notify: (text, level) => ctx.ui.notify(text, level),
+      ...(typeof pi.sendMessage === "function"
+        ? {
+            sendMessage: (sent: WarningMessage, options?: WarningMessageOptions) =>
+              pi.sendMessage(sent, options),
+          }
+        : {}),
+      live: ctx.hasUI === true,
+    },
+    message,
+  );
+}
 
 // ─── The tool record ──────────────────────────────────────────────────────────
 
@@ -98,6 +127,7 @@ const SKILL_NAME_DIAGNOSTICS = loadSkillNameDiagnostics();
  * other input pass through unchanged.
  */
 async function gateSkillInvocation(
+  pi: ExtensionAPI,
   event: InputEvent,
   ctx: ExtensionContext,
 ): Promise<InputEventResult> {
@@ -111,10 +141,7 @@ async function gateSkillInvocation(
     return { action: "continue" };
   }
   if (GATED_SKILL_NAMES.includes(name)) {
-    ctx.ui.notify(
-      `task-workflow is gated in this work repo; not loading ${name}`,
-      "warning",
-    );
+    await sessionWarning(pi, ctx, `task-workflow is gated in this work repo; not loading ${name}`);
     return { action: "handled" };
   }
   return { action: "continue" };
@@ -127,6 +154,7 @@ async function gateSkillInvocation(
  * block, log a diagnostic and return the prompt unchanged.
  */
 async function stripSkills(
+  pi: ExtensionAPI,
   event: BeforeAgentStartEvent,
   ctx: ExtensionContext,
 ): Promise<BeforeAgentStartEventResult> {
@@ -135,17 +163,19 @@ async function stripSkills(
   const blockClose = "</available_skills>";
   const blockStart = prompt.indexOf(blockOpen);
   if (blockStart === -1) {
-    ctx.ui.notify(
+    await sessionWarning(
+      pi,
+      ctx,
       "skill-strip: expected an <available_skills> block, found none; format may have changed",
-      "warning",
     );
     return { systemPrompt: prompt };
   }
   const blockEnd = prompt.indexOf(blockClose, blockStart);
   if (blockEnd === -1) {
-    ctx.ui.notify(
+    await sessionWarning(
+      pi,
+      ctx,
       "skill-strip: expected a closing </available_skills> tag; format may have changed",
-      "warning",
     );
     return { systemPrompt: prompt };
   }
@@ -314,9 +344,12 @@ async function guardSpawn(
   if (verdict.pass) {
     // A pass can still carry a diagnostic, but only one about the profile or
     // the settings it was resolved from, never about the checkout: a checkout
-    // the seam cannot read blocks the spawn. The operator hears what the guard
-    // had to report while it let the call through.
-    for (const diagnostic of verdict.diagnostics) ctx.ui.notify(`task-workflow spawn guard: ${diagnostic}`, "info");
+    // the seam cannot read blocks the spawn. These stay info-level
+    // notifications: info-level notifications stay notifications and send no
+    // model message, while the guard lets the call through.
+    for (const diagnostic of verdict.diagnostics) {
+      ctx.ui.notify(`task-workflow spawn guard: ${diagnostic}`, "info");
+    }
     return undefined;
   }
   return { block: true, reason: verdict.reason };
@@ -487,6 +520,21 @@ export default function (pi: ExtensionAPI) {
             }
             return ran.stdout;
           },
+          // The argv command seam: the provider-aware landing runs `gh`
+          // through the harness's own exec, never spawning its own process.
+          ...(typeof pi.exec === "function"
+            ? {
+                exec: (
+                  command: string,
+                  commandArgs: string[],
+                  options?: { cwd?: string },
+                ) => pi.exec(command, commandArgs, { cwd: options?.cwd ?? ctx.cwd }),
+              }
+            : {}),
+          // The session's event bus: the landing tool dispatches the
+          // pull-request body writer over it through the loop's structured
+          // delegation contract.
+          ...(pi.events !== undefined ? { events: pi.events } : {}),
           ...(ctx.executeTool ? { executeTool: (n: string, a: unknown) => ctx.executeTool(n, a) } : {}),
           ...(Array.isArray(ctx.tools) ? { tools: ctx.tools } : {}),
           ...(typeof ctx.hasUI === "boolean" ? { hasUI: ctx.hasUI } : {}),
@@ -495,6 +543,16 @@ export default function (pi: ExtensionAPI) {
             : {}),
           ...(typeof ctx.ui?.notify === "function"
             ? { notify: (message: string, level: "info" | "warning" | "error") => ctx.ui.notify(message, level) }
+            : {}),
+          // The session's message seam: the warning seam hands a tool's warning
+          // to the main-thread agent through it.
+          ...(typeof pi.sendMessage === "function"
+            ? {
+                sendMessage: (
+                  message: WarningMessage,
+                  options?: WarningMessageOptions,
+                ) => pi.sendMessage(message, options),
+              }
             : {}),
         });
         if (typeof result === "string") {
@@ -557,6 +615,11 @@ export default function (pi: ExtensionAPI) {
   // derives the tree, works the effort through the loop, and hands back to the
   // main-thread agent with the close tools enabled.
   registerLoopCommand(pi);
+  // The wayfinder planning command registers beside it: it derives the planning
+  // frontier from the tree, delegates ready research and prototype tasks, runs
+  // one human-facing task on the main thread, and always ends in the reconcile.
+  // It registers in both gate states and respects the gate at the phase open.
+  registerWayfinderCommand(pi, { gated: gate.active });
   // The child segment's source: the client's last asked-for fleet, read at
   // draw time. The client's own change callback redraws the footer, so a
   // status reply that arrives after a refresh still reaches the line.
@@ -596,7 +659,7 @@ export default function (pi: ExtensionAPI) {
       ctx.ui.notify(`task-workflow gate: ${diagnostic}`, "info");
     }
     for (const diagnostic of SKILL_NAME_DIAGNOSTICS) {
-      ctx.ui.notify(`task-workflow manifest: ${diagnostic}`, "warning");
+      await sessionWarning(pi, ctx, `task-workflow manifest: ${diagnostic}`);
     }
     if (gate.active) {
       ctx.ui.notify(`task-workflow gate active: ${gate.reason}`, "info");
@@ -613,6 +676,8 @@ export default function (pi: ExtensionAPI) {
     // A new session starts with nothing reported, so a settings typo speaks
     // once per session rather than once per process.
     resetStatusDiagnosticMemory();
+    resetSpendTotals();
+    resetDeprecationAnswers();
     liveContext = ctx;
     subagentClient.ping();
     liveLine.schedule(ctx);
@@ -621,24 +686,29 @@ export default function (pi: ExtensionAPI) {
     // allowlists) and the subagents launch there.
     const allTools = pi.getAllTools();
     if (!allTools.some((t) => t.name === "subagent")) {
-      ctx.ui.notify("pi-subagents is not installed. Install it with: pi install npm:pi-subagents", "warning");
+      await sessionWarning(
+        pi,
+        ctx,
+        "pi-subagents is not installed. Install it with: pi install npm:pi-subagents",
+      );
     }
     if (!allTools.some((t) => t.name === "submit_feedback")) {
-      ctx.ui.notify(
+      await sessionWarning(
+        pi,
+        ctx,
         "pi-telemetry is not installed. The shipped subagents list submit_feedback in their tools allowlist, and " +
           "on pi-subagents 0.84.0 every plain name in that allowlist is a required child tool: a child whose " +
           'allowlisted tool never registers fails its run at agent start with the error "requested unavailable ' +
           'child tools". With pi-telemetry absent, the shipped chains do not run: every chain child fails at ' +
           "agent start instead of recording workflow feedback. " +
           "Install it with: pi install npm:@y4shin/pi-telemetry",
-        "warning",
       );
     }
   });
 
   if (gate.active) {
-    pi.on("before_agent_start", stripSkills);
-    pi.on("input", gateSkillInvocation);
+    pi.on("before_agent_start", (event, ctx) => stripSkills(pi, event, ctx));
+    pi.on("input", (event, ctx) => gateSkillInvocation(pi, event, ctx));
   }
 
 }

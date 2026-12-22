@@ -21,8 +21,19 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { currentChainPosition, createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
-import { runTicketChain, ticketBudgetMs } from "../src/loop/chain.js";
+import {
+  currentChainPosition,
+  createLoopCommandHandler as createHandler,
+  registerLoopCommand,
+  type LoopCommandDeps,
+} from "../src/loop/command.js";
+import {
+  runTicketChain as runChain,
+  ticketBudgetMs,
+  type TicketChainDeps,
+  type TicketChainInput,
+} from "../src/loop/chain.js";
+import type { CommandRun } from "../src/loop/command-gate.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -33,6 +44,39 @@ import {
 } from "./lib/loop-fixtures.js";
 
 // ─── Scratch repositories ────────────────────────────────────────────────────
+
+/** A command runner that lets every declared gate command pass. */
+const PASSING_COMMAND_RUN: CommandRun = async () => ({ code: 0, output: "", durationMs: 0 });
+
+/** The test command config every chain fixture declares: silent conventional names, one check. */
+const CHAIN_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+  check: "npm run check",
+};
+
+/** The handler over the loop deps, defaulting the gate runner and the isolated settings. */
+function createLoopCommandHandler(deps: LoopCommandDeps) {
+  return createHandler({
+    runCommand: PASSING_COMMAND_RUN,
+    settingsDeps: isolatedSettings(deps.cwd),
+    ...deps,
+  });
+}
+
+/** The chain over its deps, defaulting the gate runner and the isolated settings. */
+function runTicketChain(deps: TicketChainDeps, input: TicketChainInput) {
+  return runChain(
+    {
+      runCommand: PASSING_COMMAND_RUN,
+      settingsDeps: isolatedSettings(deps.cwd),
+      ...deps,
+    },
+    input,
+  );
+}
 
 afterAll(cleanupTempDirs);
 
@@ -66,6 +110,7 @@ function makeRepo(options: ChainRepoOptions = {}): string {
   return makeLoopRepo({
     prefix: "loop-chain",
     packageJson: false,
+    commands: CHAIN_COMMANDS,
     architecture: options.bugOnly !== true,
     ...(options.profile !== undefined ? { profile: options.profile } : {}),
     tickets: [
@@ -744,6 +789,53 @@ describe("the uncertainty ask", () => {
     expect(report.text).toContain(RESOLUTION);
   });
 
+  test("a recorded resolution stays in the worker's context when the attempt climbs to the next rung", async () => {
+    const repo = makeRepo();
+    let tddCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          write(join(repo, UNCERTAINTY), CONTENTS);
+          return structured({
+            changed_paths: [],
+            test_files: [],
+            uncertainty_stop: true,
+            planning_work: "",
+          });
+        }
+        if (tddCalls === 2) {
+          // The resumed worker's own failure climbs from rung 1 to rung 2.
+          return { transport: { status: "failed", error: "worker crashed" } };
+        }
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const RESOLUTION_TEXT = "Keep one schema file; split it later if it grows.";
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => RESOLUTION_TEXT,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(3);
+    // The rung 1 retry after the resolution carries it, and the rung 2 dispatch
+    // carries it again: the ladder's fresh attempt does not drop the decision.
+    expect(tdd[1]!.task).toContain(`context: ${RESOLUTION}`);
+    expect(tdd[2]!.task).toContain(`context: ${RESOLUTION}`);
+    expect(report.chain?.resolution_path).toBe(RESOLUTION);
+  });
+
   test("the registered command puts the contents to the operator through the session confirmation seam", async () => {
     const repo = makeRepo();
     const bus = uncertainBus(repo);
@@ -1115,9 +1207,9 @@ describe("the planning-work stop", () => {
 
     expect(report.text).toContain("chain: planning work one:");
     expect(report.text).toContain(PLANNING);
-    expect(report.text).toContain("/skill:wayfinder");
+    expect(report.text).toContain("/wayfinder");
     expect(report.refusal).toContain(PLANNING);
-    expect(report.refusal).toContain("/skill:wayfinder");
+    expect(report.refusal).toContain("/wayfinder");
     expect(report.state).toBe("open-tickets");
   });
 
@@ -1147,6 +1239,7 @@ describe("the planning-work stop", () => {
     expect(snapshot(ticketsDir)).toEqual(before);
     expect(readdirSync(ticketsDir)).toEqual(["one"]);
     expect(readdirSync(join(repo, "docs", "tasks", "demo")).sort()).toEqual([
+      ".work",
       "architecture.md",
       "map.md",
       "spec.md",
@@ -1277,9 +1370,9 @@ describe("the preconditions gate", () => {
   });
 });
 
-// ─── Criterion 6: the failure toolbelt ───────────────────────────────────────
+// ─── Criterion 6: the escalation ladder replaces the failure toolbelt ─────────
 
-describe("the failure toolbelt", () => {
+describe("the escalation ladder", () => {
   const BRIEF = {
     ticketBranch: "ticket/one",
     effortBranch: "effort/demo",
@@ -1295,7 +1388,7 @@ describe("the failure toolbelt", () => {
     brief: BRIEF,
   };
 
-  test("an atomic ticket's failure retries once with the larger timeout and the failed output as context, then escalates", async () => {
+  test("an atomic ticket's failure climbs rung 1 to rung 2 at 1.5x, then dispatches the diagnostic agent and escalates", async () => {
     const repo = makeRepo();
     let attempts = 0;
     const bus = stubBus((request) => {
@@ -1304,6 +1397,9 @@ describe("the failure toolbelt", () => {
         // Partial work before the failure leaves a diff for the diagnosis.
         write(join(repo, "README.md"), "# fixture\npartial work\n");
         return { transport: { status: "failed", error: "worker crashed" } };
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({ outcome: "escalate", proposal: "another run would not plausibly help" });
       }
       return happyResponder(repo)(request);
     });
@@ -1318,27 +1414,24 @@ describe("the failure toolbelt", () => {
     const tddRequests = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
     expect(tddRequests).toHaveLength(2);
     expect(tddRequests.map((r) => r.nodeId)).toEqual(["tdd.one", "tdd-2.one"]);
-    // The retry raises the timeout by 50 percent.
+    // Rung 1 uses the size budget and rung 2 raises it by 50 percent.
     expect(tddRequests[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
     expect(tddRequests[1]!.timeoutMs).toBe(Math.round(ticketBudgetMs("m") * 1.5));
-    // The retry carries extra context pointing at the failed step's output.
-    expect(tddRequests[1]!.task).toContain("context:");
-    expect(tddRequests[1]!.task).toContain("failed step tdd.one");
-    expect(tddRequests[1]!.task).toContain("worker crashed");
-    // The diagnosis names the partial diff.
-    expect(result.diagnosis).toContain("README.md");
-    // The escalation carries the fixed question naming the ticket.
-    expect(result.question).toBe(
-      "Two retries for ticket one failed. Should I increase budgets further, relax constraints, or skip this ticket?",
-    );
+    // The partial diff is carried into the diagnostic evidence.
+    expect(result.escalation?.last_failure).toContain("README.md");
+    expect(result.escalation?.proposal).toBe("another run would not plausibly help");
+    // The final hand-back question names the three moves.
+    expect(result.question).toContain("redeploy");
+    expect(result.question).toContain("split");
+    expect(result.question).toContain("return to planning");
     expect(result.reason).toBe(result.question);
     // Nothing landed and nothing was split.
     expect(result.created).toBeUndefined();
     expect(branches(repo)).toContain("ticket/one");
-    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(attempts).toBeGreaterThanOrEqual(3);
   });
 
-  test("a non-atomic ticket splits through the ticket splitter on its first failure", async () => {
+  test("a non-atomic ticket no longer splits automatically; the ladder's diagnostic decides", async () => {
     const repo = makeRepo({
       ticketBody:
         "## What to build\n\nTwo pieces.\n\n## Acceptance criteria\n\n- [ ] First piece works.\n- [ ] Second piece works.\n",
@@ -1346,6 +1439,9 @@ describe("the failure toolbelt", () => {
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         return { transport: { status: "failed", error: "too much for one pass" } };
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({ outcome: "escalate", proposal: "ask the operator" });
       }
       return happyResponder(repo)(request);
     });
@@ -1356,24 +1452,13 @@ describe("the failure toolbelt", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.outcome).toBe("split");
-    // The original was never retried: the diagnosed split supersedes it.
-    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker")).toHaveLength(1);
-    expect(result.created).toEqual([
-      "docs/tasks/demo/tickets/one-1/ticket.md",
-      "docs/tasks/demo/tickets/one-2/ticket.md",
-    ]);
+    expect(result.outcome).toBe("escalated");
+    expect(result.created).toBeUndefined();
+    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker")).toHaveLength(2);
+    expect(bus.requests.filter((r) => r.agent === "loop-split")).toHaveLength(0);
     const original = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"), "utf-8");
-    expect(original).toContain("status: deprecated");
-    expect(original).toContain("workflow_state: done");
-    expect(original).toContain("one-1");
-    expect(original).toContain("one-2");
-    const first = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one-1", "ticket.md"), "utf-8");
-    const second = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one-2", "ticket.md"), "utf-8");
-    expect(first).toContain("subtype: feature");
-    expect(first).toContain("First piece works.");
-    expect(second).toContain("blocked_by:");
-    expect(second).toContain("- one-1");
+    expect(original).toContain("status: stable");
+    expect(original).not.toContain("status: deprecated");
     expect(result.diagnosis).toContain("too much for one pass");
   });
 });
@@ -1543,13 +1628,17 @@ describe("the chain position", () => {
       deviation: "deviation.one",
       land: "land.one",
     });
-    // The only change under docs/tasks is the state pointer: no position file.
-    const before = new Map(first.before);
-    const changed = first.after
+    // The only change outside the gitignored `.work/` journal is the state
+    // pointer: no position file.
+    const scratch = ([path]: [string, string]): boolean =>
+      !path.startsWith(".work/") && !path.includes("/.work/");
+    const before = new Map(first.before.filter(scratch));
+    const after = first.after.filter(scratch);
+    const changed = after
       .filter(([path, body]) => before.get(path) !== body)
       .map(([path]) => path);
     expect(changed).toEqual(["state.yaml"]);
-    expect(first.after.length).toBe(first.before.length);
+    expect(after.length).toBe(first.before.filter(scratch).length);
     for (const [path, body] of first.after) {
       if (path === "state.yaml") continue;
       expect(body, path).not.toContain('"refs"');

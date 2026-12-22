@@ -1704,8 +1704,18 @@ describe("workflow feedback routes through tw_feedback", () => {
   });
 
   test("every file that gives kind guidance names tw_feedback", () => {
+    // A deviation report records what a ticket built, including the fields it
+    // introduced. It is a record of the implementation, not an instructing
+    // surface, so a sentence about how a `kind` field is derived says nothing
+    // about the call a phase makes. The bypass check above still sweeps them.
+    const isDeviationReport = (rel: string) => rel.includes("/deviation-reports/");
     const offenders = corpus()
-      .filter(({ text }) => text.includes("`kind` is") && !text.includes("tw_feedback"))
+      .filter(
+        ({ rel, text }) =>
+          !isDeviationReport(rel) &&
+          text.includes("`kind` is") &&
+          !text.includes("tw_feedback"),
+      )
       .map(({ rel }) => rel);
     expect(offenders).toEqual([]);
   });
@@ -1805,6 +1815,9 @@ const SURVIVING_TOOLS = new Set([
   // changeset-proposal-and-dedupe: the effort close's changeset writer, named
   // by the close's prose for the proposal (its dry run) and the write.
   "tw_write_changesets",
+  // provider-aware-landing: the effort close's landing tool, named by the
+  // skill's landing step for the handoff pull request and its fallback.
+  "tw_land_effort",
   // workflow-prose: the read-only phase brief every branch-bearing phase asks
   // for before it opens, and the effort close reads for its landing step.
   "tw_phase_brief",
@@ -4593,7 +4606,7 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("every tool has exactly one definition in the source tree, and it is not the entry", () => {
     const names = Object.keys(createTools());
-    expect(names).toHaveLength(42);
+    expect(names).toHaveLength(43);
     for (const name of names) {
       const holders = SOURCE_CORPUS.filter(
         (file) =>
@@ -4755,14 +4768,22 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/changesets.ts",
       "src/core/effort-view.ts",
       "src/core/git-profile.ts",
+      "src/core/repo-gate.ts",
       "src/core/spawn-guard.ts",
       "src/core/status-line.ts",
-      "src/loop/chain.ts",
       "src/loop/closeout.ts",
+      "src/loop/command-gate.ts",
       "src/loop/delegation.ts",
       "src/loop/effort-pass.ts",
+      "src/loop/journal.ts",
+      "src/loop/ladder.ts",
+      "src/loop/main-thread-prompt.ts",
+      "src/loop/progress.ts",
+      "src/loop/prompt-layers.ts",
+      "src/loop/provider.ts",
       "src/loop/review-loop.ts",
       "src/loop/steps.ts",
+      "src/loop/wayfinder-command.ts",
       "src/status-note.ts",
       "src/subagent-client.ts",
       "src/tools/effort.ts",
@@ -4779,14 +4800,22 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       ["src/core/changesets.ts", /changesets refusals/],
       ["src/core/effort-view.ts", /effort block/],
       ["src/core/git-profile.ts", /git resolver/],
+      ["src/core/repo-gate.ts", /repo gate's settings reader/],
       ["src/core/spawn-guard.ts", /spawn guard/],
       ["src/core/status-line.ts", /live line's position segment/],
-      ["src/loop/chain.ts", /chain split titles/],
       ["src/loop/closeout.ts", /close-out excerpt/],
+      ["src/loop/command-gate.ts", /command gate's brief/],
       ["src/loop/delegation.ts", /loop's structured dispatch/],
       ["src/loop/effort-pass.ts", /end-of-effort pass's inconsistency list/],
+      ["src/loop/journal.ts", /run journal's reader/],
+      ["src/loop/ladder.ts", /ladder's attempt history/],
+      ["src/loop/main-thread-prompt.ts", /main-thread prompt builder's pointer lines/],
+      ["src/loop/progress.ts", /loop's progress line/],
+      ["src/loop/prompt-layers.ts", /layered prompt blocks/],
+      ["src/loop/provider.ts", /pull-request body file's title/],
       ["src/loop/review-loop.ts", /review loop's disposition mapping/],
       ["src/loop/steps.ts", /loop's step request lines/],
+      ["src/loop/wayfinder-command.ts", /wayfinder command's map write-back line/],
       ["src/status-note.ts", /status note/],
       ["src/subagent-client.ts", /subagent client's child rows/],
       ["src/tools/effort.ts", /effort tools' reconcile record/],

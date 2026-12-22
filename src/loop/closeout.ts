@@ -20,12 +20,18 @@ import { join } from "node:path";
 
 import { messageOf } from "../core/err.js";
 import type { GitRun } from "../core/git-profile.js";
+import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { cutTo } from "../core/shape.js";
 import { artifactTools } from "../tools/artifacts.js";
 import { effortTools } from "../tools/effort.js";
 import { findRoot, relPosix } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import type { ChainBrief } from "./chain.js";
+import {
+  readCommandConfig,
+  type CommandOutcome,
+  type CommandRun,
+} from "./command-gate.js";
 import {
   dispatchStep,
   type DelegationEventBus,
@@ -42,23 +48,26 @@ import {
 
 // ─── The command runner seam ──────────────────────────────────────────────────
 
-/** What one shell command of the CI gate reports. */
-export interface CommandOutcome {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-
-/** Runs the project's CI command; the session's exec seam in production. */
-export type CommandRun = (command: string, cwd: string) => Promise<CommandOutcome>;
+// The one command runner seam and its outcome live in the command gate module;
+// the close-out CI gate runs the same declared commands through the same seam.
+export type { CommandOutcome, CommandRun } from "./command-gate.js";
 
 /** The timeout one close-out agent step gets when the caller names none. */
 export const CLOSEOUT_STEP_TIMEOUT_MS = 15 * 60 * 1000;
 
+/** The timeout one close-out gate command gets when its entry names none. */
+export const CI_COMMAND_TIMEOUT_MS = 15 * 60 * 1000;
+
 // ─── CI command detection ─────────────────────────────────────────────────────
 
 /** Where the detected CI command was read from. */
-export type CiSource = "package-scripts" | "makefile" | "ci-config" | "testing-guide" | "none";
+export type CiSource =
+  | "commands"
+  | "package-scripts"
+  | "makefile"
+  | "ci-config"
+  | "testing-guide"
+  | "none";
 
 /** The project's CI command and the repo tooling it was read from. */
 export interface CiDetection {
@@ -223,6 +232,8 @@ export interface CloseoutDeps {
   events: DelegationEventBus;
   git: GitRun;
   run: CommandRun;
+  /** Explicit settings paths, for tests; production reads the default seam. */
+  settingsDeps?: ReadGateConfigDeps;
   ownerRunId?: string;
   /** The timeout each close-out agent step gets. */
   timeoutMs?: number;
@@ -237,6 +248,8 @@ export interface CloseoutInput {
   title: string;
   /** The profile's brief: the effort branch the push names and the push policy. */
   brief: Pick<ChainBrief, "effortBranch" | "pushPolicy">;
+  /** The ticket's dependency level, carried on the close-out dispatches' journal rows. */
+  level?: number | null;
 }
 
 /** What one level-close reconcile returns. */
@@ -265,6 +278,8 @@ export interface LevelReconcileDeps {
   git: GitRun;
   ownerRunId?: string;
   timeoutMs?: number;
+  /** Explicit settings paths for the per-role model map, for tests; production reads the default seam. */
+  settingsDeps?: ReadGateConfigDeps;
   /** The operator stop signal: an aborted run halts at the next step boundary. */
   signal?: AbortSignal;
 }
@@ -294,9 +309,8 @@ export interface ReconcileFields {
 // ─── Small helpers ────────────────────────────────────────────────────────────
 
 /** An output excerpt short enough to ride one pointer line. */
-function excerpt(outcome: CommandOutcome, limit = 1200): string {
-  const text = `${outcome.stderr}\n${outcome.stdout}`.trim();
-  return cutTo(text, limit);
+function excerpt(output: string, limit = 1200): string {
+  return cutTo(output.trim(), limit);
 }
 
 /**
@@ -380,38 +394,79 @@ export async function closeOutTicket(
     return result;
   };
 
-  // ── 1. The CI gate, with one fix-forward step when it is red ──────────────
-  const detection = detectCiCommand(root);
-  result.ciCommand = detection.command;
-  result.ciSource = detection.source;
-  if (detection.command === null) {
-    return stop(
-      "failed",
-      "ci",
-      "no CI command could be detected from the package scripts, a Makefile, the CI workflow, or the docs/testing.md protocol",
-    );
+  // ── 1. The CI gate, with one fix-forward step when it is red. The declared
+  //      commands run in config order when the repository has a command config;
+  //      otherwise today's single-command heuristic is the fallback. ──────────
+  interface GateCommand {
+    name: string;
+    line: string;
+    timeoutMs: number;
   }
-  const command = detection.command;
-  const runGate = async (): Promise<CommandOutcome | string> => {
-    try {
-      result.ciAttempts += 1;
-      return await deps.run(command, root);
-    } catch (error) {
-      return messageOf(error);
+  type GateAnswer =
+    | { ok: true }
+    | { ok: false; error: string }
+    | { ok: false; failure: { command: string; code: number; output: string } };
+  const config = readCommandConfig(root, deps.settingsDeps ?? {});
+  const defaultCommandTimeout = deps.timeoutMs ?? CI_COMMAND_TIMEOUT_MS;
+  let commands: GateCommand[];
+  if (config.entries.length > 0) {
+    commands = config.entries.map((entry) => ({
+      name: entry.name,
+      line: entry.line,
+      timeoutMs: entry.timeoutMs ?? defaultCommandTimeout,
+    }));
+    result.ciCommand = commands.map((command) => command.line).join(" && ");
+    result.ciSource = "commands";
+  } else {
+    const detection = detectCiCommand(root);
+    result.ciCommand = detection.command;
+    result.ciSource = detection.source;
+    if (detection.command === null) {
+      return stop(
+        "failed",
+        "ci",
+        "no CI command could be detected from the package scripts, a Makefile, the CI workflow, or the docs/testing.md protocol",
+      );
     }
+    commands = [{ name: "ci", line: detection.command, timeoutMs: defaultCommandTimeout }];
+  }
+  const runGate = async (): Promise<GateAnswer> => {
+    result.ciAttempts += 1;
+    for (const command of commands) {
+      let outcome: CommandOutcome;
+      try {
+        outcome = await deps.run(command.line, command.timeoutMs);
+      } catch (error) {
+        return { ok: false, error: messageOf(error) };
+      }
+      if (outcome.code !== 0) {
+        return {
+          ok: false,
+          failure: {
+            command: command.line,
+            code: outcome.code,
+            output: typeof outcome.output === "string" ? outcome.output : "",
+          },
+        };
+      }
+    }
+    return { ok: true };
   };
 
   let gate = await runGate();
-  if (typeof gate === "string") return stop("failed", "ci", `the CI gate could not run: ${gate}`);
-  if (gate.code !== 0) {
+  if (!gate.ok) {
+    if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
     result.fixForward = true;
+    const failure = gate.failure;
+    const failureDetail = excerpt(failure.output);
     const fixRequest = ciFixRequest({
       effort,
       ticket,
+      ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
-        failing_tests: [`${command} exited ${gate.code}`],
-        ...(excerpt(gate) !== "" ? { context: excerpt(gate) } : {}),
+        failing_tests: [`${failure.command} exited ${failure.code}`],
+        ...(failureDetail !== "" ? { context: failureDetail } : {}),
       },
     });
     const fixed = await dispatchStep<CiFixFields>(deps, fixRequest, CI_FIX_FIELDS_SCHEMA, timeoutMs);
@@ -431,13 +486,13 @@ export async function closeOutTicket(
       }
     }
     gate = await runGate();
-    if (typeof gate === "string") return stop("failed", "ci", `the CI gate could not run: ${gate}`);
-    if (gate.code !== 0) {
-      const detail = excerpt(gate);
+    if (!gate.ok) {
+      if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+      const detail = excerpt(gate.failure.output);
       return stop(
         "ci-red",
         "ci",
-        `the CI gate is still red after one fix-forward attempt: '${command}' exited ${gate.code}` +
+        `the CI gate is still red after one fix-forward attempt: '${gate.failure.command}' exited ${gate.failure.code}` +
           (detail === "" ? "" : `: ${detail}`),
       );
     }
@@ -449,6 +504,7 @@ export async function closeOutTicket(
     harvestRequest({
       effort,
       ticket,
+      ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
         ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
@@ -632,6 +688,8 @@ export async function reconcileLevel(
   const specRel = `docs/tasks/${input.effort}/spec.md`;
   const composed = reconcileRequest({
     effort: input.effort,
+    // A level close runs inside the ticket phase, not at the effort's end.
+    phase: "implement-ticket",
     pointers: {
       architecture: architectureRel,
       ...(input.brief.effortBranch !== null ? { base: input.brief.effortBranch } : {}),

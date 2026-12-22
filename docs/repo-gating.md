@@ -117,11 +117,15 @@ handler refuses the built-in `write` and `edit` on any path under
   tool, so it blocks in every phase, including while a skill's toolset is open.
 - **Two segments are exempt: `.work/` and `deviation-reports/`.** They sit
   beside an artifact rather than being artifacts (neither is an artifact
-  leaf), and two shipped procedures write them: the tdd-worker's uncertainty
-  stop (`.work/uncertainty.md`) and the deviation reporter
-  (`deviation-reports/<slug>.md`). A refusal still names the exemption and
+  leaf), and three shipped procedures write them: the tdd-worker's uncertainty
+  stop (`.work/uncertainty.md`), the deviation reporter
+  (`deviation-reports/<slug>.md`), and the loop's own run journal
+  (`.work/journal.jsonl`, appended by `dispatchStep` on every finished
+  dispatch). A refusal still names the exemption and
   the named tool that would have worked, so a model that hits the guard can
-  reroute.
+  reroute. The journal is gitignored by the `.work/` rule in this repository's
+  `.gitignore`, so a target repository that does not ignore `.work/` would
+  commit it with the tree.
 - **`docs/bugs/**` is not guarded.** The bug substrate retires in schema 5;
   the guard scope is `docs/tasks/**` only.
 - **Reading stays allowed.** `read` and `bash` can read the tree freely, and

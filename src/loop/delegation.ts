@@ -11,8 +11,11 @@
 
 import { randomUUID } from "node:crypto";
 import { messageOf } from "../core/err.js";
-import { isObject } from "../core/shape.js";
+import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
+import { finiteNonNegative, isObject } from "../core/shape.js";
 import { KEY_SEPARATOR } from "../core/spawn-guard.js";
+import { findRoot, type DelegationEventBus } from "../tools/support.js";
+import { appendJournalRow, dispatchRow } from "./journal.js";
 
 // ─── The peer's event channels ────────────────────────────────────────────────
 
@@ -28,12 +31,17 @@ export const DEFAULT_DELEGATION_TIMEOUT_MS = 300_000;
 
 // ─── The node-id builder ──────────────────────────────────────────────────────
 
-/** Dispatches seen per base id in this handler run, for the attempt suffix. */
-const nodeAttempts = new Map<string, number>();
+/**
+ * Dispatches seen per owner run and base id, for the attempt suffix. The
+ * counters are keyed the way the peer keys duplicate-node refusals, on the
+ * owner run id, so one command resetting its own sequence never clears an
+ * overlapping run's counters.
+ */
+const nodeAttempts = new Map<string, Map<string, number>>();
 
-/** Start a fresh handler run's node-id sequences. */
-export function resetDelegationNodeIds(): void {
-  nodeAttempts.clear();
+/** Start a fresh node-id sequence for one owner run (the loop's by default). */
+export function resetDelegationNodeIds(ownerRunId: string = DEFAULT_OWNER_RUN_ID): void {
+  nodeAttempts.delete(ownerRunId);
 }
 
 /** One readable step or slug segment: letters, digits, underscore, and hyphen. */
@@ -48,18 +56,24 @@ function normalizeNodePart(raw: string): string {
 /**
  * Build the node id for one dispatch. A ticket step is
  * `<step>.<ticketSlug>` and an effort-level step is `<step>`. Repeating a step
- * in one handler run appends an attempt suffix to the step segment (`-2`,
- * `-3`) so the peer never refuses a duplicate node and the ticket slug stays
- * the last dot segment the spawn guard's `ticketFromKey` reads. Every id uses
- * only letters, digits, dot, underscore, and hyphen.
+ * in one owner run appends an attempt suffix to the step segment (`-2`, `-3`)
+ * so the peer never refuses a duplicate node and the ticket slug stays the last
+ * dot segment the spawn guard's `ticketFromKey` reads. Every id uses only
+ * letters, digits, dot, underscore, and hyphen.
  */
-export function delegationNodeId(step: string, ticketSlug?: string): string {
+export function delegationNodeId(
+  step: string,
+  ticketSlug?: string,
+  ownerRunId: string = DEFAULT_OWNER_RUN_ID,
+): string {
   const baseStep = normalizeNodePart(step) || "step";
   const rawSlug = typeof ticketSlug === "string" ? ticketSlug.trim() : "";
   const slug = rawSlug === "" ? "" : normalizeNodePart(rawSlug) || "ticket";
   const base = slug === "" ? baseStep : `${baseStep}${KEY_SEPARATOR}${slug}`;
-  const attempt = (nodeAttempts.get(base) ?? 0) + 1;
-  nodeAttempts.set(base, attempt);
+  const attempts = nodeAttempts.get(ownerRunId) ?? new Map<string, number>();
+  nodeAttempts.set(ownerRunId, attempts);
+  const attempt = (attempts.get(base) ?? 0) + 1;
+  attempts.set(base, attempt);
   if (attempt === 1) return base;
   return slug === ""
     ? `${baseStep}-${attempt}`
@@ -68,14 +82,11 @@ export function delegationNodeId(step: string, ticketSlug?: string): string {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+/** The event bus surface, owned by the tool support module and re-exported here. */
+export type { DelegationEventBus };
+
 /** A JSON Schema object the delegation request carries. */
 export type JsonSchema = Record<string, unknown>;
-
-/** The event bus surface the client needs: on and emit, as pi.events exposes them. */
-export interface DelegationEventBus {
-  on(event: string, handler: (data: unknown) => void): (() => void) | void;
-  emit(event: string, data: unknown): void;
-}
 
 export interface DelegateDeps {
   events: DelegationEventBus;
@@ -91,6 +102,16 @@ export interface DelegateDeps {
    * emitting a request.
    */
   signal?: AbortSignal;
+  /**
+   * Explicit settings paths for the per-role model map, for tests; production
+   * reads the default settings seam.
+   */
+  settingsDeps?: ReadGateConfigDeps;
+  /**
+   * The model store path for the journal's price-lookup fallback, for tests;
+   * production reads the agent directory's `models-store.json`.
+   */
+  modelsStorePath?: string;
 }
 
 export interface DelegateRequest {
@@ -101,13 +122,41 @@ export interface DelegateRequest {
   schema: JsonSchema;
   timeoutMs?: number;
   context?: "fresh" | "fork";
+  /** The model id the child runs on; omitted from the wire request when absent. */
+  model?: string;
+  /** The skill (or skills) attached to the child; omitted from the wire request when absent. */
+  skill?: string | string[];
 }
 
 export type DelegationFailureReason = "timeout" | "cancelled" | "error";
 
+/** The usage numbers a terminal delegation response reports. */
+export interface DelegationUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** The provider-reported cost; absent when the response reported tokens only. */
+  cost?: number;
+}
+
+/** The response metadata the journal row reads; absent fields are omitted. */
+export interface DelegationMeta {
+  requestId: string;
+  runId?: string;
+  model?: string;
+  usage?: DelegationUsage;
+}
+
 export type DelegationResult<T = unknown> =
-  | { ok: true; value: T }
-  | { ok: false; reason: DelegationFailureReason; nodeId: string; detail: string };
+  | { ok: true; value: T; meta: DelegationMeta }
+  | {
+      ok: false;
+      reason: DelegationFailureReason;
+      nodeId: string;
+      detail: string;
+      meta: DelegationMeta;
+    };
 
 // ─── Schema validation ────────────────────────────────────────────────────────
 
@@ -382,21 +431,59 @@ function failure<T>(
   reason: DelegationFailureReason,
   nodeId: string,
   detail: string,
+  meta: DelegationMeta,
 ): DelegationResult<T> {
-  return { ok: false, reason, nodeId, detail };
+  return { ok: false, reason, nodeId, detail, meta };
+}
+
+/** Read the response metadata the journal row carries: request id, run id, model, usage. */
+function metaFromResponse(
+  response: Record<string, unknown>,
+  base: DelegationMeta,
+): DelegationMeta {
+  const meta: DelegationMeta = { ...base };
+  if (typeof response.requestId === "string" && response.requestId.trim() !== "") {
+    meta.requestId = response.requestId;
+  }
+  if (typeof response.runId === "string" && response.runId.trim() !== "") {
+    meta.runId = response.runId;
+  }
+  if (typeof response.model === "string" && response.model.trim() !== "") {
+    meta.model = response.model.trim();
+  }
+  const usage = response.usage;
+  if (isObject(usage)) {
+    const input = finiteNonNegative(usage.input);
+    const output = finiteNonNegative(usage.output);
+    const cacheRead = finiteNonNegative(usage.cacheRead);
+    const cacheWrite = finiteNonNegative(usage.cacheWrite);
+    if (input !== null || output !== null || cacheRead !== null || cacheWrite !== null) {
+      const cost = finiteNonNegative(usage.cost);
+      meta.usage = {
+        input: input ?? 0,
+        output: output ?? 0,
+        cacheRead: cacheRead ?? 0,
+        cacheWrite: cacheWrite ?? 0,
+        ...(cost !== null ? { cost } : {}),
+      };
+    }
+  }
+  return meta;
 }
 
 function resultFromResponse<T>(
   response: Record<string, unknown>,
   nodeId: string,
   schema: JsonSchema,
+  baseMeta: DelegationMeta,
 ): DelegationResult<T> {
+  const meta = metaFromResponse(response, baseMeta);
   const status = typeof response.status === "string" ? response.status : "";
   if (status === "timed_out") {
-    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`);
+    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`, meta);
   }
   if (status === "cancelled") {
-    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`);
+    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`, meta);
   }
   if (status !== "completed") {
     const error = typeof response.error === "string" && response.error.trim() !== ""
@@ -408,14 +495,15 @@ function resultFromResponse<T>(
       `delegation ${nodeId} returned status '${status === "" ? "unknown" : status}'${
         error === "" ? "" : `: ${error}`
       }`,
+      meta,
     );
   }
   const result = response.result;
   if (!isObject(result) || result.kind !== "structured") {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`);
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`, meta);
   }
   if (!("value" in result)) {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`);
+    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`, meta);
   }
   const error = validateValue(schema, result.value);
   if (error !== null) {
@@ -423,9 +511,10 @@ function resultFromResponse<T>(
       "error",
       nodeId,
       `delegation ${nodeId} response failed the schema at ${error.field}: ${error.message}`,
+      meta,
     );
   }
-  return { ok: true, value: result.value as T };
+  return { ok: true, value: result.value as T, meta };
 }
 
 /**
@@ -443,11 +532,15 @@ export function delegate<T = unknown>(
   const requestId = randomUUID();
   const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
   const signal = deps.signal;
+  const baseMeta: DelegationMeta = {
+    requestId,
+    ...(request.model !== undefined ? { model: request.model } : {}),
+  };
 
   // An already-stopped run dispatches nothing: the next step boundary halts.
   if (signal?.aborted) {
     return Promise.resolve(
-      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
     );
   }
 
@@ -468,7 +561,7 @@ export function delegate<T = unknown>(
 
     const onResponse = (payload: unknown): void => {
       if (!isObject(payload) || payload.requestId !== requestId) return;
-      settle(resultFromResponse<T>(payload, request.nodeId, request.schema));
+      settle(resultFromResponse<T>(payload, request.nodeId, request.schema, baseMeta));
     };
 
     const onAbort = (): void => {
@@ -484,7 +577,7 @@ export function delegate<T = unknown>(
         // A cancel that cannot reach the bus still halts the loop.
       }
       settle(
-        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`),
+        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
       );
     };
 
@@ -495,6 +588,7 @@ export function delegate<T = unknown>(
           "timeout",
           request.nodeId,
           `delegation ${request.nodeId} got no response within ${timeoutMs}ms`,
+          baseMeta,
         ),
       );
     }, timeoutMs);
@@ -519,6 +613,8 @@ export function delegate<T = unknown>(
       cwd: deps.cwd,
       timeoutMs,
       result: { kind: "structured", schema: request.schema },
+      ...(request.model !== undefined ? { model: request.model } : {}),
+      ...(request.skill !== undefined ? { skill: request.skill } : {}),
     };
     try {
       deps.events.emit(DELEGATION_REQUEST_EVENT, wireRequest);
@@ -528,6 +624,7 @@ export function delegate<T = unknown>(
           "error",
           request.nodeId,
           `delegation ${request.nodeId} could not be emitted: ${messageOf(error)}`,
+          baseMeta,
         ),
       );
     }
@@ -544,6 +641,16 @@ export interface DispatchableRequest {
   agent: string;
   task: string;
   schema: JsonSchema;
+  /** Forwarded as the wire request's `model` when set, omitted when absent. */
+  model?: string;
+  /** Forwarded as the wire request's `skill` when set, omitted when absent. */
+  skill?: string | string[];
+  /** The effort the dispatch works, for the journal row; absent skips the journal. */
+  effort?: string;
+  /** The ticket's dependency level; null outside ticket work. */
+  level?: number | null;
+  /** The escalation ladder's rung; null outside the ladder. */
+  rung?: number | null;
 }
 
 /** The step's own status: blocked and cancelled are stated stops, failed is a failure. */
@@ -565,10 +672,74 @@ export type DispatchResult<T> =
       detail: string;
     };
 
+/** The settings key the per-role model map lives under, under `taskWorkflow`. */
+export const MODELS_SETTINGS_KEY = "models";
+
+/**
+ * The model id `taskWorkflow.models` names for one role, keyed by the exact
+ * agent name the dispatch already uses, read through the shared settings map
+ * reader (project beats global, file key order). A role with no entry, a
+ * `null` entry, a blank string, or a non-string entry resolves to `undefined`,
+ * so the dispatch behaves as it does today and the peer keeps its per-agent
+ * override resolution. No defaults ship.
+ */
+export function roleModelFor(
+  cwd: string,
+  role: string,
+  deps: ReadGateConfigDeps = {},
+): string | undefined {
+  const name = role.trim();
+  if (name === "") return undefined;
+  const map = readSettingsMap(cwd, MODELS_SETTINGS_KEY, deps);
+  const entry = map.entries.find((candidate) => candidate.name === name);
+  if (entry === undefined || typeof entry.value !== "string") return undefined;
+  const model = entry.value.trim();
+  return model === "" ? undefined : model;
+}
+
+/**
+ * Compose one journal row for a finished dispatch and append it. Any write
+ * failure is swallowed: the journal is a local record that never breaks the
+ * dispatch it records.
+ */
+function recordDispatchRow(
+  deps: DelegateDeps,
+  composed: DispatchableRequest,
+  nodeId: string,
+  model: string | undefined,
+  meta: { requestId: string; runId?: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number } },
+): void {
+  const effort = typeof composed.effort === "string" ? composed.effort.trim() : "";
+  if (effort === "") return;
+  try {
+    const root = findRoot(deps.cwd);
+    const row = dispatchRow({
+      effort,
+      ticket: composed.ticketSlug ?? null,
+      step: composed.step,
+      nodeId,
+      role: composed.agent,
+      model: meta.model ?? model ?? null,
+      requestId: meta.requestId,
+      level: composed.level ?? null,
+      rung: composed.rung ?? null,
+      runId: meta.runId ?? null,
+      usage: meta.usage ?? null,
+      ...(deps.modelsStorePath !== undefined ? { modelsStorePath: deps.modelsStorePath } : {}),
+    });
+    appendJournalRow(effort, row, root);
+  } catch {
+    // The journal is a local record beside the effort: a write failure never
+    // breaks the dispatch it was recording.
+  }
+}
+
 /**
  * The one structured dispatch wrapper the loop's modules share: build the node
- * id, delegate the composed request, and check the answer's envelope. Never
- * throws; every failure resolves to a `DispatchResult` carrying the node id.
+ * id, resolve the role's model (an explicit composed model wins over the
+ * `taskWorkflow.models` entry), delegate the composed request, and check the
+ * answer's envelope. Never throws; every failure resolves to a `DispatchResult`
+ * carrying the node id.
  */
 export async function dispatchStep<T>(
   deps: DelegateDeps,
@@ -576,14 +747,23 @@ export async function dispatchStep<T>(
   fieldsSchema: JsonSchema,
   timeoutMs?: number,
 ): Promise<DispatchResult<T>> {
-  const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
+  const nodeId = delegationNodeId(
+    composed.step,
+    composed.ticketSlug,
+    deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID,
+  );
+  const model =
+    composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {});
   const delegated = await delegate(deps, {
     nodeId,
     agent: composed.agent,
     task: composed.task,
     schema: composed.schema,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(model !== undefined ? { model } : {}),
+    ...(composed.skill !== undefined ? { skill: composed.skill } : {}),
   });
+  recordDispatchRow(deps, composed, nodeId, model, delegated.meta);
   if (!delegated.ok) {
     return {
       ok: false,

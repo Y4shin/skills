@@ -7,6 +7,14 @@
 
 ## What it does
 
+Opening this skill through `tw_open` asks a yes/no question before the phase
+opens: the skill is deprecated and the normal route is the `/effort-loop`
+command, so the question asks whether to continue on the skill route anyway.
+Yes opens the phase; no refuses the open and names `/effort-loop` as the
+legal next call; a session with no operator able to answer (print mode, no
+UI, a sub-agent) opens. The question is asked once per session per skill, and
+each outcome is recorded as one workflow feedback row.
+
 `finalize-effort` closes an effort: one holistic review of the whole effort,
 a triage of every finding, and the archive move. It is read-only toward the
 code it reviews. A second run after review findings became tickets does not
@@ -93,15 +101,29 @@ refusal is what keeps the duplicate check honest: a reader that treated a
 failed read as an empty staged set would stage a second identical entry.
 
 The close's last act is to land the effort branch, and the profile decides how.
-Under the `local` trunk-merge mode it merges the effort branch into the trunk
-with the profile's merge flag, deletes the effort branch, and pushes the trunk
-when the brief's push step names a command. Under `handoff` it does not merge
-and does not delete: it pushes the effort branch when the brief's push step
-names a command, and prints the pull request from the effort branch into the
-trunk, with both names filled in from the brief. The push step is composed from
-the profile's push policy, so a `never` policy renders none and nothing is
-pushed; the trunk-merge mode decides which branch a local landing pushes. A
-profile that carries no merge flag has no landing step.
+The landing step calls `tw_land_effort` with the effort, and the tool reads the
+same brief and the normalised origin remote. Under the `local` trunk-merge mode
+the tool opens nothing and touches no branch: the close merges the effort
+branch into the trunk with the profile's merge flag, deletes the effort branch,
+and pushes the trunk when the brief's push step names a command. Under
+`handoff` it does not merge and does not delete: the tool pushes the effort
+branch when the brief's push step names a command, and when the origin host is
+`github.com`, `gh` is installed and authenticated, and the push policy names a
+push command it opens a pull request from the effort branch into the trunk and
+reports the URL. The pull request's title and body come from a
+`loop-pr-writer` sub-agent, dispatched with the `pr` skill attached and given
+the effort branch's diff and the changeset entries the close wrote. The landing
+writes three files under the archived effort's `.work/` directory: `pr-body.md`
+holds the body alone, `pr-title.txt` holds the title, and `pr-diff.patch` holds
+the diff the writer's request names. A rerun reuses the written body and title
+without dispatching again, and a failed dispatch falls back to a short body made
+from the effort title and the landed tickets. Every other case (an unrecognised
+host, a missing or unauthenticated `gh`, a failed call, or a push policy that
+names no push command) ends at the pull-request instruction, with both names
+filled in from the brief. The push step is composed from the profile's push
+policy, so a `never` policy renders none and nothing is pushed; the trunk-merge
+mode decides which branch a local landing pushes. A profile that carries no merge flag has
+no landing step.
 
 ## When to reach for it
 

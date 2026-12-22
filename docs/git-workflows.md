@@ -34,7 +34,9 @@ come last.
 - **`taskWorkflow.git.trunkMerge`** is `local` or `handoff`, defaulting to
   `local`. `local` means the effort close merges into the trunk on your
   machine. `handoff` means it does not merge and does not delete the effort
-  branch; it pushes the branch and prints the pull request for you to open.
+  branch; it pushes the branch, opens a pull request on a `github.com` origin
+  when `gh` is installed and authenticated, and otherwise prints the pull
+  request for you to open.
 
 An unknown value for any key is a **diagnostic**, not a crash. The value falls
 back to its default, the diagnostics travel with the phase brief and appear in
@@ -95,6 +97,21 @@ phase asks it twice: once for itself (the effort branch), and once per ticket,
 naming the worker that will run, to learn the ticket branch it creates and
 checks out before dispatching the chain.
 
+`/effort-loop` opens no phase, so it performs the effort branch step itself:
+once per run, before the first ticket chain, the end-of-effort pass, or the
+review loop, it creates a missing effort branch off the profile's trunk without
+switching the checkout, because the chain's branch step checks out the ticket
+branch right after. An existing effort branch is left untouched, and a profile
+that names no branch (`flat`) creates nothing. The loop resolves the branch
+through the same profile resolution the chain uses, so the branch it creates
+and the branch the chain works on cannot drift. When the creation fails, the
+run stops with a reason naming the branch and the base it was created off,
+rather than git's own error. The ensure resolves with the next ready ticket's
+slug when the round has one and without a ticket on a round that has no open
+tickets, so a custom profile that names the effort branch template only on a
+ticket-level agent row is covered on ticket rounds and not on a first round
+that goes straight to the end-of-effort pass.
+
 ## What is refused
 
 The guards block, they do not warn, and nothing latches: perform the step the
@@ -139,7 +156,33 @@ commits stay local. `flat` therefore never pushes.
 The trunk merge is the effort close's last step. `local` merges the effort
 branch into the trunk with the profile's merge flag, deletes the effort branch,
 and pushes the trunk when the brief's push step names a command. `handoff` skips
-the merge and the deletion, pushes the effort branch when the brief's push step
-names a command, and prints the pull request from the effort branch into the
-trunk. The push step decides whether anything is pushed; the trunk-merge mode
-decides which branch a `local` landing pushes.
+the merge and the deletion and pushes the effort branch when the brief's push
+step names a command. When the host of the normalised origin is exactly
+`github.com`, `gh` is installed and authenticated, and the push policy names a
+push command (`always`), `tw_land_effort` opens a pull request from the effort
+branch into the trunk with `gh pr create` and reports the URL. Every other case
+(an unrecognised host, a missing or unauthenticated `gh`, a failed call, or a
+push policy that names no push command) ends at the printed pull-request
+instruction. Approval and merge stay with you: the landing never merges or
+deletes the effort branch. The push step decides whether anything is pushed;
+the trunk-merge mode decides which branch a `local` landing pushes.
+
+Before it calls `gh`, the landing asks the `loop-pr-writer` agent for a title and
+a body, dispatching it with the `pr` skill attached, given the effort branch's
+diff against the trunk and the changeset entries the close wrote. Three files
+sit under the effort's `.work/` directory, which is the archived effort's once
+the close has archived it: `pr-body.md` holds the body alone, `pr-title.txt`
+holds the one-line title, and `pr-diff.patch` holds the diff the writer's request
+names (the request points at the file because a prompt pointer is one line). The
+body file goes to `gh pr create --body-file` and the title to `--title`, so the
+posted body never repeats its title as a heading. A rerun reuses both written
+files and dispatches nothing, so a hand-edited `pr-body.md` is what gets posted:
+delete it to have the writer run again. A `pr-body.md` that is empty or
+whitespace-only is not a body, and a writer that returns one falls back the same
+way, so the landing falls back to a short body composed from the effort title
+and the landed tickets and posts it inline; the body and title files are then
+not written. The same fallback applies when the dispatch fails or the session
+offers no delegation bus. A failed dispatch can leave `pr-diff.patch` behind,
+because the diff is written before the writer runs; a session with no delegation
+bus writes no file at all. No mode dispatches the writer unless the landing is
+going to open a pull request.

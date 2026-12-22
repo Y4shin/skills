@@ -3,9 +3,14 @@
  * the text builders their results are reported through.
  */
 
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { Type } from "typebox";
 import { applyRelease, planRelease, proposeEntries, writeEntries, type ChangeLevel, type ChangesetEntry, type ChangesetsRefusalCode, type ReleaseRead, type ReleaseRefusalCode, type ReleaseWrite } from "../core/changesets.js";
-import { Tool, defStructured, outcome, refusedOuttext } from "./support.js";
+import { phaseBrief } from "../core/git-profile.js";
+import { readOriginRemote } from "../core/repo-gate.js";
+import { detectProvider, ghReady, landEffort, preparePullRequestBody, pushNamesCommand, shortPullRequestBody } from "../loop/provider.js";
+import { Tool, defStructured, findRoot, isDir, isFile, outcome, readArtifactTitle, refusedOuttext } from "./support.js";
 
 /**
  * The one legal next call for a refused changeset write, per named outcome.
@@ -108,6 +113,35 @@ function releaseApplyText(applied: ReleaseWrite): string {
   }
   if (applied.diagnostics.length > 0) lines.push(`Diagnostics: ${applied.diagnostics.join("; ")}`);
   return lines.join("\n");
+}
+
+/**
+ * The landing content: the effort title and the short body from the archived
+ * effort (or the live one before the archive), falling back to the effort
+ * slug when no map is readable.
+ */
+function effortLandingContent(root: string, effort: string): { title: string; body: string } {
+  for (const base of [
+    join(root, "docs", "tasks", "archive", effort),
+    join(root, "docs", "tasks", effort),
+  ]) {
+    const mapPath = join(base, "map.md");
+    if (!isFile(mapPath)) continue;
+    const title = readArtifactTitle(mapPath) ?? effort;
+    const ticketsDir = join(base, "tickets");
+    const tickets = isDir(ticketsDir)
+      ? readdirSync(ticketsDir)
+          .filter((name) => isDir(join(ticketsDir, name)))
+          .sort()
+          .map((slug) => {
+            const ticketPath = join(ticketsDir, slug, "ticket.md");
+            const ticketTitle = isFile(ticketPath) ? readArtifactTitle(ticketPath) : null;
+            return { slug, title: ticketTitle ?? slug };
+          })
+      : [];
+    return { title, body: shortPullRequestBody(title, tickets) };
+  }
+  return { title: effort, body: shortPullRequestBody(effort, []) };
 }
 
 // ── the changeset writer: the effort close's named writer ──
@@ -217,6 +251,118 @@ export function releaseTools(): Record<string, Tool> {
           skipped: resolved.skipped,
           generic: resolved.generic,
           diagnostics: resolved.diagnostics,
+        });
+      },
+    ),
+    tw_land_effort: defStructured(
+      "Land the finished effort branch per the profile's trunk-merge mode, from the effort close's landing step. " +
+        "In `handoff` mode it pushes the effort branch when the push policy names a push command, and when the " +
+        "normalised origin host is exactly github.com and the gh CLI is installed and authenticated it dispatches " +
+        "the loop-pr-writer agent with the pr skill attached, writes the returned body to pr-body.md and the title to " +
+        "pr-title.txt under the archived effort's .work/, opens a pull request from the effort branch into the trunk with " +
+        "gh pr create --title and --body-file, and reports the URL. A written pr-body.md and pr-title.txt are reused on a " +
+        "rerun without dispatching again, and a failed dispatch falls back to a short body composed from the effort " +
+        "title and the landed " +
+        "tickets. In every other case (an unrecognised host, a missing or unauthenticated gh, a failed call, a push " +
+        "policy that names no push command) it prints today's pull request instruction instead. `local` mode is " +
+        "untouched: the tool opens nothing and leaves the local merge to the phase. It never merges or deletes the " +
+        "effort branch, and approval and merge stay the operator's acts.",
+      Type.Object({
+        effort: Type.String({ description: "The effort being closed" }),
+      }),
+      async (p, ctx) => {
+        const root = findRoot(ctx.directory);
+        const effort = typeof p.effort === "string" ? p.effort.trim() : "";
+        if (effort === "") throw new Error("tw_land_effort needs a non-empty effort");
+        const brief = phaseBrief(
+          root,
+          { name: "finalize-effort", effort },
+          ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir },
+        );
+        const content = effortLandingContent(root, effort);
+        const origin = readOriginRemote(root);
+        const exec = ctx.exec;
+        const run = async (command: string, args: string[], cwd: string) => {
+          if (exec === undefined) throw new Error("the session offered no command runner seam");
+          const result = await exec(command, args, { cwd });
+          return { code: result.code, stdout: result.stdout, stderr: result.stderr };
+        };
+        const push = async (branch: string) => {
+          if (ctx.git === undefined) {
+            throw new Error("the session offered no git seam for pushing the effort branch");
+          }
+          await ctx.git(["push", "origin", branch]);
+        };
+
+        // The body writer runs only when the landing is going to open a pull
+        // request: in local mode, without a push command, on an unrecognised
+        // host, or without an authenticated gh, nothing is dispatched and the
+        // landing answers exactly as it did before. Readiness is checked once
+        // here and handed to the landing, so one landing runs one check.
+        const branch = brief.branch;
+        const landingCanOpen =
+          brief.trunkMerge === "handoff" &&
+          branch !== null &&
+          pushNamesCommand(brief.push) &&
+          detectProvider(origin) !== null;
+        const ghNotReady = landingCanOpen ? await ghReady(run, root) : undefined;
+        const willOpen = ghNotReady === null;
+        let title = content.title;
+        let body = content.body;
+        let bodyFile: string | undefined;
+        let bodyNote = "";
+        if (willOpen && branch !== null) {
+          const prepared = await preparePullRequestBody(
+            {
+              cwd: root,
+              ...(ctx.events !== undefined ? { events: ctx.events } : {}),
+              ...(ctx.git !== undefined ? { git: ctx.git } : {}),
+            },
+            {
+              effort,
+              effortBranch: branch,
+              trunk: brief.trunk,
+              fallbackTitle: content.title,
+              fallbackBody: content.body,
+            },
+          );
+          title = prepared.title;
+          body = prepared.body;
+          if (prepared.bodyFile !== null) bodyFile = prepared.bodyFile;
+          if (prepared.source === "fallback" && prepared.reason !== "") {
+            bodyNote = `\nThe pull-request body writer fell back to the short body: ${prepared.reason}`;
+          }
+        }
+
+        const landed = await landEffort(
+          { cwd: root, run, push },
+          {
+            effortBranch: branch,
+            trunk: brief.trunk,
+            trunkMerge: brief.trunkMerge,
+            pushPolicy: brief.push,
+            origin,
+            title,
+            body,
+            ...(bodyFile !== undefined ? { bodyFile } : {}),
+            ...(ghNotReady !== undefined ? { ghNotReady } : {}),
+          },
+        );
+        return outcome(`${landed.text}${bodyNote}`, {
+          effort,
+          mode: brief.trunkMerge,
+          profile: brief.profile,
+          branch: brief.branch,
+          trunk: brief.trunk,
+          push: brief.push,
+          opened: landed.kind === "opened",
+          url: landed.kind === "opened" ? landed.url : null,
+          provider: landed.kind === "opened" ? landed.provider : null,
+          reason: landed.kind === "instruction" ? landed.reason : null,
+          instruction: landed.kind === "instruction" ? landed.instruction : null,
+          merged: false,
+          deleted: false,
+          diagnostics: brief.diagnostics,
         });
       },
     ),

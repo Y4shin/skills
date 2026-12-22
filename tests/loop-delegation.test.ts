@@ -7,7 +7,10 @@
  * child runs and the peer's channel strings are pinned as literals.
  */
 
-import { describe, expect, test } from "vitest";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, test } from "vitest";
 
 import {
   DELEGATION_CANCEL_EVENT,
@@ -16,11 +19,18 @@ import {
   checkEnvelope,
   delegate,
   delegationNodeId,
+  dispatchStep,
+  envelopeSchema,
   resetDelegationNodeIds,
+  roleModelFor,
   type DelegateDeps,
+  type DelegateRequest,
   type JsonSchema,
 } from "../src/loop/delegation.js";
 import { ticketFromKey } from "../src/core/spawn-guard.js";
+import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
+
+afterAll(cleanupTempDirs);
 
 // ─── A stubbed event bus ─────────────────────────────────────────────────────
 
@@ -52,7 +62,15 @@ function stubBus() {
 }
 
 function depsOf(bus: ReturnType<typeof stubBus>, ownerRunId = "run-1"): DelegateDeps {
-  return { events: bus, cwd: "/repo", ownerRunId };
+  return {
+    events: bus,
+    cwd: "/repo",
+    ownerRunId,
+    settingsDeps: {
+      globalSettingsPath: "/nonexistent-global-settings.json",
+      projectSettingsPath: "/nonexistent-project-settings.json",
+    },
+  };
 }
 
 const ANSWER_SCHEMA = {
@@ -158,6 +176,262 @@ describe("a structured delegation round-trip", () => {
   });
 });
 
+
+// ─── Optional model and skill passthrough ────────────────────────────────────
+
+describe("the optional model and skill passthrough", () => {
+  async function wireRequestFor(extra: Partial<DelegateRequest>): Promise<Record<string, unknown>> {
+    const bus = stubBus();
+    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+      const request = payload as Record<string, unknown>;
+      bus.emit(DELEGATION_RESPONSE_EVENT, {
+        requestId: request.requestId,
+        ownerRunId: request.ownerRunId,
+        nodeId: request.nodeId,
+        status: "completed",
+        result: { kind: "structured", value: { answer: "ok" } },
+      });
+    });
+    await delegate<{ answer: string }>(depsOf(bus), {
+      nodeId: "tdd.demo-ticket",
+      agent: "loop-tdd-worker",
+      task: "effort: demo",
+      schema: ANSWER_SCHEMA,
+      timeoutMs: 1000,
+      ...extra,
+    });
+    return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+  }
+
+  test("forwards model and skill on the wire request when both are set", async () => {
+    const request = await wireRequestFor({ model: "provider/model-x", skill: "pr" });
+    expect(request.model).toBe("provider/model-x");
+    expect(request.skill).toBe("pr");
+  });
+
+  test("omits model and skill from the wire request when neither is set", async () => {
+    const request = await wireRequestFor({});
+    expect("model" in request).toBe(false);
+    expect("skill" in request).toBe(false);
+  });
+
+  test("dispatchStep carries model and skill from the composed request and omits them when absent", async () => {
+    const bus = stubBus();
+    bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+      const request = payload as Record<string, unknown>;
+      bus.emit(DELEGATION_RESPONSE_EVENT, {
+        requestId: request.requestId,
+        ownerRunId: request.ownerRunId,
+        nodeId: request.nodeId,
+        status: "completed",
+        result: { kind: "structured", value: { status: "ok", fields: { answer: "ok" } } },
+      });
+    });
+    const deps = depsOf(bus);
+    const composed = {
+      step: "pr-body",
+      agent: "loop-pr-writer",
+      task: "effort: demo",
+      schema: envelopeSchema(ANSWER_SCHEMA),
+    };
+
+    const carried = await dispatchStep<{ answer: string }>(
+      deps,
+      { ...composed, model: "provider/model-y", skill: "pr" },
+      ANSWER_SCHEMA,
+      1000,
+    );
+    expect(carried.ok).toBe(true);
+    const withFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+    expect(withFields.model).toBe("provider/model-y");
+    expect(withFields.skill).toBe("pr");
+
+    bus.emitted.length = 0;
+    const plain = await dispatchStep<{ answer: string }>(deps, composed, ANSWER_SCHEMA, 1000);
+    expect(plain.ok).toBe(true);
+    const withoutFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+      .data as Record<string, unknown>;
+    expect("model" in withoutFields).toBe(false);
+    expect("skill" in withoutFields).toBe(false);
+  });
+});
+
+// ─── The per-role model map ──────────────────────────────────────────────────
+
+/** Write a global and a project settings file and return deps naming both. */
+function modelSettings(global: unknown, project: unknown) {
+  const dir = tempDir("loop-model-map");
+  const globalSettingsPath = join(dir, "global-settings.json");
+  const projectSettingsPath = join(dir, "project-settings.json");
+  writeFileSync(globalSettingsPath, JSON.stringify(global ?? {}), "utf-8");
+  writeFileSync(projectSettingsPath, JSON.stringify(project ?? {}), "utf-8");
+  return { globalSettingsPath, projectSettingsPath };
+}
+
+/** Dispatch one role through dispatchStep and return the captured wire request. */
+async function dispatchedRequest(
+  settingsDeps: ReturnType<typeof modelSettings>,
+  agent: string,
+  model?: string,
+): Promise<Record<string, unknown>> {
+  const bus = stubBus();
+  bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
+    const request = payload as Record<string, unknown>;
+    bus.emit(DELEGATION_RESPONSE_EVENT, {
+      requestId: request.requestId,
+      ownerRunId: request.ownerRunId,
+      nodeId: request.nodeId,
+      status: "completed",
+      result: { kind: "structured", value: { status: "ok", fields: { answer: "ok" } } },
+    });
+  });
+  const result = await dispatchStep<{ answer: string }>(
+    { ...depsOf(bus), settingsDeps },
+    {
+      step: "pr-body",
+      agent,
+      task: "effort: demo",
+      schema: envelopeSchema(ANSWER_SCHEMA),
+      ...(model !== undefined ? { model } : {}),
+    },
+    ANSWER_SCHEMA,
+    1000,
+  );
+  expect(result.ok).toBe(true);
+  return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!.data as Record<
+    string,
+    unknown
+  >;
+}
+
+/** The fifteen loop roles the workflow dispatches itself, by agent name. */
+const LOOP_ROLE_NAMES = [
+  "loop-tdd-worker",
+  "loop-slice-verifier",
+  "loop-deviation-reporter",
+  "loop-land-worker",
+  "loop-ci-fixer",
+  "loop-harvest-worker",
+  "loop-architecture-reconciler",
+  "loop-advisory-reviewer",
+  "loop-coherence-refactorer",
+  "loop-test-runner",
+  "loop-effort-reviewer",
+  "loop-triage",
+  "loop-pr-writer",
+  "loop-diagnostic",
+  "loop-split",
+] as const;
+
+describe("the per-role model map", () => {
+  test("a configured role's dispatch carries its model on the request", async () => {
+    const settings = modelSettings(
+      {},
+      { taskWorkflow: { models: { "loop-tdd-worker": "requesty/sonnet@eu" } } },
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker");
+    expect(request.model).toBe("requesty/sonnet@eu");
+    expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBe("requesty/sonnet@eu");
+  });
+
+  test("a role with no entry dispatches exactly as today", async () => {
+    const settings = modelSettings(
+      {},
+      { taskWorkflow: { models: { "loop-tdd-worker": "requesty/sonnet@eu" } } },
+    );
+    const request = await dispatchedRequest(settings, "loop-slice-verifier");
+    expect("model" in request).toBe(false);
+    expect(roleModelFor("/repo", "loop-slice-verifier", settings)).toBeUndefined();
+  });
+
+  test("a map entry wins over the operator's per-agent override for that role", async () => {
+    const settings = modelSettings(
+      {},
+      {
+        subagents: { agentOverrides: { "loop-tdd-worker": { model: "override/cheap" } } },
+        taskWorkflow: { models: { "loop-tdd-worker": "requesty/sonnet@eu" } },
+      },
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker");
+    expect(request.model).toBe("requesty/sonnet@eu");
+  });
+
+  test("a project settings entry wins over a global one", async () => {
+    const settings = modelSettings(
+      { taskWorkflow: { models: { "loop-tdd-worker": "global/model" } } },
+      { taskWorkflow: { models: { "loop-tdd-worker": "project/model" } } },
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker");
+    expect(request.model).toBe("project/model");
+  });
+
+  test("a global-only entry applies when the project names none", async () => {
+    const settings = modelSettings(
+      { taskWorkflow: { models: { "loop-tdd-worker": "global/model" } } },
+      {},
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker");
+    expect(request.model).toBe("global/model");
+  });
+
+  test("reads through the shared settings map reader: a malformed project entry shadows the global entry of the same name", async () => {
+    const settings = modelSettings(
+      { taskWorkflow: { models: { "loop-tdd-worker": "global/model" } } },
+      { taskWorkflow: { models: { "loop-tdd-worker": 42 } } },
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker");
+    expect("model" in request).toBe(false);
+    expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBeUndefined();
+  });
+
+  test("a null, blank, or non-string entry resolves as no entry", () => {
+    const settings = modelSettings(
+      {},
+      {
+        taskWorkflow: {
+          models: {
+            "loop-tdd-worker": null,
+            "loop-slice-verifier": "   ",
+            "loop-land-worker": { model: "object/entry" },
+          },
+        },
+      },
+    );
+    expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBeUndefined();
+    expect(roleModelFor("/repo", "loop-slice-verifier", settings)).toBeUndefined();
+    expect(roleModelFor("/repo", "loop-land-worker", settings)).toBeUndefined();
+  });
+
+  test("an explicit model on the composed request wins over the map entry", async () => {
+    const settings = modelSettings(
+      {},
+      { taskWorkflow: { models: { "loop-tdd-worker": "map/model" } } },
+    );
+    const request = await dispatchedRequest(settings, "loop-tdd-worker", "explicit/model");
+    expect(request.model).toBe("explicit/model");
+  });
+
+  test("no default model ids ship: every loop role dispatches with no model when the map is empty", async () => {
+    const settings = modelSettings({}, {});
+    for (const role of LOOP_ROLE_NAMES) {
+      const request = await dispatchedRequest(settings, role);
+      expect("model" in request, role).toBe(false);
+    }
+  });
+
+  test("no agent preset ships a default model", () => {
+    const dir = fileURLToPath(new URL("../agents", import.meta.url));
+    const files = readdirSync(dir).filter((name) => name.endsWith(".md"));
+    expect(files.length).toBeGreaterThanOrEqual(LOOP_ROLE_NAMES.length);
+    for (const file of files) {
+      const text = readFileSync(join(dir, file), "utf-8");
+      const frontmatter = text.split(/^---$/m)[1] ?? "";
+      expect(/^model:/m.test(frontmatter), file).toBe(false);
+    }
+  });
+});
 
 // ─── Named failures ──────────────────────────────────────────────────────────
 
@@ -489,6 +763,16 @@ describe("the node-id builder", () => {
     expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
     resetDelegationNodeIds();
     expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+  });
+
+  test("the attempt sequences are keyed by owner run, so one run's reset leaves another's alone", () => {
+    resetDelegationNodeIds();
+    resetDelegationNodeIds("wayfinder");
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+    resetDelegationNodeIds("wayfinder");
+    expect(delegationNodeId("tdd", "one")).toBe("tdd-2.one");
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research.ask-docs");
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research-2.ask-docs");
   });
 
   test("every node id uses only letters, digits, dot, underscore, and hyphen", () => {

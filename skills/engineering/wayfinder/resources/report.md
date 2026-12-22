@@ -19,8 +19,8 @@ The decision or confirmation the pass is waiting on, or the word nothing.
 
 ## 3. What to run next
 
-The exact next step, one command: `/skill:wayfinder <effort-slug>` for the
-next pass, or `/skill:to-spec <effort-slug>` when the map is ready.
+The exact next step, one command: `/wayfinder <effort-slug>` for the next
+pass, or `/skill:to-spec <effort-slug>` when the map is ready.
 
 ## 4. What is broken or blocked
 

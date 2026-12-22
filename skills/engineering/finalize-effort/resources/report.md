@@ -29,7 +29,7 @@ finding is dispositioned and the effort archived.
 
 The exact next step, one command: `/skill:implement-ticket <effort-slug>`
 when the triage put new implementation tickets in the current effort,
-`/skill:wayfinder <follow-up-slug>` when an accepted follow-up is the next
+`/wayfinder <follow-up-slug>` when an accepted follow-up is the next
 work, or `/skill:intake` when the finding belongs to a new effort. Say
 archived and done when the effort archived.
 

@@ -2,12 +2,14 @@
 
 Use this resource when progress requires a human or environment prerequisite,
 such as obtaining access, provisioning a service, or inspecting data that is
-not yet available.
+not yet available. The `/skill:wayfinder` route reads it before creating a
+manual task; the `/wayfinder` command injects it for the one ready manual
+task it runs on the main thread.
 
-## Create the task
+## The task
 
-Create the task at `docs/tasks/<effort>/tasks/<task-slug>/task.md` with
-`subtype: manual`:
+On the `/skill:wayfinder` route, create the task at
+`docs/tasks/<effort>/tasks/<task-slug>/task.md` with `subtype: manual`:
 
 ```yaml
 ---
@@ -20,6 +22,9 @@ blocked_by: []
 mode: human   # omit unless the human must implement it; manual work usually does
 ---
 ```
+
+On the `/wayfinder` command route the task already exists and its document is
+handed in as `context`: read it instead of creating one.
 
 The task body must state:
 
@@ -50,10 +55,10 @@ As the task's final step, write the recorded results back to the map with
 `tw_write_section`: a short statement of the completed prerequisite in
 `## Decisions so far` that references this task's slug as a stand-alone token,
 plus the facts dependent tasks need. Then mark the task done with
-`tw_mark_done <task-path>`; the done-marking refuses while the map does not
-reference the task. Mark it done only when the evidence in its acceptance
-criteria is present; if the prerequisite cannot be completed, use
-`tw_mark_blocked` with the reason.
+`tw_mark_done docs/tasks/<effort>/tasks/<task-slug>/task.md`; the done-marking
+refuses while the map does not reference the task. Mark it done only when the
+evidence in its acceptance criteria is present; if the prerequisite cannot be
+completed, use `tw_mark_blocked` with the reason.
 
 ## Completion evidence
 

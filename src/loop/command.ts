@@ -27,6 +27,7 @@ import {
   preflightHolds,
 } from "../core/loop-state.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
+import type { NotifyLevel } from "../warning.js";
 import type { UncertaintyQuestion } from "./chain.js";
 import type { CommandRun } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
@@ -37,6 +38,7 @@ import {
 } from "./drive.js";
 import {
   handBack,
+  stopHandOff,
   type HandBackDeps,
   type HandBackMessage,
   type HandBackMessageOptions,
@@ -49,13 +51,17 @@ import {
   renderReport,
   type LoopReport,
 } from "./report.js";
+import { progressLine } from "./progress.js";
 import type { FollowUpProposal } from "./review-loop.js";
+import { recordStopFeedback } from "./stop-feedback.js";
 
 export type { LoopReport } from "./report.js";
 export { OPERATOR_STOP_REASON } from "./report.js";
 export {
   EFFORT_LOOP_ENTRY,
+  EFFORT_LOOP_STOP_MESSAGE,
   EFFORT_LOOP_SUMMARY_MESSAGE,
+  STOP_HAND_OFF_INSTRUCTION,
   type EffortLoopEntryData,
   type HandBackMessage,
   type HandBackMessageOptions,
@@ -67,9 +73,6 @@ export {
 } from "./drive.js";
 
 export const LOOP_COMMAND = "effort-loop";
-
-/** Operator notification level, matching the session UI. */
-type NotifyLevel = "info" | "warning" | "error";
 
 /** Everything the command reads: the drive's seams, the hand-back's, and the session UI. */
 export interface LoopCommandDeps extends DriveDeps, HandBackDeps {
@@ -139,41 +142,70 @@ export function createLoopCommandHandler(
       | { hasUI?: unknown; signal?: AbortSignal; ui?: { notify?: (message: string, level?: NotifyLevel) => void } }
       | undefined;
     const stop = deps.stop ?? context?.signal;
-    const effectiveDeps: LoopCommandDeps =
+    const notify = deps.notify ?? context?.ui?.notify;
+    const baseDeps: LoopCommandDeps =
       stop !== undefined && stop !== deps.stop ? { ...deps, stop } : deps;
-    const report = runLoopCommand(effectiveDeps, args);
+    const effectiveDeps: LoopCommandDeps =
+      typeof notify === "function" && notify !== baseDeps.notify
+        ? { ...baseDeps, notify }
+        : baseDeps;
+    // The operator sees one info-level line per transition through the same
+    // notify seam the hand-back uses; a caller's own progress seam wins and a
+    // session without notify keeps the loop silent.
+    const withProgress: LoopCommandDeps =
+      effectiveDeps.progress !== undefined || typeof notify !== "function"
+        ? effectiveDeps
+        : { ...effectiveDeps, progress: (event) => notify(progressLine(event), "info") };
+    const report = runLoopCommand(withProgress, args);
     if (
       report.ok &&
       report.effort !== null &&
-      effectiveDeps.events !== undefined &&
-      effectiveDeps.git !== undefined
+      withProgress.events !== undefined &&
+      withProgress.git !== undefined
     ) {
-      await driveEffort(effectiveDeps, report);
+      await driveEffort(withProgress, report);
     }
-    if (stopRequested(effectiveDeps) && !report.stopped) markStopped(report);
+    if (stopRequested(withProgress) && !report.stopped) markStopped(report);
+    const live = withProgress.hasUI ?? context?.hasUI === true;
     if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
-      const live = effectiveDeps.hasUI ?? context?.hasUI === true;
-      report.summary = await handBack(effectiveDeps, report, live);
+      report.summary = await handBack(withProgress, report, live);
       report.text = renderReport(report);
-    }
-    const notify = effectiveDeps.notify ?? context?.ui?.notify;
-    if (typeof notify === "function") {
-      notify(report.text, report.ok ? "info" : "warning");
+      notify?.(report.text, "info");
+    } else {
+      report.text = renderReport(report);
+      recordStopFeedback(withProgress.events, report);
+      // The stop hand-off routes a warning through the warning seam, which
+      // notifies the operator and hands it to the model in a live session; an
+      // operator stop is not a warning to hand to the model.
+      await stopHandOff(withProgress, report, live);
     }
     return report;
   };
 }
 
+/** The exit status a command reports when its timeout killed it (the shell's convention). */
+const TIMEOUT_EXIT_CODE = 124;
+
 /**
- * The CI gate's command runner over the session's exec seam: the project's CI
- * command goes to the platform's shell in the project directory.
+ * The command runner over the session's exec seam: the command gate and the
+ * close-out CI gate both run a command line through the platform's shell in the
+ * repository root, bounded by the timeout the caller grants. A process the exec
+ * seam killed on the timeout resolves with exit code zero when it died by
+ * signal, so a killed process is reported as the timeout exit code instead of
+ * reading as a pass. Exported for the seam's test.
  */
-function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>): CommandRun {
-  return async (command, cwd) => {
+export function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>, cwd: string): CommandRun {
+  return async (command, timeoutMs) => {
     const [shell, args] =
       process.platform === "win32" ? ["cmd", ["/c", command]] : ["sh", ["-lc", command]];
-    const ran = await exec(shell, args, { cwd });
-    return { code: ran.code, stdout: ran.stdout, stderr: ran.stderr };
+    const started = Date.now();
+    const ran = await exec(shell, args, { cwd, timeout: timeoutMs });
+    const parts = [ran.stderr, ran.stdout]
+      .map((part) => (typeof part === "string" ? part.trim() : ""))
+      .filter((part) => part !== "");
+    if (ran.killed) parts.push(`command killed after its ${timeoutMs}ms timeout`);
+    const code = ran.killed && ran.code === 0 ? TIMEOUT_EXIT_CODE : ran.code;
+    return { code, output: parts.join("\n"), durationMs: Date.now() - started };
   };
 }
 
@@ -240,7 +272,7 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                 }
                 return ran.stdout;
               },
-              run: shellRunner(exec),
+              run: shellRunner(exec, findRoot(ctx.cwd)),
             }
           : {}),
         ...(ctx.hasUI === true && typeof ctx.ui?.confirm === "function"

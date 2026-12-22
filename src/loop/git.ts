@@ -32,6 +32,8 @@ export function tagName(kind: LoopTagKind, slug: string): string {
 export interface LoopGit {
   /** Create `branch` at `base` without switching to it. */
   createBranch(branch: string, base: string): Promise<void>;
+  /** Whether the local branch exists; a runner failure answers false. */
+  branchExists(branch: string): Promise<boolean>;
   /** Check out an existing branch. */
   checkout(branch: string): Promise<void>;
   /** Push one branch to origin; tags are never pushed. */
@@ -46,7 +48,7 @@ export interface LoopGit {
   listTags(prefix?: string): Promise<string[]>;
   /** Delete the named local tags. */
   deleteTags(names: string[]): Promise<void>;
-  /** Read the partial diff (a stat summary) for the failure toolbelt's diagnosis. */
+  /** Read the partial diff (a stat summary) for the escalation ladder's evidence. */
   diff(): Promise<string>;
 }
 
@@ -55,6 +57,14 @@ export function createLoopGit(run: GitRun): LoopGit {
   return {
     async createBranch(branch, base) {
       await run(["branch", branch, base]);
+    },
+    async branchExists(branch) {
+      try {
+        await run(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+        return true;
+      } catch {
+        return false;
+      }
     },
     async checkout(branch) {
       await run(["checkout", branch]);

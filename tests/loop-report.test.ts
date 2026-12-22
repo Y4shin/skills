@@ -25,6 +25,7 @@ describe("the loop report literal", () => {
       stateHolds: [],
       preflightHolds: [],
       eligible: null,
+      resume: null,
       ticketBudget: 5,
       budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
       refusal: null,
@@ -86,6 +87,25 @@ describe("the loop report text", () => {
         "  next: none",
         "  preflight: no-architecture",
         "  refusal: the architecture document (architecture.md) is missing",
+        "  budget: 5",
+      ].join("\n"),
+    );
+  });
+
+  test("names the ticket and the rung a resumed run took from the journal", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.eligible = "one";
+    report.resume = { ticket: "one", rung: 2 };
+    expect(renderReport(report)).toBe(
+      [
+        "effort-loop: effort demo",
+        "  state: open-tickets (holds: tickets-unfinished)",
+        "  next: one",
+        "  resume: one at rung 2",
+        "  preflight: ok",
         "  budget: 5",
       ].join("\n"),
     );
@@ -205,13 +225,39 @@ describe("the scope stops in the report", () => {
   });
 });
 
+// ─── The absent command config stop ──────────────────────────────────────────
+
+describe("the absent command config stop in the report", () => {
+  test("the chain line renders the structured recommended commands", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "command-config",
+      ticket: "one",
+      step: "command-gate",
+      refs: {},
+      reason: "no taskWorkflow.commands config in the project settings",
+      recommended_commands: ["typecheck: npm run typecheck", "test: npm test"],
+    };
+    const chainLine = renderReport(report)
+      .split("\n")
+      .find((line) => line.trimStart().startsWith("chain: command config"));
+    expect(chainLine).toBe(
+      "  chain: command config one: recommended commands: typecheck: npm run typecheck, test: npm test",
+    );
+  });
+});
+
 // ─── The planning-work stop names Wayfinder ─────────────────────────────────
 
 describe("the planning-work stop in the report", () => {
   test("renders the stop with the reason that points the operator at Wayfinder", () => {
     const reason =
       "ticket one needs planning work: the config schema needs a research spike; " +
-      "open the planning phase with /skill:wayfinder";
+      "open the planning phase with /wayfinder";
     const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     report.effort = "demo";
     report.state = "open-tickets";
@@ -229,7 +275,7 @@ describe("the planning-work stop in the report", () => {
       .split("\n")
       .find((rendered) => rendered.trimStart().startsWith("chain: planning work"));
     expect(line).toBe(`  chain: planning work one: ${reason}`);
-    expect(line).toContain("/skill:wayfinder");
+    expect(line).toContain("/wayfinder");
   });
 });
 
@@ -288,6 +334,54 @@ describe("the uncertainty stop in the report", () => {
     expect(line).toBe(
       "  chain: landed one (resumed with resolution docs/tasks/demo/tickets/one/.work/resolution.md)",
     );
+  });
+});
+
+// ─── A verification refusal names the verifier's findings ────────────────────
+
+describe("a verification refusal in the report", () => {
+  test("renders the verifier's findings under the refused chain line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+      findings: ["tests/one.test.ts failed", "the README does not document the flag"],
+    };
+
+    const text = renderReport(report);
+
+    expect(text).toContain("  chain: refused one: verification refused");
+    expect(text).toContain("  verifier findings:");
+    expect(text).toContain("    - tests/one.test.ts failed");
+    expect(text).toContain("    - the README does not document the flag");
+  });
+
+  test("a refusal with no findings keeps the bare refused line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "open-tickets";
+    report.stateHolds = ["tickets-unfinished"];
+    report.chain = {
+      ok: false,
+      outcome: "refused",
+      ticket: "one",
+      step: "verify",
+      refs: {},
+      reason: "verification refused",
+      findings: [],
+    };
+
+    const text = renderReport(report);
+
+    expect(text).toContain("  chain: refused one: verification refused");
+    expect(text).not.toContain("verifier findings");
   });
 });
 

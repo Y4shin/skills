@@ -25,7 +25,8 @@ Type `/skill:intake` when a new request enters the workflow: an idea, a
 feature request, or a bug report. It is user-invoked: starting an effort is
 a deliberate human act, and this is where the raw request and the stories
 enter. Intake is quick: the barrier to entry is a vague idea jotted down.
-It hands off to `/skill:wayfinder`, which runs the grilling.
+It hands off to `/wayfinder`, which runs the grilling; `/skill:wayfinder`
+stays the manual route.
 
 ## Common questions
 

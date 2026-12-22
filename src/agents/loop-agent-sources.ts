@@ -23,10 +23,13 @@ import {
   CI_FIX_FIELDS_SCHEMA,
   COHERENCE_FIELDS_SCHEMA,
   DEVIATION_FIELDS_SCHEMA,
+  DIAGNOSTIC_FIELDS_SCHEMA,
   EFFORT_REVIEW_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
+  PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
+  SPLIT_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
   TRIAGE_FIELDS_SCHEMA,
@@ -53,6 +56,9 @@ export const LOOP_AGENTS: readonly LoopAgentSource[] = [
   { name: "loop-test-runner", fieldsSchema: SUITE_GATE_FIELDS_SCHEMA },
   { name: "loop-effort-reviewer", fieldsSchema: EFFORT_REVIEW_FIELDS_SCHEMA },
   { name: "loop-triage", fieldsSchema: TRIAGE_FIELDS_SCHEMA },
+  { name: "loop-pr-writer", fieldsSchema: PR_WRITER_FIELDS_SCHEMA },
+  { name: "loop-diagnostic", fieldsSchema: DIAGNOSTIC_FIELDS_SCHEMA },
+  { name: "loop-split", fieldsSchema: SPLIT_FIELDS_SCHEMA },
 ];
 
 function loopAgentByName(name: string): LoopAgentSource | undefined {

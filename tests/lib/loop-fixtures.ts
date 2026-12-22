@@ -92,6 +92,8 @@ export interface LoopRepoOptions {
   review?: { frontmatter: string; body: string } | null;
   /** The project ticket budget setting, when named. */
   budget?: number;
+  /** The project `taskWorkflow.commands` map, when named. */
+  commands?: Record<string, unknown>;
   /** Create a bare origin and push the effort branch to it. */
   origin?: boolean;
 }
@@ -119,6 +121,7 @@ export function makeLoopRepo(
       taskWorkflow: {
         git: { profile },
         ...(options.budget !== undefined ? { loop: { ticketBudget: options.budget } } : {}),
+        ...(options.commands !== undefined ? { commands: options.commands } : {}),
       },
     }),
   );
@@ -158,6 +161,9 @@ export function makeLoopRepo(
     );
   }
   write(join(repo, "README.md"), "# fixture\n");
+  // Mirror the repository's own ignore rule: `.work/` holds the loop's local
+  // scratch (the journal, uncertainty files), never committed with the tree.
+  write(join(repo, ".gitignore"), ".work/\n");
 
   runGit(repo, ["init", "-q"]);
   runGit(repo, ["config", "user.email", "loop@example.com"]);

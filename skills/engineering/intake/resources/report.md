@@ -19,7 +19,7 @@ The answer the run is waiting on, or the word nothing.
 
 ## 3. What to run next
 
-The exact next step, one command: `/skill:wayfinder <effort-slug>`.
+The exact next step, one command: `/wayfinder <effort-slug>`.
 
 ## 4. What is broken or blocked
 

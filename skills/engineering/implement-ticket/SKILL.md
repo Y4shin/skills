@@ -10,6 +10,14 @@ ticket frontier, closes each landed ticket out, and runs the effort review and
 triage. This skill stays shipped and reachable as the non-preferred fallback,
 and its behaviour and tools are unchanged.
 
+Opening this skill through `tw_open` asks a yes/no question before the phase
+opens: the skill is deprecated and the normal route is the `/effort-loop`
+command, so the question asks whether to continue on the skill route anyway.
+Yes opens the phase; no refuses the open and names `/effort-loop` as the
+legal next call; a session with no operator able to answer (print mode, no
+UI, a sub-agent) opens. The question is asked once per session per skill, and
+each outcome is recorded as one workflow feedback row.
+
 Every message to the operator follows the `operator-communication`
 skill: load it before your first message.
 
@@ -425,6 +433,22 @@ Keep the report in the operator's terms. Three checks it must pass:
   bullet label names something the operator has not already seen.
 
 ## Failure toolbelt (parent never implements)
+
+This skill is the deprecated fallback route, and the toolbelt below is its
+own `scripts/ticket-chain.js` behaviour. Tickets worked by `/effort-loop` use
+the escalation ladder instead: rung 1 runs the size budget, rung 2 runs it at
+1.5 times the budget, rung 3 dispatches the diagnostic agent, and a diagnostic
+redeploy runs rung 4 at a clamped 100 to 150 percent of the original budget. A
+verifier refusal and a scope stop do not climb; the split is carried out by
+the split agent on the diagnostic's say-so, and the loop's final hand-back
+offers redeploy, split, or return to planning. Re-running `/effort-loop` after
+a hand-back takes the redeploy option: the ticket gets one more dispatched run
+at rung 4 on the clamped 100 percent base budget, and if that run fails the
+ladder ends at the operator with no further dispatch. The ladder's position
+lives in `docs/tasks/<effort>/.work/journal.jsonl`, the absent-safe record that
+governs resume (no file means rung 1); clearing this ticket's `rung` rows there
+starts it again at rung 1, and its `dispatch` rows carry its spend record.
+Never apply the toolbelt order below to a ticket the loop is working.
 
 Hard rule: on subagent failure the parent never implements. Its only moves
 are re-dispatch strategies, applied in this order:

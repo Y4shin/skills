@@ -125,6 +125,7 @@ interface DelegationRequest {
   task: string;
   cwd: string;
   timeoutMs: number;
+  model?: string;
   result: { kind: string; schema: Record<string, unknown> };
 }
 
@@ -188,10 +189,14 @@ function commandStub(answer: (command: string) => { code: number; stdout?: strin
   const run: CommandRun = async (command) => {
     calls.push(command);
     const result = answer(command);
+    const output = [result.stderr ?? "", result.stdout ?? ""]
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .join("\n");
     return {
       code: result.code,
-      stdout: result.stdout ?? "",
-      stderr: result.stderr ?? "",
+      output,
+      durationMs: 0,
     };
   };
   return Object.assign(run, { calls });
@@ -268,7 +273,10 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
 
 describe("the inlined close-out", () => {
   test("closes out the first ticket, marks it done, tags it, commits the note and cleared pointer together, pushes without tags, and works the second", async () => {
-    const { repo, origin } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const { repo, origin } = makeRepo({
+      tickets: [{ slug: "one" }, { slug: "two" }],
+      commands: { typecheck: null, lint: null, test: "npm test", format: null },
+    });
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
     const run = commandStub();
@@ -289,10 +297,10 @@ describe("the inlined close-out", () => {
       "one:closed",
       "two:closed",
     ]);
-    // The CI command was detected from the package scripts and run once per ticket.
-    expect(run.calls).toEqual(["npm test", "npm test"]);
+    // The declared command ran as each ticket's gate and as its close-out CI gate.
+    expect(run.calls).toEqual(["npm test", "npm test", "npm test", "npm test"]);
     expect(report.closeouts[0]!.ciCommand).toBe("npm test");
-    expect(report.closeouts[0]!.ciSource).toBe("package-scripts");
+    expect(report.closeouts[0]!.ciSource).toBe("commands");
 
     // Both tickets are done through the done writer, with a changelog entry each.
     const changelog = read(join(repo, "docs", "tasks", "CHANGELOG.md"));
@@ -622,7 +630,11 @@ describe("the push step", () => {
   });
 
   test("the command's flat profile resolves no push policy, so nothing is pushed", async () => {
-    const { repo, origin } = makeRepo({ profile: "flat", tickets: [{ slug: "one" }] });
+    const { repo, origin } = makeRepo({
+      profile: "flat",
+      tickets: [{ slug: "one" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
     const handler = createLoopCommandHandler({
@@ -655,6 +667,7 @@ describe("the level barrier", () => {
         // `a` is done, and only the level barrier can hold it back for `b`.
         { slug: "c", blocked_by: ["a"] },
       ],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
     });
     const stateAtTdd = new Map<string, string>();
     const bus = stubBus((request) => {
@@ -757,6 +770,7 @@ describe("the level-close reconcile", () => {
     expect(reconcile[0]!.nodeId).toBe("reconcile");
     expect(reconcile[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
     expect(reconcile[0]!.task).toContain("base: effort/demo");
+    expect(reconcile[0]!.task).toContain("phase: implement-ticket");
     expect(reconcile[0]!.task).not.toContain("ticket:");
   });
 
@@ -860,7 +874,10 @@ describe("the level-close reconcile", () => {
   });
 
   test("a level-close reconcile failure stops the command's loop", async () => {
-    const { repo } = makeRepo({ tickets: [{ slug: "one" }, { slug: "two" }] });
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }, { slug: "two" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const bus = stubBus((request) => {
       if (request.agent === "loop-architecture-reconciler") {
         return { transport: { status: "failed", error: "reconciler crashed" } };
@@ -902,7 +919,7 @@ describe("the close-out order", () => {
     });
     const run: CommandRun = async (command) => {
       timeline.push(`ci:${command}`);
-      return { code: 0, stdout: "", stderr: "" };
+      return { code: 0, output: "", durationMs: 0 };
     };
     const git = async (args: string[]): Promise<string> => {
       const target = args.at(-1) ?? "";
@@ -940,7 +957,10 @@ describe("the close-out order", () => {
 
   test("surfaces the effort graph's anomalies from the finalizable check in the report", async () => {
     // A blocked_by edge that dangles is a graph anomaly the check reports.
-    const { repo } = makeRepo({ tickets: [{ slug: "one", blocked_by: ["ghost"] }] });
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one", blocked_by: ["ghost"] }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
     const bus = stubBus(happyResponder(repo));
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -1037,5 +1057,51 @@ describe("the CI command detection", () => {
     expect(read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"))).toContain(
       "workflow_state: ready",
     );
+  });
+});
+
+// ─── The per-role model map reaches the chain and the level reconcile ────────
+
+describe("the per-role model map through the drive", () => {
+  test("a configured role's model reaches the chain's and the level-close reconcile's dispatch requests", async () => {
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }],
+      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+    });
+    const settingsDir = tempDir("loop-closeout-settings");
+    const globalSettingsPath = join(settingsDir, "settings.json");
+    writeFileSync(
+      globalSettingsPath,
+      JSON.stringify({
+        taskWorkflow: {
+          models: {
+            "loop-tdd-worker": "requesty/sonnet@eu",
+            "loop-architecture-reconciler": "requesty/opus@eu",
+          },
+        },
+      }),
+      "utf-8",
+    );
+    const bus = stubBus(happyResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: { globalSettingsPath },
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.reconciles.map((r) => r.level)).toEqual([0]);
+    const tdd = bus.requests.find((request) => request.agent === "loop-tdd-worker");
+    const reconcile = bus.requests.find(
+      (request) => request.agent === "loop-architecture-reconciler",
+    );
+    expect(tdd?.model).toBe("requesty/sonnet@eu");
+    expect(reconcile?.model).toBe("requesty/opus@eu");
+    const verify = bus.requests.find((request) => request.agent === "loop-slice-verifier");
+    expect("model" in verify!).toBe(false);
   });
 });

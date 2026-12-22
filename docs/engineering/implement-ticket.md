@@ -7,6 +7,14 @@
 
 ## What it does
 
+Opening this skill through `tw_open` asks a yes/no question before the phase
+opens: the skill is deprecated and the normal route is the `/effort-loop`
+command, so the question asks whether to continue on the skill route anyway.
+Yes opens the phase; no refuses the open and names `/effort-loop` as the
+legal next call; a session with no operator able to answer (print mode, no
+UI, a sub-agent) opens. The question is asked once per session per skill, and
+each outcome is recorded as one workflow feedback row.
+
 `implement-ticket` is the implementation phase. It replaces the ticket half
 of the retired implementation router and all of the retired close-out skill:
 one skill works the ticket
@@ -127,10 +135,22 @@ Only `implement-ticket`, in its inlined close-out, after the chains land.
 The chain never marks the ticket done itself; that marking has one owner.
 
 **The ticket turned out too big. What now?**
-The failure toolbelt splits it through `tw_split_ticket`: sub-tickets
-registered in the effort under `docs/tasks/<effort>/tickets/`, inheriting
-the subtype, with the superseded original left deprecated and done. No
-ad-hoc off-graph files, and hand edits are refused by the write guard.
+On the `/effort-loop` route the escalation ladder decides: rung 2 runs at 1.5
+times the budget, rung 3 dispatches the diagnostic agent (redeploy, escalate,
+or split), a redeploy runs at a clamped 100 to 150 percent of the original
+budget, and the split is carried out by the split agent through
+`tw_split_ticket`. Re-running `/effort-loop` after the final hand-back takes
+its redeploy option: the ticket gets one more dispatched run at rung 4 on the
+clamped 100 percent base budget, and a failed redeploy ends the ladder at the
+operator without dispatching again. The ladder's position lives in
+`docs/tasks/<effort>/.work/journal.jsonl`, an absent-safe record that governs
+resume (no file means rung 1); clearing this ticket's `rung` rows there starts
+the ticket again at rung 1, and its `dispatch` rows carry its spend record. On
+this deprecated skill route the failure toolbelt splits it through
+`tw_split_ticket`: sub-tickets registered in the effort under
+`docs/tasks/<effort>/tickets/`, inheriting the subtype, with the superseded
+original left deprecated and done. No ad-hoc off-graph files, and hand edits
+are refused by the write guard.
 
 **Why fresh context per ticket?**
 The ticket document is the contract. A fresh dispatch reads the ticket, the

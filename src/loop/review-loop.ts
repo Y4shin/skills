@@ -169,6 +169,11 @@ export interface ReviewLoopInput {
   context?: string | readonly string[];
   /** The advisory review artifact the end-of-effort pass wrote, when present. */
   advisoryReviewPath?: string | null;
+  /**
+   * The last ticket chain's gate brief, handed to the effort reviewer in its
+   * task layer so it knows the commands already ran and does not re-run them.
+   */
+  gate?: string;
 }
 
 export interface ReviewLoopBase {
@@ -201,7 +206,10 @@ export type ReviewLoopResult =
 
 /** The normalized key a finding is matched on across the step outputs. */
 function findingKey(finding: string): string {
-  return oneLine(finding);
+  // The review artifact renders each finding as `- [severity] <finding>: <evidence>`,
+  // and a triage agent may copy the rendered tag along with the finding text; strip
+  // a leading severity tag so the match stays on the finding's own text.
+  return oneLine(finding).replace(/^\[(?:major|minor|nitpick)\]\s*/i, "");
 }
 
 /** True when the finding's fix would live under the task tree, where no writer lives. */
@@ -569,6 +577,7 @@ export async function runReviewLoop(
       ...(facts.architecture !== null ? { architecture: architectureRel } : {}),
       ...(baseRev !== undefined ? { base: baseRev } : {}),
       ...(context !== undefined ? { context } : {}),
+      ...(input.gate !== undefined ? { gate: input.gate } : {}),
       map: mapRel,
       ...(advisoryPath !== null ? { review: advisoryPath } : {}),
       spec: specRel,

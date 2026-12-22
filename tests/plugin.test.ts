@@ -210,6 +210,7 @@ describe("task-workflow tools", () => {
         "tw_finalize_map",
         "tw_frontier",
         "tw_get",
+        "tw_land_effort",
         "tw_list",
         "tw_map_finalizable",
         "tw_mark_blocked",

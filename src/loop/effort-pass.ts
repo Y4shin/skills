@@ -20,6 +20,7 @@ import { DEVIATION_PLANNED_MARKER, DEVIATION_SECTION_HEADINGS } from "../core/de
 import type { GitRun } from "../core/git-profile.js";
 import { messageOf } from "../core/err.js";
 import { loopFacts } from "../core/loop-state.js";
+import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
 import { effortTools } from "../tools/effort.js";
 import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
@@ -69,6 +70,8 @@ export interface EffortPassDeps {
   events: DelegationEventBus;
   git: GitRun;
   ownerRunId?: string;
+  /** Explicit settings paths for the per-role model map, for tests; production reads the default seam. */
+  settingsDeps?: ReadGateConfigDeps;
   /** The timeout each agent step gets; the default is EFFORT_PASS_STEP_TIMEOUT_MS. */
   timeoutMs?: number;
   /** The operator stop signal: an aborted run halts at the next step boundary. */
@@ -80,6 +83,11 @@ export interface EffortPassInput {
   brief: EffortPassBrief;
   /** Extra context pointers the steps may carry, when a caller supplies them. */
   context?: string | readonly string[];
+  /**
+   * The last ticket chain's gate brief, handed to the advisory review in its
+   * task layer so it knows the commands already ran and does not re-run them.
+   */
+  gate?: string;
 }
 
 /** The pass steps, in the order they run. */
@@ -358,6 +366,7 @@ export async function runEndOfEffortPass(
         ...(hasArchitecture ? { architecture: architectureRel } : {}),
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
+        ...(input.gate !== undefined ? { gate: input.gate } : {}),
         map: mapRel,
         spec: specRel,
       },

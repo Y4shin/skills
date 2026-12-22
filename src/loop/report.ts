@@ -19,6 +19,12 @@ import type { CloseoutResult, LevelReconcileResult } from "./closeout.js";
 import type { EffortPassResult } from "./effort-pass.js";
 import type { ReviewLoopResult } from "./review-loop.js";
 
+/** The ticket and rung a resumed run took from the journal. */
+export interface ResumeRecord {
+  ticket: string;
+  rung: number;
+}
+
 /** The whole answer the command produces, including the chain outcome when one ran. */
 export interface LoopReport {
   ok: boolean;
@@ -27,6 +33,8 @@ export interface LoopReport {
   stateHolds: LoopHold[];
   preflightHolds: PreflightHold[];
   eligible: string | null;
+  /** The ticket and rung the journal handed the run on resume; null on a fresh selection. */
+  resume: ResumeRecord | null;
   ticketBudget: number;
   budgetDiagnostics: string[];
   refusal: string | null;
@@ -92,6 +100,7 @@ export function emptyReport(base: {
     stateHolds: [],
     preflightHolds: [],
     eligible: null,
+    resume: null,
     ticketBudget: base.ticketBudget,
     budgetDiagnostics: base.budgetDiagnostics,
     refusal: null,
@@ -109,6 +118,18 @@ export function emptyReport(base: {
 
 /** The refusal text an operator stop reports. */
 export const OPERATOR_STOP_REASON = "operator stop: the run was cancelled";
+
+/**
+ * The one operator line naming the journal: the absent-safe record that governs
+ * resume, and what clearing this ticket's rung rows does. The escalation
+ * hand-back and the stop hand-off both carry it, so the operator is told where
+ * the ladder's position lives and how to re-enable a fresh attempt without
+ * discarding the ticket's spend record.
+ */
+export const JOURNAL_RESUME_NOTE =
+  "the journal docs/tasks/<effort>/.work/journal.jsonl is the absent-safe record that governs resume " +
+  "(no file means rung 1); clearing this ticket's rung rows there starts the ticket again at rung 1, " +
+  "and its dispatch rows carry its spend record.";
 
 /**
  * Refuse a report: mark it not ok with the reason, re-render its text, and
@@ -139,6 +160,9 @@ export function renderReport(
     const holds = report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
     lines.push(`  state: ${report.state} (holds: ${holds})`);
     lines.push(`  next: ${report.eligible ?? "none"}`);
+    if (report.resume !== null) {
+      lines.push(`  resume: ${report.resume.ticket} at rung ${report.resume.rung}`);
+    }
     lines.push(`  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`);
     if (report.refusal !== null) lines.push(`  refusal: ${report.refusal}`);
   }
@@ -203,19 +227,80 @@ function chainLines(chain: ChainResult): string[] {
         `  chain: gate refusal ${chain.ticket} after ${chain.attempts ?? 0} attempt(s): ${chain.reason}`,
       );
       break;
+    case "command-config": {
+      const recommended = chain.recommended_commands ?? [];
+      lines.push(
+        recommended.length > 0
+          ? `  chain: command config ${chain.ticket}: recommended commands: ${recommended.join(", ")}`
+          : `  chain: command config ${chain.ticket}: ${chain.reason}`,
+      );
+      break;
+    }
     case "scope-stop":
       lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
+      break;
+    case "refused":
+      lines.push(`  chain: refused ${chain.ticket}: ${chain.reason}`);
+      if (chain.findings !== undefined && chain.findings.length > 0) {
+        lines.push("  verifier findings:");
+        for (const finding of chain.findings) {
+          lines.push(`    - ${finding}`);
+        }
+      }
       break;
     case "split":
       lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
       break;
     case "escalated":
       lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
+      lines.push("  the ticket stays in progress; the loop stops here.");
+      lines.push(...escalationLines(chain.escalation));
       break;
     default:
       lines.push(`  chain: ${chain.outcome} ${chain.ticket}: ${chain.reason}`);
       break;
   }
+  for (const warning of chain.gate_warnings ?? []) {
+    lines.push(`  gate warning: ${warning}`);
+  }
+  for (const diagnostic of chain.gate_diagnostics ?? []) {
+    lines.push(`  gate diagnostic: ${diagnostic}`);
+  }
+  return lines;
+}
+
+/**
+ * The report lines for an escalation hand-back: the attempt history, the last
+ * failure's output, the diagnostic agent's proposal, and the three moves the
+ * operator is offered. The ticket stays in progress and the loop stops.
+ */
+function escalationLines(escalation: ChainResult["escalation"]): string[] {
+  if (escalation === undefined) return [];
+  const lines: string[] = [];
+  if (escalation.attempts.length > 0) {
+    lines.push("  ladder attempts:");
+    for (const attempt of escalation.attempts) {
+      const budget = attempt.budgetMs === null ? "" : ` (budget ${attempt.budgetMs}ms)`;
+      const step = attempt.step === undefined ? "" : ` at ${attempt.step}`;
+      lines.push(`    rung ${attempt.rung}${budget}: ${attempt.outcome}${step}`);
+    }
+  }
+  if (escalation.last_failure !== "") {
+    lines.push("  last failure:");
+    for (const line of escalation.last_failure.replace(/\r\n/g, "\n").split("\n")) {
+      lines.push(line.trim() === "" ? "" : `    ${line}`);
+    }
+  }
+  if (escalation.proposal !== "") {
+    lines.push(`  diagnostic proposal: ${escalation.proposal}`);
+  }
+  if (escalation.menu.length > 0) {
+    lines.push("  hand-back options:");
+    for (const item of escalation.menu) {
+      lines.push(`    - ${item.label}: ${item.description}`);
+    }
+  }
+  lines.push(`  ${JOURNAL_RESUME_NOTE}`);
   return lines;
 }
 

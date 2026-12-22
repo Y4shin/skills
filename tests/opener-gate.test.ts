@@ -14,10 +14,11 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 
 import { dump, parse } from "../src/core/frontmatter.js";
 import { createTools } from "../src/pi.js";
+import { resetDeprecationAnswers } from "../src/tools/deprecation.js";
 import {
   ALWAYS_DECLARED,
   CLOSER,
@@ -224,6 +225,12 @@ afterAll(() => {
   rmSync(repo, { recursive: true, force: true });
 });
 
+// The deprecation acknowledgement is remembered per session; each test starts a
+// fresh session so one test's answer never silences another's question.
+beforeEach(() => {
+  resetDeprecationAnswers();
+});
+
 /**
  * A readable checkout seam for the opens whose profile row carries a branch:
  * the branch gate refuses a checkout it cannot read, so a fixture that opens
@@ -262,13 +269,28 @@ function requestCtx(
 ) {
   return disclosureCtx(active, {
     hasUI: decision !== undefined,
-    ...(decision === undefined ? {} : { confirm: async () => decision }),
+    ...(decision === undefined
+      ? {}
+      : {
+          // The opener's deprecation question is answered yes so the phase
+          // opens; the operator's decision is the tool request's answer.
+          confirm: async (title: string) => (/skill route/i.test(title) ? true : decision),
+        }),
     executeTool: async (name: string, args: unknown) => {
       executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
       return { isError: false };
     },
     tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
   });
+}
+
+/** The request's own workflow-feedback rows, excluding the open's deprecation acknowledgement row. */
+function requestFeedback(executed: Array<{ name: string; args: Record<string, unknown> }>) {
+  return executed.filter(
+    (call) =>
+      call.name === "submit_feedback" &&
+      !JSON.stringify(call.args.data).includes("deprecation-acknowledgement"),
+  );
 }
 
 interface ToolResult {
@@ -746,7 +768,7 @@ describe("tw_request_tool", () => {
     expect(granted.details.tool).toBe("tw_add_ticket");
     expect(active).toContain("tw_add_ticket");
 
-    const feedback = executed.filter((call) => call.name === "submit_feedback");
+    const feedback = executed.filter((call) => call.name === "submit_feedback" && JSON.stringify(call.args.data).includes("granted"));
     expect(feedback).toHaveLength(1);
     expect(feedback[0].args.kind).toBe("friction");
     expect(JSON.stringify(feedback[0].args.data)).toContain("granted");
@@ -772,7 +794,7 @@ describe("tw_request_tool", () => {
     expect(denied.details.granted).toBe(false);
     expect(denied.details.reason).toBe("operator denied");
     expect(active).toEqual(before);
-    const feedback = executed.filter((call) => call.name === "submit_feedback");
+    const feedback = requestFeedback(executed);
     expect(feedback).toHaveLength(1);
     expect(JSON.stringify(feedback[0].args.data)).toContain("denied");
   });
@@ -844,7 +866,7 @@ describe("tw_request_tool", () => {
     expect(result.details.granted).toBe(false);
     expect(result.details.reason).toBe("would open another skill");
     expect(active).not.toContain("tw_migrate");
-    const feedback = executed.filter((call) => call.name === "submit_feedback");
+    const feedback = requestFeedback(executed);
     const blocked = feedback.filter((call) => JSON.stringify(call.args.data).includes("blocked"));
     expect(JSON.stringify(blocked[0]?.args.data)).toContain("setup-workflow");
     // The earlier, allowed grant is untouched by the refusal.
@@ -866,7 +888,7 @@ describe("tw_request_tool", () => {
     expect(result.details.granted).toBe(false);
     expect(result.details.reason).toBe("no interactive UI");
     expect(active).toEqual(before);
-    const feedback = executed.filter((call) => call.name === "submit_feedback");
+    const feedback = requestFeedback(executed);
     expect(feedback).toHaveLength(1);
     expect(JSON.stringify(feedback[0].args.data)).toContain("unavailable");
   });
@@ -931,6 +953,7 @@ describe("the phase-to-toolset registry", () => {
         "tw_feedback",
         "tw_finalizable",
         "tw_get",
+        "tw_land_effort",
         "tw_list",
         "tw_write_architecture",
         "tw_write_changesets",

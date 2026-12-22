@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-line.js";
+import { isObject } from "./shape.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { execSync } from "node:child_process";
@@ -271,6 +272,11 @@ function parseOriginFromConfig(
   }
 }
 
+/** Pi's coding-agent directory: `$PI_CODING_AGENT_DIR`, or `~/.pi/agent` when unset. */
+export function codingAgentDir(): string {
+  return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+}
+
 /**
  * The two settings paths every reader uses: the global file beside the agent
  * dir, and the project file under the repository root. One resolution, so the
@@ -282,12 +288,7 @@ function settingsPaths(
   deps: ReadGateConfigDeps,
   exists: (p: string) => boolean,
 ): { globalPath: string; projectPath: string } {
-  const globalPath =
-    deps.globalSettingsPath ??
-    join(
-      process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"),
-      "settings.json",
-    );
+  const globalPath = deps.globalSettingsPath ?? join(codingAgentDir(), "settings.json");
   const root = walkToGitRoot(cwd, { existsSync: exists });
   const projectPath = deps.projectSettingsPath ?? join(root ?? cwd, ".pi", "settings.json");
   return { globalPath, projectPath };
@@ -547,15 +548,37 @@ export function readStatusSettings(
   return { live, diagnostics };
 }
 
+/** The escalation ladder's light settings: the rung budgets, multiplier and redeploy bounds. */
+export interface LadderSettings {
+  /** Rung 2's wall-clock multiplier over the size-derived rung 1 budget. */
+  rungTwoMultiplier: number;
+  /** The smallest redeploy budget, as a percentage of the original budget. */
+  redeployMinPercent: number;
+  /** The largest redeploy budget, as a percentage of the original budget. */
+  redeployMaxPercent: number;
+  /** The rung 1 wall-clock budget in minutes by ticket size. */
+  sizeMinutes: { s: number; m: number; l: number; xl: number };
+}
+
+/** The built-in ladder settings: rung 1 s 15/m 30/l 45/xl 60 minutes, rung 2 at 1.5x, redeploy 100-150%. */
+export const LADDER_SETTINGS_DEFAULTS: LadderSettings = {
+  rungTwoMultiplier: 1.5,
+  redeployMinPercent: 100,
+  redeployMaxPercent: 150,
+  sizeMinutes: { s: 15, m: 30, l: 45, xl: 60 },
+};
+
 /** The loop's settings block, read through the same seam as the git block. */
 export interface LoopSettings {
   ticketBudget: number;
+  ladder: LadderSettings;
   diagnostics: string[];
 }
 
-/** The built-in loop settings: five extra tickets beyond the first review. */
+/** The built-in loop settings: five extra tickets beyond the first review, and the ladder defaults. */
 export const LOOP_SETTINGS_DEFAULTS: Omit<LoopSettings, "diagnostics"> = {
   ticketBudget: 5,
+  ladder: LADDER_SETTINGS_DEFAULTS,
 };
 
 /**
@@ -602,7 +625,240 @@ export function readLoopSettings(
       typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null,
     diagnostics,
   });
-  return { ticketBudget, diagnostics };
+  const ladder = readLadderBlock(projectLoop, globalLoop, diagnostics);
+  return { ticketBudget, ladder, diagnostics };
+}
+
+/** The `ladder` block of one settings file's loop block, or an empty block. */
+function ladderBlockOf(
+  loop: Record<string, unknown>,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  if (!("ladder" in loop)) return {};
+  const ladder = loop.ladder;
+  if (isObject(ladder)) return ladder;
+  diagnostics.push(`taskWorkflow.loop.ladder is not an object in ${scope} settings, using defaults`);
+  return {};
+}
+
+/** One `sizeMinutes` block out of a ladder block, or an empty block. */
+function sizeMinutesBlockOf(
+  ladder: Record<string, unknown>,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  if (!("sizeMinutes" in ladder)) return {};
+  const block = ladder.sizeMinutes;
+  if (isObject(block)) return block;
+  diagnostics.push(
+    `taskWorkflow.loop.ladder.sizeMinutes is not an object in ${scope} settings, using defaults`,
+  );
+  return {};
+}
+
+/** Read the ladder's light settings from the already-read loop blocks. */
+function readLadderBlock(
+  projectLoop: Record<string, unknown>,
+  globalLoop: Record<string, unknown>,
+  diagnostics: string[],
+): LadderSettings {
+  const projectLadder = ladderBlockOf(projectLoop, "project", diagnostics);
+  const globalLadder = ladderBlockOf(globalLoop, "global", diagnostics);
+  const positive = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  const rungTwoMultiplier = pickSetting({
+    key: "rungTwoMultiplier",
+    path: "rungTwoMultiplier",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.rungTwoMultiplier,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.rungTwoMultiplier",
+  });
+  let redeployMinPercent = pickSetting({
+    key: "redeployMinPercent",
+    path: "redeployMinPercent",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.redeployMinPercent,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.redeployMinPercent",
+  });
+  let redeployMaxPercent = pickSetting({
+    key: "redeployMaxPercent",
+    path: "redeployMaxPercent",
+    project: projectLadder,
+    global: globalLadder,
+    fallback: LADDER_SETTINGS_DEFAULTS.redeployMaxPercent,
+    valid: positive,
+    diagnostics,
+    label: "taskWorkflow.loop.ladder.redeployMaxPercent",
+  });
+  if (redeployMinPercent > redeployMaxPercent) {
+    diagnostics.push(
+      `taskWorkflow.loop.ladder.redeployMinPercent (${redeployMinPercent}) exceeds ` +
+        `taskWorkflow.loop.ladder.redeployMaxPercent (${redeployMaxPercent}), using defaults`,
+    );
+    redeployMinPercent = LADDER_SETTINGS_DEFAULTS.redeployMinPercent;
+    redeployMaxPercent = LADDER_SETTINGS_DEFAULTS.redeployMaxPercent;
+  }
+  const projectSizes = sizeMinutesBlockOf(projectLadder, "project", diagnostics);
+  const globalSizes = sizeMinutesBlockOf(globalLadder, "global", diagnostics);
+  const sizeMinutes = { ...LADDER_SETTINGS_DEFAULTS.sizeMinutes };
+  for (const size of ["s", "m", "l", "xl"] as const) {
+    sizeMinutes[size] = pickSetting({
+      key: size,
+      path: `sizeMinutes.${size}`,
+      project: projectSizes,
+      global: globalSizes,
+      fallback: LADDER_SETTINGS_DEFAULTS.sizeMinutes[size],
+      valid: positive,
+      diagnostics,
+      label: `taskWorkflow.loop.ladder.sizeMinutes.${size}`,
+    });
+  }
+  return { rungTwoMultiplier, redeployMinPercent, redeployMaxPercent, sizeMinutes };
+}
+
+/**
+ * Read just the escalation ladder settings through the shared settings seam,
+ * beside the ticket budget. Never throws.
+ */
+export function readLadderSettings(
+  cwd: string,
+  deps: ReadGateConfigDeps = {},
+): LadderSettings {
+  return readLoopSettings(cwd, deps).ladder;
+}
+
+/** One entry of a map-valued settings key, in the settings file's key order. */
+export interface SettingsMapEntry {
+  /** The key as written in the settings file. */
+  name: string;
+  /** The entry's raw value: a string, null, or an entry object such as a timeout block. */
+  value: unknown;
+}
+
+/** One map-valued settings key's entries plus the diagnostics reading it produced. */
+export interface SettingsMap {
+  entries: SettingsMapEntry[];
+  diagnostics: string[];
+}
+
+/** The bare key under `taskWorkflow`; a dotted `taskWorkflow.<key>` reads the same. */
+function taskWorkflowKey(key: string): string {
+  const trimmed = key.trim();
+  const prefix = "taskWorkflow.";
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : trimmed;
+}
+
+/**
+ * Whether a key name is a canonical array index. `JSON.parse` moves such keys
+ * to the front of the object in numeric order, so a map entry named this way
+ * does not keep the file's key order. Names like `01`, `-1`, and `1.5` are
+ * ordinary string keys and keep their place.
+ */
+function isIntegerLikeKey(name: string): boolean {
+  if (!/^(0|[1-9]\d*)$/.test(name)) return false;
+  const value = Number(name);
+  return value >= 0 && value <= 4294967294;
+}
+
+/**
+ * Whether a map entry value is one the shared shape accepts: a string, `null`
+ * (which explicitly silences a key's meaning, such as a missing command
+ * warning), or an entry object (such as a command with a timeout). Every other
+ * value is malformed and the entry is skipped.
+ */
+function isSettingsMapValue(value: unknown): boolean {
+  return value === null || typeof value === "string" || isObject(value);
+}
+
+/**
+ * The map block of one settings file for `key` under `taskWorkflow`, or an
+ * empty block. A block that is not an object is a diagnostic, not a crash: the
+ * block reads as absent, through the same failure shape the other blocks use.
+ */
+function settingsMapBlockOf(
+  settings: Record<string, unknown> | null,
+  key: string,
+  scope: "global" | "project",
+  diagnostics: string[],
+): Record<string, unknown> {
+  const taskWorkflow = getTaskWorkflow(settings);
+  if (!taskWorkflow || !(key in taskWorkflow)) return {};
+  const block = taskWorkflow[key];
+  if (isObject(block)) return block;
+  diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
+  return {};
+}
+
+/**
+ * Read one map-valued settings key under `taskWorkflow` from the global and
+ * project settings files: the shape both `taskWorkflow.commands` and
+ * `taskWorkflow.models` use. Entries come back in the settings file's key
+ * order; a name the project file names is the project's entry and keeps its
+ * place, and a name only the global file names follows in the global file's
+ * order. Project settings win with no guard. Never throws.
+ */
+export function readSettingsMap(
+  cwd: string,
+  key: string,
+  deps: ReadGateConfigDeps = {},
+): SettingsMap {
+  const diagnostics: string[] = [];
+  const readFile = deps.readFileSync ?? readFileSync;
+  const exists = deps.existsSync ?? existsSync;
+  const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
+  const name = taskWorkflowKey(key);
+  const project = settingsMapBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    name,
+    "project",
+    diagnostics,
+  );
+  const global = settingsMapBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    name,
+    "global",
+    diagnostics,
+  );
+
+  const entries: SettingsMapEntry[] = [];
+  const seen = new Set<string>();
+  const label = `taskWorkflow.${name}`;
+  const append = (
+    scope: "project" | "global",
+    block: Record<string, unknown>,
+  ): void => {
+    for (const [entryName, value] of Object.entries(block)) {
+      if (scope === "global" && seen.has(entryName)) continue;
+      if (!isSettingsMapValue(value)) {
+        diagnostics.push(
+          `${label}.${entryName}${UNKNOWN_VALUE_MARKER}${JSON.stringify(value)} in ${scope} settings, ` +
+            `skipping the entry`,
+        );
+        // The first scope that carries the key decides: a malformed project
+        // entry still shadows the global entry of the same name.
+        seen.add(entryName);
+        continue;
+      }
+      if (isIntegerLikeKey(entryName)) {
+        diagnostics.push(
+          `${label}.${entryName} is an integer-like key name in ${scope} settings, ` +
+            `so the file's key order is not preserved for it`,
+        );
+      }
+      entries.push({ name: entryName, value });
+      seen.add(entryName);
+    }
+  };
+  append("project", project);
+  append("global", global);
+  return { entries, diagnostics };
 }
 
 function readSettingsJson(

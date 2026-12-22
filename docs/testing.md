@@ -148,6 +148,50 @@ byte-order mark.
   refusal text through a fake `ExtensionAPI` whose `ui` object records calls,
   and assert the context half (appends nothing, starts no turn) through the
   real session. See `tests/effort-status-command.test.ts`.
+- **One warning seam, and info-level notifications stay notifications:** every
+  warning the package raises goes through `warn(deps, message, options?)` in
+  `src/warning.ts`: it notifies the operator at `"warning"` and, only when
+  `deps.live === true` and a `sendMessage` seam is present, sends a custom
+  message with `{ triggerTurn: true }` to the main-thread agent. A new warning
+  call site routes through that seam (`src/pi.ts` has a module-private
+  `sessionWarning` wrapper that builds `WarningDeps` from `ctx.ui.notify`,
+  `pi.sendMessage` when present, and `ctx.hasUI === true`), never a bare
+  `ctx.ui.notify(..., "warning")`. Info-level and error-level notifications
+  stay plain `ctx.ui.notify` calls and send no model message: the spawn-guard
+  pass-through diagnostics are the case that slipped through once and needed a
+  follow-up fix, so `tests/warnings-invoke-main-thread.test.ts` pins that an
+  info-level notification sends no message. An operator stop is not a warning
+  to hand to the model: it notifies at warning level and records the stop with
+  no message. Test the seam by injecting `WarningDeps` directly: assert the
+  notification always fires, the message carries `{ triggerTurn: true }` in a
+  live session, and print mode (`live` false or absent) or a missing
+  `sendMessage` keeps the notification only. See
+  `tests/warnings-invoke-main-thread.test.ts`.
+- **The loop's progress seam is optional everywhere and info-level only.**
+  `DriveDeps.progress` and `TicketChainDeps.progress` take a `LoopProgress`
+  callback (`src/loop/progress.ts`); a run with no seam emits nothing and
+  behaves as before, so a loop fixture that does not care about progress needs
+  no wiring. `createLoopCommandHandler` wires `progress` to the resolved notify
+  seam (`deps.notify ?? ctx.ui.notify`) at `"info"` only, and only when the
+  caller supplied no `progress` of its own, so a command test that observes the
+  events in process passes `progress` and gets no notify wiring, while a
+  deps-supplied `notify` receives the progress lines beside the hand-back text.
+  `progressLine(event)` renders `effort-loop: effort <slug>: <kind>[: ticket
+  <slug>][: step <step>][: <detail>]` through `src/core/shape.ts`'s `oneLine`,
+  so a multi-line detail collapses to one line and an absent or empty ticket,
+  step or detail is omitted; nothing reads a progress event back, and a future
+  parser would need to pin the `: ` separator and the `effort`/`ticket`/`step`
+  labels. `level-reconciled` carries the ticket and `level <index>`,
+  `effort-pass` the pass outcome with step and reason on a failure, `review`
+  the outcome with the reason on a stop, and `effort-start`, `ticket-start`,
+  `ticket-closed` and the chain's `step` events carry no detail. The chain
+  emits `step` from its existing `position` closure behind a `lastStep` guard,
+  so one event fires per change of position across all twelve steps and a
+  re-entry into the same step (rung 2 back to `tdd`, say) does not repeat; a
+  new step reports only if it calls that closure. Progress never routes through
+  `warn`, sends no `sendMessage` and no triggered-turn message: assert on a
+  command run that the only triggered-turn message is the hand-back summary and
+  that no progress line reaches it. See `tests/loop-progress.test.ts`.
 - **Parity between a shared predicate and the tool that enforces it:** when a
   completion or gate decision moves out of a tool into a pure module, test both
   answers over the same fixture states and drive the real tool (`tw_open`, and
@@ -196,6 +240,21 @@ byte-order mark.
   partway through an apply, which is exactly the half-applied case the
   guarantee is about. Note that `chmod` semantics are POSIX, so such a test
   is not portable to Windows.
+- **A tempdir write failure is induced portably by blocking the joined path
+  segment under the platform temp variable.** `os.tmpdir()` is resolved at
+  call time, so a test that points the temp directory at a scratch directory
+  holding a regular file named after the first segment the code joins under it
+  (the command gate's `task-workflow-gate`) makes
+  `mkdirSync(..., { recursive: true })` fail with ENOTDIR, without the POSIX
+  `chmod` the bullet above needs. Which variable to set is the platform's:
+  `os.tmpdir()` reads `TMPDIR` on POSIX and `TEMP` (then `TMP`) on Windows, so
+  a helper that sets only `TMPDIR` leaves the write succeeding on Windows and
+  the assertion about `outputFile` failing there; set all three, or gate the
+  test. Restore what you set in a `finally`: a leaked value aims every later
+  test's temp writes at the blocked directory. See `blockGateTempDir` in
+  `tests/command-gate.test.ts`, which pins `runCommandGate`'s "Never throws"
+  contract: a long output the gate cannot write to a file still resolves with
+  the head lines inline and no `outputFile`.
 - **Idempotence tests need a fixture with every feature that can break it.**
   The migration was idempotent on a plain tree but not on one holding a
   vendored clone, because the index was computed from the pre-migration path
@@ -212,6 +271,15 @@ byte-order mark.
   exemption set for the historical-record class. Guard the wildcard form too
   (`<prefix>*`), not only exact identifiers. See the `tool prefix rename`
   block in `tests/skills.test.ts`.
+- **A prose-guidance corpus sweep must exempt the implementation's own
+  records.** The sweep that requires every file giving `kind` guidance to name
+  `tw_feedback` tripped on a fresh deviation report describing how the new
+  `kind` field is derived: a deviation report records what a ticket built, not
+  a call a phase is told to make. Exempt `deviation-reports/` from the guidance
+  half while the `submit_feedback` bypass half still sweeps them, and expect a
+  later ticket's deviation report to carry whatever field vocabulary it
+  introduced. See the `workflow feedback routes through tw_feedback` block in
+  `tests/skills.test.ts`.
 - **A fixture patched to make a new check pass can violate the schema the
   suite stands for.** When a new status-based check landed, the v3 fixture
   was patched to carry the new field (`workflow_state: done`) on top of
@@ -288,6 +356,46 @@ suite normally; do not exclude this file.
   effort path. Guard invariants (no non-promoted pages, surviving tools
   only) are green on arrival by design; they exist to catch future
   violations, so do not force them RED by creating violations first.
+- **Wayfinder instruction resources are the one copy a shared step reads:**
+  a wayfinder step that more than one entry point drives (the
+  `/skill:wayfinder` skill and the `/wayfinder` command) lives in
+  `skills/engineering/wayfinder/resources/<name>.md` and the entry points point
+  at it instead of keeping a second copy. Such a resource carries no
+  frontmatter and opens with the `# Wayfinder Planning Resource, <Name>`
+  heading (`report.md` is the one exception, with its own
+  `# Wayfinder completion report` heading); the planning subtype resources
+  instead carry the `type: task` / `subtype:` frontmatter that `tests/skills.test.ts`
+  pins. `tests/wayfinder-reconcile-resource.test.ts` sweeps the directory:
+  every relative markdown link in the skill and its resources resolves, every
+  resource that is not a planning subtype is named from `SKILL.md` (so a new
+  resource must be linked from the skill or it is flagged as an orphan), and
+  every `resources/*.md` path `docs/engineering/wayfinder.md` names exists.
+  `resources/reconcile.md` is the reconcile step's single copy; a new
+  instruction resource for the command, or the docs-page sync for one, is
+  added the same way.
+- **A docs-sync ticket pins each shipped claim in its own section, against
+  the code list it names.** The `taskWorkflow` settings are documented on
+  `docs/workflow-settings.md`, the sibling of `docs/git-workflows.md` and
+  `docs/repo-gating.md` that keeps the `taskWorkflow.git.*` keys and the
+  repo-gate keys on their own pages and cross-links them from its "Related
+  settings" section; a new `taskWorkflow` key is documented there. The page
+  is listed in `package.json` `files` and in README's "Where to read next",
+  and `tests/wayfinder-command-docs-sync.test.ts` asserts both. Two helpers
+  keep prose assertions alive across a hard-wrapped page: `flat(text)`
+  collapses whitespace before a regex runs, and `sectionOf(page, marker)`
+  splits on `^## ` and returns the section holding the marker, so a claim is
+  asserted inside its own section rather than anywhere on the page. A doc
+  list that mirrors a code list is pinned against the source (`LOOP_AGENTS`
+  from `src/agents/loop-agent-sources.ts` for the fifteen model-map role
+  names) rather than a copied literal, so a new preset fails the docs test
+  instead of leaving the page stale; relative links resolve from the page's
+  own directory, and the four H2 sections of each touched skill page are
+  asserted in order. The remaining manual-route pointers were left as they
+  are: the intake, wayfinder and finalize-effort report resources, the intake
+  and implement-ticket skills, `task-workflow-doctor`'s resources,
+  `improve-codebase-architecture` and `src/loop/chain.ts` still name
+  `/skill:wayfinder`, so a pass that names the command everywhere sweeps
+  those too.
 - **Pin pseudocode call shapes with regex assertions.** When a slice's
   deliverable is dispatch pseudocode (chain prose for a subagent API), no
   test can execute it, so retired API shapes survive the rewrite silently
@@ -326,7 +434,7 @@ suite normally; do not exclude this file.
   in `tests/skills.test.ts`.
 - **Generated agent files:** part of every agent definition is generated, so
   a hand edit there either gets overwritten or fails a test. The frontmatter
-  `outputSchema` block of the twelve `agents/loop-*.md` files is rendered from
+  `outputSchema` block of the fifteen `agents/loop-*.md` files is rendered from
   the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
   (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
   shares with its `loop-*` counterpart lives once under
@@ -335,11 +443,475 @@ suite normally; do not exclude this file.
   source and run `npm run agents:sync`. `tests/loop-agents.test.ts` pins each
   agent file against `renderAgentFile`, so drift fails naming that command. A
   loop agent that differs from its role states the difference under
-  `## Loop differences` rather than repeating the procedure. The sync script
+  `## Loop differences` rather than repeating the procedure. Adding a preset
+  also updates two order-pinned role lists: `AGENTS` in
+  `tests/loop-agents.test.ts` (asserted equal to `LOOP_AGENTS` in order) and
+  `LOOP_ROLE_NAMES` in `tests/loop-delegation.test.ts` (the roles the empty-map
+  dispatch test walks, fifteen with the ladder's `loop-diagnostic` and
+  `loop-split`). The sync script
   (`scripts/sync-loop-agents.mjs`) loads its TypeScript source through
   `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
   resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
   for any script that imports `src/` modules.
+- **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
+  three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
+  phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
+  pins that shape across the step composers in its `COMPOSERS` array (thirteen
+  of the module's fifteen today: the ladder's `diagnosticRequest` and
+  `splitRequest` are not in the list): the layers render in order, the task
+  layer puts `effort:` first, then the
+  effort-stable pointers (`architecture`, `effort_branch`, `map`,
+  `merge_flag`, `spec`, `testing_guide`), then `ticket:`, then the volatile
+  ones, two tickets of one effort share every byte up to `ticket:`, the first
+  two layers carry no run-specific value, and the library's block text has no
+  second copy under `src/`. A new step composer renders through
+  `subagentPrompt` and joins that test's `COMPOSERS` list; a composer that
+  serves more than one phase passes `phase` on its `StepRequestInput`
+  (`reconcileRequest` does, from `closeout.ts`); a new pointer key is volatile
+  by default, so a key belongs above `ticket:` only when it joins
+  `EFFORT_STABLE_POINTERS` in `steps.ts` and the test's
+  `EFFORT_STABLE_KEYS`/`VOLATILE_KEYS` sets. A phase's instruction text lives
+  in `PHASE_INSTRUCTIONS`, which holds entries for `implement-ticket`,
+  `finalize-effort` and `wayfinder` only (`phaseInstruction` answers `""` for
+  the rest), so add an entry there rather than passing text from a step. The
+  `wayfinder` entry is the byte-stable fallback the `/wayfinder` command's
+  background children render through `subagentPrompt`; the command's
+  main-thread injections always pass a resource file as `instructionFile`,
+  which wins over it. The layer's `role` is a display label (`implementer`,
+  `verifier`, and the rest), not the agent preset name.
+- **Context-aware main-thread prompts (`src/loop/main-thread-prompt.ts`):** the
+  main-thread counterpart to `subagentPrompt` composes the same three library
+  blocks but keeps a per-session sent-block set. `createMainThreadPromptBuilder()`
+  returns `{ compose, sentBlocks, reset }`: one builder per session, so a fresh
+  builder is a fresh session and `reset()` exists for tests. The set records
+  only the two stable block ids (the library's `effort:<slug>` and
+  `phase:<phase>:<role>`); the task block is never recorded, so it is always
+  re-emitted. `compose` takes `{ effort, phase, role, instruction?,
+  instructionFile?, ticket?, pointers? }`, an `instructionFile` wins over
+  `instruction`, and with neither it falls back to `phaseInstruction(phase)`.
+  Pointer ordering matches `composeTask` (`effort:`, then the six effort-stable
+  keys sorted, then `ticket:`, then the volatile keys sorted), and an `effort`
+  or `ticket` key in the pointer bag is ignored. The stable-key set and
+  `renderPointer` are hand-kept copies of the private ones in
+  `src/loop/steps.ts`, so adding an effort-stable pointer key means editing
+  both modules and the `EFFORT_STABLE_POINTERS` sets the prompt-layers test
+  pins. A loaded instruction file has exactly three tokens substituted,
+  literally, with an absent value left as written: `<effort>` and
+  `<effort-slug>` become the effort slug and `<task-slug>` the task slug. The
+  other angle-bracket tokens in the wayfinder resources (`<question>`,
+  `<task-path>`, and the rest) are prose for the model and stay untouched; the
+  suite loads the real `skills/engineering/wayfinder/resources/grilling.md`, so
+  dropping one of the three tokens from a resource fails it. The `/wayfinder`
+  command composes every main-thread injection through this builder, passing
+  the resource path as `instructionFile` and the task subtype (`grilling`,
+  `manual`, `reconcile`) as `role`, so the block id
+  (`phase:wayfinder:<subtype>`) stays stable per task type; the background
+  children use `subagentPrompt` instead, with their subtype
+  (`research`/`prototype`) as `role`. Those role labels sit outside the
+  fifteen loop labels because nothing reads a role label back, and the
+  per-subtype ids are what let the reconcile injection re-emit its own phase
+  block. See `tests/main-thread-prompt.test.ts` and
+  `tests/wayfinder-command.test.ts`.
+- **The `/wayfinder` command is driven through its handler over stub session
+  seams, not through a Pi session.** `createWayfinderCommandHandler(deps)` in
+  `src/loop/wayfinder-command.ts` takes every session seam on
+  `WayfinderCommandDeps`: `events` (a fake `DelegationEventBus` that records
+  `prompt-template:subagent:request` payloads and answers on
+  `DELEGATION_RESPONSE_EVENT`), `sendMessage`, `waitForIdle` and
+  `nextAgentEnd` (return deferred promises so a test can assert ordering:
+  the reconcile injection goes out only after the foreground turn settled and
+  every child answered), `getActiveTools`/`setActiveTools` (the phase open
+  goes through `gateTools(false).tw_open` in process, so start the fixture
+  from a tool set that can switch, such as `["read", "bash"]`, and expect the
+  wayfinder toolset plus the existing tools after the open), `notify` (assert
+  the level), and `live`. One test still drives `registerWayfinderCommand`
+  with a fake `ExtensionAPI` plus a fake `ctx` to pin the seam wiring. Three
+  things a fixture must know: the handler builds one `MainThreadPromptBuilder`
+  per handler (one per session), so a session's sent-block set survives
+  invocations and passing `builder` on the deps lets a test observe it; every
+  background child request sets `agent: worker`, `skill: <subtype>` and no
+  `effort` field, and the missing `effort` is what suppresses `dispatchStep`'s
+  journal row, so a wayfinder fixture needs no `.work/` gitignore and can
+  assert no journal and no `.work/` exists; and the no-op check runs before
+  the missing-message-seam refusal and the phase open, so a ready map with
+  nothing open and no argument answers `outcome: "no-op"` with an info
+  notification even with no message seam and needs none of those seams in the
+  test. For parallelism, wait until the bus holds every request before
+  answering any. Answer with `envelopeSchema(WAYFINDER_CHILD_FIELDS_SCHEMA)`
+  fields (`notes`, `map_statement`) and assert the command wrote the notes,
+  appended the `Decisions so far` line and marked the task done, in that
+  order. The six
+  refusals (missing effort, unresolved effort, archived effort, no map,
+  missing message seam, failed phase open) route through `warn`, so assert a
+  warning-level notify and, in a live session, one
+  `task-workflow.warning` triggered-turn message, while the no-op and the
+  one-line pass summary notify at `info` with no message. An already-open
+  wayfinder phase (a duplicate refusal equal to
+  `duplicateReason("wayfinder")`) is accepted as success, and the in-process
+  open ctx carries no `ui`, `hasUI`, `confirm` or `executeTool`, which is what
+  keeps the deprecation question, the feedback row and the skill-context
+  telemetry row off a command-originated open. The handler calls
+  `resetDelegationNodeIds()` at invocation start; that shares a module-global
+  attempt counter with `/effort-loop`, so a future change that runs both in
+  one process needs that reset scoped per run. See
+  `tests/wayfinder-command.test.ts` (one `describe` per acceptance criterion,
+  plus one for the registered command's wiring).
+- **A wayfinder child's write-back refuses before it writes, and the
+  done-marking slug predicate lives in `src/core/slug.ts`.**
+  `applyChildResult` in `src/loop/wayfinder-command.ts` checks
+  `oneLine(map_statement)` and predicts the done-marking precondition with
+  `referencesSlug(mapBody, slug)` on the map body with the new line already
+  applied (the same predicate `tw_mark_done` uses in `src/tools/tickets.ts`)
+  before it writes the notes or the map line, so a bad
+  statement leaves `task.md` and `map.md` byte-for-byte as they were and the
+  failure reason ends `the tree was left unchanged`; if a writer still refuses
+  after the notes landed, both files are restored to their prior contents
+  whatever landed and the same phrase is appended, while a restore that itself
+  fails is named in that reason instead (`restoring the write-back failed
+  (...): the tree may hold a partial write-back`), so a failed restore never
+  hides the refusal that caused it. The predicate wants the slug as a
+  stand-alone token, so `ask-docs-archive` does not reference `ask-docs`: a stub
+  child statement in a write-back test has to name the slug bare, as the
+  fixture's ordinary answer does. Two consequences for tests: a refusal test
+  answers the stub child with a whitespace-only or unreferenced `map_statement`
+  and asserts both files' contents against their pre-invocation bytes plus
+  `result.failed[0].reason`, because the fixture's usual answer never reaches
+  the refusal; and the restore path cannot be reached through the precondition
+  at all, so covering it needs a writer double that throws after the notes
+  write. `tests/wayfinder-command.test.ts` mocks `ticketTools` behind a
+  `vi.hoisted` control that swaps `tw_mark_done` for a throwing double, passing
+  every other test through to the real tool: one case drives the rollback with
+  a plain throw, and one replaces the map file with a directory before throwing
+  so the map's restore fails while the task's still lands. A new check for
+  whether a body references a slug imports `referencesSlug` rather than
+  re-deriving the regex, or the predicted refusal drifts from the writer's. See
+  `tests/wayfinder-command.test.ts`.
+- **A new `oneLine` consumer edits the shape docstring:** the module docstring
+  of `src/core/shape.ts` names every module that imports it and every surface
+  that collapses through `oneLine` or cuts through `cutTo`, and the
+  `shape-docstring-truth` block in `tests/skills.test.ts` reads the importers
+  out of the tree and pins the exact list. A module that adds
+  `import { oneLine } from "../core/shape.js"` updates the docstring's consumer
+  list plus the test's importer and phrase lists in the same change (as
+  `src/loop/main-thread-prompt.ts` did).
+- **Tool command seams (`ToolContext.exec`):** a tool that runs an external
+  command takes the argv seam off its context, never `child_process`.
+  `ToolContext.exec` (`ToolExec`, `ToolExecResult` in `src/tools/support.ts`)
+  is wired to `pi.exec` in `src/pi.ts` only when `typeof pi.exec === "function"`,
+  and it parallels `ToolContext.git`; the chain's `runCommand` is the gate and
+  CI gate seam, not this one. `ProviderCommandRun` in `src/loop/provider.ts`
+  takes `cwd` as a positional third argument while `ToolExec` takes
+  `{ cwd?: string }`, so a handler adapts one to the other at the call site
+  (`src/tools/release.ts`). An absent seam is an absent dependency, not a
+  crash: the caller answers its fallback text. Tests drive the tool through
+  `createTools()` with a fake `ToolContext.exec` returning canned
+  `{ code, stdout, stderr }` answers and a fake `ToolContext.git`, with
+  `PI_CODING_AGENT_DIR` pointed at an empty temp directory so the machine's
+  own global settings never answer. See `tests/provider-landing.test.ts`; the
+  agent-dir isolation also appears in `tests/branch-gate.test.ts`.
+- **A landing that writes files before an external call: the written file is
+  the rerun's key.** `tw_land_effort` prepares the pull-request title and body
+  through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
+  `gh`, and that function never throws: it answers `source` `"reused"`,
+  `"written"` or `"fallback"`, with `bodyFile: null` on the fallback, so the
+  handler needs no `try`. Reuse keys on `pr-body.md` existing alone, with
+  `pr-title.txt` beside it optional (a missing or empty title file falls back to
+  the effort title while the body is still reused); the write order is title
+  first, body last with the title removed if the body write throws, so the body
+  file's presence stays the sign that both were written, and a fourth file must
+  keep that order. The body file carries the body alone (`renderPullRequestBody`
+  is the trimmed body plus a trailing newline) because `gh pr create` gets
+  `--title` and `--body-file` separately: a title heading inside `pr-body.md`
+  posts twice, so assert the written body file starts with the body, not a
+  heading. `bodyFile` wins over
+  the inline `body` in `ghPullRequestArgs`, so assert `--body` is absent
+  whenever `--body-file` is present. The handler dispatches the writer only when
+  the landing will open a pull request (`handoff`, a named effort branch, a push
+  command, a `github.com` origin, an authenticated `gh`), so `local` mode, an
+  unrecognised host and a missing `gh` dispatch nothing and write no file; that
+  predicate costs a second `gh` probe, because `landEffort` probes again. The
+  handler passes no `settingsDeps`, so the writer's per-role model resolves
+  against the repo's own settings paths: a test that sets `taskWorkflow.models`
+  for `loop-pr-writer` writes it into the scratch repo's `.pi/settings.json`.
+  The writer's request points at `pr-diff.patch` under the effort's `.work/`
+  instead of carrying the diff inline, because a task-layer pointer is one line.
+  Tests drive the registered tool through `createTools()` with the stub event bus
+  (it records requests and answers on `DELEGATION_RESPONSE_EVENT`), a fake git
+  seam that records its argument lists, the fake `gh` exec, and
+  `resetDelegationNodeIds()` so the node id is `pr-body`, over a scratch repo
+  holding the archived effort, the origin remote and a written changeset entry.
+  See `tests/pr-body-writer.test.ts`.
+- **Map-valued settings tests inject both settings paths, not the
+  environment:** `readSettingsMap` and every settings reader take
+  `globalSettingsPath` and `projectSettingsPath` on `ReadGateConfigDeps`, so a
+  test writes two settings files into temp dirs and passes their paths instead
+  of pointing `PI_CODING_AGENT_DIR` at an empty dir. The same `deps` object
+  then drives the sibling readers (`readGitSettings`, `readLoopSettings`) over
+  that fixture, which is how an opt-in claim ("a repository that sets neither
+  key behaves as today") is proven: the siblings come back with empty
+  diagnostics, not only the new reader with an empty map. Write a fixture that
+  depends on file key order as raw JSON text, because `JSON.stringify` of an
+  object literal already puts integer-like keys (`"10"`) first, so a fixture
+  built from a literal cannot demonstrate `JSON.parse` reordering anything. See
+  `tests/settings-map.test.ts`.
+- **Optional request fields are omitted, not nulled:** an optional field on
+  `DelegateRequest` or `DispatchableRequest` is spread onto the
+  `prompt-template:subagent:request` payload only when it is not `undefined`,
+  so an absent value leaves no key on the wire. Pin both directions in the
+  same harness (stub the response on `DELEGATION_RESPONSE_EVENT`, read the
+  captured request off `bus.emitted`): assert the value when set, and
+  `"model" in request` is `false` when not, so a later `model: null` or
+  `model: undefined` key fails loudly. See `tests/loop-delegation.test.ts`.
+- **The per-role model map is keyed by the agent preset name and applied in
+  `dispatchStep`:** `taskWorkflow.models` resolves through `roleModelFor(cwd,
+  role, deps)` in `src/loop/delegation.ts`, and `dispatchStep` applies it as
+  `composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps
+  ?? {})`, so any role dispatching through `dispatchStep` gets the map with no
+  per-caller wiring and a new loop role needs only its preset name. Two things
+  a later ticket must know. An explicit `model` on the composed request wins
+  over the map entry (no composer in `src/loop/steps.ts` sets one today), which
+  is the opposite of the operator-facing rule that a map entry beats
+  `subagents.agentOverrides.<name>.model`, so a composer that starts setting
+  `model` silently defeats that role's `taskWorkflow.models` entry. And
+  `roleModelFor` drops the `readSettingsMap` diagnostics, so a malformed
+  `models` block or a non-string entry dispatches as today with nothing shown
+  to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
+  does not). The "no default model ids ship" claim is pinned twice: over an
+  empty map each of the fifteen loop role names sends no `model` key at all, and
+  a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
+  frontmatter line, so a new preset that carries one fails it. See
+  `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the
+  end-to-end shape through the drive (the chain's tdd dispatch plus the
+  level-close reconcile).
+- **Every loop dep type that reaches a dispatch or a settings read carries
+  `settingsDeps?`:** `DriveDeps`, `DelegateDeps`, `TicketChainDeps`,
+  `CloseoutDeps`, `LevelReconcileDeps`, `EffortPassDeps` and `ReviewLoopDeps`
+  all take `settingsDeps?: ReadGateConfigDeps`, and the drive threads it into
+  every call (`LoopCommandDeps` inherits it from `DriveDeps`). A dispatch site
+  whose dep type lacks the field reads the machine's real
+  `~/.pi/agent/settings.json`, so a test cannot set a model for it and an
+  "unconfigured role sends no `model` key" assertion proves nothing about the
+  fixture. Add the optional field to a new dispatch-bearing dep type rather
+  than reading settings inside it, and keep `tests/loop-delegation.test.ts`'s
+  `depsOf` helper pointed at nonexistent settings paths so no unrelated
+  delegation test reads the real settings.
+- **A chain fixture declares a command config and a passing gate runner.**
+  The ticket chain runs the command gate between tdd and verify, so a fixture
+  with no runnable `taskWorkflow.commands` entry stops the loop at the gate,
+  and a chain run with no `runCommand` seam fails at the gate. A loop fixture
+  therefore passes `commands` to `makeLoopRepo` (the four conventional names
+  `null`-silenced plus at least one runnable entry) and supplies a passing
+  `CommandRun` stub; `tests/loop-chain.test.ts` wraps `runTicketChain` and
+  `createLoopCommandHandler` with both defaults, so a new chain test uses the
+  wrappers rather than the raw functions, and the existing chain-driven
+  fixtures (`loop-drive`, `loop-effort-pass`, `loop-handback`,
+  `loop-review-loop`) carry the same pair. The one runner seam is
+  `CommandRun = (command, timeoutMs) => Promise<{ code, output, durationMs,
+  outputFile? }>` in `src/loop/command-gate.ts`, re-exported from
+  `src/loop/closeout.ts` so the close-out's import path keeps working: the
+  second argument is a timeout in milliseconds (a config entry's `timeout` is
+  in seconds), the gate and the close-out CI gate both run through it, and
+  `DriveDeps.run` is a timeout-arg runner of the same shape, not a cwd-arg
+  one. A long output (over 1200 characters) is written by the gate to
+  `gateOutputFilePath(effort, ticket, name)` under the OS temp directory and
+  only its head (12 lines, 800 characters) rides the brief, so a test
+  asserting the written file compares against that helper and cleans it up
+  with `rmSync`. See `tests/command-gate.test.ts`.
+- **The gate record rides the task layer only.** `gateBrief(record, warnings?)`
+  is the one rendering: the chain puts it on `StepPointers.gate` for the verify,
+  deviation and land briefs after the command gate passes, and the drive
+  renders the last ticket chain's `ChainResult.gate` once through its private
+  `effortGateBrief` and hands it to the advisory and effort reviewers through
+  the `gate` field of `EffortPassInput` and `ReviewLoopInput`. Two things a
+  later ticket keeps. Every post-gate reviewer composer allowlists `gate` in
+  its task layer (`composeTask` drops a pointer its allowlist omits, with no
+  error), so a new post-gate composer lists `gate` and
+  `tests/loop-steps.test.ts`'s `ALL_POINTERS` table and per-step expectations
+  move with it. The effort reviewers see that one ticket's record and not a
+  roll-up across the effort, and `effortGateBrief` unions `gate_warnings` and
+  `gate_diagnostics` to match the chain's `gateWarningsList()`, so a third gate
+  diagnostic list is added in both places. `gate` must stay out of
+  `EFFORT_STABLE_POINTERS` and out of the effort and phase-and-role layers:
+  `tests/prompt-layers.test.ts` asserts a gate marker never leaks above the
+  task block, and `tests/command-gate.test.ts` asserts the post-gate briefs
+  carry the gate line, each command's detail, and a short output inline or a
+  long output's first lines plus its written file path.
+- **A finished dispatch appends a journal line, so loop fixtures carry
+  `.work/`.** `dispatchStep` writes one line to `<effort>/.work/journal.jsonl`
+  (resolved through `findRoot(deps.cwd)`) for every settled dispatch whose
+  composed request names an `effort`, failures and timeouts included (zero
+  tokens, `cost: 0`, `priced: false`), and swallows any write failure so the
+  journal never breaks the dispatch it records. `makeLoopRepo` therefore writes
+  a `.gitignore` holding `.work/` into every fixture repo, mirroring this
+  repository's own rule, and a test that compares a `docs/tasks/<effort>`
+  listing or the workspace snapshot has to filter `.work/` paths out
+  (`tests/loop-chain.test.ts` does both, and the filtered snapshot is the looser
+  assertion of the two). `effort`, `level` and `rung` reach the row through
+  `StepRequest` and `DispatchableRequest`; `drive.ts` computes the level from
+  `ticketLevels(facts)` with the same `findIndex` shape `closedLevelOf` uses, so
+  do not recompute a level from `blocked_by`. Three names the later tickets read
+  rather than reinvent: `spendTotals(effort, root?)` answers
+  `{ effortCost, ticketCost, currentTicket }` from module state seeded from the
+  journal on first read and updated by every dispatch append (no timer, no
+  redraw), so a test calls `resetSpendTotals()` in `beforeEach` beside
+  `resetDelegationNodeIds()`; `unfinishedTicket` and `startingRung` read the
+  last `rung` row and accept `event: "start" | "end"` (or `phase`, or a
+  `terminal: true` fallback), so the ladder's rung rows carry `event` and a
+  `ticket` slug, because both functions filter on it. The row's `provider` and
+  `model` are split from the dispatch response's `model` at the first `/`
+  because the peer's response carries no provider field, so a stub answering a
+  bare model id records `provider: null` and skips the price lookup. The
+  price-fallback tests pass `modelsStorePath` on the deps: a test that omits it
+  reads the operator's real `~/.pi/agent/models-store.json`
+  (`PI_CODING_AGENT_DIR` overrides the directory). Assert the three cost paths
+  (provider-reported, store price, unpriced at zero) and that a truncated final
+  line leaves the earlier rows readable while a later append starts its own
+  line. See `tests/loop-journal.test.ts`.
+- **The live line's spend segment reads the journal's in-memory totals, and
+  segment order is positional.** `spendSegment(totals: SpendTotals)` in
+  `src/core/status-line.ts` (re-exported from `src/live-line.ts`) renders
+  `$<effort> effort · $<ticket> ticket`, two decimals with four then six below
+  a cent, and answers `null` only when the effort total is zero and no ticket
+  is named, so a journal holding only zero-cost dispatch rows still draws
+  `$0.00 effort · $0.00 ticket`. `refreshLiveLine` reads the segment from
+  `spendTotals(state.effort, root)` when `LiveSegmentSources.spend` is not
+  supplied, so a live-line test that seeds a journal through `appendJournalRow`
+  draws a segment without naming a source, and `resetSpendTotals()` in
+  `beforeEach` keeps one test's append out of the next (the extension also
+  calls it at `session_start` beside `resetStatusDiagnosticMemory()`).
+  `LiveSegment.priority` (`SPEND_SEGMENT_PRIORITY = 15`) is documentation, not
+  a mechanism: `composeLiveLine` takes pre-rendered strings and pushes `spend`
+  after the derived facts and before `children` and `note`, so a segment that
+  must sort against another is a change to `composeLiveLine` rather than a new
+  priority number. Prove the no-timer criterion by spying on `setTimeout`
+  across the append and the refresh. See `tests/live-line-spend.test.ts`.
+- **The escalation ladder climbs on a transport failure, and chain fixtures
+  isolate the ladder settings.** `runTicketChain` reads
+  `taskWorkflow.loop.ladder` itself through `deps.settingsDeps` (there is no
+  ladder field on `TicketChainInput`), so a chain fixture that can climb passes
+  `settingsDeps: isolatedSettings(repo)`; without it rung 2's multiplier and
+  the redeploy clamp come from the operator's real `~/.pi/agent/settings.json`.
+  A per-test override is written nested under `taskWorkflow.loop.ladder` in the
+  fixture repo's `.pi/settings.json`, never at `taskWorkflow` top level. The
+  simplest climb is a `loop-tdd-worker` stub answering a transport failure
+  (`{ transport: { status: "failed", error } }`); the diagnostic stub answers
+  structured `{ outcome, proposal }` (`budget_percent` is required on
+  `redeploy` and clamped in code to the configured `redeployMinPercent` to
+  `redeployMaxPercent` window), and the split stub answers `{ sub_tickets: [...] }`
+  that `tw_split_ticket` writes in process. Assert the rung budgets off
+  `bus.requests` filtered by agent and `timeoutMs` (rung 1 the size budget, rung
+  2 at `rungTwoMultiplier`, a redeploy at the clamped percentage of the original
+  budget) and the attempt history off
+  `readJournal(effort, repo).filter((row) => row.kind === "rung")` as
+  `${event}:${rung}` pairs, `start` rows carrying `budgetMs` and `end` rows
+  `outcome` plus the evidence. A verifier `refuse` or a deviation
+  `out_of_scope: true` writes only `["start:1", "end:1"]` and dispatches no
+  diagnostic; a landed ticket writes `["start:1", "end:1"]` with
+  `outcome: "landed"`. Climbing re-dispatches the same step inside one chain,
+  so `delegationNodeId` suffixes the attempt (`tdd.one`, `tdd-2.one`,
+  `tdd-3.one`) and `resetDelegationNodeIds()` in `beforeEach` keeps runs apart;
+  `ChainResult.refs` is cleared per rung and names only the final attempt's
+  node ids, so the history comes from the journal. `ladderAttempts` pairs the
+  rows by rung number, so a resumed rung writing a second `start` for the same
+  rung leaves the first as a `running` attempt: the diagnostic's `attempts`
+  pointer filters `running` out while `report.ts`'s `escalationLines` renders
+  it, and `startingRung` reads the last row. See
+  `tests/escalation-ladder.test.ts`.
+- **A resumed chain past the diagnostic rung authorises itself from the journal,
+  not from input.** `TicketChainInput.rung` is only the starting rung a fixture
+  hands the chain; what a rung 4 run may do comes from the ticket's last rung 3
+  end row (`lastDiagnosticEndRow` in `src/loop/chain.ts`, which looks for
+  `rung: 3` and `event: "end"` and never at rung 4's row). A fixture therefore
+  seeds rungs 1 and 2 as `failed` plus a rung 3 end row through
+  `appendJournalRow(effort, { kind: "rung", event, ticket, rung, ... }, repo)`
+  in a scratch repo, then runs the chain. Rung 4 is authorised by that rung 3
+  end row's outcome being `redeploy` (whose `nextBudgetMs` sets the budget) or
+  `escalated` (the final hand-back, which is in `ADVANCING_RUNG_OUTCOMES` so
+  `startingRung` puts the operator's re-run at rung 4 and the budget falls back
+  to `redeployBudgetMs(100, original, ladderSettings)`, the clamped base
+  budget).
+  Everything else is the ladder-ended path: an unauthorised rung 4, and any rung
+  above it, including the 5 that `startingRung` answers once a rung 4 has ended
+  `failed`. That path returns an `escalated` stop with the hand-back menu, zero
+  entries in `bus.requests` and no new journal row, which is how a failed
+  redeploy ends at the operator instead of looping.
+  Clearing the ticket's rung rows is the only way back to rung 1; its dispatch
+  rows carry the spend record, so they stay. The operator line
+  naming the journal is `JOURNAL_RESUME_NOTE` in `src/loop/report.ts`:
+  `escalationLines` renders it and `stopHandOff` appends it only when the report
+  text does not already carry it, so a hand-back test asserts the note is there
+  once. See `tests/escalation-ladder.test.ts` and
+  `tests/loop-handback-module.test.ts`.
+- **A wall-clock budget is tested against a controlled `Date.now`, never real
+  waiting.** `runAttempt` in `src/loop/chain.ts` charges `Date.now()` elapsed
+  around every dispatch it makes, while the command gate charges the
+  `durationMs` its runner reports, so a budget test can spend a whole rung
+  budget with no sleeping: `vi.spyOn(Date, "now").mockImplementation(() =>
+  now)` with the stub bus advancing `now` per dispatch, restored in a
+  `finally`, beside a `runCommand` double whose `durationMs` charges the gate
+  (a double reporting `0` charges it nothing, however long it really took).
+  Since the rung budget bounds the whole attempt, each later dispatch receives
+  what remains of it as its `timeoutMs` instead of the full budget, so assert
+  the arithmetic off the `timeoutMs` on each request in `bus.requests` and the
+  outcome off the rung 1 end row's `outcome`, `step` and `detail`: a budget
+  spent before a step starts climbs there with no dispatch of that step and a
+  detail naming the `wall-clock budget`. A verifier refusal and a scope stop
+  still stop without climbing, so a budget test keeps the verifier answering
+  `pass`. See `tests/escalation-ladder.test.ts`.
+- **A resumed run reads the journal before the tree's selection, and the rung
+  rule applies to every selection.** `drive.ts`'s private
+  `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
+  for the ticket, looks it up over `allTickets(facts)`, and drops the resume
+  when the tree no longer holds it or `itemDone(ticket)` is true, so an
+  unterminated journal row for a ticket the tree marks done resumes nothing and
+  `nextTicket(facts)` decides. The rung is `resumed?.rung ??
+  startingRung(effort, ticket.slug, root)`, so a ticket the tree picks whose
+  journal rows end in an ended rung also starts at the next rung: that is how
+  an escalated ticket continues its ladder on the next run, and it reaches the
+  chain through `runChainForTicket`'s trailing `rung` argument into
+  `TicketChainInput.rung`. `LoopReport.resume: ResumeRecord | null` (`{ ticket,
+  rung }`) is defaulted to `null` by `emptyReport`, so a hand-built `LoopReport`
+  literal needs the field, and the drive sets it only when the journal drove
+  the selection or the rung is above 1; `renderReport` pushes `  resume:
+  <ticket> at rung <rung>` between the `next:` and `preflight:` lines and emits
+  nothing when it is null, so a fresh selection's report text is unchanged. It
+  is written on the iteration that starts the resumed chain and no later
+  iteration on another ticket overwrites it. `src/loop/command.ts` still
+  derives the pre-run `eligible` (the `next:` line) from `nextTicket(facts)`, so
+  a run that resumes a different ticket renders the tree's pick there until
+  `workTickets` sets `report.eligible`. A drive fixture seeds resume state by
+  calling `appendJournalRow(effort, { kind: "rung", event: "start" | "end",
+  ticket, rung, outcome? }, repo)` before `driveEffort`, asserts the resumed
+  budget off the `loop-tdd-worker` request's `timeoutMs` (m is 30 minutes,
+  rung 2 at `rungTwoMultiplier`, and a restarted rung keeps its own full
+  budget), and reads the rows back through `readJournal(effort, repo)` filtered
+  to `kind === "rung"`. See `tests/loop-drive.test.ts` and
+  `tests/loop-report.test.ts`.
+- **Opening a deprecated skill asks an in-memory question, so opener
+  fixtures reset the answer store and filter its feedback row.** `tw_open`
+  asks a yes/no deprecation question for `wayfinder`, `implement-ticket` and
+  `finalize-effort` through `ctx.confirm` when `ctx.hasUI === true`, and it
+  skips the question, the feedback row and the session answer only when the
+  context carries no `hasUI`, no `confirm` and no `executeTool` (the
+  in-process `/wayfinder` open). Anything else asks, including a print-mode
+  context with `executeTool` and `hasUI: false`, which records an `unanswered`
+  row without asking. Three consequences for a fixture in a file that opens one
+  of those skills: the answered map lives at module scope in
+  `src/tools/deprecation.ts` and resets only at `session_start`, so a test file
+  calls `resetDeprecationAnswers()` in `beforeEach`, or an earlier test's
+  answer silences a later test's question; a `confirm` stub shared with
+  `tw_request_tool` must branch on the title, because the deprecation title is
+  `Continue on the <skill> skill route?` and the tool-request question is
+  `Allow <tool>?`, so one fixed answer for both breaks one of the two; and a
+  test counting `submit_feedback` calls now sees one extra `kind: "friction"`
+  row carrying `data.event: "deprecation-acknowledgement"`, so it filters by
+  `data.event` or the field it asserts rather than counting every row. Drive
+  the question by giving the ctx `hasUI: true` and a recording `confirm`, plus
+  an `executeTool` stub and a `tools` entry declaring `submit_feedback` so the
+  row is observable; return `undefined` from `confirm` to exercise the
+  no-answer path, which opens and records `unanswered`. See
+  `tests/deprecation-acknowledgement.test.ts` and the fixture adjustments in
+  `tests/opener-gate.test.ts`.
 - **Skill helper-script testing (CLI seam):** when a skill ships executable
   helper scripts (e.g. `skills/engineering/skill-creator/scripts/*.mjs`), test them via
   `spawnSync` on the script CLI (stdout + exit code) from a dedicated vitest

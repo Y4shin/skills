@@ -19,6 +19,7 @@ import { toObject, fromObject, freshState, type WorkflowState } from "../core/st
 import { FrontmatterError, ResolutionError } from "../core/err.js";
 import { feedbackCall } from "../core/feedback.js";
 import { type GitRun } from "../core/git-profile.js";
+import type { WarningMessage, WarningMessageOptions } from "../warning.js";
 
 // ─── File system helpers ──────────────────────────────────────────────────────
 
@@ -485,6 +486,26 @@ export interface ToolResultComponent {
   invalidate(): void;
 }
 
+/** What one command run through the session's exec seam reports. */
+export interface ToolExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs one argv command; `options.cwd` defaults to the session directory. */
+export type ToolExec = (
+  command: string,
+  args: string[],
+  options?: { cwd?: string },
+) => Promise<ToolExecResult>;
+
+/** The event bus surface the tool context needs: on and emit, as pi.events exposes them. */
+export interface DelegationEventBus {
+  on(event: string, handler: (data: unknown) => void): (() => void) | void;
+  emit(event: string, data: unknown): void;
+}
+
 /** What a tool execute gets: the directory plus, when a session is bound, the active tool set. */
 export interface ToolContext {
   directory: string;
@@ -506,6 +527,18 @@ export interface ToolContext {
    */
   git?: GitRun;
   /**
+   * Run one argv command through the session's exec seam. The provider-aware
+   * landing runs `gh` and an injected test seam answers it; the session wires
+   * it to the harness's exec.
+   */
+  exec?: ToolExec;
+  /**
+   * The session's event bus, wired from the harness's events. The landing tool
+   * dispatches the pull-request body writer through the loop's structured
+   * delegation contract over it.
+   */
+  events?: DelegationEventBus;
+  /**
    * The directory the git profiles are read from: the package's own by
    * default. The seam the profile fixtures are injected through.
    */
@@ -514,6 +547,14 @@ export interface ToolContext {
   confirm?(title: string, message: string): Promise<boolean>;
   /** Best-effort operator notification, wired from the session UI when present. */
   notify?(message: string, level: "info" | "warning" | "error"): void;
+  /**
+   * The session's custom-message seam, wired to the harness's sendMessage: the
+   * warning seam raises a warning to the main-thread agent through it.
+   */
+  sendMessage?: (
+    message: WarningMessage,
+    options?: WarningMessageOptions,
+  ) => void | Promise<void>;
 }
 
 interface ToolInfo {

@@ -18,7 +18,21 @@ runs the reconcile pass. There is no `plan-task`: the planning half of
 `implement-task` is folded in here.
 
 Wayfinder stays user-invoked: the human types `/skill:wayfinder` for each
-pass. One invocation is one bounded pass, never a background loop.
+pass. One invocation is one bounded pass, never a background loop. The
+`/wayfinder` command is the other entry point: the command drives the pass
+automatically, sending each ready research or prototype task to a background
+child and running the one human-facing task and the reconcile in the live
+session, while `/skill:wayfinder` stays the manual route where the model works
+the pass itself through this skill and its resources.
+
+Opening the skill route through `tw_open` asks a yes/no question before the
+phase opens: the skill is deprecated and the normal route is the `/wayfinder`
+command, so the question asks whether to continue on the skill route anyway.
+Yes opens the phase; no refuses the open and names `/wayfinder` as the legal
+next call; a session with no operator able to answer (print mode, no UI, a
+sub-agent) opens. The question is asked once per session per skill, and each
+outcome is recorded as one workflow feedback row. A `/wayfinder` command
+invocation skips the question because the command is the normal route.
 
 ## Open first
 
@@ -218,27 +232,17 @@ planning is recorded with `tw_record_out_of_scope` or folded into the map's
 
 ## The reconcile pass
 
-When the ready frontier is empty, the pass reconciles before it releases:
-
-1. Read each done planning task's recorded results against the map. Verify;
-   never re-synthesize from task bodies.
-2. Fix what is missing through `tw_write_section`.
-3. Set the ready flag to true through `tw_finalize_map`: the only setter of
-   the flag, and it sets it last.
-
-`tw_finalize_map` runs every precondition itself and refuses, naming every
-missing item, until the planning frontier is empty, `## Non-goals` exists and
-is non-empty, `## Non-negotiable facts` exists, is non-empty, and opens
-with the bolded effort-level success-test line, and `## Fog` is empty. The
-fog check is the one that keeps the hand-off honest: a question still sitting
-in `## Fog` is a decision the spec phase would have to settle, and its
-boundary forbids that. Leave the section literally empty when there is
-nothing left: a placeholding sentence such as "Nothing open." counts as an
-open question, because the tool cannot tell prose from a decision. Before finalizing, promote each fog line into a
-planning task, fold it into a canonical section, or record it through
-`tw_record_out_of_scope`. When the tool refuses, fix what it
-names and call it again. Never set the flag any other way: `to-spec` checks
-only the ready flag, and a run that finished every planning task but skipped
+When the ready frontier is empty, the pass reconciles before it releases.
+The reconcile instructions live in
+[resources/reconcile.md](resources/reconcile.md): read that resource for the
+step, including every precondition `tw_finalize_map` enforces and how to
+clear a refusal. In short, the reconcile verifies each done planning task's
+recorded results against the map, repairs what is missing through
+`tw_write_section`, and sets the ready flag to true through `tw_finalize_map`,
+the only setter of the flag, and it sets it last. `tw_finalize_map` runs
+every precondition itself and refuses, naming every missing item, until the
+map is ready. Never set the flag any other way: `to-spec` checks only the
+ready flag, and a run that finished every planning task but skipped
 reconciliation is refused there with a pointer back to Wayfinder.
 
 ## Hand off, don't build
