@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Specification reconciliation at level close
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - deviation-propagation-and-end-view
 size: m
@@ -27,3 +27,7 @@ Gate the level reconcile on recorded deviations for the tickets in that level, s
 ## Blocked by
 
 - `deviation-propagation-and-end-view`
+
+## Implementation notes
+
+Landed the deviation-gated level-close reconcile: `reconcileLevel` skips unless `deviationRows(effort, root)` holds a row whose ticket is one of the level's tickets (the row's `level` field is not the gate key, and the old no-feature-tickets gate is gone, so a bug-ticket deviation reconciles). `RECONCILE_FIELDS_SCHEMA` gained optional `spec_sections` and `writeReconciled` writes them through `tw_write_spec` beside the architecture sections in one commit, with a whole architecture body winning over architecture `sections` while `spec_sections` still apply. `tw_write_spec` gained the optional `section` argument (appends a missing section, leaves frontmatter alone, refuses a spec that does not exist yet) and both effort-root writers validate the name through the shared `normalizedSectionName`. `LevelReconcileResult.specSections`, `EffortPassReconcile.specSections`, `ReviewLoopBase.reconcileSpecSections`, the `spec` pointer on both reconcile requests, the spec-only commit condition, and the `spec: <sections>` report rendering came with it, and the one retry with second-failure stop is unchanged. A fixture calling `reconcileLevel` directly must seed a row through `appendDeviationRow` or the call returns `skipped`; the reconcile commit titles are unchanged (`docs(architecture): reconcile level <n> of <effort>`) and the failure details now read `the reconcile writer refused` and `the reconciled architecture and specification could not be committed`.
