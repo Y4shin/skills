@@ -674,7 +674,10 @@ export async function runTicketChain(
     for (const key of Object.keys(refs) as Array<keyof ChainRefs>) delete refs[key];
     gateRecord = undefined;
     let remainingMs = Math.max(0, attemptBudgetMs);
-    let tddContext: string[] = [...initialContext];
+    // A recorded uncertainty resolution stays in the worker's context on every
+    // later attempt, including the attempts of a rung the ladder climbs to.
+    let tddContext: string[] =
+      resolutionPath !== undefined ? [...initialContext, resolutionPath] : [...initialContext];
     let gateFailureBrief: string | undefined;
     const attribution = attributionFor(rung);
 
@@ -1033,7 +1036,7 @@ export async function runTicketChain(
   // clamped 100 percent base budget. Every other start past the diagnostic rung
   // is the ladder-ended escalation: it writes no row and makes no dispatch, so
   // a failed redeploy ends at the operator instead of looping, and clearing the
-  // ticket's rows is what re-enables a fresh attempt.
+  // ticket's rung rows is what re-enables a fresh attempt.
   if (rung > DIAGNOSTIC_RUNG) {
     const lastDiagnostic = lastDiagnosticEndRow(effort, ticket, root);
     const outcome = typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
@@ -1044,14 +1047,9 @@ export async function runTicketChain(
         typeof next === "number" && Number.isFinite(next)
           ? next
           : redeployBudgetMs(100, originalBudgetMs, ladderSettings);
-    } else if (outcome === "redeploy" && rung > REDEPLOY_RUNG) {
-      lastFailure = lastFailureOf(ladderAttempts(effort, ticket, root));
-      return escalate("diagnostic", "the escalation ladder already ended");
-    } else if (rung === REDEPLOY_RUNG) {
-      // No redeploy was authorised: the ladder is already at the operator's hand-back.
-      lastFailure = lastFailureOf(ladderAttempts(effort, ticket, root));
-      return escalate("diagnostic", "the escalation ladder already ended");
     } else {
+      // No redeploy was authorised (a rung past 4, or a rung 4 with no
+      // redeploy authorising row): the ladder is already at the operator's hand-back.
       lastFailure = lastFailureOf(ladderAttempts(effort, ticket, root));
       return escalate("diagnostic", "the escalation ladder already ended");
     }

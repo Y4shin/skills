@@ -482,8 +482,8 @@ function waitAtMost(promise: Promise<void>, ms: number): Promise<boolean> {
 
 /**
  * Wait on the main thread's turns until a foreground task settles or the
- * wait's time limit passes, so a grilling nobody finishes cannot leave the
- * command unresolved.
+ * wait's time limit passes, so a foreground task nobody finishes cannot leave
+ * the command unresolved.
  */
 async function waitForForeground(deps: WayfinderCommandDeps, taskPath: string): Promise<void> {
   if (deps.live !== true || deps.nextAgentEnd === undefined) return;
@@ -680,8 +680,9 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         },
       });
       await sendMainThread(deps, prompt);
-      // A grilling spans the operator's turns: keep waiting until the task is
-      // settled (done or blocked) or the foreground wait's limit passes.
+      // A foreground task (grilling or manual) spans the operator's turns: keep
+      // waiting until it is settled (done or blocked) or the foreground wait's
+      // limit passes.
       if (deps.live === true && foreground.path !== undefined) {
         await waitForForeground(deps, foreground.path);
       }

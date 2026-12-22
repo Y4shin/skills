@@ -789,6 +789,53 @@ describe("the uncertainty ask", () => {
     expect(report.text).toContain(RESOLUTION);
   });
 
+  test("a recorded resolution stays in the worker's context when the attempt climbs to the next rung", async () => {
+    const repo = makeRepo();
+    let tddCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          write(join(repo, UNCERTAINTY), CONTENTS);
+          return structured({
+            changed_paths: [],
+            test_files: [],
+            uncertainty_stop: true,
+            planning_work: "",
+          });
+        }
+        if (tddCalls === 2) {
+          // The resumed worker's own failure climbs from rung 1 to rung 2.
+          return { transport: { status: "failed", error: "worker crashed" } };
+        }
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const RESOLUTION_TEXT = "Keep one schema file; split it later if it grows.";
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      operatorResolution: () => RESOLUTION_TEXT,
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(3);
+    // The rung 1 retry after the resolution carries it, and the rung 2 dispatch
+    // carries it again: the ladder's fresh attempt does not drop the decision.
+    expect(tdd[1]!.task).toContain(`context: ${RESOLUTION}`);
+    expect(tdd[2]!.task).toContain(`context: ${RESOLUTION}`);
+    expect(report.chain?.resolution_path).toBe(RESOLUTION);
+  });
+
   test("the registered command puts the contents to the operator through the session confirmation seam", async () => {
     const repo = makeRepo();
     const bus = uncertainBus(repo);

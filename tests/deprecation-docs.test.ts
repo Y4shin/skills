@@ -184,7 +184,7 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     const stopList = /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
     expect(stopList, "README is missing the loop's stop list").not.toBe("");
     expect(stopList).toMatch(/planning work/i);
-    expect(stopList).toContain("/skill:wayfinder");
+    expect(stopList).toContain("`/wayfinder`");
   });
 
   test("describes the uncertainty stop as an ask-and-resume rather than a bare file path", () => {

@@ -32,28 +32,6 @@ export const DIAGNOSTIC_RUNG = 3;
 /** The rung of the one extra run a diagnostic redeploy authorises. */
 export const REDEPLOY_RUNG = 4;
 
-// ─── The ladder state ─────────────────────────────────────────────────────────
-
-/** The in-memory ladder position for one ticket attempt. */
-export interface LadderState {
-  ticket: string;
-  rung: number;
-  /** The wall-clock budget left in the current rung, in milliseconds. */
-  remainingMs: number;
-}
-
-/** Build the ladder state for one ticket starting at `rung`. */
-export function ladderState(
-  ticket: string,
-  rung: number,
-  remainingMs: number,
-): LadderState {
-  return { ticket, rung, remainingMs };
-}
-
-/** The default ladder settings, re-exported for the chain and the tests. */
-export const LADDER_DEFAULTS: LadderSettings = LADDER_SETTINGS_DEFAULTS;
-
 // ─── Budget arithmetic ────────────────────────────────────────────────────────
 
 /**

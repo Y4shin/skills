@@ -483,11 +483,9 @@ New modules this effort adds:
   `RungRow`, `NoteRow`, `SpendTotals`, `JournalUsage` and `ModelPricing` types;
 - `src/loop/ladder.ts`, the escalation ladder module: the rung constants
   `FIRST_RUNG` (1), `SECOND_RUNG` (2), `DIAGNOSTIC_RUNG` (3) and `REDEPLOY_RUNG`
-  (4), `LADDER_DEFAULTS` (an alias of the repo gate's
-  `LADDER_SETTINGS_DEFAULTS`), `LadderState` and `ladderState`, `rungBudgetMs`,
-  `clampRedeployPercent`, `redeployBudgetMs`, `writeRungStart` and
-  `writeRungEnd`, `ticketRungRows`, `ladderAttempts`, `ladderHistoryText`,
-  `lastFailureOf`, `escalationSummary`, `escalationMenu` and
+  (4), `rungBudgetMs`, `clampRedeployPercent`, `redeployBudgetMs`,
+  `writeRungStart` and `writeRungEnd`, `ticketRungRows`, `ladderAttempts`,
+  `ladderHistoryText`, `lastFailureOf`, `escalationSummary`, `escalationMenu` and
   `ESCALATION_MENU_ITEMS`, with the types `LadderAttempt`, `RungStartInput`,
   `RungEndInput`, `EscalationMenuItem` and `EscalationSummary`. `rungBudgetMs`
   answers the original budget for rung 1 and every rung past 2 and the
@@ -1032,13 +1030,13 @@ New modules this effort adds:
 8. **Live-line spend segment.** Exports the spend segment source over
    `SpendTotals` from `src/loop/journal.ts`, the in-memory totals the journal
    append updates, with `resetSpendTotals()` as the fresh-session seam.
-9. **Escalation ladder.** Shipped as `src/loop/ladder.ts`: exports `LadderState`
-   and `ladderState`, `rungBudgetMs`, `clampRedeployPercent`, `redeployBudgetMs`,
+9. **Escalation ladder.** Shipped as `src/loop/ladder.ts`: exports
+   `rungBudgetMs`, `clampRedeployPercent`, `redeployBudgetMs`,
    `writeRungStart`, `writeRungEnd`, `ticketRungRows`, `ladderAttempts`,
    `ladderHistoryText`, `lastFailureOf`, `escalationSummary`, `escalationMenu`,
    `ESCALATION_MENU_ITEMS`, the constants `FIRST_RUNG` (1), `SECOND_RUNG` (2),
-   `DIAGNOSTIC_RUNG` (3), `REDEPLOY_RUNG` (4) and `LADDER_DEFAULTS`, and the
-   types `LadderAttempt`, `RungStartInput`, `RungEndInput`,
+   `DIAGNOSTIC_RUNG` (3) and `REDEPLOY_RUNG` (4), and the types
+   `LadderAttempt`, `RungStartInput`, `RungEndInput`,
    `EscalationMenuItem` and `EscalationSummary`. Rung 1 runs the size budget,
    rung 2 runs it at `rungTwoMultiplier`, rung 3 dispatches the diagnostic agent
    on the original budget, and a redeploy runs as rung 4 at `redeployBudgetMs`,
