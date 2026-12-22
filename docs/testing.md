@@ -787,6 +787,22 @@ suite normally; do not exclude this file.
   pointer filters `running` out while `report.ts`'s `escalationLines` renders
   it, and `startingRung` reads the last row. See
   `tests/escalation-ladder.test.ts`.
+- **A wall-clock budget is tested against a controlled `Date.now`, never real
+  waiting.** `runAttempt` in `src/loop/chain.ts` charges `Date.now()` elapsed
+  around every dispatch it makes, while the command gate charges the
+  `durationMs` its runner reports, so a budget test can spend a whole rung
+  budget with no sleeping: `vi.spyOn(Date, "now").mockImplementation(() =>
+  now)` with the stub bus advancing `now` per dispatch, restored in a
+  `finally`, beside a `runCommand` double whose `durationMs` charges the gate
+  (a double reporting `0` charges it nothing, however long it really took).
+  Since the rung budget bounds the whole attempt, each later dispatch receives
+  what remains of it as its `timeoutMs` instead of the full budget, so assert
+  the arithmetic off the `timeoutMs` on each request in `bus.requests` and the
+  outcome off the rung 1 end row's `outcome`, `step` and `detail`: a budget
+  spent before a step starts climbs there with no dispatch of that step and a
+  detail naming the `wall-clock budget`. A verifier refusal and a scope stop
+  still stop without climbing, so a budget test keeps the verifier answering
+  `pass`. See `tests/escalation-ladder.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung
   rule applies to every selection.** `drive.ts`'s private
   `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
