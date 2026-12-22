@@ -38,7 +38,8 @@
  * effort branch; a current branch is a no-op and nothing is ever fetched from
  * origin. A refresh or landing conflict dispatches the bounded repairer on the
  * conflicted paths through the shared recovery allowance: the accepted paths
- * are committed, an in-progress rebase is continued, the gate and verification
+ * are committed, an in-progress rebase is continued, a further conflict the
+ * continue reports goes back through the repairer, the gate and verification
  * run again when source changed, and landing is retried. A conflict repair
  * that exhausts the allowance or is unrepairable aborts cleanly and climbs with
  * its failure detail. The land worker squash-lands the ticket diff as one
@@ -1307,9 +1308,10 @@ export async function runTicketChain(
     // onto the current local effort branch before verification and before
     // landing. A current branch is a no-op; no fetch ever runs from origin. A
     // conflict is dispatched to the bounded repairer; the accepted paths are
-    // committed, the rebase continues, and the caller re-runs the gate and
-    // verification when source changed. A failed repair aborts the rebase
-    // cleanly before the chain climbs.
+    // committed, the rebase continues, and a further conflict on a later
+    // commit goes back through the repair gateway while the allowance lasts.
+    // The caller re-runs the gate and verification when source changed. A
+    // failed repair aborts the rebase cleanly before the chain climbs.
     const refreshTicketBranch = async (
       step: "verify" | "land",
     ): Promise<RefreshOutcome> => {
@@ -1333,24 +1335,36 @@ export async function runTicketChain(
         return { kind: "fail", result: climb(step, detail, detail) };
       }
       if (outcome.status !== "conflict") return { kind: "ok" };
-      const detail = `branch refresh conflict: ${outcome.paths.join(", ")}`;
-      const repaired = await repairGateway("refresh", detail, {
-        conflictPaths: outcome.paths,
-      });
-      if (repaired.kind !== "repaired") {
-        const note = await abortRebaseNote();
-        return { kind: "fail", result: withFailureNote(repaired, note) };
+      let paths = outcome.paths;
+      let changed = false;
+      for (;;) {
+        const detail = `branch refresh conflict: ${paths.join(", ")}`;
+        const repaired = await repairGateway("refresh", detail, {
+          conflictPaths: paths,
+        });
+        if (repaired.kind !== "repaired") {
+          const note = await abortRebaseNote();
+          return { kind: "fail", result: withFailureNote(repaired, note) };
+        }
+        if (repaired.changed) changed = true;
+        let continued;
+        try {
+          continued = await git.rebaseContinue();
+        } catch (error) {
+          const note = await abortRebaseNote();
+          const message =
+            `the branch refresh could not continue after the repair: ${messageOf(error)}` +
+            note;
+          return { kind: "fail", result: climb(step, message, message) };
+        }
+        if (continued.status === "completed") {
+          return { kind: "repaired", changed };
+        }
+        // A multi-commit rebase can conflict again on the next commit: route
+        // its conflicted paths back through the same repair gateway while the
+        // shared allowance and remaining budget last.
+        paths = continued.paths;
       }
-      try {
-        await git.rebaseContinue();
-      } catch (error) {
-        const note = await abortRebaseNote();
-        const message =
-          `the branch refresh could not continue after the repair: ${messageOf(error)}` +
-          note;
-        return { kind: "fail", result: climb(step, message, message) };
-      }
-      return { kind: "repaired", changed: repaired.changed };
     };
 
     let deviation: ChainResult["deviation"];

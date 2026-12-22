@@ -39,6 +39,10 @@ export type RebaseOutcome =
   | { status: "rebased" }
   | { status: "conflict"; paths: string[] };
 
+/** What continuing an in-progress rebase found: the end, or a further conflict. */
+export type RebaseContinueOutcome =
+  { status: "completed" } | { status: "conflict"; paths: string[] };
+
 /** The loop's local git operations. */
 export interface LoopGit {
   /** Create `branch` at `base` without switching to it. */
@@ -78,8 +82,11 @@ export interface LoopGit {
   /**
    * Continue an in-progress rebase after its conflicts were staged, with a
    * no-op editor so git never blocks when it has to create the commit itself.
+   * A later commit in the rebase can conflict as well: that leaves the rebase
+   * in progress and reports the conflicted paths, while any other failure
+   * rejects with its error.
    */
-  rebaseContinue(): Promise<void>;
+  rebaseContinue(): Promise<RebaseContinueOutcome>;
   /** Abort an in-progress rebase, restoring the branch's prior tip. */
   rebaseAbort(): Promise<void>;
   /** List the unmerged paths in the index. */
@@ -198,7 +205,16 @@ export function createLoopGit(run: GitRun): LoopGit {
       // the commit itself and opens an editor unless one that succeeds is
       // configured. `core.editor=true` is that editor, passed in argv because
       // the runner seam carries no environment.
-      await run(["-c", "core.editor=true", "rebase", "--continue"]);
+      try {
+        await run(["-c", "core.editor=true", "rebase", "--continue"]);
+        return { status: "completed" };
+      } catch (error) {
+        // A multi-commit rebase can conflict again on the next commit; the
+        // unmerged paths are the answer, any other failure is the error.
+        const paths = await listConflictPaths(run);
+        if (paths.length > 0) return { status: "conflict", paths };
+        throw error;
+      }
     },
     async rebaseAbort() {
       await run(["rebase", "--abort"]);

@@ -298,12 +298,42 @@ describe("the branch refresh operations", () => {
 
   test("rebaseContinue and rebaseAbort drive the rebase state commands", async () => {
     const { calls, git } = fakeRunner();
-    await git.rebaseContinue();
+    expect(await git.rebaseContinue()).toEqual({ status: "completed" });
     await git.rebaseAbort();
     expect(calls).toEqual([
       ["-c", "core.editor=true", "rebase", "--continue"],
       ["rebase", "--abort"],
     ]);
+  });
+
+  test("rebaseContinue reports a further conflict with its conflicted paths", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "-c") throw new Error("CONFLICT (content): a.txt");
+      if (args[0] === "diff") return "a.txt\nb.txt\n";
+      return "";
+    });
+
+    expect(await git.rebaseContinue()).toEqual({
+      status: "conflict",
+      paths: ["a.txt", "b.txt"],
+    });
+    // The rebase is left in progress for the next repair round.
+    expect(calls).toEqual([
+      ["-c", "core.editor=true", "rebase", "--continue"],
+      ["diff", "--name-only", "--diff-filter=U"],
+    ]);
+  });
+
+  test("rebaseContinue rethrows a continue failure that conflicts on nothing", async () => {
+    const git = createLoopGit(async (args) => {
+      if (args[0] === "-c") throw new Error("fatal: no rebase in progress");
+      if (args[0] === "diff") return "";
+      return "";
+    });
+
+    await expect(git.rebaseContinue()).rejects.toThrow("no rebase in progress");
   });
 
   test("conflictPaths lists the unmerged paths from the index and skips blank lines", async () => {

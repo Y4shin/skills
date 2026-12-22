@@ -1356,6 +1356,228 @@ describe("linear ticket landing and stale branch refresh", () => {
     expect(diagnosticState!.log).not.toContain("ticket(one): One");
   });
 
+  test("a refresh conflict on two commits is repaired round by round, rebased, and landed while the allowance lasts", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    write(join(repo, "README.md"), "ticket one\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+    write(join(repo, "README.md"), "ticket two\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: two"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    write(join(repo, "README.md"), "concurrent effort change\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+
+    const gitCalls: string[][] = [];
+    const agents: string[] = [];
+    let repairs = 0;
+    const repairTasks: string[] = [];
+    let gateCalls = 0;
+    let verifyCalls = 0;
+    const bus = stubBus((request) => {
+      agents.push(request.agent);
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-repairer") {
+        repairs += 1;
+        repairTasks.push(request.task);
+        write(join(repo, "README.md"), `resolved ${repairs}\n`);
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["README.md"],
+          reason: `resolved conflict ${repairs}`,
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        return structured({ verdict: "pass", findings: [] });
+      }
+      return happyResponder(repo)(request);
+    });
+    const runCommand: CommandRun = async () => {
+      gateCalls += 1;
+      return { code: 0, output: "", durationMs: 0 };
+    };
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), runCommand },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(agents).toEqual([
+      "loop-tdd-worker",
+      "loop-repairer",
+      "loop-repairer",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    expect(gateCalls).toBe(2);
+    expect(verifyCalls).toBe(1);
+    for (const task of repairTasks) {
+      expect(task).toContain("conflict_paths: README.md");
+      expect(task).toContain(
+        "last_failure: branch refresh conflict: README.md",
+      );
+    }
+    expect(
+      gitCalls.filter(
+        (args) =>
+          args[0] === "-c" &&
+          args[1] === "core.editor=true" &&
+          args[2] === "rebase" &&
+          args[3] === "--continue",
+      ),
+    ).toHaveLength(2);
+    expect(gitCalls).not.toContainEqual(["rebase", "--abort"]);
+    expect(currentBranch(repo)).toBe("effort/demo");
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(logSubjects(repo)).toEqual([
+      "ticket(one): One",
+      "ticket(zero): concurrent",
+      "fixture",
+    ]);
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("resolved 2\n");
+    const rows = repairRows("demo", repo);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        ticket: "one",
+        rung: 1,
+        trigger: "refresh",
+        outcome: "repaired",
+        changed_paths: ["README.md"],
+      });
+      expect(row.detail).toContain("branch refresh conflict: README.md");
+    }
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+  });
+
+  test("a further refresh conflict past the recovery allowance aborts the rebase and climbs with its failure detail", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    for (const content of ["ticket one", "ticket two", "ticket three"]) {
+      write(join(repo, "README.md"), `${content}\n`);
+      runGit(repo, ["add", "README.md"]);
+      runGit(repo, ["commit", "-q", "-m", `wip: ${content}`]);
+    }
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    write(join(repo, "README.md"), "concurrent effort change\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+
+    const gitCalls: string[][] = [];
+    let repairs = 0;
+    let diagnosticState: {
+      branch: string;
+      status: string;
+      unmerged: string[];
+      rebaseInProgress: boolean;
+      branches: string[];
+      readme: string;
+    } | null = null;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-repairer") {
+        repairs += 1;
+        write(join(repo, "README.md"), `resolved ${repairs}\n`);
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["README.md"],
+          reason: `resolved conflict ${repairs}`,
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        diagnosticState = {
+          branch: currentBranch(repo),
+          status: statusPorcelain(repo),
+          unmerged: unmergedPaths(repo),
+          rebaseInProgress:
+            existsSync(join(repo, ".git", "rebase-merge")) ||
+            existsSync(join(repo, ".git", "rebase-apply")),
+          branches: branches(repo),
+          readme: readFileSync(join(repo, "README.md"), "utf-8"),
+        };
+        return structured({
+          outcome: "escalate",
+          proposal: "the operator must decide",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    // Each rung's two repairs exhausted the allowance; the third conflict in
+    // the rebase climbed instead of dispatching another repair.
+    expect(repairs).toBe(4);
+    const rows = repairRows("demo", repo);
+    expect(rows.filter((row) => row.rung === 1)).toHaveLength(2);
+    const rungRows = readJournal("demo", repo).filter(
+      (row) => row.kind === "rung",
+    );
+    const firstEnd = rungRows.find(
+      (row: any) =>
+        row.kind === "rung" && row.rung === 1 && row.event === "end",
+    ) as any;
+    expect(firstEnd?.outcome).toBe("failed");
+    expect(firstEnd?.step).toBe("repair");
+    expect(String(firstEnd?.detail)).toContain(
+      "refresh repair unavailable: the rung's recovery allowance was spent",
+    );
+    expect(gitCalls).toContainEqual(["rebase", "--autostash", "effort/demo"]);
+    expect(gitCalls).toContainEqual(["rebase", "--abort"]);
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+    // The rebase was aborted cleanly and the autostashed state pointer restored.
+    expect(diagnosticState).not.toBeNull();
+    expect(diagnosticState!.branch).toBe("ticket/one");
+    expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");
+    expect(diagnosticState!.unmerged).toEqual([]);
+    expect(diagnosticState!.rebaseInProgress).toBe(false);
+    expect(diagnosticState!.branches).toContain("ticket/one");
+    expect(diagnosticState!.readme).toBe("ticket three\n");
+  });
+
   test("the final effort landing keeps the profile merge mode and flag while ticket landing squashes", async () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
