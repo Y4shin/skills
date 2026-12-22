@@ -250,11 +250,21 @@ Existing modules, and what this effort does to each:
   wayfinder child write-back's predicted refusal in
   `src/loop/wayfinder-command.ts`, so a prediction cannot drift from the
   writer's.
-- `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
-  and `delegationNodeId`, and now the per-role model map: `roleModelFor(cwd,
-  role, deps)` and the `MODELS_SETTINGS_KEY` constant (`"models"`), applied in
+- `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`,
+  `delegationNodeId` and `resetDelegationNodeIds`, and now the per-role model
+  map: `roleModelFor(cwd, role, deps)` and the `MODELS_SETTINGS_KEY` constant
+  (`"models"`), applied in
   `dispatchStep` as `composed.model ?? roleModelFor(deps.cwd, composed.agent,
-  deps.settingsDeps ?? {})`, so the key is the agent preset name. The request
+  deps.settingsDeps ?? {})`, so the key is the agent preset name. The node-id
+  attempt counters are keyed by owner run id: `DEFAULT_OWNER_RUN_ID`
+  (`"effort-loop"`) is the default for `delegationNodeId(step, ticketSlug?,
+  ownerRunId?)` and `resetDelegationNodeIds(ownerRunId?)`, so one command
+  resetting its own sequence never clears an overlapping run's counters, and
+  the owner run id rides the delegation request and cancel events; the optional
+  `ownerRunId` on `DelegateDeps` and on every dispatch deps type that forwards
+  to it (`TicketChainDeps`, `CloseoutDeps`, `LevelReconcileDeps`,
+  `EffortPassDeps`, `ReviewLoopDeps`, `PullRequestBodyDeps`) selects the
+  namespace. The request
   types gain optional `model` and `skill`, forwarded on the delegation request
   event; `dispatchStep` writes the journal row on completion. `DelegationResult`
   carries a required `meta` on both its ok and failure branches
@@ -395,7 +405,8 @@ Existing modules, and what this effort does to each:
   failure's output, the diagnostic proposal, the hand-back menu and
   `JOURNAL_RESUME_NOTE`, the exported line naming
   `docs/tasks/<effort>/.work/journal.jsonl` as the absent-safe record that
-  governs resume and saying what clearing the ticket's rows does. `stopHandOff`
+  governs resume and saying that clearing the ticket's rung rows starts it
+  again at rung 1 while its dispatch rows carry its spend record. `stopHandOff`
   appends the same note once after `report.text` when the report does not
   already carry it, so every stop names where the ladder's position lives; it
   still does not special-case an escalation stop.
@@ -502,7 +513,8 @@ New modules this effort adds:
   `redeploy`, `split` and `planning`; `escalationMenu()` answers fresh copies so
   a caller cannot mutate `ESCALATION_MENU_ITEMS`, and the `redeploy` item's
   description says to re-run `/effort-loop` at the clamped base budget and to
-  clear the ticket's journal rows once the ladder has ended;
+  clear the ticket's rung rows once the ladder has ended, noting that its
+  dispatch rows carry its spend record;
 - `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
   builder: `createMainThreadPromptBuilder`, `injectEffort` and
   `loadInstructionFile`;
@@ -535,8 +547,12 @@ New modules this effort adds:
   `WayfinderOutcome`, `WayfinderFailure`, `WayfinderChildFields`,
   `WayfinderChildInput`, `WayfinderChildSubtype`, `WayfinderResourceName` and
   `WayfinderCommandApi`. One invocation is one pass and it writes no journal and
-  creates no `.work/` directory: the handler resets the shared delegation node
-  ids, refuses a missing effort, an unresolved effort, an archived effort and
+  creates no `.work/` directory: the handler resets its own delegation node-id
+  sequence (`resetDelegationNodeIds(WAYFINDER_OWNER_RUN_ID)`, the
+  module-private `WAYFINDER_OWNER_RUN_ID` being `"wayfinder"`) and passes
+  `ownerRunId: WAYFINDER_OWNER_RUN_ID` on its child dispatches, so an invocation
+  overlapping an in-flight `/effort-loop` run neither clears the loop's
+  counters nor reuses its node ids; it refuses a missing effort, an unresolved effort, an archived effort and
   an effort with no map, answers the no-op for a map with no open tasks,
   `ready_for_spec: true` and no argument, refuses a missing message seam and a
   failed phase open, dispatches every ready research and prototype task as a
@@ -1062,7 +1078,9 @@ New modules this effort adds:
    and the chain's `question` names the three moves; no interactive menu exists.
    `JOURNAL_RESUME_NOTE` in `src/loop/report.ts` names
    `docs/tasks/<effort>/.work/journal.jsonl` as the absent-safe record that
-   governs resume and says what clearing the ticket's rows does; `escalationLines`
+   governs resume and says that clearing the ticket's rung rows starts the
+   ticket again at rung 1 while its dispatch rows carry its spend record;
+   `escalationLines`
    renders it under the menu, and `stopHandOff` appends it once when the report
    text does not already carry it, so `src/loop/handback.ts` reads the report
    module's note without special-casing an escalation stop. The ladder's exit is
@@ -1074,9 +1092,9 @@ New modules this effort adds:
    ended`, writing no rung row and making no dispatch; a failed rung 4 ends `failed`, so
    `startingRung` answers 5 and the next run takes that ladder-ended path, which
    is what makes clearing the ticket's rung rows the route back to rung 1. The
-   `redeploy` menu item's description says so, and the implement-ticket skill,
-   its docs page and `docs/workflow-settings.md` carry the same operator
-   prose.
+   `redeploy` menu item's description says so and notes that the ticket's
+   dispatch rows carry its spend record, and the implement-ticket skill, its
+   docs page and `docs/workflow-settings.md` carry the same operator prose.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
     starting rung) used by the drive loop before its tree selection.
     `unfinishedTicket(effort, root?)` and `startingRung(effort, ticket, root?)`
@@ -1219,7 +1237,11 @@ New modules this effort adds:
     is a no-op naming the usage; any argument feeds the reconcile path as the
     operator's input. The pass path notifies its one-line `result.text` summary
     at info level. State lives in memory only; no journal and no `.work/`
-    directory is created. A `tw_open` made in process by this command carries no
+    directory is created, and the handler keeps its own node-id namespace
+    (`resetDelegationNodeIds("wayfinder")` at entry and `ownerRunId:
+    "wayfinder"` on every child dispatch), so an invocation overlapping an
+    in-flight `/effort-loop` run neither clears the loop's attempt counters nor
+    reuses its ids. A `tw_open` made in process by this command carries no
     ui or hasUI; because the command is already the normal route, ticket 15
     skips the deprecation question, writes no feedback row and consumes no
     session answer for a command-originated open.
