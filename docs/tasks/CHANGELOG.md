@@ -71,6 +71,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Give the hand-back redeploy option a reachable path and cover resume above the diagnostic rung (give-the-hand-back-redeploy-option-a-reachable-p)
+
+The hand-back's redeploy option is now reachable: a resumed chain authorises rung 4 when the ticket's last rung 3 end row is `redeploy` (budget from `nextBudgetMs`) or `escalated`, the hand-back itself, which falls back to the clamped 100 percent base budget.
+A failed rung 4 ends `failed`, `startingRung` answers 5, and the ladder-ended path escalates to the operator with no dispatch and no new journal row, so clearing the ticket's rung rows stays the only route back to rung 1.
+`JOURNAL_RESUME_NOTE` in `src/loop/report.ts` names `docs/tasks/<effort>/.work/journal.jsonl` in `escalationLines` and is appended once by `stopHandOff`; the implement-ticket skill, its docs page and `docs/workflow-settings.md` carry the matching operator prose.
+Resume above rung 3 is covered in `tests/escalation-ladder.test.ts` from seeded journal rung rows, and `docs/testing.md` records that seeding pattern plus the rung 4 authorisation and ladder-ended contract.
+
 ## 2026-12-22, Make a wayfinder child's write-back atomic and check the done-marking precondition before writing (make-a-wayfinder-child-s-write-back-atomic-and-c)
 
 The wayfinder write-back now validates the child's map_statement and predicts tw_mark_done's unreferenced-map refusal before any write, so a whitespace-only or unreferenced statement touches no file and still surfaces in result.failed with `the tree was left unchanged` in the reason; the stand-alone-token predicate `referencesSlug` moved from `src/tools/tickets.ts` to `src/core/slug.ts` so the predicted refusal cannot drift from the writer's. When a writer still refuses after the notes landed, applyChildResult restores task.md and map.md to their prior bytes and appends the same phrase. tests/wayfinder-command.test.ts covers the whitespace-only, the longer-hyphenated-slug and the no-slug cases by answering the stub child with a bad statement and asserting both files' bytes; the restore path is unreachable through the precondition, so covering it needs a writer double that throws after the notes write. docs/testing.md records the pattern and the shared predicate.

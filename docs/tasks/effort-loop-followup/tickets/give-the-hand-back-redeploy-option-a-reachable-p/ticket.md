@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Give the hand-back redeploy option a reachable path and cover resume above the diagnostic rung
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 review_created: true
@@ -20,3 +20,10 @@ What to build: choose and implement one contract so that an operator who picks `
 3. Cover the resume path above the diagnostic rung with tests. No test today starts `runTicketChain` with a starting rung of 4 or more: tests/escalation-ladder.test.ts only drives ladders forward from rung 1, and tests/loop-journal.test.ts only asserts `startingRung`'s arithmetic. Add tests that start a chain from the journal at rung 4 and at rung 5 and assert the leaves at src/loop/chain.ts:1021-1041: the redeploy budget read from the diagnostic end row's `nextBudgetMs`, the clamped `redeployBudgetMs(100, ...)` fallback when `nextBudgetMs` is missing, and each of the three "the escalation ladder already ended" escalations, asserting no dispatch was made and the returned stop is `escalated` with the hand-back menu. Cover both the new redeploy path from (1) and the ladder-ended path.
 
 Both findings are minor. Repository prose rules apply: no em-dashes in prose written into the repository.
+
+## Implementation notes
+
+The hand-back's redeploy option is now reachable: a resumed chain authorises rung 4 when the ticket's last rung 3 end row is `redeploy` (budget from `nextBudgetMs`) or `escalated`, the hand-back itself, which falls back to the clamped 100 percent base budget.
+A failed rung 4 ends `failed`, `startingRung` answers 5, and the ladder-ended path escalates to the operator with no dispatch and no new journal row, so clearing the ticket's rung rows stays the only route back to rung 1.
+`JOURNAL_RESUME_NOTE` in `src/loop/report.ts` names `docs/tasks/<effort>/.work/journal.jsonl` in `escalationLines` and is appended once by `stopHandOff`; the implement-ticket skill, its docs page and `docs/workflow-settings.md` carry the matching operator prose.
+Resume above rung 3 is covered in `tests/escalation-ladder.test.ts` from seeded journal rung rows, and `docs/testing.md` records that seeding pattern plus the rung 4 authorisation and ladder-ended contract.
