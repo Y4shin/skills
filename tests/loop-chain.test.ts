@@ -1211,7 +1211,12 @@ describe("linear ticket landing and stale branch refresh", () => {
       "last_failure: branch refresh conflict: README.md",
     );
     expect(gitCalls).toContainEqual(["rebase", "--autostash", "effort/demo"]);
-    expect(gitCalls).toContainEqual(["rebase", "--continue"]);
+    expect(gitCalls).toContainEqual([
+      "-c",
+      "core.editor=true",
+      "rebase",
+      "--continue",
+    ]);
     expect(gitCalls).not.toContainEqual(["rebase", "--abort"]);
     expect(
       gitCalls.some((args) =>

@@ -75,7 +75,10 @@ export interface LoopGit {
    * can resolve it; no fetch ever runs here.
    */
   rebaseOnto(base: string): Promise<RebaseOutcome>;
-  /** Continue an in-progress rebase after its conflicts were staged. */
+  /**
+   * Continue an in-progress rebase after its conflicts were staged, with a
+   * no-op editor so git never blocks when it has to create the commit itself.
+   */
   rebaseContinue(): Promise<void>;
   /** Abort an in-progress rebase, restoring the branch's prior tip. */
   rebaseAbort(): Promise<void>;
@@ -191,7 +194,11 @@ export function createLoopGit(run: GitRun): LoopGit {
       }
     },
     async rebaseContinue() {
-      await run(["rebase", "--continue"]);
+      // When the resolution is staged but not committed, the continue creates
+      // the commit itself and opens an editor unless one that succeeds is
+      // configured. `core.editor=true` is that editor, passed in argv because
+      // the runner seam carries no environment.
+      await run(["-c", "core.editor=true", "rebase", "--continue"]);
     },
     async rebaseAbort() {
       await run(["rebase", "--abort"]);

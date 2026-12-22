@@ -8,7 +8,10 @@
  * signing program hangs), and the push never carries tags.
  */
 
-import { describe, expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
 
 import {
   LOOP_TAG_PREFIX,
@@ -16,6 +19,7 @@ import {
   tagName,
   type LoopGit,
 } from "../src/loop/git.js";
+import { cleanupTempDirs, makeLoopRepo, runGit } from "./lib/loop-fixtures.js";
 
 /** A fake runner: records every argument list and answers from a scripted map. */
 function fakeRunner(answers: Record<string, string> = {}) {
@@ -297,7 +301,7 @@ describe("the branch refresh operations", () => {
     await git.rebaseContinue();
     await git.rebaseAbort();
     expect(calls).toEqual([
-      ["rebase", "--continue"],
+      ["-c", "core.editor=true", "rebase", "--continue"],
       ["rebase", "--abort"],
     ]);
   });
@@ -338,5 +342,78 @@ describe("the branch refresh operations", () => {
       ["merge", "--abort"],
       ["reset", "--merge"],
     ]);
+  });
+});
+
+describe("rebaseContinue never opens an editor", () => {
+  afterAll(cleanupTempDirs);
+
+  /** A git environment with every editor setting unset and no user config. */
+  function editorlessEnv(repo: string): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(repo, ".missing-global-gitconfig"),
+      GIT_AUTHOR_NAME: "Loop Test",
+      GIT_AUTHOR_EMAIL: "loop@example.com",
+      GIT_COMMITTER_NAME: "Loop Test",
+      GIT_COMMITTER_EMAIL: "loop@example.com",
+    };
+    delete env.GIT_EDITOR;
+    delete env.EDITOR;
+    delete env.VISUAL;
+    return env;
+  }
+
+  test("returns after a staged conflict resolution and lands the rebased commit", async () => {
+    const { repo } = makeLoopRepo({ prefix: "loop-git-rebase" });
+    runGit(repo, ["checkout", "-q", "-b", "ticket/one"]);
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket change"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    writeFileSync(join(repo, "README.md"), "effort\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "effort change"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    expect(() => runGit(repo, ["rebase", "effort/demo"])).toThrow();
+
+    // Stage the resolution without committing, the repairer's shape: git has
+    // to create the rebased commit itself when the continue runs.
+    writeFileSync(join(repo, "README.md"), "resolved\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+
+    // Fail fast if the continue opens an editor and blocks on it.
+    const git = createLoopGit(async (args) => {
+      const result = spawnSync("git", args, {
+        cwd: repo,
+        encoding: "utf-8",
+        timeout: 10_000,
+        env: editorlessEnv(repo),
+      });
+      if (result.error) throw result.error;
+      if (result.status !== 0) {
+        throw new Error(
+          result.stderr.trim() ||
+            `git ${args.join(" ")} exited ${result.status}`,
+        );
+      }
+      return result.stdout;
+    });
+
+    await git.rebaseContinue();
+
+    expect(runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe(
+      "ticket/one",
+    );
+    expect(runGit(repo, ["log", "-1", "--pretty=%s", "HEAD"]).trim()).toBe(
+      "ticket change",
+    );
+    expect(
+      runGit(repo, ["log", "--pretty=%s", "effort/demo..HEAD"]).trim(),
+    ).toBe("ticket change");
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("resolved\n");
+    expect(existsSync(join(repo, ".git", "rebase-merge"))).toBe(false);
+    expect(existsSync(join(repo, ".git", "rebase-apply"))).toBe(false);
   });
 });
