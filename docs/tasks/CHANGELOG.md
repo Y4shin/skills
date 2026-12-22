@@ -75,6 +75,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Deviation ledger, feasibility policy, and record-and-continue (deviation-ledger-and-policy)
+
+Deviation ledger, feasibility policy, and record-and-continue landed: `src/loop/deviations.ts` owns the `deviation` journal row writer, reader, brief, summary renderer, and `deviationAction`, and `runAttempt` now runs the deviation step for both ticket subtypes and writes one `recorded`, `sent-back`, or `escalated` row before acting, replacing the hard scope stop and the `scope-stop` chain outcome (the coherence refactorer's own scope-stop verdict is untouched). The decision that mattered: `DEVIATION_CATEGORIES` is the single category vocabulary the `DEVIATION_FIELDS_SCHEMA` enum and `DeviationRow.categories` both use, with the journal importing the type type-only to keep the runtime import chain cycle-free, and absent verifier feasibility fields mean no spirit divergence. Consequences later tickets should know: a verifier-originated row records `categories: ["spec"]` and can name a report path the deviation step has not written, a send-back consumes the rung's shared `RecoveryAllowance` (`deviation-send-back`) and its guidance persists into later attempts, and a report heading is added once via `DEVIATION_SECTIONS` plus a `DEVIATION_PROCEDURE_TOKENS` entry and `npm run agents:sync`. docs/testing.md records the ledger and heading conventions.
+
 ## 2026-12-22, Review ticket budget semantics (review-ticket-budget-semantics)
 
 Fixed the review loop's ticket budget so a spent budget no longer stops a round on its own: `runReviewLoop` computes the remaining allowance as `Math.max(0, ticketBudget - budgetBefore)` and stops for budget only in the truncated-proposal branch before the review write, when triage proposes more tickets than the allowance permits; it creates at most the allowance and stops with the existing `budgetStopReason`.
