@@ -342,8 +342,11 @@ async function refuse(
  * any write, with the same stand-alone-token predicate `tw_mark_done` uses, so
  * a bad or unreferenced statement leaves the tree untouched instead of stranding
  * notes and a map line on a task that stays open. If a later write still
- * refuses, the two touched files are restored to their prior contents and the
- * failure reason says the tree was left unchanged.
+ * refuses, the two touched files are restored to their prior contents whatever
+ * landed, and the failure reason says the tree was left unchanged. A restore
+ * that itself fails is named in that reason beside the original refusal, since
+ * the tree then holds a partial write-back and the refusal still has to reach
+ * the operator.
  */
 async function applyChildResult(
   root: string,
@@ -375,22 +378,47 @@ async function applyChildResult(
   const taskPath = resolveArt(root, slug, "task").path;
   const priorTask = readFileSync(taskPath, "utf-8");
   const priorMap = readFileSync(mapPath, "utf-8");
-  let wrote = false;
   try {
     await tickets.tw_write_task_note.execute({ selector: slug, note: fields.notes }, ctx);
-    wrote = true;
     await effort.tw_write_section.execute(
       { selector: mapPath, section: WAYFINDER_DECISIONS_SECTION, content },
       ctx,
     );
     await tickets.tw_mark_done.execute({ selector: slug }, ctx);
   } catch (error) {
-    if (wrote) {
-      writeFileSync(taskPath, priorTask, "utf-8");
-      writeFileSync(mapPath, priorMap, "utf-8");
-    }
-    throw new Error(`${messageOf(error)}; the tree was left unchanged`);
+    throw new Error(
+      `${messageOf(error)}; ${restoreWriteBack(taskPath, priorTask, mapPath, priorMap)}`,
+    );
   }
+}
+
+/**
+ * Restore both files the write-back touches to their prior contents, and report
+ * what the tree now holds: the unchanged phrase when both restores land, or each
+ * restore that failed, so a failed restore never hides the refusal that caused
+ * it. Restoring is unconditional because a writer can throw after writing its
+ * file; rewriting unchanged bytes leaves the file as it was.
+ */
+function restoreWriteBack(
+  taskPath: string,
+  priorTask: string,
+  mapPath: string,
+  priorMap: string,
+): string {
+  const failed: string[] = [];
+  for (const [label, path, prior] of [
+    ["task.md", taskPath, priorTask],
+    ["map.md", mapPath, priorMap],
+  ] as const) {
+    try {
+      writeFileSync(path, prior, "utf-8");
+    } catch (error) {
+      failed.push(`${label}: ${messageOf(error)}`);
+    }
+  }
+  return failed.length === 0
+    ? "the tree was left unchanged"
+    : `restoring the write-back failed (${failed.join("; ")}): the tree may hold a partial write-back`;
 }
 
 // ─── The main-thread turn ─────────────────────────────────────────────────────

@@ -565,19 +565,27 @@ suite normally; do not exclude this file.
   before it writes the notes or the map line, so a bad
   statement leaves `task.md` and `map.md` byte-for-byte as they were and the
   failure reason ends `the tree was left unchanged`; if a writer still refuses
-  after the notes landed, both files are restored to their prior contents and
-  the same phrase is appended. The predicate wants the slug as a stand-alone
-  token, so `ask-docs-archive` does not reference `ask-docs`: a stub child
-  statement in a write-back test has to name the slug bare, as the fixture's
-  ordinary answer does. Two consequences for tests: a refusal test answers the
-  stub child with a whitespace-only or unreferenced `map_statement` and asserts
-  both files' contents against their pre-invocation bytes plus
+  after the notes landed, both files are restored to their prior contents
+  whatever landed and the same phrase is appended, while a restore that itself
+  fails is named in that reason instead (`restoring the write-back failed
+  (...): the tree may hold a partial write-back`), so a failed restore never
+  hides the refusal that caused it. The predicate wants the slug as a
+  stand-alone token, so `ask-docs-archive` does not reference `ask-docs`: a stub
+  child statement in a write-back test has to name the slug bare, as the
+  fixture's ordinary answer does. Two consequences for tests: a refusal test
+  answers the stub child with a whitespace-only or unreferenced `map_statement`
+  and asserts both files' contents against their pre-invocation bytes plus
   `result.failed[0].reason`, because the fixture's usual answer never reaches
   the refusal; and the restore path cannot be reached through the precondition
   at all, so covering it needs a writer double that throws after the notes
-  write. A new check for whether a body references a slug imports
-  `referencesSlug` rather than re-deriving the regex, or the predicted refusal
-  drifts from the writer's. See `tests/wayfinder-command.test.ts`.
+  write. `tests/wayfinder-command.test.ts` mocks `ticketTools` behind a
+  `vi.hoisted` control that swaps `tw_mark_done` for a throwing double, passing
+  every other test through to the real tool: one case drives the rollback with
+  a plain throw, and one replaces the map file with a directory before throwing
+  so the map's restore fails while the task's still lands. A new check for
+  whether a body references a slug imports `referencesSlug` rather than
+  re-deriving the regex, or the predicted refusal drifts from the writer's. See
+  `tests/wayfinder-command.test.ts`.
 - **A new `oneLine` consumer edits the shape docstring:** the module docstring
   of `src/core/shape.ts` names every module that imports it and every surface
   that collapses through `oneLine` or cuts through `cutTo`, and the

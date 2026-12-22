@@ -4,9 +4,9 @@
  * phase open, the reconciliation hand-off, and the no-journal / no-state rule.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 
 import { readMapSection } from "../src/core/art.js";
 import { parse } from "../src/core/frontmatter.js";
@@ -38,6 +38,48 @@ import { WARNING_MESSAGE } from "../src/warning.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
+
+// ─── Writer double for the write-back rollback ────────────────────────────────
+//
+// The pre-write checks make the rollback unreachable through the real writers,
+// so the rollback tests swap the done-marking for a double that throws. Every
+// other test drives the real tools: the mock passes through unless the control
+// names a failure.
+
+const writeBackDouble = vi.hoisted(() => ({
+  failDoneMarking: null as null | {
+    message: string;
+    /** Replace the map file with a directory before throwing, so the restore cannot write it. */
+    breakMapFile?: boolean;
+  },
+}));
+
+vi.mock("../src/tools/tickets.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/tools/tickets.js")>();
+  return {
+    ...original,
+    ticketTools: () => {
+      const tools = original.ticketTools();
+      const failure = writeBackDouble.failDoneMarking;
+      if (failure === null) return tools;
+      const done = tools.tw_mark_done!;
+      return {
+        ...tools,
+        tw_mark_done: {
+          ...done,
+          execute: (_args: Record<string, any>, ctx: { directory: string }) => {
+            if (failure.breakMapFile === true) {
+              const mapPath = join(ctx.directory, "docs", "tasks", "demo", "map.md");
+              rmSync(mapPath, { force: true });
+              mkdirSync(mapPath);
+            }
+            return Promise.reject(new Error(failure.message));
+          },
+        },
+      };
+    },
+  };
+});
 
 // ─── Fixture tree ─────────────────────────────────────────────────────────────
 
@@ -663,6 +705,74 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(taskDocOf(root, "ask-docs").body).not.toContain("The settled record for ask-docs.");
     expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
   });
+
+  test("a refusal after the notes landed restores task.md and map.md and leaves the task open", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research", {
+      body: "\n## The question\n\nAnswer ask-docs.\n\n## Notes\n\n- Prior note.\n",
+    });
+    const taskBefore = readFileSync(taskPathOf(root, "ask-docs"), "utf-8");
+    const mapBefore = readFileSync(mapPathOf(root), "utf-8");
+    const session = fakeSession(root);
+
+    writeBackDouble.failDoneMarking = { message: "the done-marking refused: the map is not ready" };
+    let result: WayfinderResult;
+    try {
+      const run = session.handler("demo");
+      await waitFor(() => session.bus.requests.length === 1);
+      session.bus.respond(0, OK_FIELDS("ask-docs"));
+      result = await run;
+    } finally {
+      writeBackDouble.failDoneMarking = null;
+    }
+
+    expect(result.completed).toEqual([]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.slug).toBe("ask-docs");
+    expect(result.failed[0]!.reason).toContain("the done-marking refused: the map is not ready");
+    expect(result.failed[0]!.reason).toContain("tree was left unchanged");
+    // The notes and the map line had both landed; the rollback took both back.
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
+    expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "ask-docs").body).toContain("- Prior note.");
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+  });
+
+  test("a restore that itself fails is named beside the original refusal", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research", {
+      body: "\n## The question\n\nAnswer ask-docs.\n\n## Notes\n\n- Prior note.\n",
+    });
+    const taskBefore = readFileSync(taskPathOf(root, "ask-docs"), "utf-8");
+    const session = fakeSession(root);
+
+    writeBackDouble.failDoneMarking = {
+      message: "the done-marking refused: the map is not ready",
+      breakMapFile: true,
+    };
+    let result: WayfinderResult;
+    try {
+      const run = session.handler("demo");
+      await waitFor(() => session.bus.requests.length === 1);
+      session.bus.respond(0, OK_FIELDS("ask-docs"));
+      result = await run;
+    } finally {
+      writeBackDouble.failDoneMarking = null;
+    }
+
+    expect(result.completed).toEqual([]);
+    expect(result.failed).toHaveLength(1);
+    const reason = result.failed[0]!.reason;
+    // The refusal reaches the operator and the failed restore is named, not hidden.
+    expect(reason).toContain("the done-marking refused: the map is not ready");
+    expect(reason).toContain("restoring the write-back failed");
+    expect(reason).toContain("map.md");
+    expect(reason).toContain("may hold a partial write-back");
+    expect(reason).not.toContain("the tree was left unchanged");
+    // The task file's restore still landed.
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+  });
 });
 
 // ─── AC3: one human-facing task on the main thread, resource injected ────────
@@ -913,8 +1023,10 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     expect(content).toContain("role: reconcile");
     expect(content).toContain("# Wayfinder Planning Resource, Reconcile");
     expect(content).toContain("map: docs/tasks/demo/map.md");
-    expect(content).not.toContain("worked:");
-    expect(content).not.toContain("failed:");
+    // No pointer lines: the resource names `worked:` and `failed:` in its own
+    // prose, so the absence is the pointer line's, not the words'.
+    expect(content).not.toMatch(/^worked:/m);
+    expect(content).not.toMatch(/^failed:/m);
     for (const tool of wayfinderToolset()) {
       expect(session.active, tool).toContain(tool);
     }
@@ -1159,7 +1271,7 @@ describe("criterion 7: wayfinder keeps no journal and no state between invocatio
     const thirdReconcile = session.sent[2]!.message.content;
     expect(thirdReconcile).toContain("effort: demo");
     expect(thirdReconcile).toContain("map: docs/tasks/demo/map.md");
-    expect(thirdReconcile).not.toContain("worked:");
+    expect(thirdReconcile).not.toMatch(/^worked:/m);
     expect(existsSync(journalPath(root, "demo"))).toBe(false);
 
     // A fresh session derives the same empty frontier from the tree alone.
