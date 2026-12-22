@@ -272,6 +272,11 @@ function parseOriginFromConfig(
   }
 }
 
+/** Pi's coding-agent directory: `$PI_CODING_AGENT_DIR`, or `~/.pi/agent` when unset. */
+export function codingAgentDir(): string {
+  return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+}
+
 /**
  * The two settings paths every reader uses: the global file beside the agent
  * dir, and the project file under the repository root. One resolution, so the
@@ -283,12 +288,7 @@ function settingsPaths(
   deps: ReadGateConfigDeps,
   exists: (p: string) => boolean,
 ): { globalPath: string; projectPath: string } {
-  const globalPath =
-    deps.globalSettingsPath ??
-    join(
-      process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"),
-      "settings.json",
-    );
+  const globalPath = deps.globalSettingsPath ?? join(codingAgentDir(), "settings.json");
   const root = walkToGitRoot(cwd, { existsSync: exists });
   const projectPath = deps.projectSettingsPath ?? join(root ?? cwd, ".pi", "settings.json");
   return { globalPath, projectPath };

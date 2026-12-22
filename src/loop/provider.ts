@@ -439,8 +439,9 @@ export interface PullRequestBodyResult {
  * missing or empty. Otherwise the body writer is dispatched with the `pr` skill
  * attached, its request pointing at the written diff of the effort branch
  * against the trunk and carrying the changeset entries the close wrote; its
- * answer is written to `pr-body.md` and `pr-title.txt`. A failed dispatch falls
- * back to the short composed body. Never throws.
+ * answer is written to `pr-body.md` and `pr-title.txt`. A failed dispatch, a
+ * whitespace-only body, or an empty written body file falls back to the short
+ * composed body. Never throws.
  */
 export async function preparePullRequestBody(
   deps: PullRequestBodyDeps,
@@ -463,10 +464,16 @@ export async function preparePullRequestBody(
   // the body comes from `pr-body.md` and the title from `pr-title.txt` beside
   // it (or the effort title when that file is missing or empty).
   if (isFile(bodyPath)) {
+    let written: string;
     try {
-      readText(bodyPath);
+      written = readText(bodyPath);
     } catch (error) {
       return fallback(`the written pull-request body could not be read: ${messageOf(error)}`);
+    }
+    // A whitespace-only file is not a body: falling back beats posting an empty
+    // pull-request body through `--body-file`.
+    if (written.trim() === "") {
+      return fallback("the written pull-request body file is empty");
     }
     let title = input.fallbackTitle;
     if (isFile(titlePath)) {
@@ -536,6 +543,11 @@ export async function preparePullRequestBody(
   if (!dispatched.ok) return fallback(dispatched.detail, dispatched.nodeId);
   const title = oneLine(dispatched.fields.title) || input.fallbackTitle;
   const body = dispatched.fields.body.trim();
+  // The schema's `minLength: 1` admits a whitespace-only body; an empty body is
+  // not written, so the landing posts the short composed body instead.
+  if (body === "") {
+    return fallback("the body writer returned an empty body", dispatched.nodeId);
+  }
   try {
     mkdirSync(workDir, { recursive: true });
     // The title is written first and the body last, so the body file's

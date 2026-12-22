@@ -662,10 +662,16 @@ export async function runTicketChain(
       reason: string,
       detail: string,
       gate?: GateRecord,
-    ): ChainAttemptResult => ({
-      kind: "climb",
-      failure: { step, reason, detail, ...(gate !== undefined ? { gate } : {}) },
-    });
+    ): ChainAttemptResult => {
+      // A climb carries the gate record the attempt left, so a failing gate's
+      // record survives a later implementation failure and reaches the
+      // diagnostic evidence and the escalated result.
+      const carried = gate ?? gateRecord;
+      return {
+        kind: "climb",
+        failure: { step, reason, detail, ...(carried !== undefined ? { gate: carried } : {}) },
+      };
+    };
 
     const refusedDispatch = (step: ChainStepName, first: Extract<Attempt<unknown>, { ok: false }>) =>
       ({
@@ -960,7 +966,7 @@ export async function runTicketChain(
   let rung = startRung;
   let proposal = "";
   let lastFailure = "";
-  let lastGateBrief: string | undefined;
+  let lastGateRecord: GateRecord | undefined;
   let redeployBudget: number | undefined;
 
   const escalate = (
@@ -979,6 +985,7 @@ export async function runTicketChain(
       question,
       diagnosis,
       escalation,
+      ...(lastGateRecord !== undefined ? { gate: lastGateRecord } : {}),
     });
   };
 
@@ -1026,7 +1033,9 @@ export async function runTicketChain(
               ...basePointers,
               attempts: history,
               last_failure: evidenceFailure,
-              ...(lastGateBrief !== undefined ? { gate: lastGateBrief } : {}),
+              ...(lastGateRecord !== undefined
+                ? { gate: gateBrief(lastGateRecord, gateWarningsList()) }
+                : {}),
             },
             initialContext,
           ),
@@ -1081,7 +1090,9 @@ export async function runTicketChain(
                 attempts: history,
                 last_failure: evidenceFailure,
                 proposal,
-                ...(lastGateBrief !== undefined ? { gate: lastGateBrief } : {}),
+                ...(lastGateRecord !== undefined
+                  ? { gate: gateBrief(lastGateRecord, gateWarningsList()) }
+                  : {}),
               },
               initialContext,
             ),
@@ -1198,7 +1209,7 @@ export async function runTicketChain(
     const detail = `${failure.detail}${diff === "" ? "" : `; partial diff: ${diff}`}`;
     lastFailure = detail;
     if (failure.gate !== undefined) {
-      lastGateBrief = gateBrief(failure.gate, gateWarningsList());
+      lastGateRecord = failure.gate;
     }
     writeRungEnd(effort, ticket, rung, root, {
       outcome: "failed",

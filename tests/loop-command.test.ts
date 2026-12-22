@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { dirname, join, relative } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
+import { createLoopCommandHandler, registerLoopCommand, shellRunner } from "../src/loop/command.js";
 import taskWorkflow from "../src/pi.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
@@ -123,6 +123,30 @@ describe("the /effort-loop command registration", () => {
       if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
+  });
+});
+
+// ─── The machinery the registered command wires ──────────────────────────────
+
+describe("the shell command runner", () => {
+  test("a command the exec seam killed on its timeout is a non-zero exit, not a pass", async () => {
+    const run = shellRunner(
+      async () => ({ stdout: "", stderr: "", code: 0, killed: true }),
+      "/tmp",
+    );
+    const outcome = await run("sleep 30", 300);
+    expect(outcome.code).toBe(124);
+    expect(outcome.output).toContain("300ms timeout");
+  });
+
+  test("a command that exits cleanly keeps its exit status and merged output", async () => {
+    const run = shellRunner(
+      async () => ({ stdout: "done\n", stderr: "noise\n", code: 0, killed: false }),
+      "/tmp",
+    );
+    const outcome = await run("true", 300);
+    expect(outcome.code).toBe(0);
+    expect(outcome.output).toBe("noise\ndone");
   });
 });
 

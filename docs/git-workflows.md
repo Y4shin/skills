@@ -177,10 +177,12 @@ names (the request points at the file because a prompt pointer is one line). The
 body file goes to `gh pr create --body-file` and the title to `--title`, so the
 posted body never repeats its title as a heading. A rerun reuses both written
 files and dispatches nothing, so a hand-edited `pr-body.md` is what gets posted:
-delete it to have the writer run again. When the dispatch fails, or the session
-offers no delegation bus, the landing falls back to a short body composed from
-the effort title and the landed tickets and posts it inline; the body and title
-files are then not written. A failed dispatch can leave `pr-diff.patch` behind,
+delete it to have the writer run again. A `pr-body.md` that is empty or
+whitespace-only is not a body, and a writer that returns one falls back the same
+way, so the landing falls back to a short body composed from the effort title
+and the landed tickets and posts it inline; the body and title files are then
+not written. The same fallback applies when the dispatch fails or the session
+offers no delegation bus. A failed dispatch can leave `pr-diff.patch` behind,
 because the diff is written before the writer runs; a session with no delegation
 bus writes no file at all. No mode dispatches the writer unless the landing is
 going to open a pull request.

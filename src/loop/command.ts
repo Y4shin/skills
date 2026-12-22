@@ -27,6 +27,7 @@ import {
   preflightHolds,
 } from "../core/loop-state.js";
 import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
+import type { NotifyLevel } from "../warning.js";
 import type { UncertaintyQuestion } from "./chain.js";
 import type { CommandRun } from "./closeout.js";
 import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
@@ -72,9 +73,6 @@ export {
 } from "./drive.js";
 
 export const LOOP_COMMAND = "effort-loop";
-
-/** Operator notification level, matching the session UI. */
-type NotifyLevel = "info" | "warning" | "error";
 
 /** Everything the command reads: the drive's seams, the hand-back's, and the session UI. */
 export interface LoopCommandDeps extends DriveDeps, HandBackDeps {
@@ -185,22 +183,29 @@ export function createLoopCommandHandler(
   };
 }
 
+/** The exit status a command reports when its timeout killed it (the shell's convention). */
+const TIMEOUT_EXIT_CODE = 124;
+
 /**
  * The command runner over the session's exec seam: the command gate and the
  * close-out CI gate both run a command line through the platform's shell in the
- * repository root, bounded by the timeout the caller grants.
+ * repository root, bounded by the timeout the caller grants. A process the exec
+ * seam killed on the timeout resolves with exit code zero when it died by
+ * signal, so a killed process is reported as the timeout exit code instead of
+ * reading as a pass. Exported for the seam's test.
  */
-function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>, cwd: string): CommandRun {
+export function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>, cwd: string): CommandRun {
   return async (command, timeoutMs) => {
     const [shell, args] =
       process.platform === "win32" ? ["cmd", ["/c", command]] : ["sh", ["-lc", command]];
     const started = Date.now();
     const ran = await exec(shell, args, { cwd, timeout: timeoutMs });
-    const output = [ran.stderr, ran.stdout]
+    const parts = [ran.stderr, ran.stdout]
       .map((part) => (typeof part === "string" ? part.trim() : ""))
-      .filter((part) => part !== "")
-      .join("\n");
-    return { code: ran.code, output, durationMs: Date.now() - started };
+      .filter((part) => part !== "");
+    if (ran.killed) parts.push(`command killed after its ${timeoutMs}ms timeout`);
+    const code = ran.killed && ran.code === 0 ? TIMEOUT_EXIT_CODE : ran.code;
+    return { code, output: parts.join("\n"), durationMs: Date.now() - started };
   };
 }
 

@@ -516,6 +516,40 @@ describe("an exhausted budget climbs the ladder", () => {
     expect(result.gate?.commands[0]?.ok).toBe(false);
     expect(result.escalation?.last_failure).toContain("still red");
   });
+
+  test("a failing gate record survives a later implementation failure and reaches the diagnostic evidence", async () => {
+    const repo = makeRepo();
+    let tddCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          return structured({
+            changed_paths: ["a.txt"],
+            test_files: ["tests/a.test.ts"],
+            uncertainty_stop: false,
+            planning_work: "",
+          });
+        }
+        return { transport: { status: "failed", error: "the implementation worker crashed" } };
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({ outcome: "escalate", proposal: "the gate never went green" });
+      }
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+    const run: CommandRun = async () => ({ code: 1, output: "still red", durationMs: 20 });
+
+    const result = await runChainWith(repo, bus, { budgetMs: 10_000, runCommand: run });
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    const diagnostic = bus.requests.filter((request) => request.agent === "loop-diagnostic");
+    expect(diagnostic).toHaveLength(1);
+    expect(diagnostic[0]!.task).toContain("still red");
+    expect(diagnostic[0]!.task).toContain("commands ran:");
+    expect(result.gate?.commands[0]?.ok).toBe(false);
+  });
 });
 
 // ─── Criterion 7: the ladder settings beside the ticket budget ────────────────

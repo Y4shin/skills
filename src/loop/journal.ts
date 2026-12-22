@@ -20,9 +20,9 @@
  */
 
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import { codingAgentDir } from "../core/repo-gate.js";
 import { finiteNonNegative, isObject, numberOrNull } from "../core/shape.js";
 
 // ─── Constants and row types ──────────────────────────────────────────────────
@@ -142,10 +142,7 @@ export interface ModelPricing {
 
 /** The agent directory's model store path, overridable through the environment for tests. */
 export function defaultModelsStorePath(): string {
-  return join(
-    process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"),
-    "models-store.json",
-  );
+  return join(codingAgentDir(), "models-store.json");
 }
 
 function priceFromStore(

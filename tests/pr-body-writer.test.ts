@@ -363,6 +363,29 @@ describe("the written pull-request body file", () => {
     });
   });
 
+  test("a whitespace-only writer body falls back to the short body and writes no file", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "Add the widget toggle", body: "  \n\t  " },
+    }));
+    const exec = ghExec();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
+    expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
+    expect(flagValue(exec.calls, "--body") ?? "").toContain("First ticket");
+    const workDir = join(repo, "docs", "tasks", "archive", "demo", ".work");
+    expect(existsSync(join(workDir, "pr-body.md"))).toBe(false);
+    expect(existsSync(join(workDir, "pr-title.txt"))).toBe(false);
+    expect(result.text).toContain("returned an empty body");
+  });
+
   test("no body is dispatched or written when the landing opens no pull request", async () => {
     const localRepo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
     const localBus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
@@ -461,6 +484,25 @@ describe("a rerun", () => {
     expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nA hand-written body.\n");
     expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
     expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+  });
+
+  test("an empty written body file falls back to the short body instead of posting an empty body", async () => {
+    resetDelegationNodeIds();
+    const repo = landingRepo();
+    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    writeText(bodyPath, "\n  \n");
+    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const exec = ghExec();
+
+    const result = await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec, events: bus },
+    );
+
+    expect(bus.requests).toEqual([]);
+    expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
+    expect(flagValue(exec.calls, "--body") ?? "").toContain("First ticket");
+    expect(result.text).toContain("file is empty");
   });
 });
 

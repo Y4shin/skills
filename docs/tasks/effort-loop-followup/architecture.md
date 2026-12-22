@@ -227,8 +227,8 @@ the material below disagree, the material below is what is built.
 Existing modules, and what this effort does to each:
 
 - `src/core/repo-gate.ts` owns the settings seam (`pickSetting`,
-  `readSettingsJson`, `settingsPaths`, `walkToGitRoot`) and the remote helpers
-  (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
+  `readSettingsJson`, `settingsPaths`, `walkToGitRoot`, `codingAgentDir`) and
+  the remote helpers (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
   reader `readSettingsMap`, whose return shape is also exported as the
   interfaces `SettingsMapEntry` and `SettingsMap`, and the ladder's light
   settings beside the ticket budget:
@@ -608,9 +608,13 @@ New modules this effort adds:
   `CommandRun` and `{ code, stdout, stderr }` `CommandOutcome` are gone.
   `TicketChainDeps.runCommand` and `DriveDeps.runCommand` take it, the chain's
   runner defaulting to `DriveDeps.run`, and `src/loop/command.ts` builds it as
-  `shellRunner(exec, findRoot(ctx.cwd))` so the directory is closed over rather
-  than passed per call. A chain run with no runner seam stops at the gate as
-  `failed`. A long command output is written by the gate, not the runner, to
+  the exported `shellRunner(exec, findRoot(ctx.cwd))` so the directory is closed
+  over rather than passed per call. A process the exec seam killed on its
+  timeout is reported as exit code 124 with a timeout note in `output`: the
+  exec seam resolves a signal-killed process with exit code zero, so the
+  original code would have read as a pass. A chain run with no runner seam
+  stops at the gate as `failed`. A long command output is written by the gate,
+  not the runner, to
   `gateOutputFilePath`'s
   `tmpdir()/task-workflow-gate/<effort>/<ticket>/<name>.log` (1200-character
   inline limit, 12 kept lines, 800-character head); a runner that reports its
@@ -649,8 +653,10 @@ New modules this effort adds:
   warnings argument, matching the chain's `gateWarningsList()`. The record is
   absent (`chain.gate` undefined) on an attempt whose budget was spent before
   the gate ran, which climbs the ladder as a `command-gate` failure, and an
-  absent `gate` field renders no pointer; the ladder's escalation carries
-  whatever record the last attempt left. `readCommandConfig` answers `{
+  absent `gate` field renders no pointer. A climb carries the attempt's gate
+  record, so a failing gate's record survives a later implementation failure
+  and reaches the diagnostic request's `gate` pointer; the ladder's escalation
+  carries the last attempt's record. `readCommandConfig` answers `{
   entries, warnings, diagnostics }`, whose warnings and diagnostics ride
   `ChainResult.gate_warnings` and `gate_diagnostics`; a string entry is the
   command line and an object entry is `{ command, timeout? }` with the timeout
@@ -812,9 +818,11 @@ New modules this effort adds:
   `STOP_HAND_OFF_INSTRUCTION`, both from `src/loop/handback.ts` and re-exported
   from `src/loop/command.ts`. `ToolContext.sendMessage`, wired to
   `pi.sendMessage` in `src/pi.ts`, and `HandBackDeps.notify` are the seams it
-  reads; `HandBackMessage` and `HandBackMessageOptions` in `handback.ts` and
-  the `NotifyLevel` in `command.ts` are separate declarations parallel to the
-  warning module's. The `/wayfinder` command's warning-level refusal paths
+  reads; `HandBackMessage` extends the warning module's `WarningMessage` with
+  the entry's optional `details`, `HandBackMessageOptions` is the warning
+  module's `WarningMessageOptions`, and `command.ts` imports the warning
+  module's `NotifyLevel` rather than declaring its own. The `/wayfinder`
+  command's warning-level refusal paths
   (missing effort, unresolved effort, archived effort, no map, missing message
   seam, failed phase open) route through `warn` using `WayfinderCommandDeps`'
   `live`, `notify` and `sendMessage`; its no-op and pass-summary notifications
@@ -1070,14 +1078,16 @@ New modules this effort adds:
     diff. The landing passes `--title` and `--body-file pr-body.md` to `gh pr
     create`, so the posted body does not repeat the title heading, and a rerun
     reuses the written body and title with no dispatch (a missing or empty
-    `pr-title.txt` falls back to `fallbackTitle`). The directory is
+    `pr-title.txt` falls back to `fallbackTitle`); an empty or whitespace-only
+    `pr-body.md`, or a writer body that trims to empty, is not a body and falls
+    back to the short body instead. The directory is
     `effortBaseDir`'s answer: the archived effort's when it exists, else the live
     `docs/tasks/<effort>`. The writer dispatch defaults to
     `PR_WRITER_TIMEOUT_MS` (15 minutes), overridable through `timeoutMs`, because
     the main-thread landing has no wall-clock budget to hand the dispatch. The
     short-body fallback is the composer from ticket 11, not a second one, used
-    when the dispatch fails, the events seam is absent, or the file cannot be
-    read or written.
+    when the dispatch fails, the writer returns an empty body, the events seam
+    is absent, or the file cannot be read (or is empty) or written.
 13. **Context-aware main-thread prompt builder.** Shipped as
     `src/loop/main-thread-prompt.ts`, exporting `createMainThreadPromptBuilder()`
     (a `MainThreadPromptBuilder`: `compose`, `sentBlocks`, `reset`),

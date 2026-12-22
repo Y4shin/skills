@@ -10,7 +10,12 @@
 
 import { HAND_BACK_CLOSE_TOOLS } from "../disclosure.js";
 import type { LoopState } from "../core/loop-state.js";
-import { warn, type NotifyLevel } from "../warning.js";
+import {
+  warn,
+  type NotifyLevel,
+  type WarningMessage,
+  type WarningMessageOptions,
+} from "../warning.js";
 import type { LoopReport } from "./report.js";
 
 /** The custom entry type the hand-back appends for the run's timeline. */
@@ -38,16 +43,13 @@ export interface EffortLoopEntryData {
   accepted: boolean;
 }
 
-export interface HandBackMessage {
-  customType: string;
-  content: string;
-  display: boolean;
+/** The hand-back's message shape: the warning seam's message plus the entry's optional details. */
+export interface HandBackMessage extends WarningMessage {
   details?: unknown;
 }
 
-export interface HandBackMessageOptions {
-  triggerTurn?: boolean;
-}
+/** The hand-back's send options: the warning seam's options. */
+export type HandBackMessageOptions = WarningMessageOptions;
 
 /** The session seams the hand-back reads and calls. */
 export interface HandBackDeps {
