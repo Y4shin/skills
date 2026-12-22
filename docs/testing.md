@@ -889,6 +889,42 @@ suite normally; do not exclude this file.
   climbing, and a verifier refusal only feeds back within the rung's recovery
   allowance before it climbs, so a budget test keeps the verifier answering
   `pass`. See `tests/escalation-ladder.test.ts`.
+- **One recovery allowance per rung attempt is the only retry pool, and a
+  verifier refusal feeds back through it.** `src/loop/recovery.ts` exports
+  `RECOVERY_CAP` (2), `RecoveryAction`, `RecoveryAllowance` and
+  `createRecoveryAllowance(cap = RECOVERY_CAP)`. `runAttempt` in
+  `src/loop/chain.ts` creates one allowance inside the attempt, so a climb
+  drops it and the next rung starts a fresh one, and the allowance is an
+  in-memory object bounded by the attempt's remaining wall-clock budget, never
+  a journal row kind or a timer. Two things about the object: `take(action)`
+  ignores the action label (one pool is shared by design, with no per-action
+  bookkeeping), and the cap is normalised (`Number.isFinite` else
+  `RECOVERY_CAP`, then `Math.max(0, Math.trunc(cap))`), so a new automated
+  recovery action consumes the existing object with `allowance.take(...)`
+  rather than creating a second allowance or counter. On the verify path the
+  chain checks the remaining budget before the allowance, so a refusal with no
+  budget left climbs without consuming a unit; both climbs carry the findings
+  in the rung end row's `detail` as `verification refused: <findings> (<why>)`
+  with `<why>` naming the spent allowance or budget, and any later climb in the
+  same attempt (the gate or the budget) suffixes its detail with
+  `; verifier findings: <findings>` so the diagnostic rung still sees them.
+  The findings reach the next implementation dispatch through the volatile
+  `findings` pointer: `tddRequest` allowlists it, it never joins
+  `EFFORT_STABLE_POINTERS`, and `tests/loop-steps.test.ts`'s `ALL_POINTERS`
+  table plus the tdd case's `findings:` line move with it. Three consequences
+  for a chain fixture. The implementation, gate and verification sequence now
+  repeats up to cap plus one times per rung attempt, so a tdd stub that writes
+  a file and commits it guards the write on the file not existing (an
+  unguarded second commit fails with nothing to commit) and a gate-call count
+  is per feedback cycle. A
+  verifier stub that answers `refuse` unconditionally no longer stops the
+  chain: it climbs after two feedbacks, so a fixture expecting a stop answers
+  `pass` or answers `loop-diagnostic`. A blocked or cancelled verifier dispatch
+  is still a refused stop carrying the dispatch detail as `reason`, the
+  missing-verdict retry is still one retry, and `ChainResult.findings` is no
+  longer populated on the verify path. See `tests/loop-recovery.test.ts`,
+  `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
+  `tests/loop-handback.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung
   rule applies to every selection.** `drive.ts`'s private
   `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
