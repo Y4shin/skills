@@ -958,8 +958,9 @@ suite normally; do not exclude this file.
   `tests/loop-handback.test.ts`.
 - **Ticket landing is a squash commit, and the stale-branch refresh never
   fetches.** `LoopGit` in `src/loop/git.ts` owns `rebaseOnto(base)` (answering
-  `up-to-date`, `rebased`, or `conflict` with paths), `rebaseContinue()`,
-  `rebaseAbort()`, `conflictPaths()`, and `mergeAbort()`; the land worker owns
+  `up-to-date`, `rebased`, or `conflict` with paths), `rebaseContinue()`
+  (answering `completed` or `conflict` with paths), `rebaseAbort()`,
+  `conflictPaths()`, and `mergeAbort()`; the land worker owns
   the squash landing and the branch deletion in its own child, and the chain
   only aborts a conflicted landing merge. `runAttempt` checks the ticket branch
   out at the top of every implementation cycle (recovering from a failed landing
@@ -987,6 +988,27 @@ suite normally; do not exclude this file.
   autostash reapplies `docs/tasks/state.yaml`) or the merge with
   `merge --abort` (falling back to `reset --merge` because a squash conflict
   carries no `MERGE_HEAD`) and climbs with the repairer's failure detail.
+  A rebase that conflicts on more than one commit is repaired round by round:
+  after each repaired round the chain commits the accepted paths and calls
+  `rebaseContinue` again, so `rebaseContinue` answers `{ status: "completed" }`
+  when the rebase finishes and `{ status: "conflict"; paths }` with the
+  unmerged paths read from `conflictPaths()` when a later commit conflicts
+  too, rejecting with the git error for any other failure (the fake-runner
+  test in `tests/loop-git.test.ts` asserts `{ status: "completed" }` where the
+  old `void` signature returned nothing). To build a multi-commit conflict
+  fixture, branch the ticket from the effort branch, commit the same file
+  twice on it, then commit a concurrent change to that file on the effort
+  branch and check the ticket branch back out: the refresh sees two
+  conflicting commits, so the chain dispatches `loop-repairer` once per
+  commit, records one `refresh` repair row per round, runs
+  `git -c core.editor=true rebase --continue` twice, re-runs the gate once
+  after the changed source before the one verify dispatch, and lands with no
+  `rebase --abort`. Each round takes one unit of the shared per-rung
+  `RecoveryAllowance`, so a three-commit conflict fixture exhausts the rung's
+  two repairs: the first rung's end row reads `refresh repair unavailable: the
+  rung's recovery allowance was spent` at step `repair`, the second rung
+  spends its own two, and the fixture ends escalated with four repair rows
+  and the aborted rebase leaving `docs/tasks/state.yaml` modified.
   A fixture performing the squash landing uses `git merge --squash` plus
   `git commit -q -m "ticket(<slug>): <title>"` and `git branch -D` (the
   ancestry check never sees a squashed branch as merged), and asserts one
