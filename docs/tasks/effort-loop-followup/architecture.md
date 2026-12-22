@@ -315,7 +315,16 @@ Existing modules, and what this effort does to each:
   `escalationQuestion(ticket)` names redeploy, split and return to planning.
   Rung 1 runs the size budget, rung 2 runs it at `rungTwoMultiplier`, rung 3
   dispatches `loop-diagnostic`, and a diagnostic redeploy runs rung 4 at the
-  clamped redeploy budget; a diagnostic or split dispatch whose reason is
+  clamped redeploy budget. A resumed run that starts above rung 2 reads the
+  ticket's last rung-3 end row: rung 4 is authorised by that row's `redeploy`
+  outcome, whose `nextBudgetMs` sets the budget, or by its `escalated` outcome,
+  which is the final hand-back, so an operator who re-runs `/effort-loop` takes
+  the hand-back's redeploy option at the clamped 100 percent base budget; any
+  other start past the diagnostic rung, a rung past 4 or a rung 4 with no
+  authorising row, writes no rung row, makes no dispatch, and returns the
+  `escalated` stop at step `diagnostic`, its `diagnosis` reading `the escalation
+  ladder already ended`, so a failed rung 4 ends at the operator rather than looping.
+  A diagnostic or split dispatch whose reason is
   `cancelled` returns a refused stop, while any other dispatch failure
   (including `blocked`) settles into an escalation stop, and a diagnostic
   `redeploy` whose dispatch fails escalates. The ladder loop lives inside
@@ -380,8 +389,13 @@ Existing modules, and what this effort does to each:
   `gate diagnostic:` lines and a `command config` chain line. On an escalated
   chain the report says the ticket stays in progress and the loop stops, then
   renders `escalationLines`: the ladder attempts with budgets, the last
-  failure's output, the diagnostic proposal and the hand-back menu.
-  `src/loop/handback.ts` is untouched by the ladder.
+  failure's output, the diagnostic proposal, the hand-back menu and
+  `JOURNAL_RESUME_NOTE`, the exported line naming
+  `docs/tasks/<effort>/.work/journal.jsonl` as the absent-safe record that
+  governs resume and saying what clearing the ticket's rows does. `stopHandOff`
+  appends the same note once after `report.text` when the report does not
+  already carry it, so every stop names where the ladder's position lives; it
+  still does not special-case an escalation stop.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
   segment sources; `spendSegment` is one more source and `SpendTotals` is
   declared here (re-exported from `src/loop/journal.ts`, which owns the totals
@@ -463,8 +477,10 @@ New modules this effort adds:
   `ESCALATION_MENU_ITEMS`, with the types `LadderAttempt`, `RungStartInput`,
   `RungEndInput`, `EscalationMenuItem` and `EscalationSummary`. `rungBudgetMs`
   answers the original budget for rung 1 and every rung past 2 and the
-  multiplier for rung 2; `redeployBudgetMs` clamps the diagnostic's percentage
-  to the configured window and applies it to the original budget. Start rows
+  multiplier for rung 2; `redeployBudgetMs` clamps the percentage it is given to
+  the configured window and applies it to the original budget, serving both a
+  diagnostic's redeploy percentage and the hand-back-authorised rung 4, which
+  asks for 100 percent when the diagnostic row carries no `nextBudgetMs`. Start rows
   carry `rung` and optional `budgetMs`; end rows carry `rung` and `outcome`
   with optional `reason`, `step`, `detail`, `created`, `proposal` and
   `nextBudgetMs`; both are written through `appendJournalRow`, and a journal
@@ -480,8 +496,10 @@ New modules this effort adds:
   back as `running` beside its restart: the chain's diagnostic pointer filters
   `running` attempts out of the evidence while `escalationSummary` and
   `report.ts`'s `escalationLines` render them. The three menu item ids are
-  `redeploy`, `split` and `planning`, and `escalationMenu()` answers fresh
-  copies so a caller cannot mutate `ESCALATION_MENU_ITEMS`;
+  `redeploy`, `split` and `planning`; `escalationMenu()` answers fresh copies so
+  a caller cannot mutate `ESCALATION_MENU_ITEMS`, and the `redeploy` item's
+  description says to re-run `/effort-loop` at the clamped base budget and to
+  clear the ticket's journal rows once the ladder has ended;
 - `src/loop/main-thread-prompt.ts`, the context-aware main-thread prompt
   builder: `createMainThreadPromptBuilder`, `injectEffort` and
   `loadInstructionFile`;
@@ -1038,14 +1056,30 @@ New modules this effort adds:
    (redeploy, split, return to planning), `report.ts` renders `escalationLines`
    (attempt history, last failure output, diagnostic proposal and the menu) on
    an escalated chain and says the ticket stays in progress and the loop stops,
-   and the chain's `question` names the three moves; no interactive menu exists
-   and `src/loop/handback.ts` is untouched, so `stopHandOff` does not
-   special-case an escalation stop.
+   and the chain's `question` names the three moves; no interactive menu exists.
+   `JOURNAL_RESUME_NOTE` in `src/loop/report.ts` names
+   `docs/tasks/<effort>/.work/journal.jsonl` as the absent-safe record that
+   governs resume and says what clearing the ticket's rows does; `escalationLines`
+   renders it under the menu, and `stopHandOff` appends it once when the report
+   text does not already carry it, so `src/loop/handback.ts` reads the report
+   module's note without special-casing an escalation stop. The ladder's exit is
+   reachable: a resumed run that starts past rung 2 reads the ticket's last
+   rung-3 end row, authorises rung 4 on that row's `redeploy` outcome (budget
+   from its `nextBudgetMs`) or on its `escalated` outcome (the hand-back, at the
+   clamped 100 percent base budget), and otherwise returns the `escalated` stop
+   at step `diagnostic`, its `diagnosis` reading `the escalation ladder already
+   ended`, writing no rung row and making no dispatch; a failed rung 4 ends `failed`, so
+   `startingRung` answers 5 and the next run takes that ladder-ended path, which
+   is what makes clearing the ticket's rung rows the route back to rung 1. The
+   `redeploy` menu item's description says so, and the implement-ticket skill,
+   its docs page and `docs/workflow-settings.md` carry the same operator
+   prose.
 10. **Journal-driven resume.** Exports the resume decision (unfinished ticket,
-    starting rung) used by the drive loop before its tree selection. The two
-    halves already exist as `unfinishedTicket(effort, root?)` and
-    `startingRung(effort, ticket, root?)` in `src/loop/journal.ts`; the drive
-    wiring is what remains.
+    starting rung) used by the drive loop before its tree selection.
+    `unfinishedTicket(effort, root?)` and `startingRung(effort, ticket, root?)`
+    live in `src/loop/journal.ts`, and the drive's `journalResumeFor` asks them
+    before the tree's selection and hands the rung to the chain through
+    `TicketChainInput.rung`.
 11. **Provider-aware landing.** Exports `src/loop/provider.ts`:
     `ProviderCommandRun`, `remoteHost`, `detectProvider`, `pushNamesCommand`,
     `pullRequestInstruction`, `ghPullRequestArgs`, `ghReady`,
