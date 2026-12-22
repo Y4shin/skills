@@ -35,6 +35,7 @@ import {
   reconcileLevel,
   type CommandRun,
 } from "../src/loop/closeout.js";
+import { appendDeviationRow } from "../src/loop/deviations.js";
 import { repairRows } from "../src/loop/repair.js";
 import {
   cleanupTempDirs,
@@ -934,8 +935,35 @@ describe("the level-close reconcile", () => {
     brief: BRIEF,
   };
 
+  /** Record one deviation row for a level ticket, as the chain does. */
+  function recordDeviation(
+    repo: string,
+    ticket = "one",
+    level = 0,
+    categories: Array<"architecture" | "spec" | "scope" | "product"> = [
+      "architecture",
+    ],
+  ): void {
+    appendDeviationRow(
+      "demo",
+      {
+        ticket,
+        level,
+        rung: 1,
+        report_path: `docs/tasks/demo/tickets/${ticket}/deviation-reports/${ticket}.md`,
+        categories,
+        divergences: ["the module layout drifted"],
+        out_of_scope: false,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+  }
+
   test("writes the corrected sections through the architecture writer, leaving the rest of the document alone", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo);
     const bus = stubBus((request) =>
       request.agent === "loop-architecture-reconciler"
         ? structured({
@@ -962,6 +990,7 @@ describe("the level-close reconcile", () => {
     expect(result.outcome).toBe("reconciled");
     expect(result.attempts).toBe(1);
     expect(result.sections).toEqual(["Layout", "Decisions"]);
+    expect(result.specSections).toEqual([]);
     expect(result.wholeBody).toBe(false);
 
     const doc = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
@@ -999,12 +1028,17 @@ describe("the level-close reconcile", () => {
       "architecture: docs/tasks/demo/architecture.md",
     );
     expect(reconcile[0]!.task).toContain("base: effort/demo");
+    expect(reconcile[0]!.task).toContain("spec: docs/tasks/demo/spec.md");
+    expect(reconcile[0]!.task).toContain(
+      "deviations: ticket one: recorded; categories: architecture; report: docs/tasks/demo/tickets/one/deviation-reports/one.md",
+    );
     expect(reconcile[0]!.task).toContain("phase: implement-ticket");
     expect(reconcile[0]!.task).not.toContain("ticket:");
   });
 
   test("a whole-body answer writes the whole document once", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo);
     const bus = stubBus((request) =>
       request.agent === "loop-architecture-reconciler"
         ? structured({
@@ -1034,6 +1068,7 @@ describe("the level-close reconcile", () => {
 
   test("a failed reconcile retries once and then succeeds", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo);
     let attempts = 0;
     const bus = stubBus((request) => {
       if (request.agent !== "loop-architecture-reconciler")
@@ -1063,6 +1098,7 @@ describe("the level-close reconcile", () => {
 
   test("a reconcile that fails twice stops to the operator and writes nothing", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo);
     const before = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
     const bus = stubBus((request) =>
       request.agent === "loop-architecture-reconciler"
@@ -1094,6 +1130,7 @@ describe("the level-close reconcile", () => {
   test("a blocked reconcile is not retried", async () => {
     // A stated stop is the child's answer, never a failure to retry.
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo);
     const bus = stubBus((request) =>
       request.agent === "loop-architecture-reconciler"
         ? {
@@ -1118,9 +1155,53 @@ describe("the level-close reconcile", () => {
     ).toHaveLength(1);
   });
 
-  test("a level holding no feature tickets has nothing to reconcile", async () => {
-    const { repo } = makeRepo({ tickets: [{ slug: "one", subtype: "bug" }] });
+  test("a level with no recorded deviations skips reconciliation", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
     const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("skipped");
+    expect(result.reason).toContain("no recorded deviations");
+    expect(result.specSections).toEqual([]);
+    expect(bus.requests).toEqual([]);
+  });
+
+  test("a level whose only deviation row names another level's ticket skips", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    recordDeviation(repo, "other");
+    const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("skipped");
+    expect(bus.requests).toEqual([]);
+  });
+
+  test("a level with a bug-ticket deviation reconciles", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one", subtype: "bug" }] });
+    recordDeviation(repo, "one", 0, ["spec"]);
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [{ section: "Layout", body: "The reconciled layout." }],
+            spec_sections: [
+              {
+                section: "Implementation Decisions",
+                body: "- The bug fix settled this.",
+              },
+            ],
+          })
+        : happyResponder(repo)(request),
+    );
 
     const result = await reconcileLevel(
       { cwd: repo, events: bus, git: gitRunner(repo) },
@@ -1133,9 +1214,134 @@ describe("the level-close reconcile", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(result.outcome).toBe("skipped");
-    expect(result.reason).toContain("no feature tickets");
-    expect(bus.requests).toEqual([]);
+    expect(result.outcome).toBe("reconciled");
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(1);
+    expect(result.sections).toEqual(["Layout"]);
+    expect(result.specSections).toEqual(["Implementation Decisions"]);
+    expect(read(join(repo, "docs", "tasks", "demo", "spec.md"))).toContain(
+      "## Implementation Decisions\n\n- The bug fix settled this.",
+    );
+  });
+
+  test("writes specification sections through the specification writer beside the architecture and commits them together", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const specFile = join(repo, "docs", "tasks", "demo", "spec.md");
+    write(
+      specFile,
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n\n# Specification\n\n## Implementation Decisions\n\n- Old decision.\n\n## Testing Decisions\n\n- Untouched testing decision.\n",
+    );
+    runGit(repo, ["add", "docs/tasks/demo/spec.md"]);
+    runGit(repo, ["commit", "-q", "-m", "seed the spec body"]);
+    recordDeviation(repo);
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [{ section: "Layout", body: "The corrected layout." }],
+            spec_sections: [
+              {
+                section: "Implementation Decisions",
+                body: "- The corrected decision.",
+              },
+            ],
+          })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.sections).toEqual(["Layout"]);
+    expect(result.specSections).toEqual(["Implementation Decisions"]);
+    expect(result.commits).toEqual([
+      "docs(architecture): reconcile level 0 of demo",
+    ]);
+
+    // The specification section was replaced; the other section and the
+    // archival note the architecture writer adds are untouched/retained.
+    const spec = read(specFile);
+    expect(spec).toContain(
+      "## Implementation Decisions\n\n- The corrected decision.",
+    );
+    expect(spec).not.toContain("Old decision.");
+    expect(spec).toContain(
+      "## Testing Decisions\n\n- Untouched testing decision.",
+    );
+    expect(spec).toContain("archival");
+    // The architecture correction and the specification correction landed in
+    // one commit.
+    const commit = commitsTitled(
+      repo,
+      "docs(architecture): reconcile level 0 of demo",
+    );
+    expect(commit).toHaveLength(1);
+    expect(commit[0]!.files).toEqual([
+      "docs/tasks/demo/architecture.md",
+      "docs/tasks/demo/spec.md",
+    ]);
+    expect(
+      read(join(repo, "docs", "tasks", "demo", "architecture.md")),
+    ).toContain("The corrected layout.");
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  test("a specification-only reconcile reports and commits the written specification sections", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    const specFile = join(repo, "docs", "tasks", "demo", "spec.md");
+    write(
+      specFile,
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n\n# Specification\n\n## Implementation Decisions\n\n- Old decision.\n",
+    );
+    runGit(repo, ["add", "docs/tasks/demo/spec.md"]);
+    runGit(repo, ["commit", "-q", "-m", "seed the spec body"]);
+    const architectureBefore = read(
+      join(repo, "docs", "tasks", "demo", "architecture.md"),
+    );
+    recordDeviation(repo);
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [],
+            spec_sections: [
+              {
+                section: "Implementation Decisions",
+                body: "- The corrected decision.",
+              },
+            ],
+          })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.sections).toEqual([]);
+    expect(result.wholeBody).toBe(false);
+    expect(result.specSections).toEqual(["Implementation Decisions"]);
+    expect(result.commits).toEqual([
+      "docs(architecture): reconcile level 0 of demo",
+    ]);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(
+      architectureBefore,
+    );
+    expect(read(specFile)).toContain("- The corrected decision.");
+    expect(read(specFile)).not.toContain("Old decision.");
+    const commit = commitsTitled(
+      repo,
+      "docs(architecture): reconcile level 0 of demo",
+    );
+    expect(commit).toHaveLength(1);
+    expect(commit[0]!.files).toEqual(["docs/tasks/demo/spec.md"]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
   });
 
   test("a level-close reconcile failure stops the command's loop", async () => {

@@ -134,6 +134,24 @@ interface EffortRootWriteOptions {
   section?: string;
 }
 
+/**
+ * Validate an optional section-scoped write's section name: undefined when no
+ * section was named, the trimmed single-line `##` heading otherwise. Both
+ * effort-root writers share it so the architecture and specification writers
+ * refuse the same malformed names.
+ */
+function normalizedSectionName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const section = value.trim();
+  if (section === "") throw new Error("section name is empty");
+  if (/\n/.test(section)) {
+    throw new Error(
+      `section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`,
+    );
+  }
+  return section;
+}
+
 function writeEffortRootArtifact(o: EffortRootWriteOptions): string {
   const { root, kind } = o;
   if (typeof o.content !== "string" || o.content.trim() === "") {
@@ -663,16 +681,23 @@ export function effortTools(): Record<string, Tool> {
       "Write an effort's specification (spec.md): the only writer of the spec body, through the " +
         "frontmatter seam. Creates the spec when the effort has none (title from the argument, else the " +
         "effort's map, else the effort slug), with status draft while writing. 'publish: true' sets " +
-        "status: stable, the named spec-stable write; a plain write leaves the status untouched. Refuses " +
-        "an empty body, a selector naming no live effort, and v3-shape artifacts.",
+        "status: stable, the named spec-stable write; a plain write leaves the status untouched. With " +
+        "'section', writes only that '##' section of an existing spec: the rest of the document is left " +
+        "byte for byte. Refuses an empty body, a selector naming no live effort, a section write with no " +
+        "existing spec, and v3-shape artifacts.",
       {
         selector: Str("Effort slug, or the effort's spec or map path"),
         content: Str("The specification body (markdown after the frontmatter)"),
         title: OptStr("Title used only when the write creates the spec"),
         publish: OptBool,
+        section: OptStr(
+          "Write only this '##' section (name without the marks): the rest of the document is left " +
+            "byte for byte, so a correction does not resend the whole body. Requires an existing document",
+        ),
       },
-      async (p, ctx) =>
-        writeEffortRootArtifact({
+      async (p, ctx) => {
+        const section = normalizedSectionName(p.section);
+        return writeEffortRootArtifact({
           root: findRoot(ctx.directory),
           selector: p.selector,
           content: p.content,
@@ -682,7 +707,9 @@ export function effortTools(): Record<string, Tool> {
           emptyBody: "a spec write needs a body",
           // A v3-shape spec is a migration job: refused wherever it is found.
           validateExisting: requireV4Shape,
-        }),
+          ...(section !== undefined ? { section } : {}),
+        });
+      },
     ),
     tw_write_architecture: def(
       "Write an effort's architecture document (architecture.md): the only writer of the living " +
@@ -709,16 +736,7 @@ export function effortTools(): Record<string, Tool> {
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
-        const section =
-          typeof p.section === "string" ? p.section.trim() : undefined;
-        if (section !== undefined) {
-          if (section === "") throw new Error("section name is empty");
-          if (/\n/.test(section)) {
-            throw new Error(
-              `section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`,
-            );
-          }
-        }
+        const section = normalizedSectionName(p.section);
         return writeEffortRootArtifact({
           root,
           selector: p.selector,

@@ -363,11 +363,14 @@ function closeoutLines(closeout: CloseoutResult): string[] {
 /** The report lines for one level-close reconcile. */
 function reconcileLines(reconcile: LevelReconcileResult): string[] {
   if (reconcile.outcome === "reconciled") {
-    const sections = reconcile.wholeBody
-      ? "whole body"
-      : reconcile.sections.length === 0
-        ? "no section corrected"
-        : reconcile.sections.join(", ");
+    const parts: string[] = [];
+    if (reconcile.wholeBody) parts.push("whole body");
+    else if (reconcile.sections.length > 0)
+      parts.push(reconcile.sections.join(", "));
+    if (reconcile.specSections.length > 0)
+      parts.push(`spec: ${reconcile.specSections.join(", ")}`);
+    const sections =
+      parts.length === 0 ? "no section corrected" : parts.join("; ");
     return [
       `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
     ];
@@ -386,11 +389,16 @@ function reconcileLines(reconcile: LevelReconcileResult): string[] {
 function effortPassLines(pass: EffortPassResult): string[] {
   const lines: string[] = [];
   if (pass.ok) {
-    const reconcile = pass.reconcile.wholeBody
-      ? "whole body"
-      : pass.reconcile.sections.length === 0
+    const parts: string[] = [];
+    if (pass.reconcile.wholeBody) parts.push("whole body");
+    else if (pass.reconcile.sections.length > 0)
+      parts.push(pass.reconcile.sections.join(", "));
+    if (pass.reconcile.specSections.length > 0)
+      parts.push(`spec: ${pass.reconcile.specSections.join(", ")}`);
+    const reconcile =
+      parts.length === 0
         ? pass.reconcile.outcome
-        : `${pass.reconcile.outcome} (${pass.reconcile.sections.join(", ")})`;
+        : `${pass.reconcile.outcome} (${parts.join("; ")})`;
     lines.push(
       `  effort-pass: passed (review: ${pass.reviewOk ? "recorded" : "failed"}, ` +
         `reconcile: ${reconcile}, coherence: ${pass.coherence.outcome}, suite: ${pass.suite.outcome})`,

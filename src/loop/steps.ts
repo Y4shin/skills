@@ -170,7 +170,11 @@ export const HARVEST_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
-/** Architecture reconcile: corrected sections, or a whole body when the design changed. */
+/**
+ * Architecture and specification reconcile: corrected architecture sections
+ * (or a whole architecture body when the design changed) plus corrected
+ * specification sections in the same section/body shape.
+ */
 export const RECONCILE_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -189,6 +193,18 @@ export const RECONCILE_FIELDS_SCHEMA: JsonSchema = {
       },
     },
     whole_body: { type: "string", minLength: 1 },
+    spec_sections: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["section", "body"],
+        properties: {
+          section: { type: "string", minLength: 1 },
+          body: { type: "string", minLength: 1 },
+        },
+      },
+    },
   },
 };
 
@@ -649,6 +665,7 @@ export function reconcileRequest(input: StepRequestInput): StepRequest {
       "deviation_reports",
       "deviations",
       "review",
+      "spec",
     ],
     { phase: "finalize-effort", role: "architecture editor" },
     input,

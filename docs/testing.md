@@ -1098,6 +1098,35 @@ suite normally; do not exclude this file.
   `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,
   `tests/loop-report.test.ts`, `tests/loop-drive.test.ts`,
   `tests/loop-handback-module.test.ts`, and `tests/loop-handback.test.ts`.
+- **The level-close reconcile is gated on recorded deviations and writes the
+  specification beside the architecture.** `reconcileLevel` in
+  `src/loop/closeout.ts` skips unless `deviationRows(effort, root)` holds a row
+  whose ticket is one of the level's tickets, so a clean level skips and a
+  level with a feature or bug-ticket deviation reconciles; the older
+  no-feature-tickets gate is gone. A fixture that calls `reconcileLevel`
+  directly must seed a row through `appendDeviationRow(effort, input, repo)` or
+  the call returns `skipped`; an end-to-end drive fixture already records a row
+  through the chain's deviation step. `RECONCILE_FIELDS_SCHEMA` carries optional
+  `spec_sections` in the same `{ section, body }` shape as architecture
+  `sections`, and `writeReconciled` returns
+  `{ sections, wholeBody, specSections }`: architecture writes go through
+  `tw_write_architecture`, and specification writes go through `tw_write_spec`
+  with its `section` argument, so the section-scoped write replaces one
+  `##` heading and leaves the rest of the document byte for byte (and refuses
+  when the spec does not exist yet). The level reconcile request allowlists the
+  effort-stable `spec` pointer beside `architecture`, `deviations`, and the
+  deviation reports, and `LevelReconcileResult.specSections` reports the written
+  specification sections. Architecture and specification changes commit
+  together, and a reconcile that writes only specification sections still
+  commits; `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`, pass
+  the same `spec` pointer, commit on either kind of section, and record the
+  specification sections (`EffortPassReconcile.specSections` and
+  `ReviewLoopBase.reconcileSpecSections`). `tw_write_spec`'s section argument is
+  pinned in `tests/plugin.test.ts`; the reconciler agent's `outputSchema` is
+  regenerated with `npm run agents:sync` after a schema change. See
+  `tests/loop-closeout.test.ts`, `tests/loop-steps.test.ts`,
+  `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,
+  `tests/loop-report.test.ts`, and `tests/loop-agents.test.ts`.
 - **A deviation report heading is added once, through its vocabulary and the
   procedure tokens.** `DEVIATION_SECTIONS` in `src/core/deviation-report.ts` is
   the one list of report headings: `DEVIATION_SECTION_HEADINGS` derives from it,

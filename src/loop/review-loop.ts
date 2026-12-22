@@ -195,6 +195,7 @@ export interface ReviewLoopBase {
   reconcile: string;
   reconcileSections: string[];
   reconcileWholeBody: boolean;
+  reconcileSpecSections: string[];
   findings: ReviewFinding[];
   effortClaim: EffortClaim | null;
   dispositions: MappedDisposition[];
@@ -534,6 +535,7 @@ export async function runReviewLoop(
     reconcile: "",
     reconcileSections: [],
     reconcileWholeBody: false,
+    reconcileSpecSections: [],
     findings: [],
     effortClaim: null,
     dispositions: [],
@@ -581,10 +583,15 @@ export async function runReviewLoop(
         deviation_reports: deviationReportsOf(root, effort, ticketSlugs),
         deviations: deviationBrief(effort, root),
         ...(advisoryPath !== null ? { review: advisoryPath } : {}),
+        spec: specRel,
       },
     });
     let lastReason = "the reconcile step failed";
-    let wrote: { sections: string[]; wholeBody: boolean } | null = null;
+    let wrote: {
+      sections: string[];
+      wholeBody: boolean;
+      specSections: string[];
+    } | null = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const dispatched = await dispatchStep<ReconcileFields>(
         deps,
@@ -605,7 +612,11 @@ export async function runReviewLoop(
       }
       try {
         wrote = await writeReconciled(root, effort, dispatched.fields);
-        if (wrote.sections.length > 0 || wrote.wholeBody) {
+        if (
+          wrote.sections.length > 0 ||
+          wrote.wholeBody ||
+          wrote.specSections.length > 0
+        ) {
           const commit = await commitPaths(
             git,
             [architectureRel, specRel],
@@ -614,7 +625,7 @@ export async function runReviewLoop(
           if (commit !== null) base.commits.push(commit);
         }
       } catch (error) {
-        lastReason = `the architecture writer refused: ${messageOf(error)}`;
+        lastReason = `the reconcile writer refused: ${messageOf(error)}`;
         wrote = null;
       }
       break;
@@ -624,14 +635,21 @@ export async function runReviewLoop(
     } else if (wrote.wholeBody) {
       base.reconcile =
         "done: reconciled the whole architecture document against the landed code";
-    } else if (wrote.sections.length > 0) {
-      base.reconcile = `done: reconciled ${wrote.sections.join(", ")} against the landed code`;
+    } else if (wrote.sections.length > 0 || wrote.specSections.length > 0) {
+      const parts: string[] = [];
+      if (wrote.sections.length > 0)
+        parts.push(`architecture: ${wrote.sections.join(", ")}`);
+      if (wrote.specSections.length > 0)
+        parts.push(`specification: ${wrote.specSections.join(", ")}`);
+      base.reconcile = `done: reconciled ${parts.join("; ")} against the landed code`;
     } else {
-      base.reconcile = "none: the architecture already describes what landed";
+      base.reconcile =
+        "none: the architecture and specification already describe what landed";
     }
     if (wrote !== null) {
       base.reconcileSections = wrote.sections;
       base.reconcileWholeBody = wrote.wholeBody;
+      base.reconcileSpecSections = wrote.specSections;
     }
   }
 

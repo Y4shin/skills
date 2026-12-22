@@ -273,6 +273,7 @@ describe("the coherence scope stop in the report", () => {
         outcome: "skipped",
         sections: [],
         wholeBody: false,
+        specSections: [],
         attempts: 0,
         reason: "",
       },

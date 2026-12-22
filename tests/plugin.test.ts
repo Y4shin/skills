@@ -2246,6 +2246,100 @@ describe("task-workflow tools: tw_write_spec, the specification writer", () => {
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("a section write replaces one '##' section and leaves the rest of the document alone", async () => {
+    const t = mkTmp();
+    seedPlanningTree(t);
+    writeMd(
+      specPath(t),
+      "type: spec\ntitle: Spec gate spec\nstatus: stable\n",
+      "\n# Spec gate\n\n## Implementation Decisions\n\n- Old decision.\n\n## Testing Decisions\n\n- Untouched test decision.\n",
+    );
+    const out = await tools.tw_write_spec.execute(
+      {
+        selector: "specgate",
+        section: "Implementation Decisions",
+        content: "- New decision.\n- Another.",
+      },
+      ctx(t),
+    );
+    expect(out).toContain("wrote '## Implementation Decisions'");
+    const doc = parse(readFileSync(specPath(t), "utf-8"));
+    expect(doc.body).toContain(
+      "## Implementation Decisions\n\n- New decision.\n- Another.",
+    );
+    expect(doc.body).not.toContain("Old decision.");
+    expect(doc.body).toContain(
+      "## Testing Decisions\n\n- Untouched test decision.",
+    );
+    // The frontmatter is untouched: a section write leaves the lifecycle alone.
+    expect(doc.data.type).toBe("spec");
+    expect(doc.data.title).toBe("Spec gate spec");
+    expect(doc.data.status).toBe("stable");
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("a section write appends a section the spec does not have yet", async () => {
+    const t = mkTmp();
+    seedPlanningTree(t);
+    writeMd(
+      specPath(t),
+      "type: spec\ntitle: Spec gate spec\nstatus: stable\n",
+      "\n# Spec gate\n\n## Implementation Decisions\n\n- Kept.\n",
+    );
+    await tools.tw_write_spec.execute(
+      {
+        selector: "specgate",
+        section: "Further Notes",
+        content: "- Appended note.",
+      },
+      ctx(t),
+    );
+    const doc = parse(readFileSync(specPath(t), "utf-8"));
+    expect(doc.body).toContain("## Implementation Decisions\n\n- Kept.");
+    expect(doc.body).toContain("## Further Notes\n\n- Appended note.");
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("a section write refuses an empty or multi-heading section name", async () => {
+    const t = mkTmp();
+    seedPlanningTree(t);
+    writeMd(
+      specPath(t),
+      "type: spec\ntitle: Spec gate spec\nstatus: stable\n",
+      "\n# Spec gate\n",
+    );
+    await expect(
+      tools.tw_write_spec.execute(
+        { selector: "specgate", section: "   ", content: "- x" },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/section name is empty/);
+    await expect(
+      tools.tw_write_spec.execute(
+        {
+          selector: "specgate",
+          section: "Implementation Decisions\n## Injected",
+          content: "- x",
+        },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/single '##' heading name/);
+    rmSync(t, { recursive: true, force: true });
+  });
+
+  test("a section write refuses when the effort has no spec yet", async () => {
+    const t = mkTmp();
+    seedPlanningTree(t);
+    await expect(
+      tools.tw_write_spec.execute(
+        { selector: "specgate", section: "Further Notes", content: "- x" },
+        ctx(t),
+      ),
+    ).rejects.toThrow(/no spec document/);
+    expect(existsSync(specPath(t))).toBe(false);
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("refuses an empty content", async () => {
     const t = mkTmp();
     seedPlanningTree(t);

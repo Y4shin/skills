@@ -416,13 +416,33 @@ const CASES: StepCase[] = [
     step: "reconcile",
     agent: "loop-architecture-reconciler",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, BASE, CONTEXT, DEVIATION, DEVIATIONS, REVIEW].join(
-      "\n",
-    ),
+    task: [
+      TASK_BASE,
+      ARCH,
+      SPEC,
+      BASE,
+      CONTEXT,
+      DEVIATION,
+      DEVIATIONS,
+      REVIEW,
+    ].join("\n"),
     schema: RECONCILE_FIELDS_SCHEMA,
     valid: [
       { sections: [{ section: "Contracts", body: "the corrected contract" }] },
       { sections: [], whole_body: "the whole design changed" },
+      {
+        sections: [],
+        spec_sections: [
+          {
+            section: "Implementation Decisions",
+            body: "the corrected decision",
+          },
+        ],
+      },
+      {
+        sections: [{ section: "Contracts", body: "the corrected contract" }],
+        spec_sections: [{ section: "Further Notes", body: "the new note" }],
+      },
     ],
     invalid: {
       fields: { sections: [{ section: "Contracts" }] },
@@ -686,6 +706,32 @@ describe("the per-step fields schemas", () => {
       DEVIATION_FIELDS_SCHEMA,
     );
     expect(badCategory.ok).toBe(false);
+  });
+
+  test("the reconcile schema accepts optional specification sections in the section/body shape", () => {
+    const ok = checkEnvelope(
+      {
+        status: "ok",
+        fields: {
+          sections: [],
+          spec_sections: [
+            { section: "Implementation Decisions", body: "the decision" },
+          ],
+        },
+      },
+      RECONCILE_FIELDS_SCHEMA,
+    );
+    expect(ok.ok).toBe(true);
+    const missingBody = checkEnvelope(
+      {
+        status: "ok",
+        fields: { sections: [], spec_sections: [{ section: "Layout" }] },
+      },
+      RECONCILE_FIELDS_SCHEMA,
+    );
+    expect(missingBody.ok).toBe(false);
+    if (missingBody.ok) return;
+    expect(missingBody.field).toBe("fields.spec_sections[0].body");
   });
 
   test("the land schema requires conflict_paths so a conflicted landing reports its paths", () => {

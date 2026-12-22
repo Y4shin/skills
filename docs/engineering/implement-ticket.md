@@ -88,12 +88,19 @@ policy is `never` renders no push step, so nothing leaves the machine. A bug
 ticket has no closure step: `docs/bugs/` is a static archive in schema 5, and
 the implementation ticket is the defect's record.
 
+At the close of each dependency level whose tickets recorded a deviation, the
+loop reconciles the living architecture and the specification against what
+landed: the read-only reconciler returns corrected architecture sections (or a
+whole body) and specification sections, and the loop's code writes each
+through the architecture and specification writers in one commit. A clean
+level with no recorded deviations skips the reconcile.
+
 After the last ticket, the **end-of-effort pass** runs as a second shipped
 workflow, `scripts/end-of-effort.js`: the advisory whole-effort review, the
-architecture reconcile, the coherence refactor (driven by an explicit list
-of inconsistencies the model composes from the deviation reports), and the
-suite gate. The model composes inputs and handles the structured result; it
-never refactors or runs the suite itself.
+architecture and specification reconcile, the coherence refactor (driven by an
+explicit list of inconsistencies the model composes from the deviation
+reports), and the suite gate. The model composes inputs and handles the
+structured result; it never refactors or runs the suite itself.
 
 Two results become artifacts, because a child cannot write `docs/tasks/`:
 the reconciled architecture document comes back as `result.refs.spec` and

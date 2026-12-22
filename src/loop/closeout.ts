@@ -10,9 +10,11 @@
  * child holds a workflow tool.
  *
  * `reconcileLevel` runs after every ticket of one dependency level is done and
- * the level holds feature tickets: it dispatches the reconciler, writes each
- * corrected section through the architecture writer, retries a failure once,
- * and then stops to the operator.
+ * the level holds at least one recorded deviation row: it dispatches the
+ * reconciler, writes each corrected architecture section through the
+ * architecture writer and each corrected specification section through the
+ * specification writer, retries a failure once, and then stops to the
+ * operator. A clean level with no recorded deviations skips the reconcile.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -33,6 +35,7 @@ import {
   type CommandRun,
 } from "./command-gate.js";
 import { dispatchStep, type DelegationEventBus } from "./delegation.js";
+import { deviationBrief, deviationRows } from "./deviations.js";
 import { createLoopGit, type LoopGit } from "./git.js";
 import { appendRepairRow } from "./repair.js";
 import {
@@ -264,10 +267,12 @@ export interface LevelReconcileResult {
   level: number;
   tickets: string[];
   reason: string;
-  /** The corrected sections the reconciler named and the code wrote. */
+  /** The corrected architecture sections the reconciler named and the code wrote. */
   sections: string[];
   /** True when the design changed throughout and the whole body was written. */
   wholeBody: boolean;
+  /** The corrected specification sections the reconciler named and the code wrote. */
+  specSections: string[];
   attempts: number;
   /** The node ids the reconcile dispatches carried. */
   nodeIds: string[];
@@ -306,6 +311,7 @@ interface HarvestFields {
 export interface ReconcileFields {
   sections: Array<{ section: string; body: string }>;
   whole_body?: string;
+  spec_sections?: Array<{ section: string; body: string }>;
 }
 
 // ─── Small helpers ────────────────────────────────────────────────────────────
@@ -768,41 +774,55 @@ export function deviationReportsOf(
 }
 
 /**
- * The corrected sections the architecture writer takes, one write each. A whole
- * body answer is one write of the whole document; otherwise each section body
- * replaces its own section and leaves the rest of the document alone.
+ * The corrected sections the two effort-root writers take, one write each. A
+ * whole architecture body answer is one write of the whole document; otherwise
+ * each section body replaces its own section and leaves the rest of the
+ * document alone. Specification sections always take the section-scoped
+ * specification writer, beside the architecture writer, so no worker ever owns
+ * either document.
  */
 export async function writeReconciled(
   root: string,
   effort: string,
   fields: ReconcileFields,
-): Promise<{ sections: string[]; wholeBody: boolean }> {
-  const architecture = effortTools().tw_write_architecture;
+): Promise<{ sections: string[]; wholeBody: boolean; specSections: string[] }> {
+  const tools = effortTools();
+  const architecture = tools.tw_write_architecture;
+  const spec = tools.tw_write_spec;
   const wholeBody =
     typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
+  const sections: string[] = [];
   if (wholeBody !== "") {
     await architecture.execute(
       { selector: effort, content: wholeBody },
       { directory: root },
     );
-    return { sections: [], wholeBody: true };
+  } else {
+    for (const entry of fields.sections) {
+      await architecture.execute(
+        { selector: effort, content: entry.body, section: entry.section },
+        { directory: root },
+      );
+      sections.push(entry.section);
+    }
   }
-  const written: string[] = [];
-  for (const entry of fields.sections) {
-    await architecture.execute(
+  const specSections: string[] = [];
+  for (const entry of fields.spec_sections ?? []) {
+    await spec.execute(
       { selector: effort, content: entry.body, section: entry.section },
       { directory: root },
     );
-    written.push(entry.section);
+    specSections.push(entry.section);
   }
-  return { sections: written, wholeBody: false };
+  return { sections, wholeBody: wholeBody !== "", specSections };
 }
 
 /**
- * Reconcile the architecture at the close of one dependency level. A level
- * holding no feature tickets has nothing to reconcile. A reconcile failure is
- * retried once; a second failure stops to the operator, and so do a stated
- * stop from the child and a refusal from the architecture writer.
+ * Reconcile the architecture and specification at the close of one dependency
+ * level. A level whose tickets have no recorded deviation rows skips: a clean
+ * level has nothing to reconcile. A reconcile failure is retried once; a
+ * second failure stops to the operator, and so do a stated stop from the child
+ * and a refusal from either effort-root writer.
  */
 export async function reconcileLevel(
   deps: LevelReconcileDeps,
@@ -819,16 +839,21 @@ export async function reconcileLevel(
     reason: "",
     sections: [],
     wholeBody: false,
+    specSections: [],
     attempts: 0,
     nodeIds: [],
     commits: [],
   };
 
-  if (!input.tickets.some((t) => t.subtype === "feature")) {
+  const levelTickets = new Set(tickets);
+  const recordedDeviation = deviationRows(input.effort, root).some((row) =>
+    levelTickets.has(row.ticket),
+  );
+  if (!recordedDeviation) {
     result.ok = true;
     result.outcome = "skipped";
     result.reason =
-      "the level holds no feature tickets, so there is no architecture to reconcile";
+      "the level holds no recorded deviations, so there is nothing to reconcile";
     return result;
   }
 
@@ -845,6 +870,8 @@ export async function reconcileLevel(
         ? { base: input.brief.effortBranch }
         : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
+      deviations: deviationBrief(input.effort, root),
+      spec: specRel,
     },
   });
 
@@ -879,20 +906,25 @@ export async function reconcileLevel(
       );
       result.sections = written.sections;
       result.wholeBody = written.wholeBody;
+      result.specSections = written.specSections;
     } catch (error) {
       result.outcome = "failed";
-      result.reason = `the architecture writer refused: ${messageOf(error)}`;
+      result.reason = `the reconcile writer refused: ${messageOf(error)}`;
       return result;
     }
-    if (result.sections.length === 0 && !result.wholeBody) {
+    if (
+      result.sections.length === 0 &&
+      !result.wholeBody &&
+      result.specSections.length === 0
+    ) {
       result.ok = true;
       result.outcome = "reconciled";
       result.reason = "";
       return result;
     }
     try {
-      // The architecture writer also leaves the spec's archival note behind, so
-      // both paths are committed together, as the end-of-effort reconcile does.
+      // Architecture and specification changes are committed together; the
+      // architecture writer's archival note on the spec rides the same write.
       const commit = await commitPaths(
         git,
         [architectureRel, specRel],
@@ -901,7 +933,7 @@ export async function reconcileLevel(
       if (commit !== null) result.commits.push(commit);
     } catch (error) {
       result.outcome = "failed";
-      result.reason = `the reconciled architecture could not be committed: ${messageOf(error)}`;
+      result.reason = `the reconciled architecture and specification could not be committed: ${messageOf(error)}`;
       return result;
     }
     result.ok = true;

@@ -116,6 +116,7 @@ export interface EffortPassReconcile {
   outcome: "reconciled" | "skipped" | "failed";
   sections: string[];
   wholeBody: boolean;
+  specSections: string[];
   attempts: number;
   reason: string;
 }
@@ -352,6 +353,7 @@ export async function runEndOfEffortPass(
       outcome: "failed",
       sections: [],
       wholeBody: false,
+      specSections: [],
       attempts: 0,
       reason: "",
     },
@@ -459,6 +461,7 @@ export async function runEndOfEffortPass(
         deviation_reports: deviationReports,
         deviations: deviationBrief(effort, root),
         ...(result.reviewPath !== null ? { review: result.reviewPath } : {}),
+        spec: specRel,
       },
     });
     let lastReason = "the reconcile step failed";
@@ -487,8 +490,13 @@ export async function runEndOfEffortPass(
         result.reconcile.outcome = "reconciled";
         result.reconcile.sections = written.sections;
         result.reconcile.wholeBody = written.wholeBody;
+        result.reconcile.specSections = written.specSections;
         result.reconcile.reason = "";
-        if (written.sections.length > 0 || written.wholeBody) {
+        if (
+          written.sections.length > 0 ||
+          written.wholeBody ||
+          written.specSections.length > 0
+        ) {
           const commit = await commitPaths(
             git,
             [architectureRel, specRel],
@@ -497,7 +505,7 @@ export async function runEndOfEffortPass(
           if (commit !== null) result.commits.push(commit);
         }
       } catch (error) {
-        result.reconcile.reason = `the architecture writer refused: ${messageOf(error)}`;
+        result.reconcile.reason = `the reconcile writer refused: ${messageOf(error)}`;
         return stop("reconcile-failed", "reconcile", result.reconcile.reason);
       }
       break;

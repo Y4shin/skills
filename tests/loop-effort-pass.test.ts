@@ -324,6 +324,74 @@ describe("the end-of-effort pass", () => {
     expect(suiteRequest.task).toContain("testing_guide: docs/testing.md");
   });
 
+  test("writes specification sections through the specification writer beside the architecture and commits them together", async () => {
+    const repo = makeRepo();
+    writeDeviationReport(repo);
+    const specPath = join(repo, "docs", "tasks", "demo", "spec.md");
+    write(
+      specPath,
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n\n# Specification\n\n## Implementation Decisions\n\n- Old decision.\n\n## Testing Decisions\n\n- Untouched testing decision.\n",
+    );
+    runGit(repo, ["add", "docs/tasks/demo/spec.md"]);
+    runGit(repo, ["commit", "-q", "-m", "seed the spec body"]);
+    const bus = stubBus(
+      passResponder({
+        reconcile: () =>
+          structured({
+            sections: [{ section: "Layout", body: "The reconciled shape." }],
+            spec_sections: [
+              {
+                section: "Implementation Decisions",
+                body: "- The reconciled decision.",
+              },
+            ],
+          }),
+      }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.ok).toBe(true);
+    expect(report.effortPass!.reconcile.sections).toEqual(["Layout"]);
+    expect(report.effortPass!.reconcile.specSections).toEqual([
+      "Implementation Decisions",
+    ]);
+    const spec = read(specPath);
+    expect(spec).toContain(
+      "## Implementation Decisions\n\n- The reconciled decision.",
+    );
+    expect(spec).not.toContain("Old decision.");
+    expect(spec).toContain(
+      "## Testing Decisions\n\n- Untouched testing decision.",
+    );
+    const reconcile = bus.requests.find(
+      (request) => request.agent === "loop-architecture-reconciler",
+    );
+    expect(reconcile!.task).toContain("spec: docs/tasks/demo/spec.md");
+    // Architecture and specification corrections landed in one commit and the
+    // tree is left clean.
+    expect(runGit(repo, ["log", "-1", "--format=%s"]).trim()).toBe(
+      "docs(architecture): reconcile demo at the end of the effort",
+    );
+    const files = runGit(repo, ["show", "--name-only", "--format=", "HEAD"])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .sort();
+    expect(files).toEqual([
+      "docs/tasks/demo/architecture.md",
+      "docs/tasks/demo/spec.md",
+    ]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
   test("the advisory reviewer and the reconciler receive the recorded deviation brief", async () => {
     const repo = makeRepo();
     const reportPath = "docs/tasks/demo/tickets/one/deviation-reports/one.md";

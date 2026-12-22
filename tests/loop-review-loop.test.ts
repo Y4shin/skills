@@ -1148,6 +1148,109 @@ describe("deviation propagation through the review chain", () => {
   });
 });
 
+describe("the pre-review reconcile specification writing", () => {
+  test("writes specification sections through the specification writer and records them in the review", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+    });
+    const specPath = join(repo, "docs", "tasks", "demo", "spec.md");
+    write(
+      specPath,
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n\n# Specification\n\n## Implementation Decisions\n\n- Old decision.\n\n## Testing Decisions\n\n- Untouched testing decision.\n",
+    );
+    runGit(repo, ["add", "docs/tasks/demo/spec.md"]);
+    runGit(repo, ["commit", "-q", "-m", "seed the spec body"]);
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({
+            sections: [],
+            spec_sections: [
+              {
+                section: "Implementation Decisions",
+                body: "- The reconciled decision.",
+              },
+            ],
+          });
+        case "loop-effort-reviewer":
+          return structured({
+            findings: [NITPICK],
+            effort_claim: {
+              verdict: "holds",
+              evidence: "The map and the code agree.",
+            },
+          });
+        case "loop-triage":
+          return structured({
+            ticket_proposals: [],
+            dispositions: [
+              { finding: NITPICK.finding, disposition: "informational" },
+            ],
+          });
+        default:
+          return {
+            transport: {
+              status: "failed",
+              error: `unexpected agent ${request.agent}`,
+            },
+          };
+      }
+    });
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    expect(result.reconcileSections).toEqual([]);
+    expect(result.reconcileSpecSections).toEqual(["Implementation Decisions"]);
+    expect(result.reconcile).toBe(
+      "done: reconciled specification: Implementation Decisions against the landed code",
+    );
+    const spec = read(specPath);
+    expect(spec).toContain(
+      "## Implementation Decisions\n\n- The reconciled decision.",
+    );
+    expect(spec).not.toContain("Old decision.");
+    expect(spec).toContain(
+      "## Testing Decisions\n\n- Untouched testing decision.",
+    );
+    const reconcile = bus.requests.find(
+      (entry) => entry.agent === "loop-architecture-reconciler",
+    );
+    expect(reconcile!.task).toContain("spec: docs/tasks/demo/spec.md");
+    expect(String(reviewOf(repo).data.reconcile)).toContain(
+      "specification: Implementation Decisions",
+    );
+    const entries = runGit(repo, ["log", "--format=%H %s"])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const reconcileEntry = entries.find((line) =>
+      line.endsWith(
+        "docs(architecture): reconcile demo before the effort review",
+      ),
+    );
+    expect(reconcileEntry).toBeDefined();
+    const sha = reconcileEntry!.split(" ")[0]!;
+    const files = runGit(repo, ["show", "--name-only", "--format=", sha])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    expect(files).toEqual(["docs/tasks/demo/spec.md"]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+});
+
 describe("the finalize review deviations section", () => {
   const REPORT_PATH = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
 
