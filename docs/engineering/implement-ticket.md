@@ -73,7 +73,7 @@ not exist, is human-owned, or does not match the dispatched subtype.
   slice-verifier, land-worker) following the `diagnosing-bugs` discipline.
 
 **The inlined per-ticket close-out** runs right after a chain lands: the CI
-gate (a red branch is never merged; fix forward instead), the knowledge
+gate (a red branch is never landed; fix forward instead), the knowledge
 harvest that folds durable findings into the docs, the changelog entry
 written through `tw_write_changelog` (the only writer of
 `docs/tasks/CHANGELOG.md`), the ticket marked done through `tw_mark_done`
@@ -83,10 +83,10 @@ anomalies), the state pointer cleared with `tw_state_set task null` and
 committed with the ticket note (a dirty `state.yaml` would otherwise travel
 into the next chain's checkout), and the effort branch pushed exactly as the
 push step the phase's brief renders for it from the profile's push policy (the
-chain already merged the ticket's branch into it). A profile whose policy is
-`never` renders no push step, so nothing leaves the machine. A bug ticket has no
-closure step: `docs/bugs/` is a static archive in schema 5, and the
-implementation ticket is the defect's record.
+chain already squash-landed the ticket's branch onto it). A profile whose
+policy is `never` renders no push step, so nothing leaves the machine. A bug
+ticket has no closure step: `docs/bugs/` is a static archive in schema 5, and
+the implementation ticket is the defect's record.
 
 After the last ticket, the **end-of-effort pass** runs as a second shipped
 workflow, `scripts/end-of-effort.js`: the advisory whole-effort review, the
@@ -160,9 +160,10 @@ CONTEXT.md, docs/standards.md, docs/testing.md), which keeps each ticket
 independent of the last one's conversation.
 
 **Where does the close-out end?**
-With the ticket's branch merged into the effort branch, the effort branch
-pushed exactly as the brief's push step renders it (no step at all under a
-`never` policy), and the ticket done. The effort-level holistic
+With the ticket's branch squash-landed onto the effort branch as one
+`ticket(<ticket-slug>): <title>` commit and deleted, the effort branch pushed
+exactly as the brief's push step renders it (no step at all under a `never`
+policy), and the ticket done. The effort-level holistic
 review, the archive, and the landing of the effort branch into the trunk are
 `finalize-effort`'s.
 

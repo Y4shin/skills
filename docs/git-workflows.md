@@ -69,9 +69,11 @@ branch before it closes, so a gate on that branch could never pass.
 
 It carries the merge flag `--no-ff` and the push policy `always`, so the effort
 close merges the effort branch into the trunk with a merge commit and pushes.
-The flag is stored with its dashes, so the merge step the profile renders and
-the land task the chain composes both name a flag `git merge` accepts as it
-stands.
+The flag is stored with its dashes, so the merge step the profile renders names
+a flag `git merge` accepts as it stands. The land task the chain composes also
+receives the flag as a pointer, but it never applies to ticket landing, which
+is always one squash commit: the flag governs only the landing of the effort
+branch into the trunk.
 
 **`flat`** carries nothing anywhere: no branch requirement for any phase or
 agent, no instructions, no opening or closing gate, no merge flag, no push
