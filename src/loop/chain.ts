@@ -65,7 +65,6 @@ import {
   escalationSummary,
   ladderAttempts,
   ladderHistoryText,
-  ladderState,
   lastFailureOf,
   redeployBudgetMs,
   rungBudgetMs,
@@ -679,8 +678,6 @@ export async function runTicketChain(
     const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
 
     let landed: ChainResult | null = null;
-    let stopResult: ChainResult | null = null;
-    let climbFailure: ClimbFailure | null = null;
 
     // ── tdd and the command gate, inside the remaining rung budget ──────────
     let tdd: StepOutcome<TddFields> | null = null;
@@ -719,35 +716,24 @@ export async function runTicketChain(
         if (first.ok) {
           const planning = planningNow(first.fields);
           if (planning !== "") {
-            stopResult = planningStop(planning);
-            break;
+            return { kind: "stop", result: planningStop(planning) };
           }
         }
         if (uncertaintyNow(first.ok ? first.fields : null)) {
           const asked = await uncertaintyStop();
-          if (!asked.ok) {
-            stopResult = asked.stop;
-            break;
-          }
+          if (!asked.ok) return { kind: "stop", result: asked.stop };
           tddContext = [...tddContext, asked.resolutionPath];
           continue;
         }
         if (!first.ok) {
           if (first.reason === "blocked" || first.reason === "cancelled") {
-            stopResult = stop("refused", "tdd", first.detail);
-            break;
+            return { kind: "stop", result: stop("refused", "tdd", first.detail) };
           }
-          climbFailure = {
-            step: "tdd",
-            reason: `step ${first.nodeId} failed (${first.reason}): ${first.detail}`,
-            detail: `step ${first.nodeId} failed (${first.reason}): ${first.detail}`,
-          };
-          break;
+          const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
+          return climb("tdd", detail, detail);
         }
         tdd = first;
       }
-      if (stopResult !== null || climbFailure !== null) break;
-      if (tdd === null) continue;
       refs.tdd = tdd.nodeId;
       position("tdd");
 
@@ -755,28 +741,28 @@ export async function runTicketChain(
       // verify or another implementation pass inside the remaining budget.
       if (config.entries.length === 0) {
         position("command-gate");
-        stopResult = stop("command-config", "command-gate", absentCommandConfigReason(), {
-          recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
-        });
-        break;
+        return {
+          kind: "stop",
+          result: stop("command-config", "command-gate", absentCommandConfigReason(), {
+            recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
+          }),
+        };
       }
       if (deps.runCommand === undefined) {
         position("command-gate");
-        stopResult = stop(
-          "failed",
-          "command-gate",
-          "the command gate has no command runner seam to run the declared commands through",
-        );
-        break;
+        return {
+          kind: "stop",
+          result: stop(
+            "failed",
+            "command-gate",
+            "the command gate has no command runner seam to run the declared commands through",
+          ),
+        };
       }
       if (remainingMs <= 0) {
         position("command-gate");
-        climbFailure = {
-          step: "command-gate",
-          reason: "the ticket's wall-clock budget was spent before the command gate ran",
-          detail: "the ticket's wall-clock budget was spent before the command gate ran",
-        };
-        break;
+        const detail = "the ticket's wall-clock budget was spent before the command gate ran";
+        return climb("command-gate", detail, detail);
       }
       const gate = await runCommandGate({
         effort,
@@ -791,25 +777,10 @@ export async function runTicketChain(
       if (gate.ok) break;
       if (remainingMs <= 0) {
         const detail = `command gate: ${gateBrief(gate.record, gateWarningsList())}`;
-        climbFailure = {
-          step: "command-gate",
-          reason: detail,
-          detail,
-          gate: gate.record,
-        };
-        break;
+        return climb("command-gate", detail, detail, gate.record);
       }
       gateFailureBrief = gateBrief(gate.record, gateWarningsList());
       tdd = null;
-    }
-
-    if (stopResult !== null) return { kind: "stop", result: stopResult };
-    if (climbFailure !== null) return { kind: "climb", failure: climbFailure };
-    if (tdd === null) {
-      return {
-        kind: "stop",
-        result: stop("failed", "tdd", "the implementation step produced no result"),
-      };
     }
 
     // The gate record reaches every reviewing step after the gate in the task
@@ -1192,9 +1163,8 @@ export async function runTicketChain(
       rung === REDEPLOY_RUNG
         ? redeployBudget ?? redeployBudgetMs(100, originalBudgetMs, ladderSettings)
         : rungBudgetMs(originalBudgetMs, rung, ladderSettings);
-    const state = ladderState(ticket, rung, attemptBudgetMs);
-    writeRungStart(effort, ticket, rung, root, { budgetMs: state.remainingMs });
-    const attempt = await runAttempt(rung, state.remainingMs);
+    writeRungStart(effort, ticket, rung, root, { budgetMs: attemptBudgetMs });
+    const attempt = await runAttempt(rung, attemptBudgetMs);
     if (attempt.kind === "landed") {
       writeRungEnd(effort, ticket, rung, root, {
         outcome: "landed",

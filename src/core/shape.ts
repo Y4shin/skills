@@ -9,11 +9,18 @@
  * cannot answer differently.
  *
  * The guards answer runtime type questions wherever a value is untrusted: the
- * git resolver, which reads a profile from a config file; the spawn guard,
- * which reads a tool call's arguments; and the loop's structured dispatch and
+ * git resolver, which reads a profile from a config file; the repo gate's
+ * settings reader, which reads the repository's settings files; the spawn
+ * guard, which reads a tool call's arguments; the run journal's reader, which
+ * parses the journal back off disk; and the loop's structured dispatch and
  * step request composers. They live here rather than beside the resolver
  * because a module about branches is the wrong place to look for a generic
  * type guard.
+ *
+ * The numeric guards read a value as a number only when it is a finite one:
+ * `finiteNonNegative` also requires zero or more, which is what a token count,
+ * a price or a reported cost needs, and `numberOrNull` keeps any finite value,
+ * which is what a rung number or a budget reads.
  *
  * `oneLine` is the one whitespace collapse every single-line surface calls: the
  * status note, the live line's position segment, the subagent client's child
@@ -73,4 +80,14 @@ export function cutTo(value: string, limit: number, marker: string = ELLIPSIS): 
 /** Whether a value is a plain object: not null, and not an array. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A finite number at or above zero, or null when the value is not one. */
+export function finiteNonNegative(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** A finite number, or null when the value is not one. */
+export function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

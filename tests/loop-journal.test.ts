@@ -627,6 +627,14 @@ describe("the resume state the journal derives", () => {
     expect(startingRung("demo", "one", repo)).toBe(1);
   });
 
+  test("a rung row that names no event reads as closed, as the ladder's readers treat it", () => {
+    const repo = tempDir("loop-journal-resume-no-event");
+    mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
+    appendJournalRow("demo", { kind: "rung", ticket: "one", rung: 2 }, repo);
+    expect(unfinishedTicket("demo", repo)).toBeNull();
+    expect(startingRung("demo", "one", repo)).toBe(2);
+  });
+
   test("an ended rung advances to the next rung and is not an unfinished ticket", () => {
     const repo = tempDir("loop-journal-resume-end");
     mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });

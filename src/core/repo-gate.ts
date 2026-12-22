@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-line.js";
+import { isObject } from "./shape.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { execSync } from "node:child_process";
@@ -636,7 +637,7 @@ function ladderBlockOf(
 ): Record<string, unknown> {
   if (!("ladder" in loop)) return {};
   const ladder = loop.ladder;
-  if (isPlainObject(ladder)) return ladder;
+  if (isObject(ladder)) return ladder;
   diagnostics.push(`taskWorkflow.loop.ladder is not an object in ${scope} settings, using defaults`);
   return {};
 }
@@ -649,7 +650,7 @@ function sizeMinutesBlockOf(
 ): Record<string, unknown> {
   if (!("sizeMinutes" in ladder)) return {};
   const block = ladder.sizeMinutes;
-  if (isPlainObject(block)) return block;
+  if (isObject(block)) return block;
   diagnostics.push(
     `taskWorkflow.loop.ladder.sizeMinutes is not an object in ${scope} settings, using defaults`,
   );
@@ -766,11 +767,6 @@ function isIntegerLikeKey(name: string): boolean {
   return value >= 0 && value <= 4294967294;
 }
 
-/** Whether a value is a plain object: not null, and not an array. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Whether a map entry value is one the shared shape accepts: a string, `null`
  * (which explicitly silences a key's meaning, such as a missing command
@@ -778,7 +774,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * value is malformed and the entry is skipped.
  */
 function isSettingsMapValue(value: unknown): boolean {
-  return value === null || typeof value === "string" || isPlainObject(value);
+  return value === null || typeof value === "string" || isObject(value);
 }
 
 /**
@@ -795,7 +791,7 @@ function settingsMapBlockOf(
   const taskWorkflow = getTaskWorkflow(settings);
   if (!taskWorkflow || !(key in taskWorkflow)) return {};
   const block = taskWorkflow[key];
-  if (isPlainObject(block)) return block;
+  if (isObject(block)) return block;
   diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
   return {};
 }

@@ -15,7 +15,7 @@ import {
   LADDER_SETTINGS_DEFAULTS,
   type LadderSettings,
 } from "../core/repo-gate.js";
-import { oneLine } from "../core/shape.js";
+import { numberOrNull, oneLine } from "../core/shape.js";
 import { appendJournalRow, readJournal, type RungRow } from "./journal.js";
 
 // ─── Rung constants ───────────────────────────────────────────────────────────
@@ -177,10 +177,6 @@ export function writeRungEnd(
   } catch {
     // See writeRungStart: a local record never breaks the ladder.
   }
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function stringOrUndefined(value: unknown): string | undefined {

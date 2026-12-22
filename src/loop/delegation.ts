@@ -12,7 +12,7 @@
 import { randomUUID } from "node:crypto";
 import { messageOf } from "../core/err.js";
 import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
-import { isObject } from "../core/shape.js";
+import { finiteNonNegative, isObject } from "../core/shape.js";
 import { KEY_SEPARATOR } from "../core/spawn-guard.js";
 import { findRoot } from "../tools/support.js";
 import { appendJournalRow, dispatchRow } from "./journal.js";
@@ -428,10 +428,6 @@ function failure<T>(
   return { ok: false, reason, nodeId, detail, meta };
 }
 
-function finiteNonNegative(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
 /** Read the response metadata the journal row carries: request id, run id, model, usage. */
 function metaFromResponse(
   response: Record<string, unknown>,
@@ -453,14 +449,14 @@ function metaFromResponse(
     const output = finiteNonNegative(usage.output);
     const cacheRead = finiteNonNegative(usage.cacheRead);
     const cacheWrite = finiteNonNegative(usage.cacheWrite);
-    if (input !== undefined || output !== undefined || cacheRead !== undefined || cacheWrite !== undefined) {
+    if (input !== null || output !== null || cacheRead !== null || cacheWrite !== null) {
       const cost = finiteNonNegative(usage.cost);
       meta.usage = {
         input: input ?? 0,
         output: output ?? 0,
         cacheRead: cacheRead ?? 0,
         cacheWrite: cacheWrite ?? 0,
-        ...(cost !== undefined ? { cost } : {}),
+        ...(cost !== null ? { cost } : {}),
       };
     }
   }

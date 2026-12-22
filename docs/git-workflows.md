@@ -179,5 +179,8 @@ posted body never repeats its title as a heading. A rerun reuses both written
 files and dispatches nothing, so a hand-edited `pr-body.md` is what gets posted:
 delete it to have the writer run again. When the dispatch fails, or the session
 offers no delegation bus, the landing falls back to a short body composed from
-the effort title and the landed tickets, posts it inline, and writes no file; no
-mode dispatches the writer unless the landing is going to open a pull request.
+the effort title and the landed tickets and posts it inline; the body and title
+files are then not written. A failed dispatch can leave `pr-diff.patch` behind,
+because the diff is written before the writer runs; a session with no delegation
+bus writes no file at all. No mode dispatches the writer unless the landing is
+going to open a pull request.

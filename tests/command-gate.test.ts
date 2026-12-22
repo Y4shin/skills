@@ -504,6 +504,33 @@ describe("gate output shaping", () => {
     expect(gate.remainingMs).toBe(59_995);
     rmSync(record.outputFile!, { force: true });
   });
+
+  test("a budget spent mid-list names the spent budget on the gate line", async () => {
+    const config = {
+      entries: [
+        { name: "typecheck", line: "tsc --noEmit" },
+        { name: "check", line: "npm run check" },
+      ],
+      warnings: [],
+      diagnostics: [],
+    };
+    const { run, calls } = scriptedRun(() => ({ code: 0, output: "clean", durationMs: 10 }));
+    const gate = await runCommandGate({
+      effort: "demo",
+      ticket: "one",
+      config,
+      run,
+      remainingMs: 10,
+    });
+    expect(gate.ok).toBe(false);
+    expect(gate.remainingMs).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(gate.record.commands).toHaveLength(1);
+    expect(gate.record.line).toContain("typecheck ok");
+    expect(gate.record.line).toContain(
+      "the remaining budget was spent before the remaining commands ran",
+    );
+  });
 });
 
 // ─── Criterion 9: the gate record reaches every post-gate reviewing brief ─────

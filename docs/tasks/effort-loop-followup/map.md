@@ -28,7 +28,11 @@ cache stays warm. And a local run journal records what was already dispatched.
   `trunkMerge: "local" | "handoff"` setting already exist.
 - No em-dashes in prose written into the repository, per `AGENTS.md`.
 - Every piece is opt-in: a repository that configures nothing behaves as it does
-  today.
+  today, with four exceptions the effort shipped: the absent-command-config
+  stop, the deprecation question every `tw_open` asks for `wayfinder`,
+  `implement-ticket` and `finalize-effort`, the warning seam's triggered-turn
+  message in a live session, and the journal row every dispatch appends under
+  `docs/tasks/<effort>/.work/`.
 - The artifact tree stays the source of what is done and what is ready; the
   local journal and the spend record are absent-safe records beside it.
 - The eight ideas share seams: the per-dispatch record (spend, journal, prompt

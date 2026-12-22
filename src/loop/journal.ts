@@ -23,6 +23,8 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import { finiteNonNegative, isObject, numberOrNull } from "../core/shape.js";
+
 // ─── Constants and row types ──────────────────────────────────────────────────
 
 /** The effort-local scratch directory the journal lives in. */
@@ -146,10 +148,6 @@ export function defaultModelsStorePath(): string {
   );
 }
 
-function finiteNonNegative(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-}
-
 function priceFromStore(
   provider: string,
   model: string,
@@ -162,23 +160,20 @@ function priceFromStore(
   } catch {
     return null;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  if (!isObject(parsed)) return null;
   const raw = parsed as Record<string, unknown>;
-  const providers =
-    typeof raw.providers === "object" && raw.providers !== null && !Array.isArray(raw.providers)
-      ? (raw.providers as Record<string, unknown>)
-      : raw;
+  const providers = isObject(raw.providers) ? raw.providers : raw;
   const block = providers[provider];
-  if (typeof block !== "object" || block === null || Array.isArray(block)) return null;
+  if (!isObject(block)) return null;
   const models = (block as { models?: unknown }).models;
   if (!Array.isArray(models)) return null;
   for (const entry of models) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-    const candidate = entry as Record<string, unknown>;
+    if (!isObject(entry)) continue;
+    const candidate = entry;
     if (candidate.id !== model) continue;
     const cost = candidate.cost;
-    if (typeof cost !== "object" || cost === null || Array.isArray(cost)) return null;
-    const rates = cost as Record<string, unknown>;
+    if (!isObject(cost)) return null;
+    const rates = cost;
     const input = finiteNonNegative(rates.input) ?? 0;
     const output = finiteNonNegative(rates.output) ?? 0;
     const cacheRead = finiteNonNegative(rates.cacheRead) ?? input;
@@ -207,8 +202,8 @@ function costFromPricing(pricing: ModelPricing, tokens: {
 function reportedCost(value: unknown): number | null {
   const direct = finiteNonNegative(value);
   if (direct !== null) return direct;
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const total = finiteNonNegative((value as Record<string, unknown>).total);
+  if (isObject(value)) {
+    const total = finiteNonNegative(value.total);
     if (total !== null) return total;
   }
   return null;
@@ -255,10 +250,6 @@ function timestampOf(value: DispatchRowInput["timestamp"]): string {
 
 function slugOrNull(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** Split a `provider/model` (or `provider/model-with/slashes`) into its two columns. */
@@ -413,10 +404,6 @@ export function resetSpendTotals(): void {
 
 // ─── Reading and writing ──────────────────────────────────────────────────────
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isJournalKind(value: unknown): value is JournalRowKind {
   return typeof value === "string" && (JOURNAL_KINDS as readonly string[]).includes(value);
 }
@@ -444,7 +431,7 @@ export function readJournal(effort: string, root: string = defaultRoot()): Journ
     } catch {
       continue;
     }
-    if (!isPlainObject(parsed) || !isJournalKind(parsed.kind)) continue;
+    if (!isObject(parsed) || !isJournalKind(parsed.kind)) continue;
     rows.push(parsed as JournalRow);
   }
   return rows;
@@ -508,16 +495,14 @@ function rungRowsOf(effort: string, root: string): RungRow[] {
   return readJournal(effort, root).filter((row): row is RungRow => row.kind === "rung");
 }
 
-function rungEventOf(row: RungRow): "start" | "end" | null {
-  const raw = row.event ?? row.phase;
-  return raw === "start" || raw === "end" ? raw : null;
-}
-
+/**
+ * Whether a rung row closes its attempt. Every writer sets `event`, and the
+ * ladder's own readers treat only a row that names `start` as an open attempt,
+ * so a row that names no event reads as closed here too: one row cannot be an
+ * unterminated start to the resume rule and an ended attempt to the hand-back.
+ */
 function isTerminalRung(row: RungRow): boolean {
-  const event = rungEventOf(row);
-  if (event === "end") return true;
-  if (event === "start") return false;
-  return row.terminal === true;
+  return row.event !== "start";
 }
 
 function ticketOfRung(row: RungRow): string | null {

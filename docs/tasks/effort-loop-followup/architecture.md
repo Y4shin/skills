@@ -30,8 +30,8 @@ the material below disagree, the material below is what is built.
 - An entry is a command line plus an optional timeout. There is no setup
   command and no environment block.
 - A repository with no command config stops the loop at the gate with
-  recommended commands. The loop does not write the config. This is the one
-  amendment to the opt-in fact.
+  recommended commands. The loop does not write the config. This is the
+  amendment to the opt-in fact that the command gate settles.
 - The gate is a step of the per-ticket chain, placed after the tdd step and
   before the verify dispatch, so a failing command skips every agent review and
   every downstream commitment. The chain gains a command runner seam it does not
@@ -216,7 +216,10 @@ the material below disagree, the material below is what is built.
 - One dispatch identity runs through the spend row, the journal row, the prompt
   layering, and the live line: the dispatch node id.
 - The two settings keys share one shape and one reader.
-- Every piece is opt-in except the absent-command-config stop.
+- Every piece is opt-in except the absent-command-config stop, the deprecation
+  question every `tw_open` asks, the warning seam's triggered-turn message in a
+  live session, and the journal row every dispatch appends under
+  `docs/tasks/<effort>/.work/`.
 - Schema-5 trees only; no migration is added by this effort.
 
 ## Module layout

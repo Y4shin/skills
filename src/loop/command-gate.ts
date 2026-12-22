@@ -21,7 +21,7 @@ import {
   type ReadGateConfigDeps,
 } from "../core/repo-gate.js";
 import { messageOf } from "../core/err.js";
-import { cutTo, oneLine } from "../core/shape.js";
+import { cutTo, isObject, oneLine } from "../core/shape.js";
 
 // ─── The conventional names and the recommendation ────────────────────────────
 
@@ -88,15 +88,14 @@ function parseEntry(name: string, value: unknown): ParsedEntry {
     }
     return { entry: { name, line } };
   }
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const record = value as Record<string, unknown>;
-    const command = record.command;
+  if (isObject(value)) {
+    const command = value.command;
     if (typeof command !== "string" || command.trim() === "") {
       return {
         diagnostic: `taskWorkflow.commands.${name}.command must be a non-empty string, skipping the entry`,
       };
     }
-    const timeout = record.timeout;
+    const timeout = value.timeout;
     if (timeout === undefined) {
       return { entry: { name, line: command.trim() } };
     }
@@ -251,7 +250,12 @@ function gateLine(commands: readonly GateCommandRecord[], stoppedForBudget: bool
       ? "commands ran: none (the remaining budget was spent before the gate ran)"
       : "commands ran: none";
   }
-  return `commands ran: ${statuses}`;
+  const ran = `commands ran: ${statuses}`;
+  // A failed gate whose budget ran out mid-list says so on the line itself: the
+  // remaining commands never ran, so the statuses alone would read as a pass.
+  return stoppedForBudget
+    ? `${ran} (the remaining budget was spent before the remaining commands ran)`
+    : ran;
 }
 
 /** The per-command detail lines of the gate record: status plus output or its path. */
