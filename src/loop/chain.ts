@@ -16,9 +16,13 @@
  * three outcomes are redeploy (one more run at a clamped 100 to 150 percent of
  * the original budget, escalating automatically on failure), escalate, or
  * split (carried out by the separate split agent). A failed implementation,
- * deviation or landing step and an exhausted budget climb; a verifier refusal
- * and a scope stop do not. Each attempt writes its start and end journal `rung`
- * rows.
+ * deviation or landing step, an exhausted budget, and a verifier refusal whose
+ * recovery allowance or remaining budget is spent climb; a scope stop and a
+ * blocked or cancelled verification do not. A verifier refusal feeds its
+ * findings back to the implementation worker while the rung's shared recovery
+ * allowance (two actions per rung attempt) and remaining wall-clock budget
+ * last, repeating implementation, command gate, and verification. Each attempt
+ * writes its start and end journal `rung` rows.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -88,6 +92,7 @@ import {
   type EscalationSummary,
 } from "./ladder.js";
 import type { LoopProgress } from "./progress.js";
+import { createRecoveryAllowance } from "./recovery.js";
 import {
   DEVIATION_FIELDS_SCHEMA,
   DIAGNOSTIC_FIELDS_SCHEMA,
@@ -720,9 +725,11 @@ export async function runTicketChain(
    * Run one rung's attempt: the tdd worker and command gate under one mutable
    * remaining budget, then verify, the feature-only deviation report, and the
    * land step. A failed tdd, deviation or land dispatch and an exhausted
-   * budget come back as a climb; a verifier refusal, a scope stop, an
-   * uncertainty stop, planning work and a preflight or config stop are named
-   * stops that do not climb.
+   * budget come back as a climb; a verifier refusal feeds its findings back
+   * while the attempt's recovery allowance and remaining budget last and climbs
+   * with them once either is spent, while a blocked or cancelled verification,
+   * a scope stop, an uncertainty stop, planning work and a preflight or config
+   * stop are named stops that do not climb.
    */
   const runAttempt = async (
     rung: number,
@@ -783,179 +790,225 @@ export async function runTicketChain(
     const planningNow = (fields: TddFields | null): string =>
       (fields?.planning_work ?? "").trim();
 
+    const allowance = createRecoveryAllowance();
+    let verifierFeedback: string[] | undefined;
+    // Budget-exhaustion climbs after a refusal keep the findings in the failure
+    // detail so the diagnostic rung still sees what the verifier said.
+    const withVerifierFindings = (detail: string): string =>
+      verifierFeedback === undefined || verifierFeedback.length === 0
+        ? detail
+        : `${detail}; verifier findings: ${verifierFeedback.join("; ")}`;
+    const refusalDetail = (
+      findings: readonly string[],
+      exhaustion: string,
+    ): string => {
+      const listed =
+        findings.length === 0
+          ? "the verifier named no findings"
+          : findings.join("; ");
+      return `verification refused: ${listed} (${exhaustion})`;
+    };
+
     let landed: ChainResult | null = null;
+    let verified: StepOutcome<VerifyFields> | null = null;
+    const withGate = (pointers: StepPointers): StepPointers => {
+      const gatePointer =
+        gateRecord !== undefined
+          ? gateBrief(gateRecord, gateWarningsList())
+          : undefined;
+      return gatePointer === undefined
+        ? pointers
+        : { ...pointers, gate: gatePointer };
+    };
 
-    // ── tdd and the command gate, inside the remaining rung budget ──────────
-    let tdd: StepOutcome<TddFields> | null = null;
-    for (;;) {
-      while (tdd === null) {
-        const attemptBudget = remainingMs;
-        const gatePointer =
-          gateFailureBrief ??
-          (gateWarningsList().length > 0
-            ? gateWarningsList()
-                .map((warning) => `warning: ${warning}`)
-                .join("; ")
-            : undefined);
-        const composeTdd = (extra: readonly string[]): StepRequest =>
-          tddRequest({
-            effort,
-            ticket,
-            ...attribution,
-            pointers: withContext(
-              {
-                ...basePointers,
-                budget: attemptBudget,
-                ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
-              },
-              extra,
+    // Each verifier refusal feeds back into one fresh implementation, gate,
+    // and verification cycle while the allowance and remaining budget hold.
+    implementationCycle: for (;;) {
+      // ── tdd and the command gate, inside the remaining rung budget ──────────
+      let tdd: StepOutcome<TddFields> | null = null;
+      for (;;) {
+        while (tdd === null) {
+          const attemptBudget = remainingMs;
+          const gatePointer =
+            gateFailureBrief ??
+            (gateWarningsList().length > 0
+              ? gateWarningsList()
+                  .map((warning) => `warning: ${warning}`)
+                  .join("; ")
+              : undefined);
+          const composeTdd = (extra: readonly string[]): StepRequest =>
+            tddRequest({
+              effort,
+              ticket,
+              ...attribution,
+              pointers: withContext(
+                {
+                  ...basePointers,
+                  budget: attemptBudget,
+                  ...(verifierFeedback !== undefined
+                    ? { findings: verifierFeedback }
+                    : {}),
+                  ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
+                },
+                extra,
+              ),
+            });
+          const dispatchStarted = Date.now();
+          const first = await dispatchStep<TddFields>(
+            deps,
+            composeTdd(tddContext),
+            TDD_FIELDS_SCHEMA,
+            attemptBudget,
+          );
+          spendSince(dispatchStarted);
+          if (first.ok) {
+            const planning = planningNow(first.fields);
+            if (planning !== "") {
+              return { kind: "stop", result: planningStop(planning) };
+            }
+          }
+          if (uncertaintyNow(first.ok ? first.fields : null)) {
+            const asked = await uncertaintyStop();
+            if (!asked.ok) return { kind: "stop", result: asked.stop };
+            tddContext = [...tddContext, asked.resolutionPath];
+            continue;
+          }
+          if (!first.ok) {
+            if (first.reason === "blocked" || first.reason === "cancelled") {
+              return {
+                kind: "stop",
+                result: stop("refused", "tdd", first.detail),
+              };
+            }
+            const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
+            return climb("tdd", detail, detail);
+          }
+          tdd = first;
+        }
+        refs.tdd = tdd.nodeId;
+        position("tdd");
+
+        // The command gate: declared commands in config order, then either
+        // verify or another implementation pass inside the remaining budget.
+        if (deps.runCommand === undefined) {
+          position("command-gate");
+          return {
+            kind: "stop",
+            result: stop(
+              "failed",
+              "command-gate",
+              "the command gate has no command runner seam to run the declared commands through",
             ),
-          });
-        const dispatchStarted = Date.now();
-        const first = await dispatchStep<TddFields>(
-          deps,
-          composeTdd(tddContext),
-          TDD_FIELDS_SCHEMA,
-          attemptBudget,
-        );
-        spendSince(dispatchStarted);
-        if (first.ok) {
-          const planning = planningNow(first.fields);
-          if (planning !== "") {
-            return { kind: "stop", result: planningStop(planning) };
-          }
+          };
         }
-        if (uncertaintyNow(first.ok ? first.fields : null)) {
-          const asked = await uncertaintyStop();
-          if (!asked.ok) return { kind: "stop", result: asked.stop };
-          tddContext = [...tddContext, asked.resolutionPath];
-          continue;
+        if (remainingMs <= 0) {
+          position("command-gate");
+          const detail = withVerifierFindings(
+            "the ticket's wall-clock budget was spent before the command gate ran",
+          );
+          return climb("command-gate", detail, detail);
         }
-        if (!first.ok) {
-          if (first.reason === "blocked" || first.reason === "cancelled") {
-            return {
-              kind: "stop",
-              result: stop("refused", "tdd", first.detail),
-            };
-          }
-          const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
-          return climb("tdd", detail, detail);
-        }
-        tdd = first;
-      }
-      refs.tdd = tdd.nodeId;
-      position("tdd");
-
-      // The command gate: declared commands in config order, then either
-      // verify or another implementation pass inside the remaining budget.
-      if (deps.runCommand === undefined) {
+        const gate = await runCommandGate({
+          effort,
+          ticket,
+          config,
+          run: deps.runCommand,
+          remainingMs,
+        });
+        remainingMs = gate.remainingMs;
+        gateRecord = gate.record;
         position("command-gate");
+        if (gate.ok) break;
+        if (remainingMs <= 0) {
+          const detail = withVerifierFindings(
+            `command gate: ${gateBrief(gate.record, gateWarningsList())}`,
+          );
+          return climb("command-gate", detail, detail, gate.record);
+        }
+        gateFailureBrief = gateBrief(gate.record, gateWarningsList());
+        tdd = null;
+      }
+
+      // The gate record reaches every reviewing step after the gate in the task
+      // layer, so the agent knows the commands already ran and does not re-run
+      // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
+      const composeVerify = (extra: readonly string[]): StepRequest =>
+        verifyRequest({
+          effort,
+          ticket,
+          ...attribution,
+          pointers: withContext(withGate(basePointers), extra),
+        });
+      let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null =
+        null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (remainingMs <= 0) {
+          position("verify");
+          const detail = withVerifierFindings(
+            "the ticket's wall-clock budget was spent before the verify step ran",
+          );
+          return climb("verify", detail, detail);
+        }
+        const verifyStarted = Date.now();
+        const result = await dispatchStep<VerifyFields>(
+          deps,
+          composeVerify(initialContext),
+          VERIFY_FIELDS_SCHEMA,
+          remainingMs,
+        );
+        spendSince(verifyStarted);
+        if (result.ok) {
+          if (result.fields.verdict === "pass") {
+            verified = result;
+            break;
+          }
+          // A stated refusal feeds its findings back to the implementation
+          // worker while the allowance and the rung budget last, and climbs
+          // with those findings once either is exhausted.
+          position("verify");
+          const findings = result.fields.findings;
+          if (remainingMs <= 0) {
+            const detail = refusalDetail(
+              findings,
+              "the ticket's wall-clock budget was spent before verifier feedback could run",
+            );
+            return climb("verify", detail, detail);
+          }
+          if (!allowance.take("verifier-feedback")) {
+            const detail = refusalDetail(
+              findings,
+              "the rung's recovery allowance was spent",
+            );
+            return climb("verify", detail, detail);
+          }
+          verifierFeedback = [...findings];
+          continue implementationCycle;
+        }
+        lastVerify = result;
+        if (result.reason === "blocked" || result.reason === "cancelled") {
+          position("verify");
+          return {
+            kind: "stop",
+            result: stop("refused", "verify", result.detail),
+          };
+        }
+        // A missing verdict marker gets one retry; the loop runs at most twice.
+      }
+      if (verified === null) {
+        position("verify");
         return {
           kind: "stop",
           result: stop(
             "failed",
-            "command-gate",
-            "the command gate has no command runner seam to run the declared commands through",
+            "verify",
+            `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
           ),
         };
       }
-      if (remainingMs <= 0) {
-        position("command-gate");
-        const detail =
-          "the ticket's wall-clock budget was spent before the command gate ran";
-        return climb("command-gate", detail, detail);
-      }
-      const gate = await runCommandGate({
-        effort,
-        ticket,
-        config,
-        run: deps.runCommand,
-        remainingMs,
-      });
-      remainingMs = gate.remainingMs;
-      gateRecord = gate.record;
-      position("command-gate");
-      if (gate.ok) break;
-      if (remainingMs <= 0) {
-        const detail = `command gate: ${gateBrief(gate.record, gateWarningsList())}`;
-        return climb("command-gate", detail, detail, gate.record);
-      }
-      gateFailureBrief = gateBrief(gate.record, gateWarningsList());
-      tdd = null;
-    }
-
-    // The gate record reaches every reviewing step after the gate in the task
-    // layer, so the agent knows the commands already ran and does not re-run
-    // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
-    const gatePointer =
-      gateRecord !== undefined
-        ? gateBrief(gateRecord, gateWarningsList())
-        : undefined;
-    const withGate = (pointers: StepPointers): StepPointers =>
-      gatePointer === undefined ? pointers : { ...pointers, gate: gatePointer };
-
-    // ── Verification (every ticket), verdict-gated fail-closed ───────────────
-    const composeVerify = (extra: readonly string[]): StepRequest =>
-      verifyRequest({
-        effort,
-        ticket,
-        ...attribution,
-        pointers: withContext(withGate(basePointers), extra),
-      });
-    let verified: StepOutcome<VerifyFields> | null = null;
-    let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (remainingMs <= 0) {
-        position("verify");
-        const detail =
-          "the ticket's wall-clock budget was spent before the verify step ran";
-        return climb("verify", detail, detail);
-      }
-      const verifyStarted = Date.now();
-      const result = await dispatchStep<VerifyFields>(
-        deps,
-        composeVerify(initialContext),
-        VERIFY_FIELDS_SCHEMA,
-        remainingMs,
-      );
-      spendSince(verifyStarted);
-      if (result.ok) {
-        if (result.fields.verdict === "pass") {
-          verified = result;
-          break;
-        }
-        // A stated refusal is never retried and does not climb.
-        position("verify");
-        return {
-          kind: "stop",
-          result: stop("refused", "verify", "verification refused", {
-            findings: result.fields.findings,
-          }),
-        };
-      }
-      lastVerify = result;
-      if (result.reason === "blocked" || result.reason === "cancelled") {
-        position("verify");
-        return {
-          kind: "stop",
-          result: stop("refused", "verify", result.detail),
-        };
-      }
-      // A missing verdict marker gets one retry; the loop runs at most twice.
-    }
-    if (verified === null) {
+      refs.verify = verified.nodeId;
       position("verify");
-      return {
-        kind: "stop",
-        result: stop(
-          "failed",
-          "verify",
-          `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
-        ),
-      };
+      break;
     }
-    refs.verify = verified.nodeId;
-    position("verify");
 
     // ── The feature-only deviation report ──────────────────────────────────
     let deviation: ChainResult["deviation"];

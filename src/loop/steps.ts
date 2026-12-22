@@ -349,6 +349,8 @@ export interface StepPointers {
   changesets?: string;
   /** The path of the written diff of the effort branch against the trunk. */
   diff?: string;
+  /** The verifier's findings, handed back to the implementation worker on refusal. */
+  findings?: readonly string[];
   /** The gate record's brief text, when the command gate ran or failed. */
   gate?: string;
   /** The ladder's attempt history, one line per attempt, for the diagnostic evidence. */
@@ -474,7 +476,15 @@ export function tddRequest(input: StepRequestInput): StepRequest {
     "tdd",
     "loop-tdd-worker",
     TDD_FIELDS_SCHEMA,
-    ["architecture", "branch", "budget", "context", "gate", "ticket_doc"],
+    [
+      "architecture",
+      "branch",
+      "budget",
+      "context",
+      "findings",
+      "gate",
+      "ticket_doc",
+    ],
     { phase: "implement-ticket", role: "implementer" },
     input,
   );

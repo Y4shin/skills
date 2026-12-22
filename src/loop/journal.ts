@@ -582,8 +582,8 @@ function rungOutcomeOf(row: RungRow): string {
  * the operator with no dispatch and no new row; clearing the ticket's rung rows
  * is what re-enables a fresh attempt (its dispatch rows carry its spend
  * record). Every other outcome is a stop that restarts the same rung (a
- * verifier refusal, a scope stop, an uncertainty stop, planning work, the
- * absent-command-config stop or a cancelled diagnostic).
+ * blocked or cancelled verification, a scope stop, an uncertainty stop,
+ * planning work, the absent-command-config stop or a cancelled diagnostic).
  */
 const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set([
   "failed",

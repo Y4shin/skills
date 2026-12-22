@@ -105,6 +105,7 @@ const ALL_POINTERS = {
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
+  findings: ["verifier found a broken check", "tests/a.test.ts failed"],
   gate: "commands ran: check ok; check: ok",
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
   map: "docs/tasks/effort-one/map.md",
@@ -145,6 +146,8 @@ const DEVIATION =
   "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
 const EFFORT_BRANCH = "effort_branch: effort/effort-one";
 const FAILING = "failing_tests: tests/a.test.ts, tests/b.test.ts";
+const FINDINGS =
+  "findings: verifier found a broken check, tests/a.test.ts failed";
 const GATE = "gate: commands ran: check ok; check: ok";
 const INCONSISTENCIES =
   "inconsistencies: docs/tasks/effort-one/.work/inconsistencies.md";
@@ -168,6 +171,7 @@ const CASES: StepCase[] = [
       BRANCH,
       BUDGET,
       CONTEXT,
+      FINDINGS,
       GATE,
       TICKET_DOC,
     ].join("\n"),

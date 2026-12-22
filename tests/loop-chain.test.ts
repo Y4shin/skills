@@ -1607,14 +1607,65 @@ describe("the verdict gate", () => {
     budgetMs: ticketBudgetMs("m"),
   };
 
-  test("a stated refusal is never retried and blocks landing", async () => {
+  test("a stated refusal sends its findings to the implementation worker and repeats implementation, gate, and verification", async () => {
+    const repo = makeRepo();
+    let verifyCalls = 0;
+    let gateCalls = 0;
+    const run: CommandRun = async () => {
+      gateCalls += 1;
+      return { code: 0, output: "", durationMs: 0 };
+    };
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        if (!existsSync(join(repo, "ticket-one.txt"))) {
+          write(join(repo, "ticket-one.txt"), "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        if (verifyCalls === 1) {
+          return structured({
+            verdict: "refuse",
+            findings: ["tests/one.test.ts failed"],
+          });
+        }
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run },
+      INPUT,
+    );
+
+    expect(result.outcome).toBe("landed");
+    expect(gateCalls).toBe(2);
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(2);
+    expect(tdd[0]!.task).not.toContain("findings:");
+    expect(tdd[1]!.task).toContain("findings: tests/one.test.ts failed");
+  });
+
+  test("a blocked verification remains a refused stop without feedback", async () => {
     const repo = makeRepo();
     const bus = stubBus((request) =>
       request.agent === "loop-slice-verifier"
-        ? structured({
-            verdict: "refuse",
-            findings: ["tests/one.test.ts failed"],
-          })
+        ? {
+            value: {
+              status: "blocked",
+              fields: { reason: "the operator must decide" },
+            },
+          }
         : happyResponder(repo)(request),
     );
 
@@ -1626,11 +1677,34 @@ describe("the verdict gate", () => {
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("refused");
     expect(result.step).toBe("verify");
-    expect(result.findings).toEqual(["tests/one.test.ts failed"]);
-    expect(
-      bus.requests.filter((r) => r.agent === "loop-slice-verifier"),
-    ).toHaveLength(1);
-    expect(bus.requests.map((r) => r.agent)).not.toContain("loop-land-worker");
+    expect(result.reason).toBe("the operator must decide");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+    ]);
+  });
+
+  test("a cancelled verification remains a refused stop without feedback", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) =>
+      request.agent === "loop-slice-verifier"
+        ? { transport: { status: "cancelled" } }
+        : happyResponder(repo)(request),
+    );
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("refused");
+    expect(result.step).toBe("verify");
+    expect(result.reason).toContain("cancelled");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+    ]);
   });
 
   test("a missing verdict marker gets one retry", async () => {

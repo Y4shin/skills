@@ -533,9 +533,11 @@ describe("the stop hand-off", () => {
     });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
-        write(join(repo, "ticket-one.txt"), "one\n");
-        runGit(repo, ["add", "-A"]);
-        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        if (!existsSync(join(repo, "ticket-one.txt"))) {
+          write(join(repo, "ticket-one.txt"), "one\n");
+          runGit(repo, ["add", "-A"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
         return structured({
           changed_paths: ["ticket-one.txt"],
           test_files: [],
@@ -547,6 +549,12 @@ describe("the stop hand-off", () => {
         return structured({
           verdict: "refuse",
           findings: ["tests/one.test.ts failed"],
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the verifier kept refusing",
         });
       }
       return acceptedResponder(request);
@@ -567,8 +575,10 @@ describe("the stop hand-off", () => {
     const report = await handler("demo", { hasUI: true });
 
     expect(report.ok).toBe(false);
-    expect(report.chain?.outcome).toBe("refused");
-    expect(report.chain?.findings).toEqual(["tests/one.test.ts failed"]);
+    expect(report.chain?.outcome).toBe("escalated");
+    expect(report.chain?.escalation?.last_failure).toContain(
+      "tests/one.test.ts failed",
+    );
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options?.triggerTurn).toBe(true);
     const content = messages[0]!.message.content ?? "";
