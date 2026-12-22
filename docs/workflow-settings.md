@@ -222,13 +222,21 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   finalize review body each render one deviations section from the ledger, and
   the hand-back's operator list names the deviations decision beside
   changesets, archive, and landing.
-- A failing command gate goes to the bounded mechanical repairer
-  (`loop-repairer`) within the same recovery allowance and the remaining rung
-  budget; the loop commits the accepted paths, re-runs the gate and
-  verification, and records one `repair` journal row. A repairer that reports
-  the failure unrepairable climbs with its reason, and one that needs another
-  ticket's contract records a deviation and climbs without applying it. Repair
-  rows are excluded from spend totals and resume selection.
+- A failing command gate, a refresh conflict, and a landing conflict go to
+  the bounded mechanical repairer (`loop-repairer`) within the same recovery
+  allowance and the remaining rung budget; the loop commits the accepted
+  paths, continues a conflicted rebase, re-runs the gate and verification when
+  source changed, retries the landing, and records one `repair` journal row. A
+  landing retry that finds the ticket diff already applied treats it as merged
+  and deletes the ticket branch only on success. A repairer that reports the
+  failure unrepairable, or a conflict that exhausts the allowance, aborts the
+  rebase or landing merge cleanly and climbs with its failure detail, and one
+  that needs another ticket's contract records a deviation and climbs without
+  applying it. Closeout CI fix-forward writes the same repair row with trigger
+  `ci` while keeping its one-fix-forward bound and `ci-red` stop. The loop
+  report renders the repair count and outcome summary beside its closeout
+  fix-forward line, and repair rows are excluded from spend totals and resume
+  selection.
 - A rung's wall-clock budget bounds the whole attempt: the time spent in the
   tdd loop, the command gate, and every dispatch in the attempt is deducted
   from it, and each later dispatch receives what remains as its timeout instead

@@ -1019,10 +1019,21 @@ suite normally; do not exclude this file.
   refresh conflict repair's validation also leaves the loop's dirty
   `docs/tasks/state.yaml` pointer alone. Closeout CI fix-forward writes one
   repair row with trigger `ci` (`repaired` when the second gate is green,
-  `unrepairable` when it is still red) while keeping its one-fix-forward bound
-  and `ci-red` stop, and the loop report seeds and refreshes `report.repairs`
-  from the ledger and renders `repairSummaryLines` before the budget line.
-  See `tests/loop-repair.test.ts`, `tests/command-gate.test.ts`,
+  `unrepairable` when it is still red, and also when the fix-forward dispatch,
+  its commit, or the second gate run fails) while keeping its one-fix-forward
+  bound and `ci-red` stop, and the loop report seeds and refreshes
+  `report.repairs` from the ledger and renders `repairSummaryLines` before the
+  budget line. During a landing conflict repair the checkout is the effort
+  branch with the squash merge in progress while `repairGateway` still passes
+  `branch` as the ticket branch, so the repairer's never-switch rule is what
+  keeps it in place; the accepted paths are then committed as
+  `fix(repair): repair the landing failure for <ticket>`, which stages the
+  squash result so the land retry finds nothing staged and deletes the branch,
+  the flow `agents/loop-land-worker.md` describes as already applied. An abort
+  path, whether `rebase --abort` or `merge --abort`, leaves the loop's dirty
+  `docs/tasks/state.yaml` pointer modified, so a conflict test can assert that
+  it survives the abort. See `tests/loop-repair.test.ts`,
+  `tests/command-gate.test.ts`,
   `tests/loop-steps.test.ts`, `tests/loop-agents.test.ts`,
   `tests/loop-closeout.test.ts`, `tests/loop-report.test.ts`, and
   `tests/loop-drive.test.ts`.
