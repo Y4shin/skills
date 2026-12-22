@@ -462,10 +462,10 @@ Existing modules, and what this effort does to each:
   documentation ticket rewrites `docs/engineering/wayfinder.md` for the
   command, the reconcile resource and the acknowledgement, adds the
   acknowledgement paragraph to the wayfinder, implement-ticket and
-  finalize-effort skills and their docs pages, and names `/wayfinder` and
-  `tw_land_effort` in `README.md`,
-  `skills/engineering/task-workflow-overview/SKILL.md` and its
-  `WORKFLOW-INTERNALS.md`.
+  finalize-effort skills and their docs pages, and names `/wayfinder` in
+  `README.md`, `skills/engineering/task-workflow-overview/SKILL.md` and its
+  `WORKFLOW-INTERNALS.md`, with `tw_land_effort` named in
+  `WORKFLOW-INTERNALS.md` alone.
 
 New modules this effort adds:
 
@@ -1226,9 +1226,9 @@ New modules this effort adds:
     phase instruction; runs at most one ready grilling (else manual) foreground
     task on the main thread through `sendMessage` and `waitForIdle`, and in a
     live session keeps waiting on `agent_end` turns through `nextAgentEnd` until
-    the grilling task is done or blocked or the foreground wait limit
-    (`foregroundTimeoutMs`, 30 minutes by default) passes, after which the pass
-    reconciles with the task still unsettled; waits for every background child;
+    the foreground task, grilling or manual alike, is done or blocked or the
+    foreground wait limit (`foregroundTimeoutMs`, 30 minutes by default) passes,
+    after which the pass reconciles with the task still unsettled; waits for every background child;
     applies each child result in process in the order notes
     (`tw_write_task_note`), the `Decisions so far` map line
     (`tw_write_section`), then `tw_mark_done`; then always injects the reconcile
