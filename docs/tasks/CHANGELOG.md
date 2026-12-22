@@ -70,6 +70,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Make a wayfinder child's write-back atomic and check the done-marking precondition before writing (make-a-wayfinder-child-s-write-back-atomic-and-c)
+
+The wayfinder write-back now validates the child's map_statement and predicts tw_mark_done's unreferenced-map refusal before any write, so a whitespace-only or unreferenced statement touches no file and still surfaces in result.failed with `the tree was left unchanged` in the reason; the stand-alone-token predicate `referencesSlug` moved from `src/tools/tickets.ts` to `src/core/slug.ts` so the predicted refusal cannot drift from the writer's. When a writer still refuses after the notes landed, applyChildResult restores task.md and map.md to their prior bytes and appends the same phrase. tests/wayfinder-command.test.ts covers the whitespace-only, the longer-hyphenated-slug and the no-slug cases by answering the stub child with a bad statement and asserting both files' bytes; the restore path is unreachable through the precondition, so covering it needs a writer double that throws after the notes write. docs/testing.md records the pattern and the shared predicate.
+
 ## 2026-12-22, Charge the whole attempt, not just tdd and the command gate, against the rung's wall-clock budget (charge-the-whole-attempt-not-just-tdd-and-the-co)
 
 The rung's `attemptBudgetMs` now bounds the whole attempt: `runAttempt` deducts elapsed `Date.now()` time around every dispatch (and takes the command gate's returned `remainingMs`) through one `spendSince` helper, hands what is left to verify, deviation and land as their `timeoutMs`, and climbs with a `wall-clock budget` detail when the budget is already spent before a step starts (a verifier refusal and a scope stop still do not climb). Attribution, gate-record carrying and the `attemptBudgetMs` argument to the tdd dispatch are unchanged. A later ticket adding a step to `runAttempt` must charge it against `remainingMs` and pass `remainingMs` as its timeout, not the rung budget. `docs/testing.md` records the controlled-clock test pattern for budget arithmetic (a `Date.now` spy per dispatch, plus the runner's `durationMs`, which is what the gate charges).

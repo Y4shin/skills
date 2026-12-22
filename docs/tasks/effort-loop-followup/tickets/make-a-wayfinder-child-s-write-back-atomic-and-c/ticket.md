@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Make a wayfinder child's write-back atomic and check the done-marking precondition before writing
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: s
 review_created: true
@@ -23,3 +23,7 @@ What to build:
 Tests (in `tests/wayfinder-command.test.ts`): a child whose `map_statement` is whitespace-only writes no notes and no map line, and a child whose statement does not put the slug in the map leaves the map section and the task's `## Notes` exactly as they were before the invocation, while `result.failed` names the reason. Cover the refusing done-marking path, which today's stub (always returning a statement naming the slug) never reaches.
 
 Do not change the child's structured schema (`WAYFINDER_CHILD_FIELDS_SCHEMA`) or the single-writer contract; the command still writes the notes, the map statement and the done-marking.
+
+## Implementation notes
+
+The wayfinder write-back now validates the child's map_statement and predicts tw_mark_done's unreferenced-map refusal before any write, so a whitespace-only or unreferenced statement touches no file and still surfaces in result.failed with `the tree was left unchanged` in the reason; the stand-alone-token predicate `referencesSlug` moved from `src/tools/tickets.ts` to `src/core/slug.ts` so the predicted refusal cannot drift from the writer's. When a writer still refuses after the notes landed, applyChildResult restores task.md and map.md to their prior bytes and appends the same phrase. tests/wayfinder-command.test.ts covers the whitespace-only, the longer-hyphenated-slug and the no-slug cases by answering the stub child with a bad statement and asserting both files' bytes; the restore path is unreachable through the precondition, so covering it needs a writer double that throws after the notes write. docs/testing.md records the pattern and the shared predicate.
