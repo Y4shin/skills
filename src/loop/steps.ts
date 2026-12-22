@@ -16,6 +16,7 @@
 import type { PhaseKind } from "../core/phase-state.js";
 import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
+import { DEVIATION_CATEGORIES } from "./deviations.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
 import {
   subagentPrompt,
@@ -64,7 +65,11 @@ export const TDD_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
-/** Slice verifier: a pass or refuse verdict plus its findings. */
+/**
+ * Slice verifier: a pass or refuse verdict, its findings, and the optional
+ * feasibility judgment a refusal may carry. Absent fields mean no spirit
+ * divergence.
+ */
 export const VERIFY_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -72,18 +77,42 @@ export const VERIFY_FIELDS_SCHEMA: JsonSchema = {
   properties: {
     verdict: { enum: ["pass", "refuse"] },
     findings: stringArray(),
+    spirit_divergence: { type: "boolean" },
+    fix_feasible: { type: "boolean" },
+    feasibility_reason: { type: "string" },
+    send_back: { type: "string" },
   },
 };
 
-/** Deviation reporter: each divergence and the two boundary flags. */
+/**
+ * Deviation reporter: each divergence, the two boundary flags, the deviation
+ * categories, and the structured feasibility judgment the chain's policy reads.
+ */
 export const DEVIATION_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["divergences", "out_of_scope", "api_surface_changed"],
+  required: [
+    "divergences",
+    "out_of_scope",
+    "api_surface_changed",
+    "categories",
+    "spirit_divergence",
+    "fix_feasible",
+    "feasibility_reason",
+    "send_back",
+  ],
   properties: {
     divergences: stringArray(),
     out_of_scope: { type: "boolean" },
     api_surface_changed: { type: "boolean" },
+    categories: {
+      type: "array",
+      items: { enum: [...DEVIATION_CATEGORIES] },
+    },
+    spirit_divergence: { type: "boolean" },
+    fix_feasible: { type: "boolean" },
+    feasibility_reason: { type: "string" },
+    send_back: { type: "string" },
   },
 };
 
@@ -502,7 +531,7 @@ export function verifyRequest(input: StepRequestInput): StepRequest {
   );
 }
 
-/** Request composer for the feature-only deviation reporter. */
+/** Request composer for the deviation reporter, run for both ticket subtypes. */
 export function deviationRequest(input: StepRequestInput): StepRequest {
   return compose(
     "deviation",

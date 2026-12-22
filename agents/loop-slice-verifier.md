@@ -37,6 +37,18 @@ outputSchema: |
                 "items": {
                   "type": "string"
                 }
+              },
+              "spirit_divergence": {
+                "type": "boolean"
+              },
+              "fix_feasible": {
+                "type": "boolean"
+              },
+              "feasibility_reason": {
+                "type": "string"
+              },
+              "send_back": {
+                "type": "string"
               }
             }
           }
@@ -131,10 +143,20 @@ repository's git state.
 ## Loop differences
 
 - You finish by calling the `structured_output` tool with the envelope the
-  task's schema names: `verdict` is `pass` or `refuse`, and `findings` lists
-  every failure, one line each.
-- A stated refusal is final: the loop never retries it automatically. A
-  missing or malformed marker is retried once by the loop's code.
+  task's schema names: `verdict` is `pass` or `refuse`, `findings` lists every
+  failure one line each, and a refusal may add the optional feasibility fields
+  `spirit_divergence`, `fix_feasible`, `feasibility_reason`, and `send_back`.
+- Absent feasibility fields mean `spirit_divergence: false`. Return them on a
+  refusal that raises a spirit or mission divergence: `fix_feasible` is true
+  when a certain in-scope remedy exists, `feasibility_reason` justifies the
+  judgment, and `send_back` carries optional guidance for the implementation
+  worker. A feasible spirit divergence is sent back with that guidance; an
+  infeasible or unjustified one climbs the ladder with the deviation and
+  justification as evidence.
+- A stated refusal feeds its findings back to the implementation worker while
+  the rung's recovery allowance and remaining budget last, and the loop climbs
+  with the findings once either is spent. A missing or malformed marker is
+  retried once by the loop's code.
 - You hold no `tw_*` tool; the loop's code owns every write and every feedback
   record.
 - You hold only `read` and `bash`, and you run the lint command the repository
@@ -148,8 +170,9 @@ schema names:
 - `{ "status": "ok", "fields": { "verdict": "pass", "findings": [] } }` only
   when lint is clean, the ticket's tests pass, and the full suite is green.
 - `{ "status": "ok", "fields": { "verdict": "refuse", "findings": ["..."] } }`
-  when anything fails, naming the failing tests in `findings`. A stated refusal
-  is final; the loop never retries it.
+  when anything fails, naming the failing tests in `findings`. On a refusal
+  that raises a spirit or mission divergence, add `spirit_divergence`,
+  `fix_feasible`, `feasibility_reason`, and `send_back`.
 - `{ "status": "blocked", "fields": { "reason": "..." } }` when verification
   needs a human decision.
 - `{ "status": "failed", "fields": { "reason": "..." } }` only when the step

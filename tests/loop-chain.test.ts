@@ -259,6 +259,11 @@ function happyResponder(
           divergences: [],
           out_of_scope: options.deviates === true,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       case "loop-land-worker": {
         if (merge) {
@@ -1152,6 +1157,11 @@ describe("the scope stop", () => {
       divergences: [DIVERGENCE],
       out_of_scope: true,
       api_surface_changed: false,
+      categories: ["scope"],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
     });
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -1169,6 +1179,11 @@ describe("the scope stop", () => {
       divergences: [DIVERGENCE],
       out_of_scope: true,
       api_surface_changed: false,
+      categories: ["scope"],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
     });
     // The land step never ran: no merge, the ticket branch is still checked out.
     expect(bus.requests.map((r) => r.agent)).toEqual([
@@ -1188,6 +1203,11 @@ describe("the scope stop", () => {
       divergences: [DIVERGENCE],
       out_of_scope: false,
       api_surface_changed: true,
+      categories: ["architecture"],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
     });
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -1216,6 +1236,11 @@ describe("the scope stop", () => {
       divergences: [DIVERGENCE],
       out_of_scope: true,
       api_surface_changed: false,
+      categories: ["scope"],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
     });
     const handler = createLoopCommandHandler({
       cwd: repo,

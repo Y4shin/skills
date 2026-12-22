@@ -624,6 +624,11 @@ describe("failures that recover or do not climb the ladder", () => {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       }
       if (request.agent === "loop-land-worker") {
@@ -723,6 +728,11 @@ describe("failures that recover or do not climb the ladder", () => {
           divergences: ["added a file outside the ticket"],
           out_of_scope: true,
           api_surface_changed: false,
+          categories: ["scope"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       }
       return {
@@ -867,6 +877,11 @@ describe("an exhausted budget climbs the ladder", () => {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       }
       if (request.agent === "loop-land-worker") {
@@ -1171,6 +1186,11 @@ describe("the journal rung rows", () => {
             divergences: [],
             out_of_scope: false,
             api_surface_changed: false,
+            categories: [],
+            spirit_divergence: false,
+            fix_feasible: false,
+            feasibility_reason: "",
+            send_back: "",
           });
         case "loop-land-worker":
           runGit(repo, ["checkout", "-q", "effort/demo"]);
@@ -1316,6 +1336,11 @@ describe("the resume path above the diagnostic rung", () => {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       }
       if (request.agent === "loop-land-worker") {

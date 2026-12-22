@@ -174,6 +174,11 @@ function happyResponder(repo: string, options: StepOptions = {}) {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
