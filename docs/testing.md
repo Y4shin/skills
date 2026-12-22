@@ -240,6 +240,21 @@ byte-order mark.
   partway through an apply, which is exactly the half-applied case the
   guarantee is about. Note that `chmod` semantics are POSIX, so such a test
   is not portable to Windows.
+- **A tempdir write failure is induced portably by blocking the joined path
+  segment under the platform temp variable.** `os.tmpdir()` is resolved at
+  call time, so a test that points the temp directory at a scratch directory
+  holding a regular file named after the first segment the code joins under it
+  (the command gate's `task-workflow-gate`) makes
+  `mkdirSync(..., { recursive: true })` fail with ENOTDIR, without the POSIX
+  `chmod` the bullet above needs. Which variable to set is the platform's:
+  `os.tmpdir()` reads `TMPDIR` on POSIX and `TEMP` (then `TMP`) on Windows, so
+  a helper that sets only `TMPDIR` leaves the write succeeding on Windows and
+  the assertion about `outputFile` failing there; set all three, or gate the
+  test. Restore what you set in a `finally`: a leaked value aims every later
+  test's temp writes at the blocked directory. See `blockGateTempDir` in
+  `tests/command-gate.test.ts`, which pins `runCommandGate`'s "Never throws"
+  contract: a long output the gate cannot write to a file still resolves with
+  the head lines inline and no `outputFile`.
 - **Idempotence tests need a fixture with every feature that can break it.**
   The migration was idempotent on a plain tree but not on one holding a
   vendored clone, because the index was computed from the pre-migration path

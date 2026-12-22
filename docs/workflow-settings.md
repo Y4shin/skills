@@ -63,11 +63,15 @@ budget climbs the escalation ladder. A short output rides in the brief; a
 longer one keeps its first lines inline and writes the full output to a file
 under the OS temporary directory
 (`task-workflow-gate/<effort>/<ticket>/<name>.log`), not under the effort's
-`.work/`. The gate's results are carried into the briefs of the agents the
-chain dispatches after the gate (verify, deviation and landing) and of the
-advisory reviewer and the effort reviewer, so they know the commands ran and
-do not re-run them. The close-out CI gate reads the same config when it
-exists, and falls back to its single-command heuristic when it does not.
+`.work/`. When that file cannot be created or written, the gate keeps the head
+lines inline and omits the path: the record still carries the command's name,
+its exit status and its first lines, so the rung ends with its row and the loop
+writes its report instead of the write error escaping the run. The gate's
+results are carried into the briefs of the agents the chain dispatches after
+the gate (verify, deviation and landing) and of the advisory reviewer and the
+effort reviewer, so they know the commands ran and do not re-run them. The
+close-out CI gate reads the same config when it exists, and falls back to its
+single-command heuristic when it does not.
 
 ## The per-role model map (`taskWorkflow.models`)
 
