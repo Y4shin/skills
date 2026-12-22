@@ -527,10 +527,15 @@ New modules this effort adds:
   then always injects `reconcile.md` and ends. The write-back is
   all-or-nothing: before any write it refuses a blank `map_statement` and
   predicts the done-marking's map refusal with `referencesSlug` on the map body
-  with the new line already applied, and if a writer still refuses after the
-  notes landed it restores `task.md` and `map.md` to their prior bytes, so the
-  failure reason ends `the tree was left unchanged` and the child's task stays
-  open with nothing stranded on disk. The no-op check runs before the
+  with the new line already applied, and if a writer still refuses it restores
+  `task.md` and `map.md` to their prior bytes unconditionally, because a writer
+  can throw after writing its file and rewriting unchanged bytes leaves the
+  file as it was, so the child's task stays open with nothing stranded on disk
+  and the failure reason ends `the tree was left unchanged`. A restore that
+  itself fails is named in that reason beside the original refusal instead
+  (`restoring the write-back failed (<file>: <error>; ...): the tree may hold a
+  partial write-back`), so a restore error never hides the refusal that caused
+  it. The no-op check runs before the
   missing-message-seam refusal and before the phase open, so a fully planned
   map with no argument answers `outcome: "no-op"` with an info notification
   without either seam, and never opens the phase. The phase open is
