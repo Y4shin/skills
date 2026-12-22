@@ -27,3 +27,7 @@ Add the repair journal row kind, its writer and reader, excluded from spend and 
 ## Blocked by
 
 - `deviation-ledger-and-policy`
+
+## Implementation notes
+
+Deviation reconciliation before rerun: the architecture now records `LoopGit.changedPaths()` (tracked plus untracked paths, deduplicated and sorted), the role label `repairer`, `RepairRowInput`/`RepairRecordInput` and the one-line `repairSummaryLines` shape, and that `RepairResult` is the documented result shape while `chain.ts` may mirror it privately as `RepairFields`. It also records the accepted bounded gate repair: a failing command gate dispatches `loop-repairer` through the repair gateway with the gate brief and gate record, `gateFailureBrief` is removed, and repeated gate failures climb after two repairs per rung instead of looping on the wall-clock budget. Path validation hardening is blessed (repo-relative normalization, no absolute or escaping paths, no task-tree or unchanged paths, the dirty state pointer filtered out, read failure climbs), as are the blocked/cancelled `unrepairable` row plus refused stop, unknown-outcome rejection, the `<trigger> repair ...` climb details, the `fix(repair): repair the <trigger> failure for <ticket>` commit message, and the verifier-findings suffix on every repair-gateway climb. Keep the ticket branch implementation as is; no further code change is needed on rerun.
