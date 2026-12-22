@@ -987,8 +987,18 @@ suite normally; do not exclude this file.
   ancestry check never sees a squashed branch as merged), and asserts one
   parent on the commit and no `wip:` subject on the effort branch. Note that
   the shared land procedure now describes squash landing for both `land-worker`
-  and `loop-land-worker`; run `npm run agents:sync` after editing it. See
-  `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
+  and `loop-land-worker`; run `npm run agents:sync` after editing it.
+  The `LoopGit` runner seam takes argv only and the production runner in
+  `src/pi.ts` passes no environment, so a git setting must go through argv as
+  `-c key=value` rather than an environment variable: `rebaseContinue()` runs
+  `git -c core.editor=true rebase --continue`, because a repairer can stage a
+  conflict resolution with no committed change, leaving the continue to create
+  the rebased commit itself, and no editor configured on the machine may block
+  it. The fake-runner test pins that argv, and a scratch-repo test in
+  `tests/loop-git.test.ts` unsets `GIT_EDITOR`, `EDITOR`, and `VISUAL`, points
+  `GIT_CONFIG_GLOBAL` at a missing file, and drives the continue through
+  `spawnSync` with a timeout so an editor hang fails instead of stalling the
+  suite. See `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
 - **Every bounded mechanical repair is one repair journal row, and the gate
   failure goes through it.** `src/loop/repair.ts` exports `RepairTrigger`
   (`gate`, `refresh`, `landing`, `mechanical`, `ci`), `RepairOutcome`
