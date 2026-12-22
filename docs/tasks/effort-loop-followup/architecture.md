@@ -616,7 +616,10 @@ New modules this effort adds:
   inline limit, 12 kept lines, 800-character head); a runner that reports its
   own `outputFile` has that path used instead. The file lives in the OS temp
   directory, not under the effort's `.work/`, so it is not archived with the
-  effort. The provider landing tool is called from the main-thread
+  effort. That write is best-effort: a temp directory the gate cannot create or
+  write leaves a long output with its head lines inline and no `outputFile`
+  rather than throwing out of the gate, so `runCommandGate` keeps its
+  never-throws contract and no attempt is left without its rung end row. The provider landing tool is called from the main-thread
   finalize-effort phase rather than from the chain, so it runs `gh` through the
   tool context's argv seam instead: `ToolContext.exec` (`ToolExec`,
   `ToolExecResult` in `src/tools/support.ts`, `ProviderCommandRun` in
