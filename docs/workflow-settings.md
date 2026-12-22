@@ -199,19 +199,26 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
 - A redeploy runs as rung 4 at a budget between `redeployMinPercent` and
   `redeployMaxPercent` percent of the original budget, clamped in code, with an
   automatic escalation if it fails.
-- A split runs through the split agent (`loop-split`). A scope stop does not
-  climb the ladder. A verifier refusal feeds its findings back to the
-  implementation worker and repeats implementation, command gate, and
-  verification within the rung's recovery allowance of two automated recovery
-  actions; when that allowance or the rung's remaining wall-clock budget is
-  spent, the refusal climbs with the findings in the failure detail. A blocked
-  or cancelled verifier dispatch remains a refused stop, and a missing verdict
-  marker still gets one retry.
+- A split runs through the split agent (`loop-split`). A verifier refusal
+  feeds its findings back to the implementation worker and repeats
+  implementation, command gate, and verification within the rung's recovery
+  allowance of two automated recovery actions; when that allowance or the
+  rung's remaining wall-clock budget is spent, the refusal climbs with the
+  findings in the failure detail. A blocked or cancelled verifier dispatch
+  remains a refused stop, and a missing verdict marker still gets one retry.
+- A deviation is recorded in the deviation ledger rather than stopping the
+  chain, and the deviation step runs for bug tickets as well as feature
+  tickets. A spirit contradiction with a feasible, justified in-scope fix
+  consumes one recovery unit and sends the work back to the implementation
+  worker with guidance; an infeasible or unjustified one climbs with the
+  deviation and the feasibility justification as failure detail. Deviation
+  rows are excluded from spend totals and resume selection.
 - A rung's wall-clock budget bounds the whole attempt: the time spent in the
   tdd loop, the command gate, and every dispatch in the attempt is deducted
   from it, and each later dispatch receives what remains as its timeout instead
   of the full rung budget. When the budget is spent before a step starts, the
-  attempt climbs the ladder; a scope stop does not climb.
+  attempt climbs the ladder; a blocked or cancelled verification does not
+  climb.
 - The ladder's position for a ticket sits in the run journal for resume; the
   final hand-back offers redeploy, split, or return to planning, leaves the
   ticket in progress, and stops the loop. Re-running `/effort-loop` after the

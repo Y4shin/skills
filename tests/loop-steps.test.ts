@@ -219,6 +219,14 @@ const CASES: StepCase[] = [
     valid: [
       { verdict: "pass", findings: [] },
       { verdict: "refuse", findings: ["acceptance criterion 2 is unmet"] },
+      {
+        verdict: "refuse",
+        findings: ["acceptance criterion 2 is unmet"],
+        spirit_divergence: true,
+        fix_feasible: true,
+        feasibility_reason: "bounded rework in scope",
+        send_back: "add the exported method",
+      },
     ],
     invalid: {
       fields: { verdict: "maybe", findings: [] },
@@ -242,11 +250,25 @@ const CASES: StepCase[] = [
     ].join("\n"),
     schema: DEVIATION_FIELDS_SCHEMA,
     valid: [
-      { divergences: [], out_of_scope: false, api_surface_changed: false },
+      {
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        categories: [],
+        spirit_divergence: false,
+        fix_feasible: false,
+        feasibility_reason: "",
+        send_back: "",
+      },
       {
         divergences: ["new helper"],
         out_of_scope: true,
         api_surface_changed: true,
+        categories: ["architecture", "scope"],
+        spirit_divergence: true,
+        fix_feasible: true,
+        feasibility_reason: "bounded rework without behaviour change",
+        send_back: "add the exported method",
       },
     ],
     invalid: {
@@ -254,6 +276,11 @@ const CASES: StepCase[] = [
         divergences: [],
         out_of_scope: "no",
         api_surface_changed: false,
+        categories: [],
+        spirit_divergence: false,
+        fix_feasible: false,
+        feasibility_reason: "",
+        send_back: "",
       },
       field: "fields.out_of_scope",
     },
@@ -542,6 +569,70 @@ describe("the per-step fields schemas", () => {
         .severity;
       expect(severity.enum).toEqual(["major", "minor", "nitpick"]);
     }
+  });
+
+  test("the deviation schema requires the category list and the feasibility judgment", () => {
+    const base = {
+      divergences: [],
+      out_of_scope: false,
+      api_surface_changed: false,
+      categories: [],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
+    };
+    expect(
+      checkEnvelope({ status: "ok", fields: base }, DEVIATION_FIELDS_SCHEMA).ok,
+    ).toBe(true);
+    for (const field of [
+      "categories",
+      "spirit_divergence",
+      "fix_feasible",
+      "feasibility_reason",
+      "send_back",
+    ]) {
+      const fields = { ...base } as Record<string, unknown>;
+      delete fields[field];
+      const checked = checkEnvelope(
+        { status: "ok", fields },
+        DEVIATION_FIELDS_SCHEMA,
+      );
+      expect(checked.ok, field).toBe(false);
+    }
+    const badCategory = checkEnvelope(
+      { status: "ok", fields: { ...base, categories: ["style"] } },
+      DEVIATION_FIELDS_SCHEMA,
+    );
+    expect(badCategory.ok).toBe(false);
+  });
+
+  test("the verifier schema accepts the optional feasibility fields and refuses a malformed one", () => {
+    const checked = checkEnvelope(
+      {
+        status: "ok",
+        fields: {
+          verdict: "refuse",
+          findings: ["x"],
+          spirit_divergence: true,
+          fix_feasible: false,
+          feasibility_reason: "heavy rework",
+          send_back: "",
+        },
+      },
+      VERIFY_FIELDS_SCHEMA,
+    );
+    expect(checked.ok).toBe(true);
+    const refused = checkEnvelope(
+      {
+        status: "ok",
+        fields: { verdict: "refuse", findings: [], fix_feasible: "yes" },
+      },
+      VERIFY_FIELDS_SCHEMA,
+    );
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.field).toBe("fields.fix_feasible");
   });
 
   for (const entry of CASES) {

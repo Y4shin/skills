@@ -830,14 +830,23 @@ suite normally; do not exclude this file.
   budget) and the attempt history off
   `readJournal(effort, repo).filter((row) => row.kind === "rung")` as
   `${event}:${rung}` pairs, `start` rows carrying `budgetMs` and `end` rows
-  `outcome` plus the evidence. A deviation `out_of_scope: true` writes only
-  `["start:1", "end:1"]` and dispatches no diagnostic; a verifier `refuse`
-  feeds its findings back up to the rung's two-action recovery allowance and
-  climbs with the findings in the end row's detail once the allowance is spent,
-  so a refuse-all fixture climbs through rungs 1 and 2 before the diagnostic
-  sees the findings, while a blocked or cancelled verifier stops with
-  `["start:1", "end:1"]`; a landed ticket writes `["start:1", "end:1"]` with
-  `outcome: "landed"`. Climbing re-dispatches the same step inside one chain,
+  `outcome` plus the evidence. A deviation stub must answer the full schema
+  (`categories`, `spirit_divergence`, `fix_feasible`, `feasibility_reason`,
+  `send_back`), and the deviation step runs for bug tickets as well as feature
+  tickets. A tolerable deviation (`spirit_divergence: false`, even with
+  `out_of_scope: true`) records a ledger row and lands with only
+  `["start:1", "end:1"]` and dispatches no diagnostic; an infeasible or
+  unjustified spirit divergence climbs through rungs 1 and 2 to the diagnostic
+  with its divergences and feasibility justification in the end row's detail;
+  a feasible spirit divergence consumes the shared recovery allowance as a
+  send-back and repeats implementation, gate, verification, and the deviation
+  step. A verifier `refuse` feeds its findings back up to the rung's two-action
+  recovery allowance and climbs with the findings in the end row's detail once
+  the allowance is spent, so a refuse-all fixture climbs through rungs 1 and 2
+  before the diagnostic sees the findings, while a blocked or cancelled
+  verifier stops with `["start:1", "end:1"]`; a landed ticket writes
+  `["start:1", "end:1"]` with `outcome: "landed"`. Climbing re-dispatches
+  the same step inside one chain,
   so `delegationNodeId` suffixes the attempt (`tdd.one`, `tdd-2.one`,
   `tdd-3.one`) and `resetDelegationNodeIds()` in `beforeEach` keeps runs apart;
   `ChainResult.refs` is cleared per rung and names only the final attempt's
@@ -885,10 +894,12 @@ suite normally; do not exclude this file.
   the arithmetic off the `timeoutMs` on each request in `bus.requests` and the
   outcome off the rung 1 end row's `outcome`, `step` and `detail`: a budget
   spent before a step starts climbs there with no dispatch of that step and a
-  detail naming the `wall-clock budget`. A scope stop still stops without
-  climbing, and a verifier refusal only feeds back within the rung's recovery
-  allowance before it climbs, so a budget test keeps the verifier answering
-  `pass`. See `tests/escalation-ladder.test.ts`.
+  detail naming the `wall-clock budget`. A verifier refusal and a feasible
+  deviation send-back both consume the rung's shared recovery allowance before
+  climbing, and an infeasible or unjustified deviation climbs, so a budget test
+  keeps the verifier answering `pass` and the deviation reporter answering a
+  clean report (`spirit_divergence: false`). See
+  `tests/escalation-ladder.test.ts`.
 - **One recovery allowance per rung attempt is the only retry pool, and a
   verifier refusal feeds back through it.** `src/loop/recovery.ts` exports
   `RECOVERY_CAP` (2), `RecoveryAction`, `RecoveryAllowance` and
@@ -922,7 +933,13 @@ suite normally; do not exclude this file.
   `pass` or answers `loop-diagnostic`. A blocked or cancelled verifier dispatch
   is still a refused stop carrying the dispatch detail as `reason`, the
   missing-verdict retry is still one retry, and `ChainResult.findings` is no
-  longer populated on the verify path. See `tests/loop-recovery.test.ts`,
+  longer populated on the verify path. A deviation judgment consumes the same
+  allowance with `allowance.take("deviation-send-back")` and appends its
+  guidance to the implementation worker's context, and the chain writes one
+  `deviation` journal row per judgment through `appendDeviationRow` in
+  `src/loop/deviations.ts` (`recorded`, `sent-back`, or `escalated`). Spend
+  totals and the unfinished-ticket and starting-rung selectors ignore those
+  rows. See `tests/loop-recovery.test.ts`, `tests/loop-deviations.test.ts`,
   `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
   `tests/loop-handback.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung

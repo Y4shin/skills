@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { afterAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   DELEGATION_REQUEST_EVENT,
@@ -29,6 +29,7 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
+import { deviationRows } from "../src/loop/deviations.js";
 import {
   currentChainPosition,
   createLoopCommandHandler as createHandler,
@@ -259,6 +260,11 @@ function happyResponder(
           divergences: [],
           out_of_scope: options.deviates === true,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       case "loop-land-worker": {
         if (merge) {
@@ -375,7 +381,7 @@ describe("the command runs one ready feature ticket through its chain", () => {
 // ─── Criterion 2: a bug ticket runs the lean chain ───────────────────────────
 
 describe("a bug ticket runs the lean chain", () => {
-  test("verification runs and no deviation report is dispatched", async () => {
+  test("verification and the deviation report both run", async () => {
     const repo = makeRepo({ subtype: "bug", bugOnly: true });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
@@ -399,15 +405,17 @@ describe("a bug ticket runs the lean chain", () => {
     expect(bus.requests.map((r) => r.agent)).toEqual([
       "loop-tdd-worker",
       "loop-slice-verifier",
+      "loop-deviation-reporter",
       "loop-land-worker",
     ]);
     expect(bus.requests.map((r) => r.nodeId)).toEqual([
       "tdd.one",
       "verify.one",
+      "deviation.one",
       "land.one",
     ]);
-    expect(report.chain?.refs.deviation).toBeUndefined();
-    expect(report.chain?.deviation).toBeUndefined();
+    expect(report.chain?.refs.deviation).toBe("deviation.one");
+    expect(report.chain?.deviation).toBeDefined();
     // The tdd step for a bug effort is not handed an architecture document pointer.
     const tddTask = bus.requests[0]!.task;
     expect(tddTask).not.toContain("architecture:");
@@ -1128,121 +1136,531 @@ describe("a declined or absent uncertainty answer", () => {
   });
 });
 
-// ─── The scope stop: an out-of-scope or API-surface deviation stops the chain ─
+// ─── The deviation policy: record-and-continue replaces the hard scope stop ──
 
-describe("the scope stop", () => {
+describe("the deviation policy", () => {
   const DIVERGENCE = "added src/extra.ts, which the architecture does not name";
+  const REPORT = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+  const TDD_FIELDS = {
+    changed_paths: [],
+    test_files: [],
+    uncertainty_stop: false,
+    planning_work: "",
+  };
+  const CLEAN = {
+    divergences: [],
+    out_of_scope: false,
+    api_surface_changed: false,
+    categories: [],
+    spirit_divergence: false,
+    fix_feasible: false,
+    feasibility_reason: "",
+    send_back: "",
+  };
 
-  function scopeBus(repo: string, fields: Record<string, unknown>) {
-    return stubBus((request) => {
+  function handlerFor(repo: string, bus: StubBus) {
+    return createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+  }
+
+  test("records an out-of-scope or API-surface deviation and lands instead of stopping", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         write(join(repo, "ticket-one.txt"), "one\n");
         runGit(repo, ["add", "ticket-one.txt"]);
         runGit(repo, ["commit", "-q", "-m", "wip: one"]);
       }
       if (request.agent === "loop-deviation-reporter")
-        return structured(fields);
+        return structured({
+          divergences: [DIVERGENCE],
+          out_of_scope: true,
+          api_surface_changed: true,
+          categories: ["architecture", "scope"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
       return happyResponder(repo)(request);
     });
-  }
 
-  test("an out-of-scope deviation stops before landing as a named scope stop with the finding's detail", async () => {
-    const repo = makeRepo();
-    const bus = scopeBus(repo, {
-      divergences: [DIVERGENCE],
-      out_of_scope: true,
-      api_surface_changed: false,
-    });
-    const handler = createLoopCommandHandler({
-      cwd: repo,
-      settingsDeps: isolatedSettings(repo),
-      events: bus,
-      git: gitRunner(repo),
-    });
+    const report = await handlerFor(repo, bus)("demo", {});
 
-    const report = await handler("demo", {});
-
-    expect(report.ok).toBe(false);
-    expect(report.chain?.outcome).toBe("scope-stop");
-    expect(report.chain?.step).toBe("deviation");
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
     expect(report.chain?.deviation).toEqual({
       divergences: [DIVERGENCE],
       out_of_scope: true,
-      api_surface_changed: false,
-    });
-    // The land step never ran: no merge, the ticket branch is still checked out.
-    expect(bus.requests.map((r) => r.agent)).toEqual([
-      "loop-tdd-worker",
-      "loop-slice-verifier",
-      "loop-deviation-reporter",
-    ]);
-    expect(branches(repo)).toContain("ticket/one");
-    expect(currentBranch(repo)).toBe("ticket/one");
-    expect(report.worked).toEqual([]);
-    expect(report.closeouts).toEqual([]);
-  });
-
-  test("an API-surface change alone stops the chain with the boundary named", async () => {
-    const repo = makeRepo();
-    const bus = scopeBus(repo, {
-      divergences: [DIVERGENCE],
-      out_of_scope: false,
       api_surface_changed: true,
+      categories: ["architecture", "scope"],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
+      disposition: "recorded",
     });
-    const handler = createLoopCommandHandler({
-      cwd: repo,
-      settingsDeps: isolatedSettings(repo),
-      events: bus,
-      git: gitRunner(repo),
-    });
-
-    const report = await handler("demo", {});
-
-    expect(report.ok).toBe(false);
-    expect(report.chain?.outcome).toBe("scope-stop");
-    expect(report.chain?.step).toBe("deviation");
-    expect(report.chain?.reason).toContain("API surface");
-    expect(report.chain?.reason).toContain(DIVERGENCE);
-    expect(bus.requests.map((r) => r.agent)).toEqual([
-      "loop-tdd-worker",
-      "loop-slice-verifier",
-      "loop-deviation-reporter",
-    ]);
-  });
-
-  test("hands the effort back with what changed and where, leaving the tree re-derivable", async () => {
-    const repo = makeRepo();
-    const bus = scopeBus(repo, {
+    const rows = deviationRows("demo", repo);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ticket: "one",
+      rung: 1,
+      report_path: REPORT,
+      categories: ["architecture", "scope"],
       divergences: [DIVERGENCE],
       out_of_scope: true,
-      api_surface_changed: false,
+      api_surface_changed: true,
+      disposition: "recorded",
     });
-    const handler = createLoopCommandHandler({
-      cwd: repo,
-      settingsDeps: isolatedSettings(repo),
-      events: bus,
-      git: gitRunner(repo),
+    expect(report.text).not.toMatch(/scope stop/i);
+    expect(report.worked).toEqual(["one"]);
+  });
+
+  test("a feasible spirit divergence is recorded, sent back with guidance through the allowance, and lands after the fix", async () => {
+    const repo = makeRepo();
+    let deviationCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const path = join(repo, "ticket-one.txt");
+        if (!existsSync(path)) {
+          write(path, "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+      }
+      if (request.agent === "loop-slice-verifier") {
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        deviationCalls += 1;
+        if (deviationCalls === 1) {
+          return structured({
+            divergences: ["the exported API lacks the planned method"],
+            out_of_scope: false,
+            api_surface_changed: true,
+            categories: ["architecture"],
+            spirit_divergence: true,
+            fix_feasible: true,
+            feasibility_reason: "bounded rework without behaviour change",
+            send_back: "add the exported method",
+          });
+        }
+        return structured(CLEAN);
+      }
+      return happyResponder(repo)(request);
     });
 
-    const report = await handler("demo", {});
+    const report = await handlerFor(repo, bus)("demo", {});
 
-    const deviationReport =
-      "docs/tasks/demo/tickets/one/deviation-reports/one.md";
-    // The report names what changed and where the operator can look.
-    expect(report.text).toContain("scope stop");
-    expect(report.text).toContain("ticket/one");
-    expect(report.text).toContain(DIVERGENCE);
-    expect(report.text).toContain(deviationReport);
-    expect(report.refusal).toContain(DIVERGENCE);
-    expect(report.refusal).toContain("ticket/one");
-    expect(report.refusal).toContain(deviationReport);
-    // The effort stays open-tickets: the ticket was neither merged nor marked done.
-    expect(report.state).toBe("open-tickets");
-    const ticketDoc = readFileSync(
-      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
-      "utf-8",
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    expect(tdd[0]!.task).not.toContain("add the exported method");
+    expect(tdd[1]!.task).toContain("add the exported method");
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "sent-back",
+      "recorded",
+    ]);
+    expect(rows[0]!.decision).toContain("add the exported method");
+    expect(report.chain?.deviation?.disposition).toBe("recorded");
+  });
+
+  test("an infeasible spirit divergence records the deviation and climbs with the justification as evidence", async () => {
+    const repo = makeRepo();
+    const JUSTIFICATION =
+      "near-complete rework of an initially out-of-scope module";
+    const DIVERGENCE_TEXT = "the implementation must be rewritten";
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return structured(TDD_FIELDS);
+      if (request.agent === "loop-slice-verifier")
+        return structured({ verdict: "pass", findings: [] });
+      if (request.agent === "loop-deviation-reporter")
+        return structured({
+          divergences: [DIVERGENCE_TEXT],
+          out_of_scope: true,
+          api_surface_changed: true,
+          categories: ["scope"],
+          spirit_divergence: true,
+          fix_feasible: false,
+          feasibility_reason: JUSTIFICATION,
+          send_back: "",
+        });
+      if (request.agent === "loop-diagnostic")
+        return structured({
+          outcome: "escalate",
+          proposal: "the deviation is infeasible",
+        });
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("escalated");
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "escalated",
+      "escalated",
+    ]);
+    expect(rows[0]!.reason).toContain(DIVERGENCE_TEXT);
+    expect(rows[0]!.reason).toContain(JUSTIFICATION);
+    expect(rows[0]!.reason).toContain("no feasible fix");
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
     );
-    expect(ticketDoc).toContain("workflow_state: ready");
+    expect(diagnostic?.task).toContain(JUSTIFICATION);
+    expect(diagnostic?.task).toContain(DIVERGENCE_TEXT);
+    expect(report.text).toContain(JUSTIFICATION);
+  });
+
+  test("a spirit divergence with no feasible-fix justification climbs with deviation evidence", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return structured(TDD_FIELDS);
+      if (request.agent === "loop-slice-verifier")
+        return structured({ verdict: "pass", findings: [] });
+      if (request.agent === "loop-deviation-reporter")
+        return structured({
+          divergences: ["the work contradicts the ticket mission"],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: ["product"],
+          spirit_divergence: true,
+          fix_feasible: true,
+          feasibility_reason: "",
+          send_back: "",
+        });
+      if (request.agent === "loop-diagnostic")
+        return structured({
+          outcome: "escalate",
+          proposal: "the agent could not justify a feasible fix",
+        });
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("escalated");
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "escalated",
+      "escalated",
+    ]);
+    expect(rows[0]!.reason).toContain("no feasibility justification");
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
+    );
+    expect(diagnostic?.task).toContain("no feasibility justification");
+  });
+
+  test("an exhausted send-back allowance climbs with the deviation and justification", async () => {
+    const repo = makeRepo();
+    const JUSTIFICATION = "bounded rework without behaviour change";
+    let deviationCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return structured(TDD_FIELDS);
+      if (request.agent === "loop-slice-verifier")
+        return structured({ verdict: "pass", findings: [] });
+      if (request.agent === "loop-deviation-reporter") {
+        deviationCalls += 1;
+        return structured({
+          divergences: ["the exported API lacks the planned method"],
+          out_of_scope: false,
+          api_surface_changed: true,
+          categories: ["architecture"],
+          spirit_divergence: true,
+          fix_feasible: true,
+          feasibility_reason: JUSTIFICATION,
+          send_back: "add the exported method",
+        });
+      }
+      if (request.agent === "loop-diagnostic")
+        return structured({
+          outcome: "escalate",
+          proposal: "the send-backs kept repeating",
+        });
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("escalated");
+    expect(deviationCalls).toBe(6);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-tdd-worker"),
+    ).toHaveLength(6);
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "sent-back",
+      "sent-back",
+      "escalated",
+      "sent-back",
+      "sent-back",
+      "escalated",
+    ]);
+    expect(rows[2]!.reason).toContain("recovery allowance was spent");
+    expect(rows[2]!.reason).toContain(JUSTIFICATION);
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
+    );
+    expect(diagnostic?.task).toContain("recovery allowance was spent");
+  });
+
+  test("a deviation send-back with no remaining wall-clock budget climbs with deviation evidence", async () => {
+    const repo = makeRepo();
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        now += 400;
+        return structured(TDD_FIELDS);
+      }
+      if (request.agent === "loop-slice-verifier") {
+        now += 100;
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        now += 5_000;
+        return structured({
+          divergences: ["the exported API lacks the planned method"],
+          out_of_scope: false,
+          api_surface_changed: true,
+          categories: ["architecture"],
+          spirit_divergence: true,
+          fix_feasible: true,
+          feasibility_reason: "bounded rework without behaviour change",
+          send_back: "add the exported method",
+        });
+      }
+      if (request.agent === "loop-diagnostic")
+        return structured({
+          outcome: "escalate",
+          proposal: "the budget ran out before the send-back",
+        });
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    try {
+      const result = await runTicketChain(
+        { cwd: repo, events: bus, git: gitRunner(repo) },
+        {
+          effort: "demo",
+          ticket: "one",
+          subtype: "feature",
+          size: "m",
+          brief: BRIEF,
+          budgetMs: 1_000,
+        },
+      );
+
+      expect(result.ok).toBe(false);
+      expect(result.outcome).toBe("escalated");
+      const rows = deviationRows("demo", repo);
+      expect(rows.map((row) => row.disposition)).toEqual([
+        "escalated",
+        "escalated",
+      ]);
+      expect(rows[0]!.reason).toContain("wall-clock budget was spent");
+      expect(rows[0]!.reason).toContain(
+        "bounded rework without behaviour change",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a bug ticket's deviation is recorded in the ledger and lands", async () => {
+    const repo = makeRepo({ subtype: "bug", bugOnly: true });
+    const DIVERGENCE_TEXT = "the fix changes behaviour the ticket did not name";
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "fixed\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: fix one"]);
+      }
+      if (request.agent === "loop-deviation-reporter")
+        return structured({
+          divergences: [DIVERGENCE_TEXT],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: ["product"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
+      return happyResponder(repo)(request);
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    const rows = deviationRows("demo", repo);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ticket: "one",
+      categories: ["product"],
+      divergences: [DIVERGENCE_TEXT],
+      disposition: "recorded",
+    });
+  });
+
+  test("a verifier refusal carrying an infeasible spirit divergence records the deviation and climbs", async () => {
+    const repo = makeRepo();
+    const JUSTIFICATION = "heavy rework beyond the architecture intent";
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return structured(TDD_FIELDS);
+      if (request.agent === "loop-slice-verifier")
+        return structured({
+          verdict: "refuse",
+          findings: ["the design contradicts the ticket mission"],
+          spirit_divergence: true,
+          fix_feasible: false,
+          feasibility_reason: JUSTIFICATION,
+          send_back: "",
+        });
+      if (request.agent === "loop-diagnostic")
+        return structured({
+          outcome: "escalate",
+          proposal: "the design diverges from the mission",
+        });
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(false);
+    expect(report.chain?.outcome).toBe("escalated");
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-tdd-worker"),
+    ).toHaveLength(2);
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "escalated",
+      "escalated",
+    ]);
+    expect(rows[0]).toMatchObject({
+      categories: ["spec"],
+      disposition: "escalated",
+    });
+    expect(rows[0]!.divergences).toContain(
+      "the design contradicts the ticket mission",
+    );
+    expect(rows[0]!.reason).toContain(JUSTIFICATION);
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
+    );
+    expect(diagnostic?.task).toContain(JUSTIFICATION);
+  });
+
+  test("a verifier refusal carrying a feasible spirit divergence sends guidance back to the worker", async () => {
+    const repo = makeRepo();
+    let verifyCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const path = join(repo, "ticket-one.txt");
+        if (!existsSync(path)) {
+          write(path, "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        if (verifyCalls === 1) {
+          return structured({
+            verdict: "refuse",
+            findings: ["the mission wording was dropped"],
+            spirit_divergence: true,
+            fix_feasible: true,
+            feasibility_reason: "bounded rework without behaviour change",
+            send_back: "restore the mission wording",
+          });
+        }
+        return structured({ verdict: "pass", findings: [] });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    expect(tdd[1]!.task).toContain("restore the mission wording");
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual([
+      "sent-back",
+      "recorded",
+    ]);
   });
 });
 

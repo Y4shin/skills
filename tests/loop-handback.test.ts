@@ -208,6 +208,11 @@ function workedTicketResponder(repo: string) {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       case "loop-land-worker": {
         const ticket = ticketOf(request);

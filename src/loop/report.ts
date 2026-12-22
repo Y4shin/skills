@@ -244,9 +244,6 @@ function chainLines(chain: ChainResult): string[] {
       );
       break;
     }
-    case "scope-stop":
-      lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
-      break;
     case "refused":
       lines.push(`  chain: refused ${chain.ticket}: ${chain.reason}`);
       if (chain.findings !== undefined && chain.findings.length > 0) {

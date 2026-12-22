@@ -11,6 +11,7 @@
 /** The report heading names that carry divergences from the architecture. */
 export const DEVIATION_SECTIONS = {
   apiSurface: "API surface changes",
+  spec: "Specification deviations",
   abstractionUsage: "Abstraction usage",
   outOfScope: "Out-of-scope changes",
 } as const;

@@ -177,13 +177,13 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     expect(section).toContain("/skill:to-tickets");
   });
 
-  test("the stop list names the worker's out-of-scope or API-surface change beside the coherence refactor", () => {
+  test("the stop list names a fundamental spirit deviation beside the coherence refactor", () => {
     const flat = readmeLoopSection(readme).replace(/\s+/g, " ");
     const stopList =
       /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
     expect(stopList, "README is missing the loop's stop list").not.toBe("");
-    expect(stopList).toMatch(/out-of-scope/i);
-    expect(stopList).toMatch(/API surface/i);
+    expect(stopList).toMatch(/deviation/i);
+    expect(stopList).toMatch(/spirit/i);
     expect(stopList).toMatch(/coherence refactor/i);
   });
 

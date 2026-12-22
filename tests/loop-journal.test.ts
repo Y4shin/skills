@@ -199,6 +199,11 @@ describe("the journal row for every finished dispatch", () => {
                   divergences: [],
                   out_of_scope: false,
                   api_surface_changed: false,
+                  categories: [],
+                  spirit_divergence: false,
+                  fix_feasible: false,
+                  feasibility_reason: "",
+                  send_back: "",
                 },
               },
             },
@@ -743,7 +748,6 @@ describe("the resume state the journal derives", () => {
 
   test("a non-climbing stop restarts the same rung instead of advancing", () => {
     for (const outcome of [
-      "scope-stop",
       "refused",
       "uncertainty",
       "command-config",

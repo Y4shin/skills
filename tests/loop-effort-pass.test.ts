@@ -352,6 +352,11 @@ describe("the end-of-effort pass", () => {
           divergences: [],
           out_of_scope: false,
           api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
         });
       }
       if (request.agent === "loop-land-worker") {
