@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Write a deviation journal row only when the deviation judgment names a divergence
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 review_created: true
@@ -24,3 +24,7 @@ Tests:
 - Cover the summary readers: a ledger with only a real row renders one line; a seeded empty row renders no `no divergence named` line and does not open the reconcile gate.
 
 No em-dashes in prose.
+
+## Implementation notes
+
+A clean deviation judgment now writes no ledger row: `applyDeviationPolicy`'s continue branch checks `cleanDeviationJudgment` (no spirit divergence, no named divergence, both boundary flags false) and skips `appendDeviationRow`, while the per-ticket report and `ChainResult.deviation` keep the full judgment with `disposition: "recorded"`. `isEmptyDeviationRow` marks the legacy empty `recorded` shape, and the readers filter it: `deviationBrief` and `deviationSummaryLines` drop empty rows, and `reconcileLevel`'s `recordedDeviation` gate ignores them, so a level whose tickets all reported clean renders `deviations: none`, carries no `deviations` pointer line, and reaches `skipped`. Later tickets should know that fixtures needing an open reconcile gate, or a ledger row, must have the deviation reporter answer a named divergence, not the clean judgment.

@@ -82,6 +82,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Write a deviation journal row only when the deviation judgment names a divergence (write-a-deviation-journal-row-only-when-the-devi)
+
+A clean deviation judgment now writes no ledger row: `applyDeviationPolicy`'s continue branch checks `cleanDeviationJudgment` (no spirit divergence, no named divergence, both boundary flags false) and skips `appendDeviationRow`, while the per-ticket report and `ChainResult.deviation` keep the full judgment with `disposition: "recorded"`. `isEmptyDeviationRow` marks the legacy empty `recorded` shape, and the readers filter it: `deviationBrief` and `deviationSummaryLines` drop empty rows, and `reconcileLevel`'s `recordedDeviation` gate ignores them, so a level whose tickets all reported clean renders `deviations: none`, carries no `deviations` pointer line, and reaches `skipped`. Later tickets should know that fixtures needing an open reconcile gate, or a ledger row, must have the deviation reporter answer a named divergence, not the clean judgment.
+
 ## 2026-12-22, Never let git rebase --continue open an editor in the conflict repair path (never-let-git-rebase-continue-open-an-editor-in)
 
 Landed: `LoopGit.rebaseContinue()` now runs `git -c core.editor=true rebase --continue`, so a conflict resolution the repairer staged without committing never blocks on an interactive editor.
