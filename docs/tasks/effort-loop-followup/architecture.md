@@ -241,6 +241,15 @@ Existing modules, and what this effort does to each:
   diagnosed and fall back to defaults (both percentages reset together in the
   last case); the diagnostics ride `readLoopSettings`' diagnostics into the
   report's budget diagnostics.
+- `src/core/slug.ts` owns slug validation and gains the exported
+  `referencesSlug(body, slug)`: a stand-alone-token predicate, true when the slug
+  appears neither after nor before a word character or a hyphen, so a longer
+  hyphenated slug that merely contains this one is not a reference. One copy
+  serves `tw_mark_done`'s changelog and map preconditions in
+  `src/tools/tickets.ts`, which imports it rather than holding its own, and the
+  wayfinder child write-back's predicted refusal in
+  `src/loop/wayfinder-command.ts`, so a prediction cannot drift from the
+  writer's.
 - `src/loop/delegation.ts` owns `DelegateRequest`, `delegate`, `dispatchStep`
   and `delegationNodeId`, and now the per-role model map: `roleModelFor(cwd,
   role, deps)` and the `MODELS_SETTINGS_KEY` constant (`"models"`), applied in
@@ -515,7 +524,13 @@ New modules this effort adds:
   manual) task on the main thread with its resource file as `instructionFile`,
   waits for the children, applies each child's result in process (notes, the
   `Decisions so far` line, then the done-marking, one child at a time), and
-  then always injects `reconcile.md` and ends. The no-op check runs before the
+  then always injects `reconcile.md` and ends. The write-back is
+  all-or-nothing: before any write it refuses a blank `map_statement` and
+  predicts the done-marking's map refusal with `referencesSlug` on the map body
+  with the new line already applied, and if a writer still refuses after the
+  notes landed it restores `task.md` and `map.md` to their prior bytes, so the
+  failure reason ends `the tree was left unchanged` and the child's task stays
+  open with nothing stranded on disk. The no-op check runs before the
   missing-message-seam refusal and before the phase open, so a fully planned
   map with no argument answers `outcome: "no-op"` with an info notification
   without either seam, and never opens the phase. The phase open is
