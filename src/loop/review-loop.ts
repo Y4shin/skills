@@ -7,14 +7,16 @@
  * gate reads. It then dispatches the read-only effort reviewer, hands the
  * findings to triage, and compares the tickets created after the first review
  * against the project's `taskWorkflow.loop.ticketBudget` before creating any: a
- * spent budget stops to the operator before a ticket is created, and a round
- * creates only as many triaged tickets as the remaining budget allows. It then
- * dispositions every finding through the review writer (unless the budget
- * truncated the proposals, which stops before the review write) and either
- * loops back (tickets created), accepts the effort (nothing above a nitpick
- * remains: the review carries the accepted-for-archival marker and the effort's
- * loop tags are deleted), or stops to the operator (a follow-up candidate, a
- * spent budget, or a malformed step).
+ * round creates only as many triaged tickets as the remaining allowance allows,
+ * and the budget stops the round only when the triage proposals exceed that
+ * allowance. A spent budget with no new proposals proceeds through the same
+ * follow-up, waived-disposition, loopback, and acceptance outcomes as any other
+ * round. It then dispositions every finding through the review writer (unless
+ * the budget truncated the proposals, which stops before the review write) and
+ * either loops back (tickets created), accepts the effort (nothing above a
+ * nitpick remains: the review carries the accepted-for-archival marker and the
+ * effort's loop tags are deleted), or stops to the operator (a follow-up
+ * candidate, proposals beyond the budget, or a malformed step).
  */
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -737,10 +739,9 @@ export async function runReviewLoop(
     loopFacts(scanMemo(root)(), dir, false),
   );
   base.budgetCount = budgetBefore;
-  if (budgetBefore >= base.ticketBudget) {
-    return stop(budgetStopReason(budgetBefore, base.ticketBudget));
-  }
-  const allowance = base.ticketBudget - budgetBefore;
+  // A spent budget is not itself a stop: the round stops for budget only when
+  // triage proposes more tickets than the remaining allowance can create.
+  const allowance = Math.max(0, base.ticketBudget - budgetBefore);
 
   // ── 6. Ticket creation through the ticket creator, up to the allowance ────
   const proposalsToCreate = mapped.proposals.slice(0, allowance);
@@ -783,7 +784,6 @@ export async function runReviewLoop(
   // the uncreated proposals cannot be dispositioned as tickets in the review.
   const budgetFacts: LoopFacts = loopFacts(scanMemo(root)(), dir, false);
   base.budgetCount = ticketsCreatedAfterFirstReview(budgetFacts);
-  const budgetReached = base.budgetCount >= base.ticketBudget;
   if (truncated) {
     if (followUpCreated && mapped.followUp !== null) {
       return {
@@ -847,7 +847,7 @@ export async function runReviewLoop(
     if (commit !== null) base.commits.push(commit);
   }
 
-  // ── 8. The outcome: follow-up stop, budget stop, loopback, or accepted ────
+  // ── 8. The outcome: follow-up stop, waived stop, loopback, or accepted ────
   if (followUpCreated && mapped.followUp !== null) {
     return {
       ...base,
@@ -855,9 +855,6 @@ export async function runReviewLoop(
       outcome: "stop",
       reason: `created follow-up effort '${mapped.followUp.target}' after the operator's yes`,
     };
-  }
-  if (budgetReached) {
-    return stop(budgetStopReason(base.budgetCount, base.ticketBudget));
   }
   const waived = base.dispositions.filter(
     (disposition) => disposition.waived === true,

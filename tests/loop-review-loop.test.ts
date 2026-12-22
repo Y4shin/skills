@@ -655,8 +655,20 @@ const EXISTING_REVIEW = {
   body: "## Dispositions\n\n(no findings)\n",
 };
 
+const SPENT_REVIEW = {
+  frontmatter:
+    "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
+  body: "## Dispositions\n\n- Earlier finding: ticket `one` (severity: minor)\n",
+};
+
+function ticketFileExists(repo: string, slug: string): boolean {
+  return existsSync(
+    join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"),
+  );
+}
+
 describe("the ticket budget", () => {
-  test("reaching the budget stops the loop and reports the count against the setting", async () => {
+  test("proposals exactly filling the remaining allowance proceed to loopback", async () => {
     const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW, budget: 1 });
     const bus = stubBus(oneTicketResponder());
 
@@ -673,15 +685,36 @@ describe("the ticket budget", () => {
       },
     );
 
-    expect(result.outcome).toBe("stop");
+    expect(result.outcome).toBe("loopback");
     expect(result.budgetCount).toBe(1);
     expect(result.ticketBudget).toBe(1);
-    expect(result.reason).toContain("budget");
-    expect(result.reason).toContain(
-      "1 ticket(s) created after the first review",
+    expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
+  });
+
+  test("proposals exactly filling a nonzero remaining allowance proceed without a budget stop", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      review: SPENT_REVIEW,
+      budget: 2,
+    });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
     );
-    expect(result.reason).toContain("budget 1");
-    // The ticket was created; the loop stopped instead of continuing.
+
+    expect(result.outcome).toBe("loopback");
+    expect(result.budgetCount).toBe(2);
+    expect(result.ticketBudget).toBe(2);
     expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
   });
 
@@ -754,18 +787,42 @@ describe("the ticket budget", () => {
     expect(existsSync(join(ticketsDir, "fix-2", "ticket.md"))).toBe(false);
   });
 
-  test("an invocation that starts at the budget stops without accepting the effort", async () => {
-    const spentReview = {
-      frontmatter:
-        "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
-      body: "## Dispositions\n\n- Earlier finding: ticket `one` (severity: minor)\n",
-    };
+  test("a spent budget with zero proposals reaches acceptance without a budget increase", async () => {
     const repo = makeRepo({
       tickets: [{ slug: "one", workflow_state: "done" }],
-      review: spentReview,
+      review: SPENT_REVIEW,
       budget: 1,
     });
     const bus = stubBus(nitpickOnlyResponder());
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    expect(result.ok).toBe(true);
+    expect(result.ticketsCreated).toEqual([]);
+    expect(result.budgetCount).toBe(1);
+    expect(result.ticketBudget).toBe(1);
+    expect(reviewOf(repo).data.accepted_for_archival).toBe(true);
+  });
+
+  test("proposals exceeding a zero remaining allowance stop with the budget reason and create no ticket", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      review: SPENT_REVIEW,
+      budget: 1,
+    });
+    const bus = stubBus(oneTicketResponder());
 
     const result = await runReviewLoop(
       {
@@ -784,11 +841,38 @@ describe("the ticket budget", () => {
     expect(result.ticketsCreated).toEqual([]);
     expect(result.budgetCount).toBe(1);
     expect(result.ticketBudget).toBe(1);
+    expect(result.reason).toContain("budget");
     expect(result.reason).toContain(
       "1 ticket(s) created after the first review",
     );
     expect(result.reason).toContain("budget 1");
+    expect(ticketFileExists(repo, "fix-the-gate")).toBe(false);
     expect(reviewOf(repo).data.accepted_for_archival).not.toBe(true);
+  });
+
+  test("proposals over a zero budget setting stop with the budget reason and create no ticket", async () => {
+    const repo = makeRepo({ tickets: [], review: EXISTING_REVIEW, budget: 0 });
+    const bus = stubBus(oneTicketResponder());
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+
+    expect(result.outcome).toBe("stop");
+    expect(result.ticketsCreated).toEqual([]);
+    expect(result.budgetCount).toBe(0);
+    expect(result.ticketBudget).toBe(0);
+    expect(result.reason).toContain("budget");
+    expect(ticketFileExists(repo, "fix-the-gate")).toBe(false);
   });
 
   test("below the budget the loop returns to the ticket state", async () => {
@@ -834,11 +918,9 @@ describe("the ticket budget", () => {
       },
     );
 
-    expect(result.outcome).toBe("stop");
+    expect(result.outcome).toBe("loopback");
     expect(result.budgetCount).toBe(1);
-    expect(result.reason).toContain(
-      "1 ticket(s) created after the first review",
-    );
+    expect(result.ticketBudget).toBe(1);
     expect(result.ticketsCreated).toEqual(["fix-the-gate"]);
   });
 
@@ -941,15 +1023,10 @@ describe("the ticket budget", () => {
 });
 
 describe("the budget stop reaches the operator", () => {
-  test("a command run whose tree is already at the budget reports the stop as a refusal", async () => {
-    const spentReview = {
-      frontmatter:
-        "type: review\ntitle: Review of demo\ndispositioned: true\nreconcile: 'none: nothing to reconcile'",
-      body: "## Dispositions\n\n- Earlier finding: ticket `one` (severity: minor)\n",
-    };
+  test("a command run whose proposals exceed the spent budget reports the stop as a refusal", async () => {
     const repo = makeRepo({
       tickets: [{ slug: "one", workflow_state: "done" }],
-      review: spentReview,
+      review: SPENT_REVIEW,
       budget: 1,
     });
     const bus = stubBus((request) => {
@@ -963,7 +1040,7 @@ describe("the budget stop reaches the operator", () => {
         case "loop-test-runner":
           return structured({ verdict: "green" });
         default:
-          return nitpickOnlyResponder()(request);
+          return oneTicketResponder()(request);
       }
     });
     const handler = createLoopCommandHandler({
