@@ -69,6 +69,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Charge the whole attempt, not just tdd and the command gate, against the rung's wall-clock budget (charge-the-whole-attempt-not-just-tdd-and-the-co)
+
+The rung's `attemptBudgetMs` now bounds the whole attempt: `runAttempt` deducts elapsed `Date.now()` time around every dispatch (and takes the command gate's returned `remainingMs`) through one `spendSince` helper, hands what is left to verify, deviation and land as their `timeoutMs`, and climbs with a `wall-clock budget` detail when the budget is already spent before a step starts (a verifier refusal and a scope stop still do not climb). Attribution, gate-record carrying and the `attemptBudgetMs` argument to the tdd dispatch are unchanged. A later ticket adding a step to `runAttempt` must charge it against `remainingMs` and pass `remainingMs` as its timeout, not the rung budget. `docs/testing.md` records the controlled-clock test pattern for budget arithmetic (a `Date.now` spy per dispatch, plus the runner's `durationMs`, which is what the gate charges).
+
 ## 2026-12-22, Move the dispatch-seam doc comment onto dispatchStep and document recordDispatchRow (move-the-dispatch-seam-doc-comment-onto-dispatch)
 
 Moved the loop's central dispatch-seam doc comment off the private `recordDispatchRow` and onto the exported `dispatchStep` in `src/loop/delegation.ts`, leaving its wording (node id, role-model resolution, envelope check, never throws) accurate for the wrapper. `recordDispatchRow` got its own short comment: it composes one journal row for a finished dispatch and appends it, swallowing any write failure because the journal is a local record that never breaks the dispatch it records. Documentation only, no behaviour change and no test changes; nothing durable outside the source comment, so no docs/ page was touched.
