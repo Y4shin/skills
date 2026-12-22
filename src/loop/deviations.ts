@@ -10,10 +10,13 @@
  * rows. Spend totals and resume selection never read these rows.
  */
 
-import { resolve } from "node:path";
-
 import { oneLine, numberOrNull } from "../core/shape.js";
-import { appendJournalRow, readJournal, type DeviationRow } from "./journal.js";
+import {
+  appendJournalRow,
+  defaultRoot,
+  readJournal,
+  type DeviationRow,
+} from "./journal.js";
 
 // ─── Vocabulary ───────────────────────────────────────────────────────────────
 
@@ -83,10 +86,6 @@ export interface DeviationRecordInput {
   decision?: string;
   reason?: string;
   timestamp?: string;
-}
-
-function defaultRoot(): string {
-  return resolve(process.cwd());
 }
 
 function normalizedPath(value: string | null | undefined): string | null {

@@ -975,10 +975,95 @@ describe("linear ticket landing and stale branch refresh", () => {
     expect(diagnosticState).not.toBeNull();
     expect(diagnosticState!.unmerged).toEqual([]);
     expect(diagnosticState!.squashMessage).toBe(false);
+    // The loop's own dirty state pointer survives the merge abort.
+    expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");
     expect(diagnosticState!.branches).toContain("effort/demo");
     expect(diagnosticState!.branches).toContain("ticket/one");
     expect(diagnosticState!.log).toContain("ticket(zero): concurrent");
     expect(diagnosticState!.log).not.toContain("ticket(one): One");
+  });
+
+  test("a verify refusal after a landing conflict repair recovers the ticket branch before the next implementation dispatch", async () => {
+    const repo = makeRepo();
+    const branchesAtTdd: string[] = [];
+    let tddCalls = 0;
+    let verifyCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        branchesAtTdd.push(currentBranch(repo));
+        if (tddCalls === 1) {
+          write(join(repo, "README.md"), "ticket\n");
+          runGit(repo, ["add", "README.md"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+          return structured({
+            changed_paths: ["README.md"],
+            test_files: [],
+            uncertainty_stop: false,
+            planning_work: "",
+          });
+        }
+        // The refusal re-enters the implementation cycle; the worker stops here
+        // so the test ends on the branch it was dispatched on.
+        return {
+          transport: { status: "failed", error: "the worker stopped" },
+        };
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        return verifyCalls === 1
+          ? structured({ verdict: "pass", findings: [] })
+          : structured({
+              verdict: "refuse",
+              findings: ["tests/one.test.ts failed"],
+            });
+      }
+      if (request.agent === "loop-repairer") {
+        write(join(repo, "README.md"), "ticket\n");
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["README.md"],
+          reason: "kept the ticket's README",
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        write(join(repo, "README.md"), "concurrent effort change\n");
+        runGit(repo, ["add", "README.md"]);
+        runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+        try {
+          runGit(repo, ["merge", "--squash", "ticket/one"]);
+        } catch {
+          // The conflicted squash merge is left in progress for the repairer.
+        }
+        return structured({
+          merged: false,
+          branch_deleted: false,
+          conflict_paths: unmergedPaths(repo),
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the worker stopped on the refusal",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    // Every implementation dispatch ran on the ticket branch: the landing
+    // conflict repair left the effort branch checked out, and the refusal's
+    // re-entry recovered the checkout before dispatching the worker again. The
+    // third dispatch is rung 2's attempt.
+    expect(branchesAtTdd).toEqual(["ticket/one", "ticket/one", "ticket/one"]);
   });
 
   test("a landing conflict that keeps returning exhausts the recovery allowance and climbs with its failure detail", async () => {
@@ -2086,6 +2171,67 @@ describe("the deviation policy", () => {
     ]);
     expect(rows[0]!.decision).toContain("add the exported method");
     expect(report.chain?.deviation?.disposition).toBe("recorded");
+  });
+
+  test("a refusal's findings leave the findings pointer once a later verification passes", async () => {
+    const repo = makeRepo();
+    let verifyCalls = 0;
+    let deviationCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const path = join(repo, "ticket-one.txt");
+        if (!existsSync(path)) {
+          write(path, "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return structured({
+          changed_paths: ["ticket-one.txt"],
+          test_files: ["tests/one.test.ts"],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        return verifyCalls === 1
+          ? structured({
+              verdict: "refuse",
+              findings: ["tests/one.test.ts failed"],
+            })
+          : structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        deviationCalls += 1;
+        if (deviationCalls === 1) {
+          return structured({
+            divergences: ["the exported API lacks the planned method"],
+            out_of_scope: false,
+            api_surface_changed: true,
+            categories: ["architecture"],
+            spirit_divergence: true,
+            fix_feasible: true,
+            feasibility_reason: "bounded rework without behaviour change",
+            send_back: "add the exported method",
+          });
+        }
+        return structured(CLEAN);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(3);
+    // The feedback cycle carries the refusal's findings, and the send-back
+    // that re-enters the implementation cycle after the green verification
+    // does not: the stale refusal is not handed to the worker again.
+    expect(tdd[1]!.task).toContain("findings: tests/one.test.ts failed");
+    expect(tdd[2]!.task).toContain("add the exported method");
+    expect(tdd[2]!.task).not.toContain("findings:");
   });
 
   test("an infeasible spirit divergence records the deviation and climbs with the justification as evidence", async () => {

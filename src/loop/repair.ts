@@ -9,10 +9,13 @@
  * totals and resume selection never read these rows.
  */
 
-import { resolve } from "node:path";
-
 import { oneLine, numberOrNull } from "../core/shape.js";
-import { appendJournalRow, readJournal, type RepairRow } from "./journal.js";
+import {
+  appendJournalRow,
+  defaultRoot,
+  readJournal,
+  type RepairRow,
+} from "./journal.js";
 
 // ─── Vocabulary ───────────────────────────────────────────────────────────────
 
@@ -52,10 +55,6 @@ export interface RepairRowInput {
 
 /** Everything `appendRepairRow` takes beyond the effort it writes under. */
 export type RepairRecordInput = Omit<RepairRowInput, "effort">;
-
-function defaultRoot(): string {
-  return resolve(process.cwd());
-}
 
 function timestampOf(value: string | undefined): string {
   return typeof value === "string" && value.trim() !== ""

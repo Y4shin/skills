@@ -922,7 +922,11 @@ suite normally; do not exclude this file.
   The findings reach the next implementation dispatch through the volatile
   `findings` pointer: `tddRequest` allowlists it, it never joins
   `EFFORT_STABLE_POINTERS`, and `tests/loop-steps.test.ts`'s `ALL_POINTERS`
-  table plus the tdd case's `findings:` line move with it. Three consequences
+  table plus the tdd case's `findings:` line move with it. The pointer carries
+  only a refusal no green verification has answered yet: a `pass` clears it, so
+  a deviation send-back or a landing conflict that re-enters the implementation
+  cycle never hands the worker a stale refusal, while the climb suffix keeps the
+  refusal's findings for the rest of the attempt. Three consequences
   for a chain fixture. The implementation, gate and verification sequence now
   repeats up to cap plus one times per rung attempt, so a tdd stub that writes
   a file and commits it guards the write on the file not existing (an
@@ -948,8 +952,10 @@ suite normally; do not exclude this file.
   `rebaseAbort()`, `conflictPaths()`, and `mergeAbort()`; the land worker owns
   the squash landing and the branch deletion in its own child, and the chain
   only aborts a conflicted landing merge. `runAttempt` checks the ticket branch
-  out at its start (recovering from a failed landing that left the effort
-  branch checked out) and refreshes it before verification and before landing
+  out at the top of every implementation cycle (recovering from a failed landing
+  or a landing conflict repair that left the effort branch checked out, so a
+  refusal that re-enters the cycle dispatches the worker on the ticket branch)
+  and refreshes it before verification and before landing
   by checking it out and calling `rebaseOnto` against the local effort branch
   only when `merge-base --is-ancestor` says it is stale; no `fetch` or `pull`
   ever runs, and a chain test asserts that off the recorded git runner. The
@@ -1024,15 +1030,16 @@ suite normally; do not exclude this file.
   bound and `ci-red` stop, and the loop report seeds and refreshes
   `report.repairs` from the ledger and renders `repairSummaryLines` before the
   budget line. During a landing conflict repair the checkout is the effort
-  branch with the squash merge in progress while `repairGateway` still passes
-  `branch` as the ticket branch, so the repairer's never-switch rule is what
+  branch with the squash merge in progress while the pointers still name
+  `branch` as the ticket branch (the base pointers set it, and the gateway adds
+  no second copy), so the repairer's never-switch rule is what
   keeps it in place; the accepted paths are then committed as
   `fix(repair): repair the landing failure for <ticket>`, which stages the
   squash result so the land retry finds nothing staged and deletes the branch,
   the flow `agents/loop-land-worker.md` describes as already applied. An abort
   path, whether `rebase --abort` or `merge --abort`, leaves the loop's dirty
-  `docs/tasks/state.yaml` pointer modified, so a conflict test can assert that
-  it survives the abort. See `tests/loop-repair.test.ts`,
+  `docs/tasks/state.yaml` pointer modified, and the exhausting conflict tests
+  assert that it survives the abort. See `tests/loop-repair.test.ts`,
   `tests/command-gate.test.ts`,
   `tests/loop-steps.test.ts`, `tests/loop-agents.test.ts`,
   `tests/loop-closeout.test.ts`, `tests/loop-report.test.ts`, and
@@ -1128,9 +1135,9 @@ suite normally; do not exclude this file.
   the spec does not have yet beside replacing one it does, leaves the
   frontmatter and the lifecycle status alone, and both effort-root writers
   validate the section name through the one `normalizedSectionName` in
-  `src/tools/effort.ts` (an empty or multi-line name is refused); the map writer
-  `tw_write_section` still inlines the same check, so a new section option
-  calls the helper rather than repeating it. The reconcile commit keeps its
+  `src/tools/effort.ts` (an empty or multi-line name is refused), and the map
+  section writer `tw_write_section` calls the same helper rather than repeating
+  the check. The reconcile commit keeps its
   `docs(architecture): reconcile level <n> of <effort>` title with both paths in
   it (`docs(architecture): reconcile <effort> at the end of the effort` and
   `... before the effort review` for the pass and the review loop), and the

@@ -29,8 +29,9 @@
  * tickets alike, and each attempt writes its start and end journal `rung`
  * rows.
  *
- * Each attempt starts by checking the ticket branch out, recovering from a
- * failed landing that left the effort branch checked out. Before verification
+ * Every implementation cycle starts by checking the ticket branch out, so a
+ * failed landing or a landing conflict repair that left the effort branch checked
+ * out is recovered before the worker runs again. Before verification
  * and before landing, a stale ticket branch is rebased onto the current local
  * effort branch; a current branch is a no-op and nothing is ever fetched from
  * origin. A refresh or landing conflict dispatches the bounded repairer on the
@@ -834,18 +835,6 @@ export async function runTicketChain(
       };
     };
 
-    // Attempt start: the ticket branch must be checked out before any worker
-    // runs. A failed landing can leave the effort branch checked out, so the
-    // chain recovers the checkout here before the implementation cycle.
-    if (brief.ticketBranch !== null) {
-      try {
-        await git.checkout(brief.ticketBranch);
-      } catch (error) {
-        const detail = `the ticket branch '${brief.ticketBranch}' could not be checked out at attempt start: ${messageOf(error)}`;
-        return climb("branch", detail, detail);
-      }
-    }
-
     const spendSince = (startedAt: number): void => {
       remainingMs = Math.max(
         0,
@@ -868,13 +857,22 @@ export async function runTicketChain(
       (fields?.planning_work ?? "").trim();
 
     const allowance = createRecoveryAllowance();
-    let verifierFeedback: string[] | undefined;
+    // A refusal's findings are kept for the rest of the attempt so every later
+    // climb's failure detail carries them, while the `findings` pointer handed
+    // to the next implementation dispatch holds only a refusal no green
+    // verification has answered yet.
+    let verifierFindings: string[] | undefined;
+    let pendingFindings: string[] | undefined;
+    const recordRefusal = (findings: readonly string[]): void => {
+      verifierFindings = [...findings];
+      pendingFindings = [...findings];
+    };
     // Budget-exhaustion climbs after a refusal keep the findings in the failure
     // detail so the diagnostic rung still sees what the verifier said.
     const withVerifierFindings = (detail: string): string =>
-      verifierFeedback === undefined || verifierFeedback.length === 0
+      verifierFindings === undefined || verifierFindings.length === 0
         ? detail
-        : `${detail}; verifier findings: ${verifierFeedback.join("; ")}`;
+        : `${detail}; verifier findings: ${verifierFindings.join("; ")}`;
     const refusalDetail = (
       findings: readonly string[],
       exhaustion: string,
@@ -1067,6 +1065,21 @@ export async function runTicketChain(
     };
 
     /**
+     * The gate record reaches every later step in the task layer. It is
+     * declared before the closures below that call it, so the repair gateway
+     * and the branch refresh never depend on their call order.
+     */
+    const withGate = (pointers: StepPointers): StepPointers => {
+      const gatePointer =
+        gateRecord !== undefined
+          ? gateBrief(gateRecord, gateWarningsList())
+          : undefined;
+      return gatePointer === undefined
+        ? pointers
+        : { ...pointers, gate: gatePointer };
+    };
+
+    /**
      * The bounded repair gateway: consumes one unit of the attempt's shared
      * recovery allowance, dispatches the mechanical repairer with the
      * remaining wall-clock budget as its timeout, validates the reported paths
@@ -1099,9 +1112,6 @@ export async function runTicketChain(
         pointers: withContext(
           withGate({
             ...basePointers(),
-            ...(brief.ticketBranch !== null
-              ? { branch: brief.ticketBranch }
-              : {}),
             ...(brief.effortBranch !== null
               ? { effort_branch: brief.effortBranch }
               : {}),
@@ -1333,15 +1343,6 @@ export async function runTicketChain(
     };
 
     let deviation: ChainResult["deviation"];
-    const withGate = (pointers: StepPointers): StepPointers => {
-      const gatePointer =
-        gateRecord !== undefined
-          ? gateBrief(gateRecord, gateWarningsList())
-          : undefined;
-      return gatePointer === undefined
-        ? pointers
-        : { ...pointers, gate: gatePointer };
-    };
 
     // The command gate, with bounded mechanical repair on failure: a failing
     // gate consumes one unit of the shared allowance, the repairer fixes it,
@@ -1439,6 +1440,10 @@ export async function runTicketChain(
         if (result.ok) {
           if (result.fields.verdict === "pass") {
             refs.verify = result.nodeId;
+            // The refusal the last cycle fed back is answered: a send-back or a
+            // landing conflict that re-enters the implementation cycle must not
+            // hand the worker the stale findings.
+            pendingFindings = undefined;
             position("verify");
             return { kind: "passed", verified: result };
           }
@@ -1465,7 +1470,7 @@ export async function runTicketChain(
               };
             }
             if (policy.kind === "send-back") {
-              verifierFeedback = [...findings];
+              recordRefusal(findings);
               addSendBackContext(policy.guidance);
               return { kind: "feedback" };
             }
@@ -1484,7 +1489,7 @@ export async function runTicketChain(
             );
             return { kind: "result", result: climb("verify", detail, detail) };
           }
-          verifierFeedback = [...findings];
+          recordRefusal(findings);
           return { kind: "feedback" };
         }
         lastVerify = result;
@@ -1521,6 +1526,19 @@ export async function runTicketChain(
     // implementation, gate, and verification cycle while the allowance and
     // remaining budget hold.
     implementationCycle: for (;;) {
+      // The ticket branch is checked out before any implementation worker runs.
+      // A failed landing or a landing conflict repair can leave the effort
+      // branch checked out, so the checkout is recovered at the top of every
+      // cycle, not only at attempt start.
+      if (brief.ticketBranch !== null) {
+        try {
+          await git.checkout(brief.ticketBranch);
+        } catch (error) {
+          const detail = `the ticket branch '${brief.ticketBranch}' could not be checked out for the implementation cycle: ${messageOf(error)}`;
+          return climb("branch", detail, detail);
+        }
+      }
+
       // ── tdd, inside the remaining rung budget ─────────────────────────────
       let tdd: StepOutcome<TddFields> | null = null;
       while (tdd === null) {
@@ -1540,8 +1558,8 @@ export async function runTicketChain(
               {
                 ...basePointers(),
                 budget: attemptBudget,
-                ...(verifierFeedback !== undefined
-                  ? { findings: verifierFeedback }
+                ...(pendingFindings !== undefined
+                  ? { findings: pendingFindings }
                   : {}),
                 ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
               },

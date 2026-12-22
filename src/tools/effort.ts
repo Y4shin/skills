@@ -136,8 +136,8 @@ interface EffortRootWriteOptions {
 
 /**
  * Validate an optional section-scoped write's section name: undefined when no
- * section was named, the trimmed single-line `##` heading otherwise. Both
- * effort-root writers share it so the architecture and specification writers
+ * section was named, the trimmed single-line `##` heading otherwise. Every
+ * section writer shares it, so the map, architecture, and specification writers
  * refuse the same malformed names.
  */
 function normalizedSectionName(value: unknown): string | undefined {
@@ -582,13 +582,8 @@ export function effortTools(): Record<string, Tool> {
         const { path, art, doc } = resolveArt(root, p.selector, "map");
         refuseArchivedArtifact(root, path);
         requireV4Shape(art);
-        const section = typeof p.section === "string" ? p.section.trim() : "";
-        if (section === "") throw new Error("section name is empty");
-        if (/\n/.test(section)) {
-          throw new Error(
-            `section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`,
-          );
-        }
+        const section = normalizedSectionName(p.section);
+        if (section === undefined) throw new Error("section name is empty");
         doc.body = writeMapSection(
           doc.body,
           section,

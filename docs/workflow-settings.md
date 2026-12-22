@@ -234,9 +234,9 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   that needs another ticket's contract records a deviation and climbs without
   applying it. Closeout CI fix-forward writes the same repair row with trigger
   `ci` while keeping its one-fix-forward bound and `ci-red` stop. The loop
-  report renders the repair count and outcome summary beside its closeout
-  fix-forward line, and repair rows are excluded from spend totals and resume
-  selection.
+  report renders the repair count and outcome summary at report level, after
+  the deviations section and before the budget line, and repair rows are
+  excluded from spend totals and resume selection.
 - A rung's wall-clock budget bounds the whole attempt: the time spent in the
   tdd loop, the command gate, and every dispatch in the attempt is deducted
   from it, and each later dispatch receives what remains as its timeout instead

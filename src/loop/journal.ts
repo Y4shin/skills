@@ -164,8 +164,12 @@ export interface JournalRowInput {
 
 // ─── Paths and roots ──────────────────────────────────────────────────────────
 
-/** The repository root a bare call resolves against when no root is given. */
-function defaultRoot(): string {
+/**
+ * The repository root a bare call resolves against when no root is given. The
+ * deviation and repair ledgers read and write through the same journal, so they
+ * share this default rather than repeating it.
+ */
+export function defaultRoot(): string {
   return resolve(process.cwd());
 }
 
