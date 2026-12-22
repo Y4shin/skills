@@ -146,8 +146,10 @@ _Avoid_: phase, stage (the loop opens no phase and stores no state)
 The ceiling on tickets the effort loop may create after the first review, read
 from the project setting `taskWorkflow.loop.ticketBudget` on the same settings
 seam as the git profile. It defaults to 5, a malformed value falls back to 5
-with one diagnostic, and reaching the budget stops the loop and hands the
-effort back to the operator.
+with one diagnostic, and a review round creates at most the remaining
+allowance: the loop stops for budget and hands the effort back only when the
+review's ticket proposals exceed that allowance, so a spent budget with no new
+proposals still proceeds to acceptance.
 _Avoid_: ticket cap, retry limit (it counts review-created tickets, not attempts)
 
 **Hand-back**:
@@ -312,8 +314,10 @@ _Avoid_: phase (a gated workflow segment, not a ladder step), level (that is a d
   runs the end-of-effort pass and the effort review at ready for review, and
   marks the review artifact **accepted for archival** when nothing above a
   nitpick remains.
-- A spent **ticket budget** stops the **effort loop** and hands the effort
-  back; the **hand-back** returns control to the session's main-thread agent,
+- Review proposals beyond the remaining **ticket budget** stop the **effort
+  loop** and hand the effort back; a spent budget with no new proposals
+  proceeds to acceptance. The **hand-back** returns control to the session's
+  main-thread agent,
   adding the close tools in a live session, while archival stays the
   operator's act.
 - `docs/tasks/state.yaml` holds the two **state pointers** and the

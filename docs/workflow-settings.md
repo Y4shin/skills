@@ -172,8 +172,13 @@ The loop reads its keys from the same `taskWorkflow` settings seam.
 
 - **`taskWorkflow.loop.ticketBudget`** is the ceiling on tickets the effort
   loop may create after the first review, default 5. It must be a non-negative
-  integer; a malformed value is one diagnostic and falls back to 5. Reaching
-  the budget stops the loop and hands the effort back.
+  integer; a malformed value is one diagnostic and falls back to 5. A review
+  round creates at most the remaining allowance. The loop stops for budget
+  and hands the effort back only when triage proposes more tickets than the
+  remaining allowance permits, including a spent budget with proposals. When
+  the proposals fit the allowance, including a spent budget with no new
+  proposals, the round proceeds through the existing follow-up,
+  waived-disposition, loopback, and acceptance outcomes.
 - The ticket escalation ladder's light settings sit beside
   `taskWorkflow.loop.ticketBudget`, nested under `taskWorkflow.loop.ladder`:
   - **`rungTwoMultiplier`** is rung 2's wall-clock multiplier over the original

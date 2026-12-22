@@ -139,8 +139,11 @@ the end-of-effort pass, the holistic effort review, and the triage: findings
 above a nitpick become implementation tickets the loop then works, nitpicks
 are recorded and never ticketed, and the loop repeats until nothing above a
 nitpick remains. The ticket budget, `taskWorkflow.loop.ticketBudget` in the
-project settings (default 5), stops the loop when the tickets created after
-the first review reach that count.
+project settings (default 5), caps the tickets the loop may create after the
+first review: a review round creates at most the remaining allowance and the
+loop stops for budget only when triage proposes more tickets than that
+allowance permits, so a spent budget with no new proposals still reaches
+acceptance.
 
 The loop's settings live in
 [`docs/workflow-settings.md`](docs/workflow-settings.md): the command gate
@@ -161,7 +164,8 @@ contents and the stop stands), a red CI gate, an out-of-scope code change or
 an API surface the architecture did not name in a ticket's deviation report,
 an out-of-scope or large coherence refactor, a candidate follow-up effort, a
 missing command config (the gate stops with recommended commands and writes
-nothing), a spent ticket budget, or a failed or malformed step.
+nothing), triage proposals beyond the remaining ticket budget, or a failed or
+malformed step.
 
 The loop never archives the effort, writes the changesets, or lands the effort
 branch. When the review leaves nothing above a nitpick, it marks the review
