@@ -55,6 +55,9 @@ Run these always:
 - `npm run typecheck` -- type-check `src/**` without emitting
 - `npm run typecheck:tests` -- type-check `tests/**` through
   `tsconfig.test.json` (the base config includes `src/**` only)
+- `npm run format:check` -- the non-mutating Prettier check
+  (`prettier --check .`), the same command the committed gate entry and CI
+  run
 
 When the installed `node_modules` desyncs from `package.json` (npm marks the
 packages `invalid`), these commands fail with a fixed, pre-existing set:
@@ -81,6 +84,29 @@ Run if asked (by number):
 
 A single test file, for manual use only (not part of the gated protocol):
 `npx vitest run <file>`.
+
+## Formatting
+
+Prettier 3 is a developer dependency configured by the committed `.prettierrc`
+at Prettier's default style values written out explicitly (80 columns, two
+spaces, double quotes, semicolons, trailing commas, LF), not tuned to the
+existing code. Two scripts split the write from the check: `npm run format`
+(`prettier --write .`) rewrites the tree, and `npm run format:check`
+(`prettier --check .`) never mutates it. This repository's committed
+`.pi/settings.json` maps the gate's `format` entry to the check, because a
+command gate must not touch the working tree; CI runs the check as its last
+step, after `npm test`.
+
+Markdown is outside the formatting scope: `.prettierignore` lists `*.md`
+alongside the generated, vendored and local trees (`node_modules/`, `dist/`,
+`coverage/`, `package-lock.json`, `devenv.lock`, `.playwright-mcp/`, `.devenv/`,
+`.pi-subagents/`, `prototypes/`, `evals/out/`, `evals/fixtures/`, `docs/tasks/`,
+`skills/**/vendor/`, `**/.work/`). A prose edit needs no formatter run, and
+Prettier never rewrites a skill or docs page. A code or configuration edit runs
+`npm run format` before the gate; a Prettier upgrade or config change that
+reformats files is its own change, because it touches every code file in the
+tree and starts a new clean baseline.
+
 ## Running on Windows
 
 The suite runs natively on Windows against a real clone; it is not Linux-only.
@@ -920,3 +946,22 @@ suite normally; do not exclude this file.
   rmSync` for any temp skill dirs. Include a **dogfood assertion** where
   appropriate, e.g. `validate_skill.mjs skills/skill-creator` must exit 0
   (the skill's own validator validates itself).
+- **The committed repository configuration is pinned against its sources by a
+  guard test.** `tests/repo-config-guard.test.ts` reads the real repository
+  (`process.cwd()`) and asserts the committed `.pi/settings.json` holds the
+  five-entry `taskWorkflow.commands` block and nothing else, that each runnable
+  command maps to a `package.json` script (its `scriptOf` helper accepts only
+  `npm test` and `npm run <name>`), that the CI `run:` lines equal the runnable
+  command lines in key order, that `format` writes and `format:check` does not,
+  that `.prettierrc` is Prettier's default style values and `.prettierignore`
+  excludes Markdown, and that `docs/workflow-settings.md` explains the
+  project-commands-versus-global-personal-settings split. Consequences for a
+  later ticket: renaming a script, reordering a CI step, or changing the
+  formatter expectations fails this test, so update the guard in the same
+  change; a personal loop setting such as `ticketBudget` goes in the global
+  settings file, never in this repository's committed `.pi/settings.json`; the
+  package still ships no project settings, so `package.json` `files` must not
+  name `.pi` or a settings file; and the guard isolates global settings by
+  passing a nonexistent `globalSettingsPath` to `readCommandConfig` and
+  `readLoopSettings` instead of pointing `PI_CODING_AGENT_DIR` at an empty
+  directory.
