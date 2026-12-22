@@ -29,6 +29,7 @@ import {
   LAND_FIELDS_SCHEMA,
   PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
+  REPAIR_FIELDS_SCHEMA,
   SPLIT_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
@@ -65,6 +66,7 @@ export const LOOP_AGENTS: readonly LoopAgentSource[] = [
   { name: "loop-pr-writer", fieldsSchema: PR_WRITER_FIELDS_SCHEMA },
   { name: "loop-diagnostic", fieldsSchema: DIAGNOSTIC_FIELDS_SCHEMA },
   { name: "loop-split", fieldsSchema: SPLIT_FIELDS_SCHEMA },
+  { name: "loop-repairer", fieldsSchema: REPAIR_FIELDS_SCHEMA },
 ];
 
 function loopAgentByName(name: string): LoopAgentSource | undefined {

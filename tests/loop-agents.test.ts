@@ -28,6 +28,7 @@ import {
   LAND_FIELDS_SCHEMA,
   PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
+  REPAIR_FIELDS_SCHEMA,
   SPLIT_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
@@ -54,6 +55,7 @@ const AGENTS: Array<[string, unknown]> = [
   ["loop-pr-writer", PR_WRITER_FIELDS_SCHEMA],
   ["loop-diagnostic", DIAGNOSTIC_FIELDS_SCHEMA],
   ["loop-split", SPLIT_FIELDS_SCHEMA],
+  ["loop-repairer", REPAIR_FIELDS_SCHEMA],
 ];
 
 function readAgent(name: string): string {

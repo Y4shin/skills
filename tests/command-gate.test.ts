@@ -180,6 +180,13 @@ function happyResponder(repo: string, options: StepOptions = {}) {
           feasibility_reason: "",
           send_back: "",
         });
+      case "loop-repairer":
+        return structured({
+          outcome: "repaired",
+          changed_paths: [],
+          reason: "re-ran the failing check",
+          contract_change: "",
+        });
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
         runGit(repo, [
@@ -361,10 +368,10 @@ describe("the command config reader", () => {
   });
 });
 
-// ─── Criterion 2: a failing command returns to implementation ────────────────
+// ─── Criterion 2: a failing command goes to the bounded repairer ─────────────
 
-describe("a failing gate command passes back to implementation", () => {
-  test("skips verify, re-dispatches the tdd worker with the failure, then verifies after the gate passes", async () => {
+describe("a failing gate command is repaired mechanically", () => {
+  test("skips verify, dispatches the repairer with the failure, then verifies after the gate passes", async () => {
     const { repo } = makeRepo({
       commands: { ...SILENT_COMMANDS, check: "npm run check" },
     });
@@ -392,18 +399,22 @@ describe("a failing gate command passes back to implementation", () => {
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("landed");
     expect(calls).toHaveLength(2);
-    // The second implementation dispatch carries the failing command's output.
+    // The repairer dispatch carries the failing command's output; the
+    // implementation worker runs once and the gate runs again after repair.
     const tdd = bus.requests.filter(
       (request) => request.agent === "loop-tdd-worker",
     );
-    expect(tdd).toHaveLength(2);
-    expect(tdd[0]!.task).not.toContain("boom: the check failed");
-    expect(tdd[1]!.task).toContain("boom: the check failed");
-    // Verify never ran between the failing gate and the second implementation.
+    expect(tdd).toHaveLength(1);
+    const repair = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
+    );
+    expect(repair).toBeDefined();
+    expect(repair!.task).toContain("boom: the check failed");
+    // Verify never ran between the failing gate and the repair.
     const agents = timeline.filter((entry) => entry.startsWith("dispatch:"));
     expect(agents).toEqual([
       "dispatch:loop-tdd-worker",
-      "dispatch:loop-tdd-worker",
+      "dispatch:loop-repairer",
       "dispatch:loop-slice-verifier",
       "dispatch:loop-deviation-reporter",
       "dispatch:loop-land-worker",
@@ -414,12 +425,21 @@ describe("a failing gate command passes back to implementation", () => {
     const { repo } = makeRepo({
       commands: { ...SILENT_COMMANDS, check: "npm run check" },
     });
-    const bus = stubBus(happyResponder(repo));
-    const { run } = scriptedRun((_command, index) =>
-      index < 2
-        ? { code: 1, output: `failure ${index}`, durationMs: 100 }
-        : { code: 0, durationMs: 0 },
-    );
+    let verifyCalls = 0;
+    const respond = happyResponder(repo);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        if (verifyCalls === 1) {
+          return structured({
+            verdict: "refuse",
+            findings: ["tests/one.test.ts failed"],
+          });
+        }
+      }
+      return respond(request);
+    });
+    const { run } = scriptedRun(() => ({ code: 0, durationMs: 100 }));
 
     const result = await runTicketChain(
       {
@@ -436,30 +456,29 @@ describe("a failing gate command passes back to implementation", () => {
     const tdd = bus.requests.filter(
       (request) => request.agent === "loop-tdd-worker",
     );
-    expect(tdd).toHaveLength(3);
+    expect(tdd).toHaveLength(2);
     // The budget pointer in the brief matches the dispatch timeout, and the
     // budget handed to each later dispatch is smaller than the one before it.
     for (const request of tdd) {
       expect(request.task).toContain(`budget: ${request.timeoutMs}`);
     }
     expect(tdd[1]!.timeoutMs).toBeLessThan(tdd[0]!.timeoutMs);
-    expect(tdd[2]!.timeoutMs).toBeLessThan(tdd[1]!.timeoutMs);
   });
 });
 
-// ─── Criterion 3: only a spent budget escalates from the gate ────────────────
+// ─── Criterion 3: repeated gate failures consume the allowance and climb ────
 
-describe("a failing gate returns repeatedly until the budget is spent", () => {
-  test("repeated failures inside the remaining budget do not escalate", async () => {
+describe("a failing gate uses the rung's recovery allowance and then climbs", () => {
+  test("repeated failures inside the remaining budget consume the allowance and climb", async () => {
     const { repo } = makeRepo({
       commands: { ...SILENT_COMMANDS, check: "npm run check" },
     });
     const bus = stubBus(happyResponder(repo));
-    const { run, calls } = scriptedRun((_command, index) =>
-      index < 3
-        ? { code: 1, output: `failure ${index}`, durationMs: 50 }
-        : { code: 0, durationMs: 50 },
-    );
+    const { run, calls } = scriptedRun((_command, index) => ({
+      code: 1,
+      output: `failure ${index}`,
+      durationMs: 50,
+    }));
 
     const result = await runTicketChain(
       {
@@ -472,11 +491,15 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
       chainInput(100_000),
     );
 
-    expect(result.ok).toBe(true);
-    expect(result.outcome).toBe("landed");
-    expect(calls).toHaveLength(4);
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    // Two rungs, each with two repairs before the third failing gate climbs.
+    expect(calls).toHaveLength(6);
     expect(
       bus.requests.filter((request) => request.agent === "loop-tdd-worker"),
+    ).toHaveLength(2);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-repairer"),
     ).toHaveLength(4);
   });
 
@@ -510,7 +533,7 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
     expect(bus.requests.map((request) => request.agent)).toEqual([
       "loop-tdd-worker",
       "loop-tdd-worker",
-      "loop-tdd-worker",
+      "loop-repairer",
       "loop-diagnostic",
     ]);
     expect(result.gate?.commands[0]?.ok).toBe(false);
@@ -544,11 +567,11 @@ describe("gate output shaping", () => {
     );
 
     expect(result.ok).toBe(true);
-    const tdd = bus.requests.filter(
-      (request) => request.agent === "loop-tdd-worker",
+    const repair = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
     );
-    expect(tdd[1]!.task).toContain("short failure text");
-    expect(tdd[1]!.task).not.toContain("full output:");
+    expect(repair!.task).toContain("short failure text");
+    expect(repair!.task).not.toContain("full output:");
   });
 
   test("a long output gives the first lines plus the path of the file the gate wrote", async () => {
@@ -582,10 +605,10 @@ describe("gate output shaping", () => {
     );
 
     expect(result.ok).toBe(true);
-    const tdd = bus.requests.filter(
-      (request) => request.agent === "loop-tdd-worker",
+    const repair = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
     );
-    const brief = tdd[1]!.task;
+    const brief = repair!.task;
     const file = gateOutputFilePath("demo", "one", "check");
     expect(existsSync(file)).toBe(true);
     expect(brief).toContain("FIRST LINE MARKER");
@@ -950,7 +973,7 @@ describe("conventional command name warnings", () => {
     expect(text).not.toContain("lint");
   });
 
-  test("the chain surfaces the warnings to the operator and to the re-dispatched implementation agent", async () => {
+  test("the chain surfaces the warnings to the operator and to the repairer dispatch", async () => {
     const { repo } = makeRepo({ commands: { check: "npm run check" } });
     const bus = stubBus(happyResponder(repo));
     const { run } = scriptedRun((_command, index) =>
@@ -977,9 +1000,12 @@ describe("conventional command name warnings", () => {
       (request) => request.agent === "loop-tdd-worker",
     );
     // The warning reaches the implementation agent on its first dispatch and
-    // stays in the gate brief on the pass-back.
+    // stays in the gate brief on the repairer dispatch.
     expect(tdd[0]!.task).toContain("typecheck");
-    expect(tdd[1]!.task).toContain("typecheck");
+    const repair = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
+    );
+    expect(repair!.task).toContain("typecheck");
   });
 });
 

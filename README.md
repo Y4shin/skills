@@ -155,8 +155,11 @@ agent, then a clamped redeploy. Architecture, specification, scope, and
 product deviations are recorded in a deviation ledger and carried to one
 end-of-effort reconciliation; a spirit contradiction with a feasible in-scope
 fix is sent back to the implementation worker with guidance, and only an
-infeasible or unjustified one climbs. The final hand-back offers redeploy,
-split, or return to planning.
+infeasible or unjustified one climbs. A failing command gate goes to a bounded
+mechanical repairer within the same recovery allowance, which commits the
+accepted paths, re-runs the gate and verification, and records a repair journal
+row; a needed contract change is recorded as a deviation instead of applied.
+The final hand-back offers redeploy, split, or return to planning.
 
 The loop stops and hands the effort back to you at a ready human-owned ticket,
 planning work discovered mid-implementation (which points you at `/wayfinder`),

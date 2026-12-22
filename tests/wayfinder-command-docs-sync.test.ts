@@ -148,11 +148,11 @@ describe("criterion 2: the settings documentation names both new keys, the conve
     }
   });
 
-  test("the per-role model map names all fifteen loop agents and the wayfinder worker", () => {
+  test("the per-role model map names all sixteen loop agents and the wayfinder worker", () => {
     const models = sectionOf(page, "taskWorkflow.models");
     expect(models).not.toBe("");
     const roles = LOOP_AGENTS.map((agent) => agent.name);
-    expect(roles).toHaveLength(15);
+    expect(roles).toHaveLength(16);
     for (const role of roles) {
       expect(models, `the model map never names ${role}`).toContain(role);
     }

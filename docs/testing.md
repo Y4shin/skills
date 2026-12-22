@@ -412,7 +412,7 @@ suite normally; do not exclude this file.
   splits on `^## ` and returns the section holding the marker, so a claim is
   asserted inside its own section rather than anywhere on the page. A doc
   list that mirrors a code list is pinned against the source (`LOOP_AGENTS`
-  from `src/agents/loop-agent-sources.ts` for the fifteen model-map role
+  from `src/agents/loop-agent-sources.ts` for the sixteen model-map role
   names) rather than a copied literal, so a new preset fails the docs test
   instead of leaving the page stale; relative links resolve from the page's
   own directory, and the four H2 sections of each touched skill page are
@@ -460,7 +460,7 @@ suite normally; do not exclude this file.
   in `tests/skills.test.ts`.
 - **Generated agent files:** part of every agent definition is generated, so
   a hand edit there either gets overwritten or fails a test. The frontmatter
-  `outputSchema` block of the fifteen `agents/loop-*.md` files is rendered from
+  `outputSchema` block of the sixteen `agents/loop-*.md` files is rendered from
   the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
   (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
   shares with its `loop-*` counterpart lives once under
@@ -473,8 +473,8 @@ suite normally; do not exclude this file.
   also updates two order-pinned role lists: `AGENTS` in
   `tests/loop-agents.test.ts` (asserted equal to `LOOP_AGENTS` in order) and
   `LOOP_ROLE_NAMES` in `tests/loop-delegation.test.ts` (the roles the empty-map
-  dispatch test walks, fifteen with the ladder's `loop-diagnostic` and
-  `loop-split`). The sync script
+  dispatch test walks, sixteen with the ladder's `loop-diagnostic`, `loop-split`,
+  and the bounded `loop-repairer`). The sync script
   (`scripts/sync-loop-agents.mjs`) loads its TypeScript source through
   `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
   resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
@@ -482,8 +482,8 @@ suite normally; do not exclude this file.
 - **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
   three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
   phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
-  pins that shape across the step composers in its `COMPOSERS` array (thirteen
-  of the module's fifteen today: the ladder's `diagnosticRequest` and
+  pins that shape across the step composers in its `COMPOSERS` array (fourteen
+  of the module's sixteen today: the ladder's `diagnosticRequest` and
   `splitRequest` are not in the list): the layers render in order, the task
   layer puts `effort:` first, then the
   effort-stable pointers (`architecture`, `effort_branch`, `map`,
@@ -534,7 +534,7 @@ suite normally; do not exclude this file.
   (`phase:wayfinder:<subtype>`) stays stable per task type; the background
   children use `subagentPrompt` instead, with their subtype
   (`research`/`prototype`) as `role`. Those role labels sit outside the
-  fifteen loop labels because nothing reads a role label back, and the
+  sixteen loop labels because nothing reads a role label back, and the
   per-subtype ids are what let the reconcile injection re-emit its own phase
   block. See `tests/main-thread-prompt.test.ts` and
   `tests/wayfinder-command.test.ts`.
@@ -703,7 +703,7 @@ suite normally; do not exclude this file.
   `models` block or a non-string entry dispatches as today with nothing shown
   to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
   does not). The "no default model ids ship" claim is pinned twice: over an
-  empty map each of the fifteen loop role names sends no `model` key at all, and
+  empty map each of the sixteen loop role names sends no `model` key at all, and
   a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
   frontmatter line, so a new preset that carries one fails it. See
   `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the
@@ -744,8 +744,8 @@ suite normally; do not exclude this file.
   asserting the written file compares against that helper and cleans it up
   with `rmSync`. See `tests/command-gate.test.ts`.
 - **The gate record rides the task layer only.** `gateBrief(record, warnings?)`
-  is the one rendering: the chain puts it on `StepPointers.gate` for the verify,
-  deviation and land briefs after the command gate passes, and the drive
+  is the one rendering: the chain puts it on `StepPointers.gate` for the repair,
+  verify, deviation and land briefs after the command gate passes, and the drive
   renders the last ticket chain's `ChainResult.gate` once through its private
   `effortGateBrief` and hands it to the advisory and effort reviewers through
   the `gate` field of `EffortPassInput` and `ReviewLoopInput`. Two things a
@@ -972,6 +972,41 @@ suite normally; do not exclude this file.
   the shared land procedure now describes squash landing for both `land-worker`
   and `loop-land-worker`; run `npm run agents:sync` after editing it. See
   `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
+- **Every bounded mechanical repair is one repair journal row, and the gate
+  failure goes through it.** `src/loop/repair.ts` exports `RepairTrigger`
+  (`gate`, `refresh`, `landing`, `mechanical`, `ci`), `RepairOutcome`
+  (`repaired`, `unrepairable`, `contract-change`), `RepairResult`,
+  `repairRow`, `appendRepairRow`, `repairRows`, and `repairSummaryLines`;
+  `src/loop/journal.ts` gains `"repair"` in `JOURNAL_KINDS` and `RepairRow` in
+  `JournalRow`, and `repairRow`/`appendRepairRow` write through the one
+  appender with failure swallowing like the rung and deviation writers. Spend
+  totals and the unfinished-ticket and starting-rung selectors ignore repair
+  rows. `REPAIR_FIELDS_SCHEMA` requires `outcome`, `changed_paths`, `reason`,
+  and `contract_change`, and `repairRequest` uses the `loop-repairer` agent
+  with the pointer allowlist `branch`, `effort_branch`, `gate`, `context`,
+  `ticket_doc`, `last_failure`, and `conflict_paths`; the agent is the
+  sixteenth loop role and its file is rendered from the schema source. In
+  `runAttempt`, a failing command gate consumes one unit of the per-rung
+  `RecoveryAllowance` (after the remaining wall-clock budget check) and
+  dispatches the repairer with the remaining budget as the timeout. The chain
+  validates reported `changed_paths` against the working tree through
+  `LoopGit.changedPaths()`, rejects any path under `docs/tasks/` (task-tree
+  paths and another ticket's contract) or a path the working tree did not
+  change, and ignores the loop's own dirty `docs/tasks/state.yaml` pointer
+  rather than committing it. Accepted paths are committed with
+  `fix(repair): repair the <trigger> failure for <ticket>` and the gate runs
+  again; a `repaired` result then reaches verification, an `unrepairable`
+  result climbs with its reason, and a `contract-change` result records a
+  `recorded` deviation row with category `spec`, no report path, and the
+  proposed change as divergence, then climbs without applying it. A chain
+  fixture that fails its gate once now answers `loop-repairer` (the command
+  gate tests do), and a fixture that keeps the gate red climbs after the
+  rung's two repairs are spent; the chain's recovery budget and allowance are
+  still shared with verifier feedback and deviation send-back. Ticket 8 reuses
+  the repair row writer and gateway for refresh and landing conflicts and
+  closeout CI fix-forward. See `tests/loop-repair.test.ts`,
+  `tests/command-gate.test.ts`, `tests/loop-steps.test.ts`, and
+  `tests/loop-agents.test.ts`.
 - **The deviation ledger is one journal row kind with one category vocabulary.**
   `src/loop/deviations.ts` owns the four category names as the `readonly`
   `DEVIATION_CATEGORIES` tuple, and `DEVIATION_FIELDS_SCHEMA`'s `categories`

@@ -132,6 +132,22 @@ export const LAND_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
+/**
+ * Bounded repairer: its mechanical outcome, the paths it changed in the working
+ * tree, its reason, and any proposed contract change it must not apply.
+ */
+export const REPAIR_FIELDS_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["outcome", "changed_paths", "reason", "contract_change"],
+  properties: {
+    outcome: { enum: ["repaired", "unrepairable", "contract-change"] },
+    changed_paths: stringArray(),
+    reason: { type: "string" },
+    contract_change: { type: "string" },
+  },
+};
+
 /** CI fix-forward: whether the gate was repaired and the paths it touched. */
 export const CI_FIX_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
@@ -558,6 +574,29 @@ export function landRequest(input: StepRequestInput): StepRequest {
     LAND_FIELDS_SCHEMA,
     ["branch", "context", "effort_branch", "gate", "merge_flag", "ticket_doc"],
     { phase: "implement-ticket", role: "ticket integrator" },
+    input,
+  );
+}
+
+/**
+ * Request composer for the bounded repairer: the one mechanical repair step,
+ * scoped to the ticket branch and the failure pointers it may read.
+ */
+export function repairRequest(input: StepRequestInput): StepRequest {
+  return compose(
+    "repair",
+    "loop-repairer",
+    REPAIR_FIELDS_SCHEMA,
+    [
+      "branch",
+      "conflict_paths",
+      "context",
+      "effort_branch",
+      "gate",
+      "last_failure",
+      "ticket_doc",
+    ],
+    { phase: "implement-ticket", role: "repairer" },
     input,
   );
 }

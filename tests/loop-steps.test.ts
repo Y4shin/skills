@@ -25,6 +25,7 @@ import {
   LAND_FIELDS_SCHEMA,
   PR_WRITER_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
+  REPAIR_FIELDS_SCHEMA,
   SUITE_GATE_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
   TRIAGE_FIELDS_SCHEMA,
@@ -38,6 +39,7 @@ import {
   landRequest,
   prWriterRequest,
   reconcileRequest,
+  repairRequest,
   suiteGateRequest,
   tddRequest,
   triageRequest,
@@ -107,6 +109,7 @@ const ALL_POINTERS = {
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
   findings: ["verifier found a broken check", "tests/a.test.ts failed"],
+  last_failure: "command gate: check exited 1; output: boom",
   gate: "commands ran: check ok; check: ok",
   inconsistencies: "docs/tasks/effort-one/.work/inconsistencies.md",
   map: "docs/tasks/effort-one/map.md",
@@ -152,6 +155,8 @@ const FINDINGS =
 const GATE = "gate: commands ran: check ok; check: ok";
 const INCONSISTENCIES =
   "inconsistencies: docs/tasks/effort-one/.work/inconsistencies.md";
+const CONFLICT_PATHS = "conflict_paths: src/a.ts, tests/a.test.ts";
+const LAST_FAILURE = "last_failure: command gate: check exited 1; output: boom";
 const MAP = "map: docs/tasks/effort-one/map.md";
 const MERGE_FLAG = "merge_flag: --no-ff";
 const REVIEW = "review: docs/tasks/effort-one/review.md";
@@ -310,6 +315,53 @@ const CASES: StepCase[] = [
     invalid: {
       fields: { merged: true, branch_deleted: true },
       field: "fields.conflict_paths",
+    },
+  },
+  {
+    composer: repairRequest,
+    step: "repair",
+    agent: "loop-repairer",
+    ticketScoped: true,
+    task: [
+      TASK_BASE,
+      EFFORT_BRANCH,
+      TICKET,
+      BRANCH,
+      CONFLICT_PATHS,
+      CONTEXT,
+      GATE,
+      LAST_FAILURE,
+      TICKET_DOC,
+    ].join("\n"),
+    schema: REPAIR_FIELDS_SCHEMA,
+    valid: [
+      {
+        outcome: "repaired",
+        changed_paths: ["src/a.ts"],
+        reason: "fixed the failing check",
+        contract_change: "",
+      },
+      {
+        outcome: "unrepairable",
+        changed_paths: [],
+        reason: "needs a design decision",
+        contract_change: "",
+      },
+      {
+        outcome: "contract-change",
+        changed_paths: [],
+        reason: "the ticket contract needs another field",
+        contract_change: "add an exported field to the ticket's API",
+      },
+    ],
+    invalid: {
+      fields: {
+        outcome: "maybe",
+        changed_paths: [],
+        reason: "",
+        contract_change: "",
+      },
+      field: "fields.outcome",
     },
   },
   {

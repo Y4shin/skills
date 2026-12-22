@@ -32,6 +32,7 @@ import {
   landRequest,
   prWriterRequest,
   reconcileRequest,
+  repairRequest,
   suiteGateRequest,
   tddRequest,
   triageRequest,
@@ -99,6 +100,12 @@ const COMPOSERS: ComposerCase[] = [
   {
     composer: landRequest,
     step: "land",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: repairRequest,
+    step: "repair",
     ticketScoped: true,
     phase: "implement-ticket",
   },
@@ -499,12 +506,13 @@ describe("the two stable layers", () => {
         "tdd",
         "verify",
         "deviation",
+        "repair",
         "land",
         "advisory-review",
         "effort-review",
       ].includes(entry.step),
     );
-    expect(postGate).toHaveLength(6);
+    expect(postGate).toHaveLength(7);
     for (const entry of postGate) {
       const prompt = entry.composer({
         effort: "effort-one",

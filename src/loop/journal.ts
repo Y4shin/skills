@@ -4,11 +4,12 @@
  *
  * Every row carries a `kind`: `dispatch` (the per-dispatch spend row), `rung`
  * (the escalation ladder's start and end row per attempt), `deviation` (one
- * recorded deviation in the ledger) and `note` (anything else the loop leaves).
- * One row per line, so a crash cannot corrupt the rows already written; the
- * reader tolerates a truncated final line and a missing file reads as an empty
- * journal. Spend totals count only dispatch rows, and resume selection reads
- * only rung rows, so a deviation or note row never shifts either.
+ * recorded deviation in the ledger), `repair` (one bounded repair attempt in
+ * its ledger) and `note` (anything else the loop leaves). One row per line, so
+ * a crash cannot corrupt the rows already written; the reader tolerates a
+ * truncated final line and a missing file reads as an empty journal. Spend
+ * totals count only dispatch rows, and resume selection reads only rung rows,
+ * so a deviation, repair, or note row never shifts either.
  *
  * The spend row takes the provider-reported cost from the dispatch response;
  * when the response carries tokens but no cost, the model store's price table
@@ -37,6 +38,7 @@ import { codingAgentDir } from "../core/repo-gate.js";
 import type { SpendTotals } from "../core/status-line.js";
 import { finiteNonNegative, isObject, numberOrNull } from "../core/shape.js";
 import type { DeviationCategory, DeviationDisposition } from "./deviations.js";
+import type { RepairOutcome, RepairTrigger } from "./repair.js";
 
 // ─── Constants and row types ──────────────────────────────────────────────────
 
@@ -46,8 +48,14 @@ export const JOURNAL_WORK_DIR = ".work";
 /** The journal file's name beside the effort. */
 export const JOURNAL_FILE_NAME = "journal.jsonl";
 
-/** The four row kinds every journal row names. */
-export const JOURNAL_KINDS = ["dispatch", "rung", "note", "deviation"] as const;
+/** The five row kinds every journal row names. */
+export const JOURNAL_KINDS = [
+  "dispatch",
+  "rung",
+  "note",
+  "deviation",
+  "repair",
+] as const;
 export type JournalRowKind = (typeof JOURNAL_KINDS)[number];
 
 /** The usage numbers a dispatch response reports; `cost` is absent on a token-only response. */
@@ -127,7 +135,24 @@ export interface DeviationRow {
   [key: string]: unknown;
 }
 
-export type JournalRow = DispatchRow | RungRow | NoteRow | DeviationRow;
+/** One bounded repair attempt in the repair ledger: its trigger, outcome, and evidence. */
+export interface RepairRow {
+  kind: "repair";
+  timestamp: string;
+  effort: string;
+  ticket: string;
+  rung: number | null;
+  trigger: RepairTrigger;
+  outcome: RepairOutcome;
+  changed_paths: string[];
+  reason: string;
+  detail?: string;
+  deviation?: string;
+  [key: string]: unknown;
+}
+
+export type JournalRow =
+  DispatchRow | RungRow | NoteRow | DeviationRow | RepairRow;
 
 /** What a caller hands the writer: a row with a kind, with timestamp and effort filled when omitted. */
 export interface JournalRowInput {

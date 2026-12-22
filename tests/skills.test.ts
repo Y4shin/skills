@@ -5586,6 +5586,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/loop/progress.ts",
       "src/loop/prompt-layers.ts",
       "src/loop/provider.ts",
+      "src/loop/repair.ts",
       "src/loop/review-loop.ts",
       "src/loop/steps.ts",
       "src/loop/wayfinder-command.ts",
@@ -5622,6 +5623,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       ["src/loop/progress.ts", /loop's progress line/],
       ["src/loop/prompt-layers.ts", /layered prompt blocks/],
       ["src/loop/provider.ts", /pull-request body file's title/],
+      ["src/loop/repair.ts", /repair ledger's summary line/],
       ["src/loop/review-loop.ts", /review loop's disposition mapping/],
       ["src/loop/steps.ts", /loop's step request lines/],
       [

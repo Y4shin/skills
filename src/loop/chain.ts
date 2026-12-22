@@ -54,7 +54,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
 import {
@@ -117,15 +117,22 @@ import {
   type DeviationJudgment,
 } from "./deviations.js";
 import {
+  appendRepairRow,
+  type RepairOutcome,
+  type RepairTrigger,
+} from "./repair.js";
+import {
   DEVIATION_FIELDS_SCHEMA,
   DIAGNOSTIC_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
+  REPAIR_FIELDS_SCHEMA,
   SPLIT_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
   VERIFY_FIELDS_SCHEMA,
   deviationRequest,
   diagnosticRequest,
   landRequest,
+  repairRequest,
   splitRequest,
   tddRequest,
   verifyRequest,
@@ -183,6 +190,7 @@ export type OperatorResolution = (
 export interface ChainRefs {
   tdd?: string;
   verify?: string;
+  repair?: string;
   deviation?: string;
   land?: string;
 }
@@ -197,6 +205,7 @@ export type ChainStepName =
   | "uncertainty"
   | "planning-work"
   | "verify"
+  | "repair"
   | "diagnostic"
   | "deviation"
   | "split"
@@ -333,6 +342,13 @@ interface LandFields {
   conflict_paths: string[];
 }
 
+interface RepairFields {
+  outcome: RepairOutcome;
+  changed_paths: string[];
+  reason: string;
+  contract_change: string;
+}
+
 type DiagnosticFields =
   | { outcome: "redeploy"; budget_percent: number; proposal: string }
   | { outcome: "escalate"; proposal: string }
@@ -406,6 +422,28 @@ export function escalationQuestion(ticket: string): string {
 /** The planning-work stop's reason: what the worker found and the place that settles it. */
 function planningWorkReason(ticket: string, detail: string): string {
   return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /wayfinder`;
+}
+
+/** The loop's own state pointer: always dirty through a chain, never a repair change. */
+const STATE_POINTER_PATH = "docs/tasks/state.yaml";
+
+/** Normalize one repository-relative path, or null when it escapes the repository. */
+function normalizedRepoPath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  let path = value.trim().replaceAll("\\", "/");
+  while (path.startsWith("./")) path = path.slice(2);
+  if (path === "" || path.startsWith("/") || /^[A-Za-z]:\//.test(path))
+    return null;
+  if (path.split("/").includes("..")) return null;
+  const normalized = posix.normalize(path);
+  if (normalized === "." || normalized === ".." || normalized.startsWith("../"))
+    return null;
+  return normalized;
+}
+
+/** Whether a path sits under the task tree the repairer must never write. */
+function isTaskTreePath(path: string): boolean {
+  return path === "docs/tasks" || path.startsWith("docs/tasks/");
 }
 
 function normalizeStartRung(rung: number | null | undefined): number {
@@ -764,7 +802,6 @@ export async function runTicketChain(
       ...(resolutionPath !== undefined ? [resolutionPath] : []),
       ...sendBackContext,
     ];
-    let gateFailureBrief: string | undefined;
     const attribution = attributionFor(rung);
 
     const climb = (
@@ -1001,6 +1038,243 @@ export async function runTicketChain(
       return { kind: "send-back", disposition: "sent-back", guidance };
     };
 
+    const appendRepair = (input: {
+      trigger: RepairTrigger;
+      outcome: RepairOutcome;
+      changed_paths?: readonly string[];
+      reason: string;
+      detail?: string;
+      deviation?: string;
+    }): void => {
+      appendRepairRow(effort, { ticket, rung, ...input }, root);
+    };
+
+    const validateRepairPaths = async (
+      reported: readonly string[],
+    ): Promise<
+      { ok: true; paths: string[] } | { ok: false; reason: string }
+    > => {
+      const normalized: string[] = [];
+      for (const raw of reported) {
+        const path = normalizedRepoPath(raw);
+        if (path === null) {
+          return {
+            ok: false,
+            reason: `reported changed path '${String(raw)}' is not a repository-relative path`,
+          };
+        }
+        if (isTaskTreePath(path)) {
+          return {
+            ok: false,
+            reason: `repair reported a change under the task tree: ${path}`,
+          };
+        }
+        normalized.push(path);
+      }
+      const unique = [...new Set(normalized)];
+      let changed: string[];
+      try {
+        changed = (await git.changedPaths())
+          .map((path) => normalizedRepoPath(path) ?? path)
+          .filter((path) => path !== STATE_POINTER_PATH);
+      } catch (error) {
+        return {
+          ok: false,
+          reason: `the working tree changes could not be read: ${messageOf(error)}`,
+        };
+      }
+      const working = new Set(changed);
+      for (const path of unique) {
+        if (!working.has(path)) {
+          return {
+            ok: false,
+            reason: `reported changed path '${path}' is not changed in the working tree`,
+          };
+        }
+      }
+      return { ok: true, paths: unique };
+    };
+
+    /**
+     * The bounded repair gateway: consumes one unit of the attempt's shared
+     * recovery allowance, dispatches the mechanical repairer with the
+     * remaining wall-clock budget as its timeout, validates the reported paths
+     * against the working tree, commits accepted paths, and writes one repair
+     * row. A contract-change result records a deviation and never applies the
+     * change. The caller re-runs the gate and verification on `repaired`.
+     */
+    const repairGateway = async (
+      trigger: RepairTrigger,
+      failureDetail: string,
+      options: { conflictPaths?: readonly string[] } = {},
+    ): Promise<{ kind: "repaired"; changed: boolean } | ChainAttemptResult> => {
+      if (remainingMs <= 0) {
+        const detail = withVerifierFindings(
+          `${trigger} repair unavailable: the ticket's wall-clock budget was spent`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (!allowance.take("repair")) {
+        const detail = withVerifierFindings(
+          `${trigger} repair unavailable: the rung's recovery allowance was spent`,
+        );
+        return climb("repair", detail, detail);
+      }
+      const timeoutMs = remainingMs;
+      const compose = repairRequest({
+        effort,
+        ticket,
+        ...attribution,
+        pointers: withContext(
+          withGate({
+            ...basePointers,
+            ...(brief.ticketBranch !== null
+              ? { branch: brief.ticketBranch }
+              : {}),
+            ...(brief.effortBranch !== null
+              ? { effort_branch: brief.effortBranch }
+              : {}),
+            ...(options.conflictPaths !== undefined &&
+            options.conflictPaths.length > 0
+              ? { conflict_paths: options.conflictPaths }
+              : {}),
+            last_failure: failureDetail,
+          }),
+          initialContext,
+        ),
+      });
+      const started = Date.now();
+      const dispatched = await dispatchStep<RepairFields>(
+        deps,
+        compose,
+        REPAIR_FIELDS_SCHEMA,
+        timeoutMs,
+      );
+      spendSince(started);
+      if (!dispatched.ok) {
+        const failedDetail = `step ${dispatched.nodeId} failed (${dispatched.reason}): ${dispatched.detail}`;
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: failedDetail,
+          detail: failureDetail,
+        });
+        if (
+          dispatched.reason === "blocked" ||
+          dispatched.reason === "cancelled"
+        ) {
+          return refusedDispatch("repair", dispatched);
+        }
+        const detail = withVerifierFindings(failedDetail);
+        return climb("repair", detail, detail);
+      }
+      refs.repair = dispatched.nodeId;
+      position("repair");
+      const fields = dispatched.fields;
+      const reason =
+        typeof fields.reason === "string" ? fields.reason.trim() : "";
+      const reported = Array.isArray(fields.changed_paths)
+        ? fields.changed_paths
+        : [];
+      if (fields.outcome === "contract-change") {
+        const proposed =
+          (typeof fields.contract_change === "string"
+            ? fields.contract_change.trim()
+            : "") ||
+          reason ||
+          "the ticket contract needs a change";
+        recordDeviation({
+          categories: ["spec"],
+          divergences: [proposed],
+          out_of_scope: false,
+          api_surface_changed: false,
+          report_path: null,
+          disposition: "recorded",
+        });
+        appendRepair({
+          trigger,
+          outcome: "contract-change",
+          changed_paths: [],
+          reason: reason || proposed,
+          detail: failureDetail,
+          deviation: proposed,
+        });
+        const detail = withVerifierFindings(
+          `${trigger} repair contract change: ${proposed}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (fields.outcome === "unrepairable") {
+        const why = reason || "the repairer could not repair the failure";
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(
+          `${trigger} repair unrepairable: ${why}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (fields.outcome !== "repaired") {
+        const why = `the repairer returned an unknown outcome: ${String(fields.outcome)}`;
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(`repair rejected: ${why}`);
+        return climb("repair", detail, detail);
+      }
+      const validated = await validateRepairPaths(reported);
+      if (!validated.ok) {
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: validated.reason,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(
+          `repair rejected: ${validated.reason}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      const accepted = validated.paths;
+      if (accepted.length > 0) {
+        try {
+          await git.add(accepted);
+          await git.commit(
+            `fix(repair): repair the ${trigger} failure for ${ticket}`,
+          );
+        } catch (error) {
+          const why = `the repair could not be committed: ${messageOf(error)}`;
+          appendRepair({
+            trigger,
+            outcome: "unrepairable",
+            changed_paths: [],
+            reason: why,
+            detail: failureDetail,
+          });
+          const detail = withVerifierFindings(why);
+          return climb("repair", detail, detail);
+        }
+      }
+      appendRepair({
+        trigger,
+        outcome: "repaired",
+        changed_paths: accepted,
+        reason: reason || "repaired",
+        detail: failureDetail,
+      });
+      return { kind: "repaired", changed: accepted.length > 0 };
+    };
+
     let landed: ChainResult | null = null;
     let verified: StepOutcome<VerifyFields> | null = null;
     let deviation: ChainResult["deviation"];
@@ -1025,12 +1299,11 @@ export async function runTicketChain(
         while (tdd === null) {
           const attemptBudget = remainingMs;
           const gatePointer =
-            gateFailureBrief ??
-            (gateWarningsList().length > 0
+            gateWarningsList().length > 0
               ? gateWarningsList()
                   .map((warning) => `warning: ${warning}`)
                   .join("; ")
-              : undefined);
+              : undefined;
           const composeTdd = (extra: readonly string[]): StepRequest =>
             tddRequest({
               effort,
@@ -1114,14 +1387,16 @@ export async function runTicketChain(
         gateRecord = gate.record;
         position("command-gate");
         if (gate.ok) break;
+        const failureBrief = gateBrief(gate.record, gateWarningsList());
         if (remainingMs <= 0) {
-          const detail = withVerifierFindings(
-            `command gate: ${gateBrief(gate.record, gateWarningsList())}`,
-          );
+          const detail = withVerifierFindings(`command gate: ${failureBrief}`);
           return climb("command-gate", detail, detail, gate.record);
         }
-        gateFailureBrief = gateBrief(gate.record, gateWarningsList());
-        tdd = null;
+        // A failing command gate is a mechanical failure: the bounded repairer
+        // repairs it, the chain commits accepted paths, and the gate runs
+        // again. An unrepairable or contract-change result climbs.
+        const repaired = await repairGateway("gate", failureBrief);
+        if (repaired.kind !== "repaired") return repaired;
       }
 
       // Before verification the stale ticket branch is rebased onto the

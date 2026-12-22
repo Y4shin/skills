@@ -120,14 +120,15 @@ through the same settings reader as `taskWorkflow.commands`:
 ```
 
 The workflow passes an entry as the `model` on the sub-agent request for the
-fifteen roles the loop dispatches itself, keyed by the exact agent names it
+sixteen roles the loop dispatches itself, keyed by the exact agent names it
 already uses:
 
 `loop-tdd-worker`, `loop-slice-verifier`, `loop-deviation-reporter`,
 `loop-land-worker`, `loop-ci-fixer`, `loop-harvest-worker`,
 `loop-architecture-reconciler`, `loop-advisory-reviewer`,
 `loop-coherence-refactorer`, `loop-test-runner`, `loop-effort-reviewer`,
-`loop-triage`, `loop-pr-writer`, `loop-diagnostic` and `loop-split`.
+`loop-triage`, `loop-pr-writer`, `loop-diagnostic`, `loop-split`, and
+`loop-repairer`.
 
 The `/wayfinder` command's background children go through pi-subagents' `worker`
 agent, so `taskWorkflow.models.worker` sets their model through the same lookup.
@@ -212,6 +213,13 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   consumes one recovery unit and sends the work back to the implementation
   worker with guidance; an infeasible or unjustified one climbs with the
   deviation and the feasibility justification as failure detail. Deviation
+  rows are excluded from spend totals and resume selection.
+- A failing command gate goes to the bounded mechanical repairer
+  (`loop-repairer`) within the same recovery allowance and the remaining rung
+  budget; the loop commits the accepted paths, re-runs the gate and
+  verification, and records one `repair` journal row. A repairer that reports
+  the failure unrepairable climbs with its reason, and one that needs another
+  ticket's contract records a deviation and climbs without applying it. Repair
   rows are excluded from spend totals and resume selection.
 - A rung's wall-clock budget bounds the whole attempt: the time spent in the
   tdd loop, the command gate, and every dispatch in the attempt is deducted

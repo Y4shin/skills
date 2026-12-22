@@ -3,8 +3,9 @@
  *
  * One module owns every git command the loop's code runs: branch create and
  * checkout, the local refresh of a stale ticket branch onto the local effort
- * branch, aborting a conflicted rebase or squash landing merge, push, and the
- * local-only tags that record a ticket's start and completion. The land worker
+ * branch, aborting a conflicted rebase or squash landing merge, reading the
+ * working tree's changed paths for repair validation, push, and the local-only
+ * tags that record a ticket's start and completion. The land worker
  * owns the squash landing and the branch deletion itself, in its own child
  * process, so this surface carries no merge or deleteBranch; it only aborts the
  * conflicted landing merge the worker left in progress. The refresh never
@@ -60,6 +61,11 @@ export interface LoopGit {
   deleteTags(names: string[]): Promise<void>;
   /** Read the partial diff (a stat summary) for the escalation ladder's evidence. */
   diff(): Promise<string>;
+  /**
+   * List the paths the working tree changed against HEAD, including untracked
+   * files, so the repair gateway can validate reported changed paths.
+   */
+  changedPaths(): Promise<string[]>;
   /**
    * Rebase the checked-out ticket branch onto the local `base` branch.
    *
@@ -148,6 +154,22 @@ export function createLoopGit(run: GitRun): LoopGit {
     },
     async diff() {
       return await run(["diff", "--stat"]);
+    },
+    async changedPaths() {
+      const tracked = await run(["diff", "--name-only", "HEAD"]);
+      const untracked = await run([
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+      ]);
+      const paths = new Set<string>();
+      for (const output of [tracked, untracked]) {
+        for (const line of output.split(/\r?\n/)) {
+          const path = line.trim();
+          if (path !== "") paths.add(path);
+        }
+      }
+      return [...paths].sort();
     },
     async rebaseOnto(base) {
       try {

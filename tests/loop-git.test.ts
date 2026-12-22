@@ -174,6 +174,25 @@ describe("branch and push operations", () => {
     expect(await git.diff()).toContain("file.ts");
     expect(calls).toEqual([["diff", "--stat"]]);
   });
+
+  test("changedPaths lists tracked and untracked working tree paths once, sorted", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "diff") return "src/b.ts\nsrc/a.ts\n";
+      if (args[0] === "ls-files") return "src/c.ts\nsrc/a.ts\n";
+      return "";
+    });
+    expect(await git.changedPaths()).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+      "src/c.ts",
+    ]);
+    expect(calls).toEqual([
+      ["diff", "--name-only", "HEAD"],
+      ["ls-files", "--others", "--exclude-standard"],
+    ]);
+  });
 });
 
 // The type is exported for dependents; this test fails to typecheck if the
@@ -192,6 +211,7 @@ describe("the LoopGit contract surface", () => {
       "add",
       "commit",
       "diff",
+      "changedPaths",
       "rebaseOnto",
       "rebaseContinue",
       "rebaseAbort",
