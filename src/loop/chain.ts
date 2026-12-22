@@ -481,7 +481,7 @@ export async function runTicketChain(
   const git: LoopGit = createLoopGit(deps.git);
   const refs: ChainRefs = {};
   const brief = input.brief;
-  const { effort, ticket, subtype } = input;
+  const { effort, ticket } = input;
   const ladderSettings: LadderSettings = readLoopSettings(
     root,
     deps.settingsDeps ?? {},
@@ -723,8 +723,7 @@ export async function runTicketChain(
 
   /**
    * Run one rung's attempt: the tdd worker and command gate under one mutable
-   * remaining budget, then verify, the feature-only deviation report, and the
-   * land step. A failed tdd, deviation or land dispatch and an exhausted
+   * remaining budget, then verify, the deviation report, and the land step. A failed tdd, deviation or land dispatch and an exhausted
    * budget come back as a climb; a verifier refusal feeds its findings back
    * while the attempt's recovery allowance and remaining budget last and climbs
    * with them once either is spent, while a blocked or cancelled verification,
@@ -1010,9 +1009,9 @@ export async function runTicketChain(
       break;
     }
 
-    // ── The feature-only deviation report ──────────────────────────────────
+    // ── The deviation report, run for both ticket subtypes ────────────────
     let deviation: ChainResult["deviation"];
-    if (subtype === "feature") {
+    {
       if (remainingMs <= 0) {
         position("deviation");
         const detail =

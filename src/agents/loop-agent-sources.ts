@@ -148,6 +148,7 @@ const procedureFragments = new Map<SharedProcedureId, string>();
 /** The deviation report's shared prose tokens, filled from its one vocabulary. */
 const DEVIATION_PROCEDURE_TOKENS: Readonly<Record<string, string>> = {
   "{{DEVIATION_SECTION_API_SURFACE}}": DEVIATION_SECTIONS.apiSurface,
+  "{{DEVIATION_SECTION_SPEC}}": DEVIATION_SECTIONS.spec,
   "{{DEVIATION_SECTION_ABSTRACTION_USAGE}}":
     DEVIATION_SECTIONS.abstractionUsage,
   "{{DEVIATION_SECTION_OUT_OF_SCOPE}}": DEVIATION_SECTIONS.outOfScope,

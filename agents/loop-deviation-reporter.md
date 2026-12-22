@@ -144,14 +144,18 @@ already checked out: the branch step created the ticket branch before you
 started, so do not create, rename, or switch branches.
 
 1. Read the effort's architecture document at
-   `docs/tasks/<effort>/architecture.md` for this ticket's interface contract,
-   and the ticket doc for its acceptance criteria.
+   `docs/tasks/<effort>/architecture.md` when the task names one, for this
+   ticket's interface contract, and the ticket doc for its acceptance criteria.
 2. Read the implementation: the diff from the base branch the task names to
    the checkout you are on (`git diff <base-branch>...HEAD`), plus the source
    files.
 3. Compare what changed with what the architecture document and the ticket doc
    specify.
-4. Write
+4. Classify each deviation by category: `architecture` (a divergence from the
+   architecture's structure, seams, or contracts), `spec` (a divergence from
+   the specification or ticket doc), `scope` (work outside the ticket's scope),
+   or `product` (a behaviour the documents did not call for).
+5. Write
    `docs/tasks/<effort>/tickets/<ticket-slug>/deviation-reports/<ticket-slug>.md`
    (create the directory with `mkdir -p` if needed), with this frontmatter:
 
@@ -169,6 +173,11 @@ and this body:
 ## Deviation report: <slug>
 
 ### API surface changes
+- **Planned:** <what the spec said>
+- **Actual:** <what was built>
+- **Impact:** <on dependent tickets>
+
+### Specification deviations
 - **Planned:** <what the spec said>
 - **Actual:** <what was built>
 - **Impact:** <on dependent tickets>

@@ -380,7 +380,7 @@ describe("the command runs one ready feature ticket through its chain", () => {
 // ─── Criterion 2: a bug ticket runs the lean chain ───────────────────────────
 
 describe("a bug ticket runs the lean chain", () => {
-  test("verification runs and no deviation report is dispatched", async () => {
+  test("verification and the deviation report both run", async () => {
     const repo = makeRepo({ subtype: "bug", bugOnly: true });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
@@ -404,15 +404,17 @@ describe("a bug ticket runs the lean chain", () => {
     expect(bus.requests.map((r) => r.agent)).toEqual([
       "loop-tdd-worker",
       "loop-slice-verifier",
+      "loop-deviation-reporter",
       "loop-land-worker",
     ]);
     expect(bus.requests.map((r) => r.nodeId)).toEqual([
       "tdd.one",
       "verify.one",
+      "deviation.one",
       "land.one",
     ]);
-    expect(report.chain?.refs.deviation).toBeUndefined();
-    expect(report.chain?.deviation).toBeUndefined();
+    expect(report.chain?.refs.deviation).toBe("deviation.one");
+    expect(report.chain?.deviation).toBeDefined();
     // The tdd step for a bug effort is not handed an architecture document pointer.
     const tddTask = bus.requests[0]!.task;
     expect(tddTask).not.toContain("architecture:");

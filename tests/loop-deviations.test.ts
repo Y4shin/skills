@@ -5,9 +5,16 @@
  * judgment into continue, send-back, or climb.
  */
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
+import { readSharedProcedure } from "../src/agents/loop-agent-sources.js";
+import {
+  DEVIATION_SECTIONS,
+  DEVIATION_SECTION_HEADINGS,
+} from "../src/core/deviation-report.js";
+import { deviationLines } from "../src/loop/effort-pass.js";
 import {
   appendDeviationRow,
   deviationAction,
@@ -288,6 +295,76 @@ describe("the ledger's exclusion from spend and resume", () => {
     );
     expect(unfinishedTicket("demo", repo)).toBeNull();
     expect(startingRung("demo", "one", repo)).toBe(2);
+  });
+});
+
+// ─── AC3: the specification-deviation heading and shared guidance ────────────
+
+function readAgent(name: string): string {
+  return readFileSync(join(process.cwd(), "agents", `${name}.md`), "utf-8");
+}
+
+describe("the deviation report vocabulary and shared procedure", () => {
+  test("names the specification-deviation heading in the vocabulary and both reporter agents", () => {
+    expect(DEVIATION_SECTIONS.spec).toBe("Specification deviations");
+    expect(DEVIATION_SECTION_HEADINGS).toContain("Specification deviations");
+    expect(readSharedProcedure("deviation-procedure")).toContain(
+      "Specification deviations",
+    );
+    for (const name of ["deviation-reporter", "loop-deviation-reporter"]) {
+      expect(readAgent(name)).toContain("Specification deviations");
+    }
+  });
+
+  test("the deviation reporter carries the category and feasibility judgment guidance", () => {
+    const content = readAgent("loop-deviation-reporter");
+    for (const field of [
+      "spirit_divergence",
+      "fix_feasible",
+      "feasibility_reason",
+      "send_back",
+      "categories",
+      "architecture",
+      "spec",
+      "scope",
+      "product",
+    ]) {
+      expect(content, field).toContain(field);
+    }
+    expect(readSharedProcedure("deviation-procedure")).toMatch(/categor/i);
+  });
+
+  test("the verifier documents the optional feasibility fields and a refusal feeds back", () => {
+    const content = readAgent("loop-slice-verifier");
+    for (const field of [
+      "spirit_divergence",
+      "fix_feasible",
+      "feasibility_reason",
+      "send_back",
+    ]) {
+      expect(content, field).toContain(field);
+    }
+    expect(content).not.toMatch(/stated refusal is final/i);
+  });
+
+  test("deviationLines reads the specification-deviation section like the other divergence sections", () => {
+    const markdown = [
+      "---",
+      "type: deviation report",
+      "---",
+      "",
+      "### Specification deviations",
+      "- **Planned:** the spec said one thing",
+      "- **Actual:** the spec was implemented differently",
+      "",
+      "### API surface changes",
+      "- added an exported method",
+      "",
+    ].join("\n");
+    expect(deviationLines(markdown)).toEqual([
+      "Actual: the spec was implemented differently",
+      "added an exported method",
+    ]);
   });
 });
 
