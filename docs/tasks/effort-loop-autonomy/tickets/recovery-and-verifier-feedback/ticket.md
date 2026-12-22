@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Shared recovery allowance and verifier refusal feedback
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - prettier-and-command-config
 size: l
@@ -26,3 +26,10 @@ Create the recovery allowance with a cap of 2 automated recovery actions per run
 ## Blocked by
 
 - `prettier-and-command-config`
+
+## Implementation notes
+
+Built `src/loop/recovery.ts` (`RECOVERY_CAP` 2, one shared `RecoveryAllowance` created per rung attempt) and rewired the verify refusal path: findings reach the next tdd dispatch through the volatile `findings` pointer, implementation, command gate, and verification repeat within the allowance and the rung's remaining budget, and an exhausted allowance or budget climbs with `verification refused: <findings> (<why>)` in the rung end detail. Blocked or cancelled verifiers stay refused stops and the missing-verdict retry is unchanged.
+Decision: the remaining wall-clock budget is checked before the allowance is taken, so a budget-exhausted refusal climbs without consuming a unit, and every later climb in the same attempt suffixes `; verifier findings: <findings>` so the diagnostic rung still sees them. Tickets 3 and 7 consume this same allowance object; do not add a second counter.
+Recorded divergences: `ChainResult.findings` and its report block are now unreachable on the verify path (kept as the existing stop-feedback contract), and `agents/loop-slice-verifier.md` still describes a stated refusal as final, which ticket 3's edit of that file should correct.
+Docs updated in the ticket (README, docs/workflow-settings.md, docs/testing.md, implement-ticket SKILL.md); this harvest added a docs/testing.md bullet on the allowance seam, the detail formats, the `findings` pointer allowlist, and the fixture consequences (a re-run tdd stub must guard its write and commit, an unconditional `refuse` verifier now climbs). Typecheck, typecheck:tests, format:check, and the full suite pass.

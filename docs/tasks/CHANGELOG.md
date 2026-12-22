@@ -73,6 +73,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Shared recovery allowance and verifier refusal feedback (recovery-and-verifier-feedback)
+
+Built `src/loop/recovery.ts` (`RECOVERY_CAP` 2, one shared `RecoveryAllowance` created per rung attempt) and rewired the verify refusal path: findings reach the next tdd dispatch through the volatile `findings` pointer, implementation, command gate, and verification repeat within the allowance and the rung's remaining budget, and an exhausted allowance or budget climbs with `verification refused: <findings> (<why>)` in the rung end detail. Blocked or cancelled verifiers stay refused stops and the missing-verdict retry is unchanged.
+Decision: the remaining wall-clock budget is checked before the allowance is taken, so a budget-exhausted refusal climbs without consuming a unit, and every later climb in the same attempt suffixes `; verifier findings: <findings>` so the diagnostic rung still sees them. Tickets 3 and 7 consume this same allowance object; do not add a second counter.
+Recorded divergences: `ChainResult.findings` and its report block are now unreachable on the verify path (kept as the existing stop-feedback contract), and `agents/loop-slice-verifier.md` still describes a stated refusal as final, which ticket 3's edit of that file should correct.
+Docs updated in the ticket (README, docs/workflow-settings.md, docs/testing.md, implement-ticket SKILL.md); this harvest added a docs/testing.md bullet on the allowance seam, the detail formats, the `findings` pointer allowlist, and the fixture consequences (a re-run tdd stub must guard its write and commit, an unconditional `refuse` verifier now climbs). Typecheck, typecheck:tests, format:check, and the full suite pass.
+
 ## 2026-12-22, Prettier baseline and committed repository command configuration (prettier-and-command-config)
 
 Prettier 3.10.3 landed as a devDependency with industry-standard `.prettierrc` values and a `.prettierignore` excluding `*.md` plus generated, vendored and local trees; `npm run format` writes and `npm run format:check` checks without mutating, and the repository was formatted once against that baseline (Markdown untouched). `.pi/settings.json` is now committed with the five commands (`typecheck`, `typecheck:tests`, `test` with a 600 second timeout, `lint: null`, `format: npm run format:check`); CI runs the same runnable commands in the same order, the local override and its exclude entry are gone, and the personal `ticketBudget: 8` override is dropped so the default 5 applies. `docs/workflow-settings.md` explains how committed project commands coexist with global personal loop settings, since there is no third local settings path. `tests/repo-config-guard.test.ts` pins the committed config against `package.json` scripts, CI, the Prettier files and the settings page; later tickets start from this clean baseline and update the guard when a script, CI step or formatter expectation changes.
