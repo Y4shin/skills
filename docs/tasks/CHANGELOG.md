@@ -72,6 +72,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Prettier baseline and committed repository command configuration (prettier-and-command-config)
+
+Prettier 3.10.3 landed as a devDependency with industry-standard `.prettierrc` values and a `.prettierignore` excluding `*.md` plus generated, vendored and local trees; `npm run format` writes and `npm run format:check` checks without mutating, and the repository was formatted once against that baseline (Markdown untouched). `.pi/settings.json` is now committed with the five commands (`typecheck`, `typecheck:tests`, `test` with a 600 second timeout, `lint: null`, `format: npm run format:check`); CI runs the same runnable commands in the same order, the local override and its exclude entry are gone, and the personal `ticketBudget: 8` override is dropped so the default 5 applies. `docs/workflow-settings.md` explains how committed project commands coexist with global personal loop settings, since there is no third local settings path. `tests/repo-config-guard.test.ts` pins the committed config against `package.json` scripts, CI, the Prettier files and the settings page; later tickets start from this clean baseline and update the guard when a script, CI step or formatter expectation changes.
+
 ## 2026-12-22, Give the hand-back redeploy option a reachable path and cover resume above the diagnostic rung (give-the-hand-back-redeploy-option-a-reachable-p)
 
 The hand-back's redeploy option is now reachable: a resumed chain authorises rung 4 when the ticket's last rung 3 end row is `redeploy` (budget from `nextBudgetMs`) or `escalated`, the hand-back itself, which falls back to the clamped 100 percent base budget.

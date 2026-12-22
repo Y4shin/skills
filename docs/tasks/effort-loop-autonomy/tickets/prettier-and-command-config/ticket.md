@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Prettier baseline and committed repository command configuration
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: l
 ---
@@ -27,3 +27,7 @@ Add Prettier as a developer dependency with industry-standard configuration, a w
 ## Blocked by
 
 - None (can start immediately)
+
+## Implementation notes
+
+Prettier 3.10.3 landed as a devDependency with industry-standard `.prettierrc` values and a `.prettierignore` excluding `*.md` plus generated, vendored and local trees; `npm run format` writes and `npm run format:check` checks without mutating, and the repository was formatted once against that baseline (Markdown untouched). `.pi/settings.json` is now committed with the five commands (`typecheck`, `typecheck:tests`, `test` with a 600 second timeout, `lint: null`, `format: npm run format:check`); CI runs the same runnable commands in the same order, the local override and its exclude entry are gone, and the personal `ticketBudget: 8` override is dropped so the default 5 applies. `docs/workflow-settings.md` explains how committed project commands coexist with global personal loop settings, since there is no third local settings path. `tests/repo-config-guard.test.ts` pins the committed config against `package.json` scripts, CI, the Prettier files and the settings page; later tickets start from this clean baseline and update the guard when a script, CI step or formatter expectation changes.
