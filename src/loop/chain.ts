@@ -16,13 +16,18 @@
  * three outcomes are redeploy (one more run at a clamped 100 to 150 percent of
  * the original budget, escalating automatically on failure), escalate, or
  * split (carried out by the separate split agent). A failed implementation,
- * deviation or landing step, an exhausted budget, and a verifier refusal whose
- * recovery allowance or remaining budget is spent climb; a scope stop and a
- * blocked or cancelled verification do not. A verifier refusal feeds its
- * findings back to the implementation worker while the rung's shared recovery
- * allowance (two actions per rung attempt) and remaining wall-clock budget
- * last, repeating implementation, command gate, and verification. Each attempt
- * writes its start and end journal `rung` rows.
+ * deviation or landing step, an exhausted budget, an infeasible or unjustified
+ * spirit contradiction, and a verifier refusal whose recovery allowance or
+ * remaining budget is spent climb; a blocked or cancelled verification does
+ * not. A benign deviation is recorded in the ledger and the loop continues; a
+ * spirit contradiction with a feasible in-scope fix is recorded and sent back
+ * to the implementation worker with guidance through the same recovery
+ * allowance. A verifier refusal feeds its findings back to the implementation
+ * worker while the rung's shared recovery allowance (two actions per rung
+ * attempt) and remaining wall-clock budget last, repeating implementation,
+ * command gate, and verification. The deviation step runs for feature and bug
+ * tickets alike, and each attempt writes its start and end journal `rung`
+ * rows.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -93,6 +98,13 @@ import {
 } from "./ladder.js";
 import type { LoopProgress } from "./progress.js";
 import { createRecoveryAllowance } from "./recovery.js";
+import {
+  appendDeviationRow,
+  deviationAction,
+  type DeviationCategory,
+  type DeviationDisposition,
+  type DeviationJudgment,
+} from "./deviations.js";
 import {
   DEVIATION_FIELDS_SCHEMA,
   DIAGNOSTIC_FIELDS_SCHEMA,
@@ -184,7 +196,6 @@ export type ChainOutcomeKind =
   | "landed"
   | "uncertainty"
   | "planning-work"
-  | "scope-stop"
   | "gate-refusal"
   | "command-config"
   | "refused"
@@ -229,11 +240,17 @@ export interface ChainResult {
   /** Present on a landed ticket: what the land step reported. */
   merged?: boolean;
   branch_deleted?: boolean;
-  /** Present on a feature ticket whose deviation report ran. */
+  /** Present once the ticket's deviation report ran: its flags and feasibility judgment. */
   deviation?: {
     divergences: string[];
     out_of_scope: boolean;
     api_surface_changed: boolean;
+    categories: DeviationCategory[];
+    spirit_divergence: boolean;
+    fix_feasible: boolean;
+    feasibility_reason: string;
+    send_back: string;
+    disposition?: DeviationDisposition;
   };
 }
 
@@ -286,12 +303,17 @@ interface TddFields {
 interface VerifyFields {
   verdict: "pass" | "refuse";
   findings: string[];
+  spirit_divergence?: boolean;
+  fix_feasible?: boolean;
+  feasibility_reason?: string;
+  send_back?: string;
 }
 
-interface DeviationFields {
+interface DeviationFields extends DeviationJudgment {
   divergences: string[];
   out_of_scope: boolean;
   api_surface_changed: boolean;
+  categories: DeviationCategory[];
 }
 
 interface LandFields {
@@ -372,28 +394,6 @@ export function escalationQuestion(ticket: string): string {
 /** The planning-work stop's reason: what the worker found and the place that settles it. */
 function planningWorkReason(ticket: string, detail: string): string {
   return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /wayfinder`;
-}
-
-/** The scope stop's reason: what changed, where it changed, and the boundary it crossed. */
-function scopeStopReason(
-  fields: DeviationFields,
-  ticket: string,
-  branch: string | null,
-  reportPath: string,
-): string {
-  const boundaries: string[] = [];
-  if (fields.out_of_scope) boundaries.push("out-of-scope code");
-  if (fields.api_surface_changed)
-    boundaries.push("an API surface the architecture did not name");
-  const detail =
-    fields.divergences.length === 0
-      ? "the deviation reporter named no divergence"
-      : fields.divergences.join("; ");
-  const where =
-    branch === null
-      ? `ticket ${ticket}`
-      : `ticket ${ticket} on branch ${branch}`;
-  return `${where} changed ${boundaries.join(" and ")}: ${detail} (deviation report: ${reportPath})`;
 }
 
 function normalizeStartRung(rung: number | null | undefined): number {
@@ -494,6 +494,9 @@ export async function runTicketChain(
   const uncertaintyAbs = join(root, uncertaintyRel);
 
   let resolutionPath: string | undefined;
+  // Deviation send-back guidance stays in the implementation worker's context
+  // for the rest of the chain, across implementation cycles and rung climbs.
+  const sendBackContext: string[] = [];
   let gateRecord: GateRecord | undefined;
   let gateWarnings: string[] = [];
   let gateDiagnostics: string[] = [];
@@ -723,12 +726,15 @@ export async function runTicketChain(
 
   /**
    * Run one rung's attempt: the tdd worker and command gate under one mutable
-   * remaining budget, then verify, the deviation report, and the land step. A failed tdd, deviation or land dispatch and an exhausted
-   * budget come back as a climb; a verifier refusal feeds its findings back
-   * while the attempt's recovery allowance and remaining budget last and climbs
-   * with them once either is spent, while a blocked or cancelled verification,
-   * a scope stop, an uncertainty stop, planning work and a preflight or config
-   * stop are named stops that do not climb.
+   * remaining budget, then verify, the deviation report, and the land step. A
+   * failed tdd, deviation or land dispatch, an exhausted budget, an infeasible
+   * or unjustified spirit contradiction, and a verifier refusal whose recovery
+   * allowance or remaining budget is spent come back as a climb; a blocked or
+   * cancelled verification, an uncertainty stop, planning work and a preflight
+   * or config stop are named stops that do not climb. A benign deviation is
+   * recorded and the chain continues; a feasible spirit contradiction is
+   * recorded and sent back to the implementation worker with guidance through
+   * the same recovery allowance.
    */
   const runAttempt = async (
     rung: number,
@@ -738,12 +744,14 @@ export async function runTicketChain(
       delete refs[key];
     gateRecord = undefined;
     let remainingMs = Math.max(0, attemptBudgetMs);
-    // A recorded uncertainty resolution stays in the worker's context on every
-    // later attempt, including the attempts of a rung the ladder climbs to.
-    let tddContext: string[] =
-      resolutionPath !== undefined
-        ? [...initialContext, resolutionPath]
-        : [...initialContext];
+    // A recorded uncertainty resolution and any deviation send-back guidance
+    // stay in the worker's context on every later attempt, including the
+    // attempts of a rung the ladder climbs to.
+    let tddContext: string[] = [
+      ...initialContext,
+      ...(resolutionPath !== undefined ? [resolutionPath] : []),
+      ...sendBackContext,
+    ];
     let gateFailureBrief: string | undefined;
     const attribution = attributionFor(rung);
 
@@ -808,8 +816,132 @@ export async function runTicketChain(
       return `verification refused: ${listed} (${exhaustion})`;
     };
 
+    const plain = (value: unknown): string =>
+      typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+    const judgmentFrom = (fields: {
+      spirit_divergence?: boolean;
+      fix_feasible?: boolean;
+      feasibility_reason?: string;
+      send_back?: string;
+    }): DeviationJudgment => ({
+      spirit_divergence: fields.spirit_divergence === true,
+      fix_feasible: fields.fix_feasible === true,
+      feasibility_reason:
+        typeof fields.feasibility_reason === "string"
+          ? fields.feasibility_reason
+          : "",
+      send_back: typeof fields.send_back === "string" ? fields.send_back : "",
+    });
+    const sendBackGuidance = (
+      judgment: DeviationJudgment,
+      divergences: readonly string[],
+    ): string => {
+      const advice =
+        plain(judgment.send_back) || plain(judgment.feasibility_reason);
+      const items = divergences.map(plain).filter((item) => item !== "");
+      return items.length === 0
+        ? `deviation send-back: ${advice}`
+        : `deviation send-back: ${advice}: ${items.join("; ")}`;
+    };
+    const deviationDetail = (
+      judgment: DeviationJudgment,
+      divergences: readonly string[],
+      why?: string,
+    ): string => {
+      const items = divergences.map(plain).filter((item) => item !== "");
+      const divergenceText =
+        items.length === 0 ? "no divergence named" : items.join("; ");
+      const justification =
+        plain(judgment.feasibility_reason) || "no feasibility justification";
+      const fix = judgment.fix_feasible ? "feasible fix" : "no feasible fix";
+      const base = `deviation: ${divergenceText}; ${fix}; justification: ${justification}`;
+      return why === undefined || why === "" ? base : `${base} (${why})`;
+    };
+    const addSendBackContext = (guidance: string): void => {
+      if (!sendBackContext.includes(guidance)) sendBackContext.push(guidance);
+      if (!tddContext.includes(guidance)) tddContext.push(guidance);
+    };
+    const recordDeviation = (args: {
+      categories: readonly DeviationCategory[];
+      divergences: readonly string[];
+      out_of_scope: boolean;
+      api_surface_changed: boolean;
+      report_path: string | null;
+      disposition: DeviationDisposition;
+      decision?: string;
+      reason?: string;
+    }): void => {
+      appendDeviationRow(
+        effort,
+        {
+          ticket,
+          level: input.level ?? null,
+          rung,
+          report_path: args.report_path,
+          categories: args.categories,
+          divergences: args.divergences,
+          out_of_scope: args.out_of_scope,
+          api_surface_changed: args.api_surface_changed,
+          disposition: args.disposition,
+          ...(args.decision !== undefined ? { decision: args.decision } : {}),
+          ...(args.reason !== undefined ? { reason: args.reason } : {}),
+        },
+        root,
+      );
+    };
+    type DeviationPolicyResult =
+      | { kind: "continue"; disposition: "recorded" }
+      | { kind: "send-back"; disposition: "sent-back"; guidance: string }
+      | { kind: "climb"; disposition: "escalated"; detail: string };
+    const applyDeviationPolicy = (args: {
+      judgment: DeviationJudgment;
+      divergences: readonly string[];
+      categories: readonly DeviationCategory[];
+      out_of_scope: boolean;
+      api_surface_changed: boolean;
+      report_path: string | null;
+    }): DeviationPolicyResult => {
+      const action = deviationAction(args.judgment);
+      if (action === "continue") {
+        recordDeviation({ ...args, disposition: "recorded" });
+        return { kind: "continue", disposition: "recorded" };
+      }
+      if (action === "climb") {
+        const detail = deviationDetail(args.judgment, args.divergences);
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      const guidance = sendBackGuidance(args.judgment, args.divergences);
+      if (remainingMs <= 0) {
+        const detail = deviationDetail(
+          args.judgment,
+          args.divergences,
+          "the ticket's wall-clock budget was spent before the send-back could run",
+        );
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      if (allowance.remaining <= 0) {
+        const detail = deviationDetail(
+          args.judgment,
+          args.divergences,
+          "the rung's recovery allowance was spent",
+        );
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      recordDeviation({
+        ...args,
+        disposition: "sent-back",
+        decision: guidance,
+      });
+      allowance.take("deviation-send-back");
+      return { kind: "send-back", disposition: "sent-back", guidance };
+    };
+
     let landed: ChainResult | null = null;
     let verified: StepOutcome<VerifyFields> | null = null;
+    let deviation: ChainResult["deviation"];
     const withGate = (pointers: StepPointers): StepPointers => {
       const gatePointer =
         gateRecord !== undefined
@@ -820,9 +952,11 @@ export async function runTicketChain(
         : { ...pointers, gate: gatePointer };
     };
 
-    // Each verifier refusal feeds back into one fresh implementation, gate,
-    // and verification cycle while the allowance and remaining budget hold.
+    // Each verifier refusal or deviation send-back feeds into one fresh
+    // implementation, gate, and verification cycle while the allowance and
+    // remaining budget hold.
     implementationCycle: for (;;) {
+      verified = null;
       // ── tdd and the command gate, inside the remaining rung budget ──────────
       let tdd: StepOutcome<TddFields> | null = null;
       for (;;) {
@@ -963,9 +1097,29 @@ export async function runTicketChain(
           }
           // A stated refusal feeds its findings back to the implementation
           // worker while the allowance and the rung budget last, and climbs
-          // with those findings once either is exhausted.
+          // with those findings once either is exhausted. A refusal that also
+          // raises a spirit divergence goes through the deviation policy first.
           position("verify");
           const findings = result.fields.findings;
+          const judgment = judgmentFrom(result.fields);
+          if (judgment.spirit_divergence) {
+            const policy = applyDeviationPolicy({
+              judgment,
+              divergences: findings,
+              categories: ["spec"],
+              out_of_scope: false,
+              api_surface_changed: false,
+              report_path: deviationReportRel,
+            });
+            if (policy.kind === "climb") {
+              return climb("verify", policy.detail, policy.detail);
+            }
+            if (policy.kind === "send-back") {
+              verifierFeedback = [...findings];
+              addSendBackContext(policy.guidance);
+              continue implementationCycle;
+            }
+          }
           if (remainingMs <= 0) {
             const detail = refusalDetail(
               findings,
@@ -1006,12 +1160,8 @@ export async function runTicketChain(
       }
       refs.verify = verified.nodeId;
       position("verify");
-      break;
-    }
 
-    // ── The deviation report, run for both ticket subtypes ────────────────
-    let deviation: ChainResult["deviation"];
-    {
+      // ── The deviation report, run for both ticket subtypes ────────────────
       if (remainingMs <= 0) {
         position("deviation");
         const detail =
@@ -1053,31 +1203,44 @@ export async function runTicketChain(
         );
       }
       refs.deviation = deviationFirst.nodeId;
+      position("deviation");
+      const deviationJudgment = judgmentFrom(deviationFirst.fields);
+      const deviationCategories = Array.isArray(
+        deviationFirst.fields.categories,
+      )
+        ? [...deviationFirst.fields.categories]
+        : [];
+      const deviationPolicy = applyDeviationPolicy({
+        judgment: deviationJudgment,
+        divergences: deviationFirst.fields.divergences,
+        categories: deviationCategories,
+        out_of_scope: deviationFirst.fields.out_of_scope,
+        api_surface_changed: deviationFirst.fields.api_surface_changed,
+        report_path: deviationReportRel,
+      });
       deviation = {
         divergences: deviationFirst.fields.divergences,
         out_of_scope: deviationFirst.fields.out_of_scope,
         api_surface_changed: deviationFirst.fields.api_surface_changed,
+        categories: deviationCategories,
+        spirit_divergence: deviationJudgment.spirit_divergence,
+        fix_feasible: deviationJudgment.fix_feasible,
+        feasibility_reason: deviationJudgment.feasibility_reason,
+        send_back: deviationJudgment.send_back,
+        disposition: deviationPolicy.disposition,
       };
-      position("deviation");
-      if (
-        deviationFirst.fields.out_of_scope ||
-        deviationFirst.fields.api_surface_changed
-      ) {
-        return {
-          kind: "stop",
-          result: stop(
-            "scope-stop",
-            "deviation",
-            scopeStopReason(
-              deviationFirst.fields,
-              ticket,
-              brief.ticketBranch,
-              deviationReportRel,
-            ),
-            { deviation },
-          ),
-        };
+      if (deviationPolicy.kind === "climb") {
+        return climb(
+          "deviation",
+          deviationPolicy.detail,
+          deviationPolicy.detail,
+        );
       }
+      if (deviationPolicy.kind === "send-back") {
+        addSendBackContext(deviationPolicy.guidance);
+        continue implementationCycle;
+      }
+      break;
     }
 
     // ── The land step merges the ticket branch and deletes it ──────────────

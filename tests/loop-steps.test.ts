@@ -583,8 +583,7 @@ describe("the per-step fields schemas", () => {
       send_back: "",
     };
     expect(
-      checkEnvelope({ status: "ok", fields: base }, DEVIATION_FIELDS_SCHEMA)
-        .ok,
+      checkEnvelope({ status: "ok", fields: base }, DEVIATION_FIELDS_SCHEMA).ok,
     ).toBe(true);
     for (const field of [
       "categories",

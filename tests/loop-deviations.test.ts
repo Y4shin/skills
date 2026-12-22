@@ -80,11 +80,7 @@ describe("the deviation journal row", () => {
   test("is a journal row kind the reader accepts alongside dispatch, rung, and note rows", () => {
     expect(JOURNAL_KINDS).toContain("deviation");
     const repo = tempDir("loop-deviations-kind");
-    appendJournalRow(
-      "demo",
-      dispatch("one", 0.1),
-      repo,
-    );
+    appendJournalRow("demo", dispatch("one", 0.1), repo);
     appendDeviationRow("demo", deviationInput(), repo);
     appendJournalRow(
       "demo",
@@ -279,7 +275,13 @@ describe("the ledger's exclusion from spend and resume", () => {
     const rung = (ticket: string, value: number, event: "start" | "end") =>
       appendJournalRow(
         "demo",
-        { kind: "rung", event, ticket, rung: value, ...(event === "end" ? { outcome: "failed" } : {}) },
+        {
+          kind: "rung",
+          event,
+          ticket,
+          rung: value,
+          ...(event === "end" ? { outcome: "failed" } : {}),
+        },
         repo,
       );
     rung("one", 1, "start");
@@ -370,7 +372,9 @@ describe("the deviation report vocabulary and shared procedure", () => {
 
 // ─── AC2: the feasibility policy ─────────────────────────────────────────────
 
-function judgment(overrides: Partial<DeviationJudgment> = {}): DeviationJudgment {
+function judgment(
+  overrides: Partial<DeviationJudgment> = {},
+): DeviationJudgment {
   return {
     spirit_divergence: false,
     fix_feasible: false,

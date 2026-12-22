@@ -13,11 +13,7 @@
 import { resolve } from "node:path";
 
 import { oneLine, numberOrNull } from "../core/shape.js";
-import {
-  appendJournalRow,
-  readJournal,
-  type DeviationRow,
-} from "./journal.js";
+import { appendJournalRow, readJournal, type DeviationRow } from "./journal.js";
 
 // ─── Vocabulary ───────────────────────────────────────────────────────────────
 
@@ -64,7 +60,8 @@ export interface DeviationJudgment {
 export function deviationAction(judgment: DeviationJudgment): DeviationAction {
   if (!judgment.spirit_divergence) return "continue";
   const justified =
-    judgment.send_back.trim() !== "" || judgment.feasibility_reason.trim() !== "";
+    judgment.send_back.trim() !== "" ||
+    judgment.feasibility_reason.trim() !== "";
   if (judgment.fix_feasible && justified) return "send-back";
   return "climb";
 }
@@ -110,7 +107,9 @@ export function appendDeviationRow(
       effort,
       {
         kind: "deviation",
-        ...(input.timestamp !== undefined ? { timestamp: input.timestamp } : {}),
+        ...(input.timestamp !== undefined
+          ? { timestamp: input.timestamp }
+          : {}),
         ticket: input.ticket,
         level: numberOrNull(input.level),
         rung: numberOrNull(input.rung),

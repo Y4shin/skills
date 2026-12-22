@@ -530,7 +530,7 @@ describe("the diagnostic agent's three outcomes", () => {
   });
 });
 
-// ─── Criterion 4: verifier feedback recovers within the allowance; a scope stop does not climb ─
+// ─── Criterion 4: verifier feedback recovers within the allowance; deviations follow the policy ─
 
 describe("failures that recover or do not climb the ladder", () => {
   function tddOk(): FakeAnswer {
@@ -716,7 +716,7 @@ describe("failures that recover or do not climb the ladder", () => {
     }
   });
 
-  test("a scope stop does not climb: no second rung and no diagnostic dispatch", async () => {
+  test("a tolerable deviation records and lands without climbing or dispatching the diagnostic", async () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") return tddOk();
@@ -735,6 +735,61 @@ describe("failures that recover or do not climb the ladder", () => {
           send_back: "",
         });
       }
+      if (request.agent === "loop-land-worker") {
+        return structured({ merged: true, branch_deleted: true });
+      }
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const result = await runChainWith(repo, bus);
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(bus.requests.map((request) => request.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
+    expect(rungRows(repo)[1]!.outcome).toBe("landed");
+    expect(startingRung("demo", "one", repo)).toBe(1);
+  });
+
+  test("an infeasible spirit divergence climbs to the diagnostic with its justification as evidence", async () => {
+    const repo = makeRepo();
+    const JUSTIFICATION = "near-complete rework of an out-of-scope module";
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return tddOk();
+      if (request.agent === "loop-slice-verifier") {
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({
+          divergences: ["the module must be rewritten"],
+          out_of_scope: true,
+          api_surface_changed: true,
+          categories: ["scope"],
+          spirit_divergence: true,
+          fix_feasible: false,
+          feasibility_reason: JUSTIFICATION,
+          send_back: "",
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the deviation is infeasible",
+        });
+      }
       return {
         transport: {
           status: "failed",
@@ -746,17 +801,19 @@ describe("failures that recover or do not climb the ladder", () => {
     const result = await runChainWith(repo, bus);
 
     expect(result.ok).toBe(false);
-    expect(result.outcome).toBe("scope-stop");
-    expect(bus.requests.map((request) => request.agent)).toEqual([
-      "loop-tdd-worker",
-      "loop-slice-verifier",
-      "loop-deviation-reporter",
-    ]);
+    expect(result.outcome).toBe("escalated");
     expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
       "start:1",
       "end:1",
+      "start:2",
+      "end:2",
+      "start:3",
+      "end:3",
     ]);
-    expect(startingRung("demo", "one", repo)).toBe(1);
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
+    );
+    expect(diagnostic?.task).toContain(JUSTIFICATION);
   });
 
   test("a verify dispatch with no verdict is a stop, not a climb: the next run restarts rung 1", async () => {

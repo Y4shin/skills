@@ -47,12 +47,7 @@ export const JOURNAL_WORK_DIR = ".work";
 export const JOURNAL_FILE_NAME = "journal.jsonl";
 
 /** The four row kinds every journal row names. */
-export const JOURNAL_KINDS = [
-  "dispatch",
-  "rung",
-  "note",
-  "deviation",
-] as const;
+export const JOURNAL_KINDS = ["dispatch", "rung", "note", "deviation"] as const;
 export type JournalRowKind = (typeof JOURNAL_KINDS)[number];
 
 /** The usage numbers a dispatch response reports; `cost` is absent on a token-only response. */

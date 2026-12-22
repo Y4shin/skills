@@ -439,11 +439,14 @@ own `scripts/ticket-chain.js` behaviour. Tickets worked by `/effort-loop` use
 the escalation ladder instead: rung 1 runs the size budget, rung 2 runs it at
 1.5 times the budget, rung 3 dispatches the diagnostic agent, and a diagnostic
 redeploy runs rung 4 at a clamped 100 to 150 percent of the original budget. A
-scope stop does not climb; a verifier refusal feeds its findings back to the
-implementation worker and repeats implementation, command gate, and
-verification within one shared recovery allowance of two actions per rung
-attempt, climbing with the findings once the allowance or the remaining budget
-is spent. The split is carried out by the split agent on the diagnostic's
+verifier refusal feeds its findings back to the implementation worker and
+repeats implementation, command gate, and verification within one shared
+recovery allowance of two actions per rung attempt, climbing with the findings
+once the allowance or the remaining budget is spent. A deviation is recorded
+in the ledger and carried on; a spirit contradiction with a feasible, justified
+in-scope fix is sent back with guidance through the same allowance, and an
+infeasible or unjustified one climbs with the deviation as evidence. The split
+is carried out by the split agent on the diagnostic's
 say-so, and the loop's final hand-back
 offers redeploy, split, or return to planning. Re-running `/effort-loop` after
 a hand-back takes the redeploy option: the ticket gets one more dispatched run

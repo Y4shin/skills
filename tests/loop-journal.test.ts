@@ -748,7 +748,6 @@ describe("the resume state the journal derives", () => {
 
   test("a non-climbing stop restarts the same rung instead of advancing", () => {
     for (const outcome of [
-      "scope-stop",
       "refused",
       "uncertainty",
       "command-config",

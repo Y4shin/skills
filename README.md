@@ -151,8 +151,12 @@ The loop's settings live in
 the ticket budget and the ticket escalation ladder
 (`taskWorkflow.loop.ladder`). A ticket that outruns its wall-clock budget
 climbs the ladder: a second run at half again the budget, then the diagnostic
-agent, then a clamped redeploy. The final hand-back offers redeploy, split, or
-return to planning.
+agent, then a clamped redeploy. Architecture, specification, scope, and
+product deviations are recorded in a deviation ledger and carried to one
+end-of-effort reconciliation; a spirit contradiction with a feasible in-scope
+fix is sent back to the implementation worker with guidance, and only an
+infeasible or unjustified one climbs. The final hand-back offers redeploy,
+split, or return to planning.
 
 The loop stops and hands the effort back to you at a ready human-owned ticket,
 planning work discovered mid-implementation (which points you at `/wayfinder`),
@@ -160,9 +164,9 @@ an uncertainty stop (where it reads the uncertainty file
 your TDD worker left, puts its contents to you, records your resolution
 through `tw_resolve_uncertainty`, and resumes the chain with the resolution as
 extra context; when no live session can answer, the report carries the
-contents and the stop stands), a red CI gate, an out-of-scope code change or
-an API surface the architecture did not name in a ticket's deviation report,
-an out-of-scope or large coherence refactor, a candidate follow-up effort, a
+contents and the stop stands), a red CI gate, a deviation from a ticket's
+spirit whose in-scope fix is infeasible or unjustified, an out-of-scope or
+large coherence refactor, a candidate follow-up effort, a
 missing command config (the gate stops with recommended commands and writes
 nothing), triage proposals beyond the remaining ticket budget, or a failed or
 malformed step.

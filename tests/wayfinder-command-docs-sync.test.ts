@@ -199,7 +199,7 @@ describe("criterion 2: the settings documentation names both new keys, the conve
     expect(loopText).toMatch(/redeploy/i);
     expect(loopText).toMatch(/split/i);
     expect(loopText).toMatch(/verifier refusal/i);
-    expect(loopText).toMatch(/scope stop/i);
+    expect(loopText).toMatch(/deviation/i);
     expect(loopText).toMatch(/every dispatch in the attempt/i);
   });
 });
