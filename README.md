@@ -157,10 +157,13 @@ tickets and the reviewing briefs, and rendered in one end-of-effort
 reconciliation view across the report, the hand-back, and the finalize review
 body; a spirit contradiction with a feasible in-scope
 fix is sent back to the implementation worker with guidance, and only an
-infeasible or unjustified one climbs. A failing command gate goes to a bounded
-mechanical repairer within the same recovery allowance, which commits the
-accepted paths, re-runs the gate and verification, and records a repair journal
-row; a needed contract change is recorded as a deviation instead of applied.
+infeasible or unjustified one climbs. A failing command gate, a refresh conflict, and a landing conflict go to a
+bounded mechanical repairer within the same recovery allowance, which commits
+the accepted paths, continues a conflicted rebase, re-runs the gate and
+verification when source changed, retries landing, and records a repair journal
+row; closeout CI fix-forward writes the same repair row, the loop report shows
+repair counts and outcomes, and a needed contract change is recorded as a
+deviation instead of applied.
 The final hand-back offers redeploy, split, or return to planning.
 
 The loop stops and hands the effort back to you at a ready human-owned ticket,

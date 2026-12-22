@@ -32,6 +32,7 @@ import {
 import { phaseBrief } from "../src/core/git-profile.js";
 import { appendDeviationRow, deviationRows } from "../src/loop/deviations.js";
 import { readJournal } from "../src/loop/journal.js";
+import { repairRows } from "../src/loop/repair.js";
 import {
   currentChainPosition,
   createLoopCommandHandler as createHandler,
@@ -743,7 +744,149 @@ describe("linear ticket landing and stale branch refresh", () => {
     expect(logSubjects(repo)).toEqual(["ticket(one): One", "fixture"]);
   });
 
-  test("a conflicted squash landing reports its paths, is aborted cleanly, and climbs keeping the ticket branch", async () => {
+  test("a conflicted squash landing is repaired, re-verified, and retried as already applied, deleting the ticket branch", async () => {
+    const repo = makeRepo();
+    const gitCalls: string[][] = [];
+    const agents: string[] = [];
+    let gateCalls = 0;
+    let verifyCalls = 0;
+    let landCalls = 0;
+    let stagedAtRetry = "unset";
+    const bus = stubBus((request) => {
+      agents.push(request.agent);
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "README.md"), "ticket\n");
+        runGit(repo, ["add", "README.md"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        return structured({
+          changed_paths: ["README.md"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-repairer") {
+        write(join(repo, "README.md"), "ticket\n");
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["README.md"],
+          reason: "kept the ticket's README",
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        landCalls += 1;
+        if (landCalls === 1) {
+          // The effort branch moved after the refresh, so the squash merge conflicts.
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          write(join(repo, "README.md"), "concurrent effort change\n");
+          runGit(repo, ["add", "README.md"]);
+          runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+          try {
+            runGit(repo, ["merge", "--squash", "ticket/one"]);
+          } catch {
+            // The conflicted squash merge is left in progress for the repairer.
+          }
+          return structured({
+            merged: false,
+            branch_deleted: false,
+            conflict_paths: unmergedPaths(repo),
+          });
+        }
+        // The conflict repair already committed the ticket's diff onto the
+        // effort branch, so the retry finds nothing left to stage and treats
+        // the landing as merged, deleting the ticket branch.
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        runGit(repo, ["merge", "--squash", "ticket/one"]);
+        stagedAtRetry = runGit(repo, [
+          "diff",
+          "--cached",
+          "--name-only",
+        ]).trim();
+        runGit(repo, ["branch", "-D", "ticket/one"]);
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the operator must decide",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+    const runCommand: CommandRun = async () => {
+      gateCalls += 1;
+      return { code: 0, output: "", durationMs: 0 };
+    };
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), runCommand },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(result.merged).toBe(true);
+    expect(result.branch_deleted).toBe(true);
+    expect(agents).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+      "loop-repairer",
+      "loop-slice-verifier",
+      "loop-land-worker",
+    ]);
+    expect(gateCalls).toBe(2);
+    expect(verifyCalls).toBe(2);
+    expect(stagedAtRetry).toBe("");
+    const repairer = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
+    )!;
+    expect(repairer.task).toContain("conflict_paths: README.md");
+    expect(repairer.task).toContain(
+      "last_failure: landing conflict: README.md",
+    );
+    expect(repairer.task).toContain("branch: ticket/one");
+    // The repairer never commits; the chain commits the accepted path with a
+    // repair message, the retry deletes the ticket branch, and the effort
+    // branch keeps the repaired content under the repair commit.
+    expect(currentBranch(repo)).toBe("effort/demo");
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(logSubjects(repo)).toEqual([
+      "fix(repair): repair the landing failure for one",
+      "ticket(zero): concurrent",
+      "fixture",
+    ]);
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("ticket\n");
+    const rows = repairRows("demo", repo);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ticket: "one",
+      rung: 1,
+      trigger: "landing",
+      outcome: "repaired",
+      changed_paths: ["README.md"],
+      reason: "kept the ticket's README",
+    });
+    expect(rows[0]!.detail).toContain("landing conflict: README.md");
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+  });
+
+  test("an unrepairable landing conflict aborts the merge cleanly and climbs with the repairer's reason", async () => {
     const repo = makeRepo();
     let diagnosticState: {
       status: string;
@@ -767,8 +910,15 @@ describe("linear ticket landing and stale branch refresh", () => {
           planning_work: "",
         });
       }
+      if (request.agent === "loop-repairer") {
+        return structured({
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: "the conflict needs a design decision",
+          contract_change: "",
+        });
+      }
       if (request.agent === "loop-land-worker") {
-        // The effort branch moved after the refresh, so the squash merge conflicts.
         runGit(repo, ["checkout", "-q", "effort/demo"]);
         write(join(repo, "README.md"), "concurrent effort change\n");
         runGit(repo, ["add", "README.md"]);
@@ -776,7 +926,7 @@ describe("linear ticket landing and stale branch refresh", () => {
         try {
           runGit(repo, ["merge", "--squash", "ticket/one"]);
         } catch {
-          // The conflicted squash merge is left in progress for the chain.
+          // The conflicted squash merge is left in progress for the repairer.
         }
         return structured({
           merged: false,
@@ -813,14 +963,16 @@ describe("linear ticket landing and stale branch refresh", () => {
         row.kind === "rung" && row.rung === 1 && row.event === "end",
     ) as any;
     expect(firstEnd?.outcome).toBe("failed");
-    expect(firstEnd?.step).toBe("land");
-    expect(String(firstEnd?.detail)).toContain("landing conflict");
-    expect(String(firstEnd?.detail)).toContain("README.md");
+    expect(firstEnd?.step).toBe("repair");
+    expect(String(firstEnd?.detail)).toContain(
+      "landing repair unrepairable: the conflict needs a design decision",
+    );
+    expect(
+      repairRows("demo", repo).every((row) => row.outcome === "unrepairable"),
+    ).toBe(true);
     // The conflicted squash merge was aborted before the next attempt: no
-    // conflict entries, no merge message, and the ticket branch is intact. The
-    // chain's own uncommitted state pointer survives the abort.
+    // conflict entries, no merge message, and the ticket branch is intact.
     expect(diagnosticState).not.toBeNull();
-    expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");
     expect(diagnosticState!.unmerged).toEqual([]);
     expect(diagnosticState!.squashMessage).toBe(false);
     expect(diagnosticState!.branches).toContain("effort/demo");
@@ -829,7 +981,186 @@ describe("linear ticket landing and stale branch refresh", () => {
     expect(diagnosticState!.log).not.toContain("ticket(one): One");
   });
 
-  test("a refresh conflict aborts the rebase cleanly and climbs before verification", async () => {
+  test("a landing conflict that keeps returning exhausts the recovery allowance and climbs with its failure detail", async () => {
+    const repo = makeRepo();
+    let tddCalls = 0;
+    let repairCalls = 0;
+    let diagnosticRuns = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          write(join(repo, "work.txt"), "one\n");
+          runGit(repo, ["add", "work.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return structured({
+          changed_paths: ["work.txt"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-repairer") {
+        repairCalls += 1;
+        write(join(repo, "work.txt"), `repaired ${repairCalls}\n`);
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["work.txt"],
+          reason: "resolved the conflict",
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        return structured({
+          merged: false,
+          branch_deleted: false,
+          conflict_paths: ["work.txt"],
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        diagnosticRuns += 1;
+        return structured({
+          outcome: "escalate",
+          proposal: "the operator must decide",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    expect(diagnosticRuns).toBe(1);
+    // Two repairs consume the rung's allowance; the third conflicting landing
+    // climbs without dispatching a third repair.
+    expect(repairCalls).toBe(4);
+    const firstEnd = readJournal("demo", repo).find(
+      (row: any) =>
+        row.kind === "rung" && row.rung === 1 && row.event === "end",
+    ) as any;
+    expect(firstEnd?.outcome).toBe("failed");
+    expect(firstEnd?.step).toBe("repair");
+    expect(String(firstEnd?.detail)).toContain(
+      "landing repair unavailable: the rung's recovery allowance was spent",
+    );
+    const repairs = repairRows("demo", repo).filter((row) => row.rung === 1);
+    expect(repairs).toHaveLength(2);
+    expect(repairs.every((row) => row.trigger === "landing")).toBe(true);
+    expect(repairs.every((row) => row.outcome === "repaired")).toBe(true);
+  });
+
+  test("a refresh conflict is repaired, the rebase continues, and the gate and verification run again", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    write(join(repo, "README.md"), "ticket\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    write(join(repo, "README.md"), "concurrent effort change\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+
+    const gitCalls: string[][] = [];
+    const agents: string[] = [];
+    let gateCalls = 0;
+    let verifyCalls = 0;
+    const bus = stubBus((request) => {
+      agents.push(request.agent);
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-repairer") {
+        write(join(repo, "README.md"), "resolved\n");
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["README.md"],
+          reason: "resolved the conflict",
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        return structured({ verdict: "pass", findings: [] });
+      }
+      return happyResponder(repo)(request);
+    });
+    const runCommand: CommandRun = async () => {
+      gateCalls += 1;
+      return { code: 0, output: "", durationMs: 0 };
+    };
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), runCommand },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(agents).toEqual([
+      "loop-tdd-worker",
+      "loop-repairer",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    expect(gateCalls).toBe(2);
+    expect(verifyCalls).toBe(1);
+    const repairer = bus.requests.find(
+      (request) => request.agent === "loop-repairer",
+    )!;
+    expect(repairer.task).toContain("conflict_paths: README.md");
+    expect(repairer.task).toContain(
+      "last_failure: branch refresh conflict: README.md",
+    );
+    expect(gitCalls).toContainEqual(["rebase", "--autostash", "effort/demo"]);
+    expect(gitCalls).toContainEqual(["rebase", "--continue"]);
+    expect(gitCalls).not.toContainEqual(["rebase", "--abort"]);
+    expect(
+      gitCalls.some((args) =>
+        args.some((arg) => arg.includes("fix(repair): repair the refresh")),
+      ),
+    ).toBe(true);
+    expect(currentBranch(repo)).toBe("effort/demo");
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(logSubjects(repo)).toEqual([
+      "ticket(one): One",
+      "ticket(zero): concurrent",
+      "fixture",
+    ]);
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("resolved\n");
+    const rows = repairRows("demo", repo);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ticket: "one",
+      rung: 1,
+      trigger: "refresh",
+      outcome: "repaired",
+      changed_paths: ["README.md"],
+      reason: "resolved the conflict",
+    });
+    expect(rows[0]!.detail).toContain("branch refresh conflict: README.md");
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+  });
+
+  test("an exhausted refresh conflict repair aborts the rebase cleanly and climbs with its failure detail", async () => {
     const repo = makeRepo({ workflowState: "in-progress" });
     runGit(repo, ["branch", "ticket/one", "effort/demo"]);
     runGit(repo, ["checkout", "-q", "ticket/one"]);
@@ -862,6 +1193,14 @@ describe("linear ticket landing and stale branch refresh", () => {
           test_files: [],
           uncertainty_stop: false,
           planning_work: "",
+        });
+      }
+      if (request.agent === "loop-repairer") {
+        return structured({
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: "the conflict needs a design decision",
+          contract_change: "",
         });
       }
       if (request.agent === "loop-diagnostic") {
@@ -909,11 +1248,14 @@ describe("linear ticket landing and stale branch refresh", () => {
         row.kind === "rung" && row.rung === 1 && row.event === "end",
     ) as any;
     expect(firstEnd?.outcome).toBe("failed");
-    expect(firstEnd?.step).toBe("verify");
-    expect(String(firstEnd?.detail)).toContain("branch refresh conflict");
-    expect(String(firstEnd?.detail)).toContain("README.md");
+    expect(firstEnd?.step).toBe("repair");
+    expect(String(firstEnd?.detail)).toContain(
+      "refresh repair unrepairable: the conflict needs a design decision",
+    );
+    expect(repairRows("demo", repo)).toHaveLength(2);
     // The rebase was aborted cleanly: the ticket branch is restored with the
-    // conflict gone and no rebase state left behind.
+    // conflict gone and the chain's dirty state pointer reapplied by the
+    // autostash.
     expect(diagnosticState).not.toBeNull();
     expect(diagnosticState!.branch).toBe("ticket/one");
     expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");

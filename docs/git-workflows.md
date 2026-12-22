@@ -99,9 +99,15 @@ a current branch is a no-op and no fetch ever runs. Each attempt's start also
 checks the ticket branch out, recovering from a failed landing that left the
 effort branch checked out. When the land worker's squash merge stops on a
 conflict, the landing contract reports the conflicted paths explicitly and the
-worker leaves the merge in progress; until conflict repair is integrated the
-loop aborts the conflict cleanly and climbs the escalation ladder, keeping the
-ticket branch intact.
+worker leaves the merge in progress. The loop dispatches the bounded
+mechanical repairer on the conflicted paths within the shared recovery
+allowance, commits the accepted paths, re-runs the command gate and
+verification when source changed, and retries the landing; a retry that finds
+the ticket diff already applied treats it as merged and deletes the ticket
+branch only on success. A refresh conflict routes through the same repairer,
+the in-progress rebase continues after the repair, and an exhausted or
+unrepairable conflict aborts cleanly and climbs the escalation ladder with its
+failure detail.
 
 ## What a branch step means
 

@@ -961,11 +961,16 @@ suite normally; do not exclude this file.
   `merged` and `branch_deleted`, so every land stub answers all three
   (`{ merged: true, branch_deleted: true, conflict_paths: [] }` on success);
   a conflicted squash merge is reported in an ok envelope with
-  `conflict_paths` populated, and until ticket 8 wires the repair gateway into
-  refresh and landing, the chain aborts it (`merge --abort`, falling back to
-  `reset --merge` because a squash conflict carries no `MERGE_HEAD`) and
-  climbs with `landing conflict: <paths>` or
-  `branch refresh conflict: <paths>` in the rung end row's detail.
+  `conflict_paths` populated. A refresh or landing conflict dispatches the
+  repairer with `conflict_paths` and the failure detail, commits the accepted
+  paths, continues the rebase when needed, re-runs the command gate and
+  verification when source changed, and retries landing within the allowance.
+  A landing retry that finds the ticket diff already applied treats it as
+  merged and deletes the ticket branch only on success. An unrepairable or
+  exhausted conflict repair aborts the rebase with `rebase --abort` (the
+  autostash reapplies `docs/tasks/state.yaml`) or the merge with
+  `merge --abort` (falling back to `reset --merge` because a squash conflict
+  carries no `MERGE_HEAD`) and climbs with the repairer's failure detail.
   A fixture performing the squash landing uses `git merge --squash` plus
   `git commit -q -m "ticket(<slug>): <title>"` and `git branch -D` (the
   ancestry check never sees a squashed branch as merged), and asserts one
@@ -1009,11 +1014,18 @@ suite normally; do not exclude this file.
   landing triggers call. A chain fixture that fails its gate once now answers
   `loop-repairer` (the command gate tests do), and a fixture that keeps the
   gate red climbs after the rung's two repairs are spent; the chain's recovery budget and allowance are
-  still shared with verifier feedback and deviation send-back. Ticket 8 reuses
-  the repair row writer and gateway for refresh and landing conflicts and
-  closeout CI fix-forward. See `tests/loop-repair.test.ts`,
-  `tests/command-gate.test.ts`, `tests/loop-steps.test.ts`, and
-  `tests/loop-agents.test.ts`.
+  still shared with verifier feedback and deviation send-back. Refresh and
+  landing conflicts reuse the gateway and `changedPaths()` validation, and a
+  refresh conflict repair's validation also leaves the loop's dirty
+  `docs/tasks/state.yaml` pointer alone. Closeout CI fix-forward writes one
+  repair row with trigger `ci` (`repaired` when the second gate is green,
+  `unrepairable` when it is still red) while keeping its one-fix-forward bound
+  and `ci-red` stop, and the loop report seeds and refreshes `report.repairs`
+  from the ledger and renders `repairSummaryLines` before the budget line.
+  See `tests/loop-repair.test.ts`, `tests/command-gate.test.ts`,
+  `tests/loop-steps.test.ts`, `tests/loop-agents.test.ts`,
+  `tests/loop-closeout.test.ts`, `tests/loop-report.test.ts`, and
+  `tests/loop-drive.test.ts`.
 - **The deviation ledger is one journal row kind with one category vocabulary.**
   `src/loop/deviations.ts` owns the four category names as the `readonly`
   `DEVIATION_CATEGORIES` tuple, and `DEVIATION_FIELDS_SCHEMA`'s `categories`

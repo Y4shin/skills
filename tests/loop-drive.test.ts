@@ -13,6 +13,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { loopFacts, nextTicket } from "../src/core/loop-state.js";
 import { runLoopCommand } from "../src/loop/command.js";
 import { appendDeviationRow } from "../src/loop/deviations.js";
+import { appendRepairRow } from "../src/loop/repair.js";
 import {
   chainBriefFor,
   currentChainPosition,
@@ -395,6 +396,51 @@ describe("the report's deviation ledger", () => {
     expect(report.effort).toBe("demo");
     expect(report.deviations).toHaveLength(1);
     expect(report.text).toContain("  deviations:");
+  });
+});
+
+describe("the report's repair ledger", () => {
+  const ROW = {
+    ticket: "one",
+    rung: 1,
+    trigger: "gate" as const,
+    outcome: "repaired" as const,
+    changed_paths: ["src/a.ts"],
+    reason: "fixed the broken check",
+  };
+
+  test("drive populates the report repairs from the ledger at report time", async () => {
+    const repo = makeRepo({ accepted: true });
+    appendRepairRow("demo", ROW, repo);
+    const report = derivedReport();
+
+    await driveEffort(
+      { cwd: repo, events: silentBus(), git: silentGit() },
+      report,
+    );
+
+    expect(report.repairs).toHaveLength(1);
+    expect(report.repairs[0]!.ticket).toBe("one");
+    expect(report.text).toContain(
+      "  repairs: 1 (repaired: 1, unrepairable: 0, contract-change: 0)",
+    );
+    expect(report.text.indexOf("  repairs:")).toBeLessThan(
+      report.text.indexOf("  budget:"),
+    );
+  });
+
+  test("the read-only derivation reports the repair ledger too", () => {
+    const repo = makeRepo({ accepted: true });
+    appendRepairRow("demo", ROW, repo);
+
+    const report = runLoopCommand(
+      { cwd: repo, settingsDeps: isolatedSettings(repo) },
+      "demo",
+    );
+
+    expect(report.effort).toBe("demo");
+    expect(report.repairs).toHaveLength(1);
+    expect(report.text).toContain("  repairs: 1");
   });
 });
 

@@ -35,6 +35,7 @@ import {
   reconcileLevel,
   type CommandRun,
 } from "../src/loop/closeout.js";
+import { repairRows } from "../src/loop/repair.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -573,6 +574,18 @@ describe("a red CI gate", () => {
     // The close-out then finished the rest of its steps.
     expect(result.commits).toContain("docs(ticket): note one");
     expect(result.tag).toBe("loop/ticket-complete/one");
+    // The fix-forward wrote one repair row with the CI trigger, repaired
+    // outcome, and the paths it committed.
+    const repairs = repairRows("demo", repo);
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toMatchObject({
+      ticket: "one",
+      rung: null,
+      trigger: "ci",
+      outcome: "repaired",
+      changed_paths: ["ci-fix.txt"],
+    });
+    expect(repairs[0]!.detail).toContain("expected 1 to be 2");
   });
 
   test("a second red gate stops and hands the effort back", async () => {
@@ -603,6 +616,21 @@ describe("a red CI gate", () => {
     expect(result.reason).toContain("still failing");
     expect(result.ciAttempts).toBe(2);
     expect(run.calls).toEqual(["npm test", "npm test"]);
+    // One fix-forward ran and its failure is recorded as an unrepairable
+    // repair row with the paths it committed; the ci-red stop is kept.
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-ci-fixer"),
+    ).toHaveLength(1);
+    const repairs = repairRows("demo", repo);
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toMatchObject({
+      ticket: "one",
+      rung: null,
+      trigger: "ci",
+      outcome: "unrepairable",
+      changed_paths: ["ci-fix.txt"],
+    });
+    expect(repairs[0]!.reason).toContain("still red");
     // The loop handed the effort back: nothing closed out after the gate.
     const doc = read(
       join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),

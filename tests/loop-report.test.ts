@@ -9,6 +9,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { DeviationRow } from "../src/loop/journal.js";
+import { repairRow } from "../src/loop/repair.js";
 import {
   emptyReport,
   preflightLine,
@@ -46,6 +47,7 @@ describe("the loop report literal", () => {
       effortPass: null,
       reviewLoops: [],
       deviations: [],
+      repairs: [],
       stopped: false,
       summary: "",
       text: "",
@@ -56,6 +58,7 @@ describe("the loop report literal", () => {
     const report = emptyReport({ ticketBudget: 2, budgetDiagnostics: [] });
     expect(report.worked).toEqual([]);
     expect(report.deviations).toEqual([]);
+    expect(report.repairs).toEqual([]);
     expect(report.closeouts).toEqual([]);
     expect(report.reconciles).toEqual([]);
     expect(report.reviewLoops).toEqual([]);
@@ -115,6 +118,41 @@ describe("the loop report text", () => {
         "  worked: one",
         "  deviations:",
         "    - ticket one: sent-back; [scope]; added src/extra.ts; report: docs/tasks/demo/tickets/one/deviation-reports/one.md; decision: add the exported method",
+        "  budget: 5",
+      ].join("\n"),
+    );
+  });
+
+  test("renders the repair summary counts before the budget line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "accepted-for-archival";
+    report.worked = ["one"];
+    report.repairs = [
+      repairRow({
+        effort: "demo",
+        ticket: "one",
+        trigger: "ci",
+        outcome: "repaired",
+        changed_paths: ["ci-fix.txt"],
+        reason: "the CI fix-forward repaired the gate",
+      }),
+      repairRow({
+        effort: "demo",
+        ticket: "two",
+        trigger: "gate",
+        outcome: "unrepairable",
+        reason: "needs a design decision",
+      }),
+    ];
+    expect(renderReport(report)).toBe(
+      [
+        "effort-loop: effort demo",
+        "  state: accepted-for-archival (holds: none)",
+        "  next: none",
+        "  preflight: ok",
+        "  worked: one",
+        "  repairs: 2 (repaired: 1, unrepairable: 1, contract-change: 0)",
         "  budget: 5",
       ].join("\n"),
     );

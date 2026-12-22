@@ -53,6 +53,7 @@ import { gateBrief } from "./command-gate.js";
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
 import { deviationRows } from "./deviations.js";
+import { repairRows } from "./repair.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
 import { createLoopGit } from "./git.js";
 import { startingRung, unfinishedTicket } from "./journal.js";
@@ -77,10 +78,11 @@ export interface ChainPosition {
 let chainPosition: ChainPosition | null = null;
 let chainRunCount = 0;
 
-/** Refresh the report's deviation ledger from the journal so the next render is current. */
+/** Refresh the report's deviation and repair ledgers from the journal so the next render is current. */
 function refreshDeviations(report: LoopReport, root: string): void {
   if (report.effort === null) return;
   report.deviations = deviationRows(report.effort, root);
+  report.repairs = repairRows(report.effort, root);
 }
 
 /** The chain position this process holds in memory, or null before any chain ran. */

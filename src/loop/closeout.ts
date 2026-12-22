@@ -34,6 +34,7 @@ import {
 } from "./command-gate.js";
 import { dispatchStep, type DelegationEventBus } from "./delegation.js";
 import { createLoopGit, type LoopGit } from "./git.js";
+import { appendRepairRow } from "./repair.js";
 import {
   CI_FIX_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
@@ -480,40 +481,99 @@ export async function closeOutTicket(
       timeoutMs,
     );
     if (!fixed.ok) {
-      return stop(
-        "failed",
-        "ci",
-        `the CI fix-forward step failed: ${fixed.detail}`,
+      const why = `the CI fix-forward step failed: ${fixed.detail}`;
+      appendRepairRow(
+        effort,
+        {
+          ticket,
+          trigger: "ci",
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        },
+        root,
       );
+      return stop("failed", "ci", why);
     }
-    if (fixed.fields.changed_paths.length > 0) {
+    const fixedPaths = Array.isArray(fixed.fields.changed_paths)
+      ? fixed.fields.changed_paths.filter(
+          (path) => typeof path === "string" && path.trim() !== "",
+        )
+      : [];
+    if (fixedPaths.length > 0) {
       try {
         const commit = await commitPaths(
           git,
-          fixed.fields.changed_paths,
+          fixedPaths,
           `fix(ci): repair the CI gate for ${ticket}`,
         );
         if (commit !== null) result.commits.push(commit);
       } catch (error) {
-        return stop(
-          "failed",
-          "ci",
-          `the CI repair could not be committed: ${messageOf(error)}`,
+        const why = `the CI repair could not be committed: ${messageOf(error)}`;
+        appendRepairRow(
+          effort,
+          {
+            ticket,
+            trigger: "ci",
+            outcome: "unrepairable",
+            changed_paths: [],
+            reason: why,
+            detail: failureDetail,
+          },
+          root,
         );
+        return stop("failed", "ci", why);
       }
     }
     gate = await runGate();
     if (!gate.ok) {
-      if ("error" in gate)
-        return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+      if ("error" in gate) {
+        const why = `the CI gate could not run: ${gate.error}`;
+        appendRepairRow(
+          effort,
+          {
+            ticket,
+            trigger: "ci",
+            outcome: "unrepairable",
+            changed_paths: fixedPaths,
+            reason: why,
+            detail: failureDetail,
+          },
+          root,
+        );
+        return stop("failed", "ci", why);
+      }
       const detail = excerpt(gate.failure.output);
-      return stop(
-        "ci-red",
-        "ci",
+      const reason =
         `the CI gate is still red after one fix-forward attempt: '${gate.failure.command}' exited ${gate.failure.code}` +
-          (detail === "" ? "" : `: ${detail}`),
+        (detail === "" ? "" : `: ${detail}`);
+      appendRepairRow(
+        effort,
+        {
+          ticket,
+          trigger: "ci",
+          outcome: "unrepairable",
+          changed_paths: fixedPaths,
+          reason,
+          detail: failureDetail,
+        },
+        root,
       );
+      return stop("ci-red", "ci", reason);
     }
+    appendRepairRow(
+      effort,
+      {
+        ticket,
+        trigger: "ci",
+        outcome: "repaired",
+        changed_paths: fixedPaths,
+        reason: "the CI fix-forward repaired the gate",
+        detail: failureDetail,
+      },
+      root,
+    );
   }
 
   // ── 2. The knowledge harvest, and the commit of its documentation updates ─

@@ -33,12 +33,16 @@
  * failed landing that left the effort branch checked out. Before verification
  * and before landing, a stale ticket branch is rebased onto the current local
  * effort branch; a current branch is a no-op and nothing is ever fetched from
- * origin. The land worker squash-lands the ticket diff as one semantic commit
- * on the effort branch and deletes the ticket branch only on success. Until
- * the repair flow takes conflicts over, a refresh or landing conflict aborts
- * cleanly and climbs; the land contract carries the conflicted paths
- * explicitly. The final landing of the effort branch into the trunk keeps the
- * profile's merge mode and merge flag.
+ * origin. A refresh or landing conflict dispatches the bounded repairer on the
+ * conflicted paths through the shared recovery allowance: the accepted paths
+ * are committed, an in-progress rebase is continued, the gate and verification
+ * run again when source changed, and landing is retried. A conflict repair
+ * that exhausts the allowance or is unrepairable aborts cleanly and climbs with
+ * its failure detail. The land worker squash-lands the ticket diff as one
+ * semantic commit on the effort branch and deletes the ticket branch only on
+ * success; a landing retry that finds the ticket diff already applied treats
+ * it as merged. The final landing of the effort branch into the trunk keeps
+ * the profile's merge mode and merge flag.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -842,44 +846,6 @@ export async function runTicketChain(
       }
     }
 
-    // The private branch refresh: check the ticket branch out and rebase it
-    // onto the current local effort branch before verification and before
-    // landing. A current branch is a no-op; no fetch ever runs from origin.
-    // A conflict aborts the rebase cleanly and climbs until the repair flow
-    // takes it over.
-    const refreshTicketBranch = async (
-      step: "verify" | "land",
-    ): Promise<ChainAttemptResult | null> => {
-      if (brief.ticketBranch === null || brief.effortBranch === null)
-        return null;
-      try {
-        await git.checkout(brief.ticketBranch);
-      } catch (error) {
-        const detail =
-          `the ticket branch '${brief.ticketBranch}' could not be checked out for the branch refresh: ` +
-          messageOf(error);
-        return climb(step, detail, detail);
-      }
-      let outcome;
-      try {
-        outcome = await git.rebaseOnto(brief.effortBranch);
-      } catch (error) {
-        const detail =
-          `the branch refresh of '${brief.ticketBranch}' onto '${brief.effortBranch}' failed: ` +
-          messageOf(error);
-        return climb(step, detail, detail);
-      }
-      if (outcome.status !== "conflict") return null;
-      let abortNote = "";
-      try {
-        await git.rebaseAbort();
-      } catch (error) {
-        abortNote = `; aborting the rebase failed: ${messageOf(error)}`;
-      }
-      const detail = `branch refresh conflict: ${outcome.paths.join(", ")}${abortNote}`;
-      return climb(step, detail, detail);
-    };
-
     const spendSince = (startedAt: number): void => {
       remainingMs = Math.max(
         0,
@@ -1280,8 +1246,92 @@ export async function runTicketChain(
       return { kind: "repaired", changed: accepted.length > 0 };
     };
 
-    let landed: ChainResult | null = null;
-    let verified: StepOutcome<VerifyFields> | null = null;
+    type RefreshOutcome =
+      | { kind: "ok" }
+      | { kind: "repaired"; changed: boolean }
+      | { kind: "fail"; result: ChainAttemptResult };
+
+    const abortRebaseNote = async (): Promise<string> => {
+      try {
+        await git.rebaseAbort();
+        return "";
+      } catch (error) {
+        return `; aborting the rebase failed: ${messageOf(error)}`;
+      }
+    };
+
+    const abortMergeNote = async (): Promise<string> => {
+      try {
+        await git.mergeAbort();
+        return "";
+      } catch (error) {
+        return `; aborting the conflicted merge failed: ${messageOf(error)}`;
+      }
+    };
+
+    const withFailureNote = (
+      result: ChainAttemptResult,
+      note: string,
+    ): ChainAttemptResult => {
+      if (note === "" || result.kind !== "climb") return result;
+      return climb(
+        result.failure.step,
+        `${result.failure.reason}${note}`,
+        `${result.failure.detail}${note}`,
+        result.failure.gate,
+      );
+    };
+
+    // The private branch refresh: check the ticket branch out and rebase it
+    // onto the current local effort branch before verification and before
+    // landing. A current branch is a no-op; no fetch ever runs from origin. A
+    // conflict is dispatched to the bounded repairer; the accepted paths are
+    // committed, the rebase continues, and the caller re-runs the gate and
+    // verification when source changed. A failed repair aborts the rebase
+    // cleanly before the chain climbs.
+    const refreshTicketBranch = async (
+      step: "verify" | "land",
+    ): Promise<RefreshOutcome> => {
+      if (brief.ticketBranch === null || brief.effortBranch === null)
+        return { kind: "ok" };
+      try {
+        await git.checkout(brief.ticketBranch);
+      } catch (error) {
+        const detail =
+          `the ticket branch '${brief.ticketBranch}' could not be checked out for the branch refresh: ` +
+          messageOf(error);
+        return { kind: "fail", result: climb(step, detail, detail) };
+      }
+      let outcome;
+      try {
+        outcome = await git.rebaseOnto(brief.effortBranch);
+      } catch (error) {
+        const detail =
+          `the branch refresh of '${brief.ticketBranch}' onto '${brief.effortBranch}' failed: ` +
+          messageOf(error);
+        return { kind: "fail", result: climb(step, detail, detail) };
+      }
+      if (outcome.status !== "conflict") return { kind: "ok" };
+      const detail = `branch refresh conflict: ${outcome.paths.join(", ")}`;
+      const repaired = await repairGateway("refresh", detail, {
+        conflictPaths: outcome.paths,
+      });
+      if (repaired.kind !== "repaired") {
+        const note = await abortRebaseNote();
+        return { kind: "fail", result: withFailureNote(repaired, note) };
+      }
+      try {
+        await git.rebaseContinue();
+      } catch (error) {
+        const note = await abortRebaseNote();
+        const message =
+          `the branch refresh could not continue after the repair: ${messageOf(error)}` +
+          note;
+        return { kind: "fail", result: climb(step, message, message) };
+      }
+      return { kind: "repaired", changed: repaired.changed };
+    };
+
     let deviation: ChainResult["deviation"];
     const withGate = (pointers: StepPointers): StepPointers => {
       const gatePointer =
@@ -1293,87 +1343,22 @@ export async function runTicketChain(
         : { ...pointers, gate: gatePointer };
     };
 
-    // Each verifier refusal or deviation send-back feeds into one fresh
-    // implementation, gate, and verification cycle while the allowance and
-    // remaining budget hold.
-    implementationCycle: for (;;) {
-      verified = null;
-      // ── tdd and the command gate, inside the remaining rung budget ──────────
-      let tdd: StepOutcome<TddFields> | null = null;
+    // The command gate, with bounded mechanical repair on failure: a failing
+    // gate consumes one unit of the shared allowance, the repairer fixes it,
+    // the chain commits accepted paths, and the gate runs again.
+    const runGateCycle = async (): Promise<ChainAttemptResult | null> => {
+      if (deps.runCommand === undefined) {
+        position("command-gate");
+        return {
+          kind: "stop",
+          result: stop(
+            "failed",
+            "command-gate",
+            "the command gate has no command runner seam to run the declared commands through",
+          ),
+        };
+      }
       for (;;) {
-        while (tdd === null) {
-          const attemptBudget = remainingMs;
-          const gatePointer =
-            gateWarningsList().length > 0
-              ? gateWarningsList()
-                  .map((warning) => `warning: ${warning}`)
-                  .join("; ")
-              : undefined;
-          const composeTdd = (extra: readonly string[]): StepRequest =>
-            tddRequest({
-              effort,
-              ticket,
-              ...attribution,
-              pointers: withContext(
-                {
-                  ...basePointers(),
-                  budget: attemptBudget,
-                  ...(verifierFeedback !== undefined
-                    ? { findings: verifierFeedback }
-                    : {}),
-                  ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
-                },
-                extra,
-              ),
-            });
-          const dispatchStarted = Date.now();
-          const first = await dispatchStep<TddFields>(
-            deps,
-            composeTdd(tddContext),
-            TDD_FIELDS_SCHEMA,
-            attemptBudget,
-          );
-          spendSince(dispatchStarted);
-          if (first.ok) {
-            const planning = planningNow(first.fields);
-            if (planning !== "") {
-              return { kind: "stop", result: planningStop(planning) };
-            }
-          }
-          if (uncertaintyNow(first.ok ? first.fields : null)) {
-            const asked = await uncertaintyStop();
-            if (!asked.ok) return { kind: "stop", result: asked.stop };
-            tddContext = [...tddContext, asked.resolutionPath];
-            continue;
-          }
-          if (!first.ok) {
-            if (first.reason === "blocked" || first.reason === "cancelled") {
-              return {
-                kind: "stop",
-                result: stop("refused", "tdd", first.detail),
-              };
-            }
-            const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
-            return climb("tdd", detail, detail);
-          }
-          tdd = first;
-        }
-        refs.tdd = tdd.nodeId;
-        position("tdd");
-
-        // The command gate: declared commands in config order, then either
-        // verify or another implementation pass inside the remaining budget.
-        if (deps.runCommand === undefined) {
-          position("command-gate");
-          return {
-            kind: "stop",
-            result: stop(
-              "failed",
-              "command-gate",
-              "the command gate has no command runner seam to run the declared commands through",
-            ),
-          };
-        }
         if (remainingMs <= 0) {
           position("command-gate");
           const detail = withVerifierFindings(
@@ -1391,24 +1376,38 @@ export async function runTicketChain(
         remainingMs = gate.remainingMs;
         gateRecord = gate.record;
         position("command-gate");
-        if (gate.ok) break;
+        if (gate.ok) return null;
         const failureBrief = gateBrief(gate.record, gateWarningsList());
         if (remainingMs <= 0) {
           const detail = withVerifierFindings(`command gate: ${failureBrief}`);
           return climb("command-gate", detail, detail, gate.record);
         }
-        // A failing command gate is a mechanical failure: the bounded repairer
-        // repairs it, the chain commits accepted paths, and the gate runs
-        // again. An unrepairable or contract-change result climbs.
         const repaired = await repairGateway("gate", failureBrief);
         if (repaired.kind !== "repaired") return repaired;
       }
+    };
 
-      // Before verification the stale ticket branch is rebased onto the
-      // current local effort branch; a current branch is a no-op.
-      const verifyRefresh = await refreshTicketBranch("verify");
-      if (verifyRefresh !== null) return verifyRefresh;
+    type VerifyPhaseOutcome =
+      | { kind: "passed"; verified: StepOutcome<VerifyFields> }
+      | { kind: "feedback" }
+      | { kind: "result"; result: ChainAttemptResult };
 
+    // The verification phase: the optional stale-branch refresh (with conflict
+    // repair), the verifier dispatch with its one missing-verdict retry, and
+    // the refusal feedback rule. A return of `feedback` sends the caller back
+    // into a fresh implementation cycle.
+    const runVerifyPhase = async (options: {
+      refresh: boolean;
+    }): Promise<VerifyPhaseOutcome> => {
+      if (options.refresh) {
+        const refresh = await refreshTicketBranch("verify");
+        if (refresh.kind === "fail")
+          return { kind: "result", result: refresh.result };
+        if (refresh.kind === "repaired" && refresh.changed) {
+          const gated = await runGateCycle();
+          if (gated !== null) return { kind: "result", result: gated };
+        }
+      }
       // The gate record reaches every reviewing step after the gate in the task
       // layer, so the agent knows the commands already ran and does not re-run
       // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
@@ -1427,7 +1426,7 @@ export async function runTicketChain(
           const detail = withVerifierFindings(
             "the ticket's wall-clock budget was spent before the verify step ran",
           );
-          return climb("verify", detail, detail);
+          return { kind: "result", result: climb("verify", detail, detail) };
         }
         const verifyStarted = Date.now();
         const result = await dispatchStep<VerifyFields>(
@@ -1439,8 +1438,9 @@ export async function runTicketChain(
         spendSince(verifyStarted);
         if (result.ok) {
           if (result.fields.verdict === "pass") {
-            verified = result;
-            break;
+            refs.verify = result.nodeId;
+            position("verify");
+            return { kind: "passed", verified: result };
           }
           // A stated refusal feeds its findings back to the implementation
           // worker while the allowance and the rung budget last, and climbs
@@ -1459,12 +1459,15 @@ export async function runTicketChain(
               report_path: deviationReportRel,
             });
             if (policy.kind === "climb") {
-              return climb("verify", policy.detail, policy.detail);
+              return {
+                kind: "result",
+                result: climb("verify", policy.detail, policy.detail),
+              };
             }
             if (policy.kind === "send-back") {
               verifierFeedback = [...findings];
               addSendBackContext(policy.guidance);
-              continue implementationCycle;
+              return { kind: "feedback" };
             }
           }
           if (remainingMs <= 0) {
@@ -1472,41 +1475,122 @@ export async function runTicketChain(
               findings,
               "the ticket's wall-clock budget was spent before verifier feedback could run",
             );
-            return climb("verify", detail, detail);
+            return { kind: "result", result: climb("verify", detail, detail) };
           }
           if (!allowance.take("verifier-feedback")) {
             const detail = refusalDetail(
               findings,
               "the rung's recovery allowance was spent",
             );
-            return climb("verify", detail, detail);
+            return { kind: "result", result: climb("verify", detail, detail) };
           }
           verifierFeedback = [...findings];
-          continue implementationCycle;
+          return { kind: "feedback" };
         }
         lastVerify = result;
         if (result.reason === "blocked" || result.reason === "cancelled") {
           position("verify");
           return {
-            kind: "stop",
-            result: stop("refused", "verify", result.detail),
+            kind: "result",
+            result: {
+              kind: "stop",
+              result: stop("refused", "verify", result.detail),
+            },
           };
         }
         // A missing verdict marker gets one retry; the loop runs at most twice.
       }
-      if (verified === null) {
-        position("verify");
-        return {
+      position("verify");
+      return {
+        kind: "result",
+        result: {
           kind: "stop",
           result: stop(
             "failed",
             "verify",
             `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
           ),
-        };
+        },
+      };
+    };
+
+    const branchRequired =
+      brief.ticketBranch !== null && brief.effortBranch !== null;
+
+    // Each verifier refusal or deviation send-back feeds into one fresh
+    // implementation, gate, and verification cycle while the allowance and
+    // remaining budget hold.
+    implementationCycle: for (;;) {
+      // ── tdd, inside the remaining rung budget ─────────────────────────────
+      let tdd: StepOutcome<TddFields> | null = null;
+      while (tdd === null) {
+        const attemptBudget = remainingMs;
+        const gatePointer =
+          gateWarningsList().length > 0
+            ? gateWarningsList()
+                .map((warning) => `warning: ${warning}`)
+                .join("; ")
+            : undefined;
+        const composeTdd = (extra: readonly string[]): StepRequest =>
+          tddRequest({
+            effort,
+            ticket,
+            ...attribution,
+            pointers: withContext(
+              {
+                ...basePointers(),
+                budget: attemptBudget,
+                ...(verifierFeedback !== undefined
+                  ? { findings: verifierFeedback }
+                  : {}),
+                ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
+              },
+              extra,
+            ),
+          });
+        const dispatchStarted = Date.now();
+        const first = await dispatchStep<TddFields>(
+          deps,
+          composeTdd(tddContext),
+          TDD_FIELDS_SCHEMA,
+          attemptBudget,
+        );
+        spendSince(dispatchStarted);
+        if (first.ok) {
+          const planning = planningNow(first.fields);
+          if (planning !== "") {
+            return { kind: "stop", result: planningStop(planning) };
+          }
+        }
+        if (uncertaintyNow(first.ok ? first.fields : null)) {
+          const asked = await uncertaintyStop();
+          if (!asked.ok) return { kind: "stop", result: asked.stop };
+          tddContext = [...tddContext, asked.resolutionPath];
+          continue;
+        }
+        if (!first.ok) {
+          if (first.reason === "blocked" || first.reason === "cancelled") {
+            return {
+              kind: "stop",
+              result: stop("refused", "tdd", first.detail),
+            };
+          }
+          const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
+          return climb("tdd", detail, detail);
+        }
+        tdd = first;
       }
-      refs.verify = verified.nodeId;
-      position("verify");
+      refs.tdd = tdd.nodeId;
+      position("tdd");
+
+      // ── the command gate, with bounded mechanical repair on failure ───────
+      const gateFailure = await runGateCycle();
+      if (gateFailure !== null) return gateFailure;
+
+      // ── verification, after the branch refresh and any conflict repair ────
+      const verification = await runVerifyPhase({ refresh: true });
+      if (verification.kind === "result") return verification.result;
+      if (verification.kind === "feedback") continue implementationCycle;
 
       // ── The deviation report, run for both ticket subtypes ────────────────
       if (remainingMs <= 0) {
@@ -1587,108 +1671,132 @@ export async function runTicketChain(
         addSendBackContext(deviationPolicy.guidance);
         continue implementationCycle;
       }
-      break;
-    }
 
-    // ── The land step squash-lands the ticket branch and deletes it ────────
-    if (remainingMs <= 0) {
-      position("land");
-      const detail =
-        "the ticket's wall-clock budget was spent before the land step ran";
-      return climb("land", detail, detail);
-    }
-    // Before landing the stale ticket branch is rebased onto the current local
-    // effort branch again; a current branch is a no-op.
-    const landRefresh = await refreshTicketBranch("land");
-    if (landRefresh !== null) return landRefresh;
-    const landStarted = Date.now();
-    const landFirst = await dispatchStep<LandFields>(
-      deps,
-      landRequest({
-        effort,
-        ticket,
-        ...attribution,
-        pointers: withContext(
-          withGate({
-            ...basePointers(),
-            ...(brief.effortBranch !== null
-              ? { effort_branch: brief.effortBranch }
-              : {}),
-            ...(brief.mergeFlag !== null
-              ? { merge_flag: brief.mergeFlag }
-              : {}),
-          }),
-          initialContext,
-        ),
-      }),
-      LAND_FIELDS_SCHEMA,
-      remainingMs,
-    );
-    spendSince(landStarted);
-    if (!landFirst.ok) {
-      if (landFirst.reason === "blocked" || landFirst.reason === "cancelled") {
-        return refusedDispatch("land", landFirst);
+      // ── The land step squash-lands the ticket branch and deletes it ───────
+      if (remainingMs <= 0) {
+        position("land");
+        const detail =
+          "the ticket's wall-clock budget was spent before the land step ran";
+        return climb("land", detail, detail);
       }
-      return climb(
-        "land",
-        `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
-        `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
-      );
-    }
-    const landFields = landFirst.fields;
-    const branchRequired =
-      brief.ticketBranch !== null && brief.effortBranch !== null;
-    const conflictPaths = Array.isArray(landFields.conflict_paths)
-      ? landFields.conflict_paths.filter(
-          (path) => typeof path === "string" && path.trim() !== "",
-        )
-      : [];
-    if (conflictPaths.length > 0) {
-      // The land worker leaves a conflicted squash merge in progress with the
-      // paths it reported. Until the repair flow takes it over, abort the
-      // merge cleanly and climb with the paths as evidence.
-      let abortNote = "";
-      if (branchRequired) {
-        try {
-          await git.mergeAbort();
-        } catch (error) {
-          abortNote = `; aborting the conflicted merge failed: ${messageOf(error)}`;
+      // Before landing the stale ticket branch is rebased onto the current
+      // local effort branch again; a current branch is a no-op.
+      const landRefresh = await refreshTicketBranch("land");
+      if (landRefresh.kind === "fail") return landRefresh.result;
+      if (landRefresh.kind === "repaired" && landRefresh.changed) {
+        const gated = await runGateCycle();
+        if (gated !== null) return gated;
+        const rechecked = await runVerifyPhase({ refresh: false });
+        if (rechecked.kind === "result") return rechecked.result;
+        if (rechecked.kind === "feedback") continue implementationCycle;
+      }
+      for (;;) {
+        if (remainingMs <= 0) {
+          position("land");
+          const detail =
+            "the ticket's wall-clock budget was spent before the land step ran";
+          return climb("land", detail, detail);
         }
+        const landStarted = Date.now();
+        const landAttempt = await dispatchStep<LandFields>(
+          deps,
+          landRequest({
+            effort,
+            ticket,
+            ...attribution,
+            pointers: withContext(
+              withGate({
+                ...basePointers(),
+                ...(brief.effortBranch !== null
+                  ? { effort_branch: brief.effortBranch }
+                  : {}),
+                ...(brief.mergeFlag !== null
+                  ? { merge_flag: brief.mergeFlag }
+                  : {}),
+              }),
+              initialContext,
+            ),
+          }),
+          LAND_FIELDS_SCHEMA,
+          remainingMs,
+        );
+        spendSince(landStarted);
+        if (!landAttempt.ok) {
+          if (
+            landAttempt.reason === "blocked" ||
+            landAttempt.reason === "cancelled"
+          ) {
+            return refusedDispatch("land", landAttempt);
+          }
+          return climb(
+            "land",
+            `step ${landAttempt.nodeId} failed (${landAttempt.reason}): ${landAttempt.detail}`,
+            `step ${landAttempt.nodeId} failed (${landAttempt.reason}): ${landAttempt.detail}`,
+          );
+        }
+        const landFields = landAttempt.fields;
+        const conflictPaths = Array.isArray(landFields.conflict_paths)
+          ? landFields.conflict_paths.filter(
+              (path) => typeof path === "string" && path.trim() !== "",
+            )
+          : [];
+        if (conflictPaths.length > 0) {
+          // The land worker left a conflicted squash merge in progress with
+          // the paths it reported. The bounded repairer resolves it; the
+          // accepted paths are committed, the gate and verification run again
+          // when source changed, and landing is retried within the allowance.
+          const detail = `landing conflict: ${conflictPaths.join(", ")}`;
+          const repaired = await repairGateway("landing", detail, {
+            conflictPaths,
+          });
+          if (repaired.kind !== "repaired") {
+            const note = branchRequired ? await abortMergeNote() : "";
+            return withFailureNote(repaired, note);
+          }
+          if (repaired.changed) {
+            const gated = await runGateCycle();
+            if (gated !== null) return gated;
+            const rechecked = await runVerifyPhase({ refresh: false });
+            if (rechecked.kind === "result") return rechecked.result;
+            if (rechecked.kind === "feedback") continue implementationCycle;
+          }
+          continue;
+        }
+        if (
+          branchRequired &&
+          !(landFields.merged === true && landFields.branch_deleted === true)
+        ) {
+          const detail =
+            `the land step did not land the ticket: merged=${String(landFields.merged)}, ` +
+            `branch_deleted=${String(landFields.branch_deleted)}`;
+          return climb("land", detail, detail);
+        }
+        refs.land = landAttempt.nodeId;
+        position("land");
+        const landed: ChainResult = {
+          ok: true,
+          outcome: "landed",
+          ticket,
+          step: "land",
+          refs: { ...refs },
+          reason: "",
+          ...(resolutionPath !== undefined
+            ? { resolution_path: resolutionPath }
+            : {}),
+          ...(deviation !== undefined ? { deviation } : {}),
+          ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
+          ...(gateWarnings.length > 0
+            ? { gate_warnings: [...gateWarnings] }
+            : {}),
+          ...(gateDiagnostics.length > 0
+            ? { gate_diagnostics: [...gateDiagnostics] }
+            : {}),
+          merged: landFields.merged === true,
+          branch_deleted: landFields.branch_deleted === true,
+        };
+        return { kind: "landed", result: landed };
       }
-      const detail = `landing conflict: ${conflictPaths.join(", ")}${abortNote}`;
-      return climb("land", detail, detail);
     }
-    if (
-      branchRequired &&
-      !(landFields.merged === true && landFields.branch_deleted === true)
-    ) {
-      const detail =
-        `the land step did not land the ticket: merged=${String(landFields.merged)}, ` +
-        `branch_deleted=${String(landFields.branch_deleted)}`;
-      return climb("land", detail, detail);
-    }
-    refs.land = landFirst.nodeId;
-    position("land");
-    landed = {
-      ok: true,
-      outcome: "landed",
-      ticket,
-      step: "land",
-      refs: { ...refs },
-      reason: "",
-      ...(resolutionPath !== undefined
-        ? { resolution_path: resolutionPath }
-        : {}),
-      ...(deviation !== undefined ? { deviation } : {}),
-      ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
-      ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
-      ...(gateDiagnostics.length > 0
-        ? { gate_diagnostics: [...gateDiagnostics] }
-        : {}),
-      merged: landFields.merged === true,
-      branch_deleted: landFields.branch_deleted === true,
-    };
-    return { kind: "landed", result: landed };
   };
 
   // ── 4. The escalation ladder around the attempts ──────────────────────────

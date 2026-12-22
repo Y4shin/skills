@@ -43,6 +43,7 @@ import {
   type DelegationEventBus,
 } from "./delegation.js";
 import { deviationRows } from "./deviations.js";
+import { repairRows } from "./repair.js";
 import { driveEffort, stopRequested, type DriveDeps } from "./drive.js";
 import {
   handBack,
@@ -136,6 +137,7 @@ export function runLoopCommand(
 
   report.effort = resolution.effort;
   report.deviations = deviationRows(resolution.effort, root);
+  report.repairs = repairRows(resolution.effort, root);
   report.state = loopState;
   report.stateHolds = holds;
   report.preflightHolds = preflight;

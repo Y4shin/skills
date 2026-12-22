@@ -153,10 +153,16 @@ from the git profile the task carries: never invent a name.
   `ticket(<ticket-slug>): <title>` on the effort branch. The `merge_flag`
   pointer names the profile's flag for the effort's final landing and is not
   used here; never write a merge commit for a ticket.
-- A conflicted squash merge is left in progress for the loop's repair flow:
-  report the conflicted paths in `conflict_paths`, leave `merged` and
-  `branch_deleted` false, and delete no branch. The loop's own code decides
-  what happens next.
+- A conflicted squash merge is left in progress for the loop's bounded
+  repairer: report the conflicted paths in `conflict_paths`, leave `merged`
+  and `branch_deleted` false, and delete no branch. The loop dispatches the
+  repairer, commits the accepted paths, re-runs the gate and verification when
+  source changed, and dispatches you again as the landing retry.
+- On a landing retry, when `git merge --squash` finds the ticket diff already
+  applied because a conflict repair committed the repaired squash result,
+  treat the landing as merged, delete the ticket branch, and report `merged`
+  and `branch_deleted` true. Delete the ticket branch only after you have
+  confirmed the ticket diff is already applied.
 - You finish by calling the `structured_output` tool with the envelope the
   task's schema names: `merged` says whether the squash landing onto the effort
   branch happened, `branch_deleted` whether the ticket branch was deleted, and
