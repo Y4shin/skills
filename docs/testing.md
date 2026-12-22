@@ -830,9 +830,13 @@ suite normally; do not exclude this file.
   budget) and the attempt history off
   `readJournal(effort, repo).filter((row) => row.kind === "rung")` as
   `${event}:${rung}` pairs, `start` rows carrying `budgetMs` and `end` rows
-  `outcome` plus the evidence. A verifier `refuse` or a deviation
-  `out_of_scope: true` writes only `["start:1", "end:1"]` and dispatches no
-  diagnostic; a landed ticket writes `["start:1", "end:1"]` with
+  `outcome` plus the evidence. A deviation `out_of_scope: true` writes only
+  `["start:1", "end:1"]` and dispatches no diagnostic; a verifier `refuse`
+  feeds its findings back up to the rung's two-action recovery allowance and
+  climbs with the findings in the end row's detail once the allowance is spent,
+  so a refuse-all fixture climbs through rungs 1 and 2 before the diagnostic
+  sees the findings, while a blocked or cancelled verifier stops with
+  `["start:1", "end:1"]`; a landed ticket writes `["start:1", "end:1"]` with
   `outcome: "landed"`. Climbing re-dispatches the same step inside one chain,
   so `delegationNodeId` suffixes the attempt (`tdd.one`, `tdd-2.one`,
   `tdd-3.one`) and `resetDelegationNodeIds()` in `beforeEach` keeps runs apart;
@@ -881,8 +885,9 @@ suite normally; do not exclude this file.
   the arithmetic off the `timeoutMs` on each request in `bus.requests` and the
   outcome off the rung 1 end row's `outcome`, `step` and `detail`: a budget
   spent before a step starts climbs there with no dispatch of that step and a
-  detail naming the `wall-clock budget`. A verifier refusal and a scope stop
-  still stop without climbing, so a budget test keeps the verifier answering
+  detail naming the `wall-clock budget`. A scope stop still stops without
+  climbing, and a verifier refusal only feeds back within the rung's recovery
+  allowance before it climbs, so a budget test keeps the verifier answering
   `pass`. See `tests/escalation-ladder.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung
   rule applies to every selection.** `drive.ts`'s private

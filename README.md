@@ -174,10 +174,11 @@ sends the compact summary; every other ending (a refusal the loop derived
 before it drove anything, a preflight hold, a chain failure, an operator stop,
 or an end state that is not accepted-for-archival) also puts the rendered
 report into the main-thread agent's context and triggers a turn on it. The
-report names the refusal reason, and for a verification refusal it lists the
-verifier's findings. The message adds one instruction: investigate the cause
-and propose a fix, and change nothing (no code, no branch, no loop rerun)
-until you give explicit permission. Print mode sends no message, so there the
+report names the refusal reason, and a verification refusal that climbs the
+ladder carries the verifier's findings in the escalated failure detail. The
+message adds one instruction: investigate the cause and propose a fix, and
+change nothing (no code, no branch, no loop rerun) until you give explicit
+permission. Print mode sends no message, so there the
 report text stays the command's output.
 
 ## What the repo holds
