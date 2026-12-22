@@ -513,12 +513,16 @@ function rungOutcomeOf(row: RungRow): string {
 
 /**
  * The end-row outcomes that move a resumed ticket past the rung it ended on: a
- * climbing failure ends `failed`, the diagnostic rung's `redeploy` opens rung
- * 4, and the diagnostic rung's `escalated` ending keeps the next run on the
- * ladder's already-ended path instead of dispatching the diagnostic again.
- * Every other outcome is a stop that restarts the same rung (a verifier
- * refusal, a scope stop, an uncertainty stop, planning work, the
- * absent-command-config stop or a cancelled diagnostic).
+ * climbing failure ends `failed` (rung 1 to rung 2, and a failed redeploy rung 4
+ * to rung 5), the diagnostic rung's `redeploy` opens rung 4 with its
+ * `nextBudgetMs`, and the diagnostic rung's `escalated` hand-back opens rung 4
+ * too, so the operator's next run takes the hand-back's redeploy option for one
+ * more dispatched attempt at the clamped 100 percent base budget. A failed rung
+ * 4 then advances to rung 5, where the chain's ladder-ended escalation ends at
+ * the operator with no dispatch and no new row; clearing the ticket's rows is
+ * what re-enables a fresh attempt. Every other outcome is a stop that restarts
+ * the same rung (a verifier refusal, a scope stop, an uncertainty stop,
+ * planning work, the absent-command-config stop or a cancelled diagnostic).
  */
 const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set(["failed", "redeploy", "escalated"]);
 
@@ -540,9 +544,12 @@ export function unfinishedTicket(effort: string, root: string = defaultRoot()): 
 /**
  * The rung a resumed ticket starts at: an unterminated rung restarts at that
  * rung with its full budget, a rung that ended in an advancing outcome (a
- * failed attempt, a diagnostic redeploy or a diagnostic escalation) starts at
- * the next rung, and any other ended rung (a non-climbing stop) restarts at
- * the same rung. No rows means rung 1.
+ * failed attempt, a diagnostic redeploy or a diagnostic hand-back escalation)
+ * starts at the next rung, and any other ended rung (a non-climbing stop)
+ * restarts at the same rung. No rows means rung 1. After a hand-back at rung 3
+ * this puts the next run at rung 4 (the redeploy attempt); after a failed rung
+ * 4 it puts the run at rung 5, where the chain ends the ladder at the operator
+ * without dispatching.
  */
 export function startingRung(
   effort: string,

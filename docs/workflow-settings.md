@@ -175,7 +175,13 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   attempt climbs the ladder; a verifier refusal and a scope stop do not climb.
 - The ladder's position for a ticket sits in the run journal for resume; the
   final hand-back offers redeploy, split, or return to planning, leaves the
-  ticket in progress, and stops the loop.
+  ticket in progress, and stops the loop. Re-running `/effort-loop` after the
+  hand-back takes the redeploy option: the ticket gets one more dispatched run
+  at rung 4 on the clamped 100 percent base budget, and a failed redeploy ends
+  the ladder at the operator without dispatching again.
+- The journal is `docs/tasks/<effort>/.work/journal.jsonl`, an absent-safe
+  record that governs which ticket and rung resume (no file means rung 1);
+  clearing this ticket's rows there starts the ticket again at rung 1.
 
 A malformed ladder setting is diagnosed and falls back to its default: a
 non-object `ladder` or `sizeMinutes` block, a non-number, non-finite or

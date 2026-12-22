@@ -441,8 +441,14 @@ the escalation ladder instead: rung 1 runs the size budget, rung 2 runs it at
 redeploy runs rung 4 at a clamped 100 to 150 percent of the original budget. A
 verifier refusal and a scope stop do not climb; the split is carried out by
 the split agent on the diagnostic's say-so, and the loop's final hand-back
-offers redeploy, split, or return to planning. Never apply the toolbelt order
-below to a ticket the loop is working.
+offers redeploy, split, or return to planning. Re-running `/effort-loop` after
+a hand-back takes the redeploy option: the ticket gets one more dispatched run
+at rung 4 on the clamped 100 percent base budget, and if that run fails the
+ladder ends at the operator with no further dispatch. The ladder's position
+lives in `docs/tasks/<effort>/.work/journal.jsonl`, the absent-safe record that
+governs resume (no file means rung 1); clearing this ticket's rows there starts
+it again at rung 1. Never apply the toolbelt order below to a ticket the loop
+is working.
 
 Hard rule: on subagent failure the parent never implements. Its only moves
 are re-dispatch strategies, applied in this order:

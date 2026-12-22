@@ -20,6 +20,15 @@
  * and a scope stop do not. Each attempt writes its start and end journal `rung`
  * rows.
  *
+ * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
+ * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
+ * for one more dispatched attempt at the clamped 100 percent base budget (a
+ * diagnostic `redeploy` carries its own `nextBudgetMs` instead). A failed rung
+ * 4 ends `failed` and advances to rung 5, where the ladder-ended path escalates
+ * to the operator with no dispatch and no new row, so a failed redeploy ends at
+ * the operator rather than looping. Clearing the ticket's rung rows from the
+ * journal returns it to rung 1.
+ *
  * The chain never implements and never authors worker prose: every child task
  * is composed from identity and pointers through `src/loop/steps.ts`.
  */
@@ -1017,12 +1026,19 @@ export async function runTicketChain(
     });
   };
 
-  // A resumed run past rung 2 reads the diagnostic's end row from the journal.
+  // A resumed run past rung 2 reads the diagnostic rung's end row from the
+  // journal. Rung 4 is authorised either by the diagnostic's `redeploy` (whose
+  // `nextBudgetMs` sets the budget) or by the rung's hand-back `escalated`
+  // ending, which is the operator's re-run taking the redeploy option at the
+  // clamped 100 percent base budget. Every other start past the diagnostic rung
+  // is the ladder-ended escalation: it writes no row and makes no dispatch, so
+  // a failed redeploy ends at the operator instead of looping, and clearing the
+  // ticket's rows is what re-enables a fresh attempt.
   if (rung > DIAGNOSTIC_RUNG) {
     const lastDiagnostic = lastDiagnosticEndRow(effort, ticket, root);
     const outcome = typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
     if (typeof lastDiagnostic?.proposal === "string") proposal = lastDiagnostic.proposal;
-    if (outcome === "redeploy" && rung === REDEPLOY_RUNG) {
+    if (rung === REDEPLOY_RUNG && (outcome === "redeploy" || outcome === "escalated")) {
       const next = lastDiagnostic?.nextBudgetMs;
       redeployBudget =
         typeof next === "number" && Number.isFinite(next)

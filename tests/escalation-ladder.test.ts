@@ -28,7 +28,12 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
-import { readJournal, startingRung, type RungRow } from "../src/loop/journal.js";
+import {
+  appendJournalRow,
+  readJournal,
+  startingRung,
+  type RungRow,
+} from "../src/loop/journal.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -155,7 +160,10 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer): StubBus
   };
 }
 
-function chainInput(budgetMs = ticketBudgetMs("m")): TicketChainInput {
+function chainInput(
+  budgetMs = ticketBudgetMs("m"),
+  rung?: number,
+): TicketChainInput {
   return {
     effort: "demo",
     ticket: "one",
@@ -163,15 +171,21 @@ function chainInput(budgetMs = ticketBudgetMs("m")): TicketChainInput {
     size: "m",
     brief: BRIEF,
     budgetMs,
+    ...(rung !== undefined ? { rung } : {}),
   };
 }
 
 async function runChainWith(
   repo: string,
   bus: DelegationEventBus,
-  options: { budgetMs?: number; runCommand?: CommandRun; ladderSettings?: unknown } = {},
+  options: {
+    budgetMs?: number;
+    rung?: number;
+    runCommand?: CommandRun;
+    ladderSettings?: unknown;
+  } = {},
 ) {
-  const input = chainInput(options.budgetMs);
+  const input = chainInput(options.budgetMs, options.rung);
   if (options.ladderSettings !== undefined) {
     const path = join(repo, ".pi", "settings.json");
     const settings = JSON.parse(readFileSync(path, "utf-8")) as Record<string, any>;
@@ -190,6 +204,29 @@ async function runChainWith(
 
 function rungRows(repo: string): RungRow[] {
   return readJournal("demo", repo).filter((row): row is RungRow => row.kind === "rung");
+}
+
+/** Seed one journal rung row for ticket one, as a prior run would have left it. */
+function seedRung(
+  repo: string,
+  rung: number,
+  event: "start" | "end",
+  extra: Record<string, unknown> = {},
+): void {
+  appendJournalRow("demo", { kind: "rung", event, ticket: "one", rung, ...extra }, repo);
+}
+
+/** Seed rungs 1 and 2 as failed and a rung 3 end row with the diagnostic's answer. */
+function seedThroughDiagnostic(
+  repo: string,
+  diagnostic: Record<string, unknown>,
+): void {
+  seedRung(repo, 1, "start");
+  seedRung(repo, 1, "end", { outcome: "failed", step: "tdd", detail: "rung 1 failed" });
+  seedRung(repo, 2, "start");
+  seedRung(repo, 2, "end", { outcome: "failed", step: "tdd", detail: "rung 2 failed" });
+  seedRung(repo, 3, "start");
+  seedRung(repo, 3, "end", diagnostic);
 }
 
 // ─── Criterion 1: rung 1, 1.5x rung 2, and the diagnostic agent at rung 3 ────
@@ -794,6 +831,212 @@ describe("the journal rung rows", () => {
   });
 });
 
+// ─── The resume path above the diagnostic rung ───────────────────────────────
+
+describe("the resume path above the diagnostic rung", () => {
+  function tddOk(): FakeAnswer {
+    return structured({
+      changed_paths: ["a.txt"],
+      test_files: ["tests/a.test.ts"],
+      uncertainty_stop: false,
+      planning_work: "",
+    });
+  }
+
+  function tddFails(): FakeAnswer {
+    return { transport: { status: "failed", error: "still stuck" } };
+  }
+
+  test("a resumed rung 4 redeploy uses the diagnostic end row's nextBudgetMs", async () => {
+    const repo = makeRepo();
+    const budget = ticketBudgetMs("m");
+    const redeployBudget = Math.round((budget * 125) / 100);
+    seedThroughDiagnostic(repo, {
+      outcome: "redeploy",
+      step: "diagnostic",
+      proposal: "one more run with a bigger budget",
+      nextBudgetMs: redeployBudget,
+    });
+    expect(startingRung("demo", "one", repo)).toBe(4);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return tddFails();
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+
+    const result = await runChainWith(repo, bus, { rung: 4 });
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(1);
+    expect(tdd[0]!.timeoutMs).toBe(redeployBudget);
+    expect(bus.requests.filter((request) => request.agent === "loop-diagnostic")).toHaveLength(0);
+    const start4 = rungRows(repo).find((row) => row.rung === 4 && row.event === "start");
+    expect(start4?.budgetMs).toBe(redeployBudget);
+    expect(result.escalation?.menu.map((item) => item.id)).toEqual([
+      "redeploy",
+      "split",
+      "planning",
+    ]);
+  });
+
+  test("a resumed rung 4 redeploy without nextBudgetMs falls back to the clamped 100 percent budget", async () => {
+    const cases: Array<{ ladder: unknown; percent: number }> = [
+      { ladder: undefined, percent: 100 },
+      { ladder: { redeployMinPercent: 120, redeployMaxPercent: 150 }, percent: 120 },
+    ];
+    for (const { ladder, percent } of cases) {
+      resetDelegationNodeIds();
+      const repo = makeRepo(ladder === undefined ? {} : { ladder });
+      const budget = ticketBudgetMs("m");
+      seedThroughDiagnostic(repo, {
+        outcome: "redeploy",
+        step: "diagnostic",
+        proposal: "retry without a recorded budget",
+      });
+      const bus = stubBus(() => tddFails());
+
+      const result = await runChainWith(repo, bus, { rung: 4 });
+
+      expect(result.outcome, String(percent)).toBe("escalated");
+      const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+      expect(tdd, String(percent)).toHaveLength(1);
+      expect(tdd[0]!.timeoutMs, String(percent)).toBe(Math.round((budget * percent) / 100));
+    }
+  });
+
+  test("the hand-back's redeploy option dispatches one more run at rung 4 on re-run and can land", async () => {
+    const repo = makeRepo();
+    seedThroughDiagnostic(repo, {
+      outcome: "escalated",
+      step: "diagnostic",
+      reason: "the ticket needs a plan",
+      proposal: "the ticket needs a plan",
+    });
+    expect(startingRung("demo", "one", repo)).toBe(4);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return tddOk();
+      if (request.agent === "loop-slice-verifier") {
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+      }
+      if (request.agent === "loop-land-worker") {
+        return structured({ merged: true, branch_deleted: true });
+      }
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+
+    const result = await runChainWith(repo, bus, {
+      rung: startingRung("demo", "one", repo),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    expect(tdd).toHaveLength(1);
+    expect(tdd[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
+    expect(bus.requests.filter((request) => request.agent === "loop-diagnostic")).toHaveLength(0);
+    const rows = rungRows(repo);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+      "start:2",
+      "end:2",
+      "start:3",
+      "end:3",
+      "start:4",
+      "end:4",
+    ]);
+    expect(rows[rows.length - 1]!.outcome).toBe("landed");
+  });
+
+  test("the operator's redeploy run escalates on failure and the ladder then ends at the operator", async () => {
+    const repo = makeRepo();
+    seedThroughDiagnostic(repo, {
+      outcome: "escalated",
+      step: "diagnostic",
+      reason: "the ticket needs a plan",
+      proposal: "the ticket needs a plan",
+    });
+    const bus = stubBus(() => tddFails());
+
+    const first = await runChainWith(repo, bus, { rung: 4 });
+
+    expect(first.outcome).toBe("escalated");
+    expect(bus.requests.filter((request) => request.agent === "loop-tdd-worker")).toHaveLength(1);
+    expect(first.escalation?.menu.map((item) => item.id)).toEqual([
+      "redeploy",
+      "split",
+      "planning",
+    ]);
+
+    resetDelegationNodeIds();
+    const secondBus = stubBus(() => tddFails());
+    const rowsBeforeSecond = rungRows(repo).map((row) => `${row.event}:${row.rung}`);
+    const second = await runChainWith(repo, secondBus, {
+      rung: startingRung("demo", "one", repo),
+    });
+
+    expect(startingRung("demo", "one", repo)).toBe(5);
+    expect(second.outcome).toBe("escalated");
+    expect(secondBus.requests).toHaveLength(0);
+    expect(second.escalation?.menu.map((item) => item.id)).toEqual([
+      "redeploy",
+      "split",
+      "planning",
+    ]);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(rowsBeforeSecond);
+  });
+
+  test("each ladder-ended resume escalates with no dispatch and the hand-back menu", async () => {
+    const cases: Array<{
+      name: string;
+      rung: number;
+      diagnostic: Record<string, unknown>;
+    }> = [
+      {
+        name: "rung 5 after a diagnostic redeploy",
+        rung: 5,
+        diagnostic: { outcome: "redeploy", step: "diagnostic", nextBudgetMs: 123 },
+      },
+      {
+        name: "rung 4 with no redeploy on the diagnostic end row",
+        rung: 4,
+        diagnostic: { outcome: "split", step: "split", reason: "split into a and b" },
+      },
+      {
+        name: "rung 5 after a hand-back escalation",
+        rung: 5,
+        diagnostic: { outcome: "escalated", step: "diagnostic", reason: "the ticket needs a plan" },
+      },
+    ];
+    for (const { name, rung, diagnostic } of cases) {
+      resetDelegationNodeIds();
+      const repo = makeRepo();
+      seedThroughDiagnostic(repo, diagnostic);
+      const bus = stubBus(() => tddFails());
+      const rowsBefore = rungRows(repo).map((row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`);
+
+      const result = await runChainWith(repo, bus, { rung });
+
+      expect(result.ok, name).toBe(false);
+      expect(result.outcome, name).toBe("escalated");
+      expect(bus.requests, name).toHaveLength(0);
+      expect(result.escalation?.menu.map((item) => item.id), name).toEqual([
+        "redeploy",
+        "split",
+        "planning",
+      ]);
+      expect(
+        rungRows(repo).map((row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`),
+        name,
+      ).toEqual(rowsBefore);
+    }
+  });
+});
+
 // ─── Criterion 9: the final hand-back ────────────────────────────────────────
 
 describe("the final hand-back", () => {
@@ -843,6 +1086,10 @@ describe("the final hand-back", () => {
     expect(text).toContain("rung 3");
     expect(text).toContain("worker crashed at step three");
     expect(text).toContain("the ticket needs a plan");
+    expect(text).toContain("docs/tasks/<effort>/.work/journal.jsonl");
+    expect(text).toContain("absent-safe");
+    expect(text).toContain("clearing this ticket's rows");
+    expect(text).toContain("re-run /effort-loop");
 
     // The ticket is left in progress, not marked done, and the loop stopped.
     const ticketDoc = readFileSync(
@@ -860,6 +1107,7 @@ describe("the final hand-back", () => {
     expect(sent.customType).toBe("task-workflow.effort-loop-stop");
     expect(sent.content).toContain("redeploy");
     expect(sent.content).toContain("the ticket needs a plan");
+    expect(sent.content).toContain("docs/tasks/<effort>/.work/journal.jsonl");
     expect(notifications.length).toBeGreaterThan(0);
   });
 });

@@ -200,6 +200,8 @@ describe("the stop hand-off in print mode", () => {
 
     expect(text).toContain(report.text);
     expect(text).toContain(STOP_HAND_OFF_INSTRUCTION);
+    expect(text).toContain("docs/tasks/<effort>/.work/journal.jsonl");
+    expect(text).toContain("absent-safe");
     expect(entries).toEqual([]);
     expect(messages).toEqual([]);
   });
@@ -236,6 +238,7 @@ describe("the stop hand-off in a live session", () => {
     expect(text).toContain("Change nothing");
     expect(text).toContain("no code, no branch, no loop rerun");
     expect(text).toContain("explicit permission");
+    expect(text).toContain("docs/tasks/<effort>/.work/journal.jsonl");
 
     expect(entries).toHaveLength(1);
     expect(entries[0]!.customType).toBe(EFFORT_LOOP_ENTRY);
