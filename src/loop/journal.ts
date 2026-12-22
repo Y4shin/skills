@@ -3,10 +3,12 @@
  * effort's `.work/` directory.
  *
  * Every row carries a `kind`: `dispatch` (the per-dispatch spend row), `rung`
- * (the escalation ladder's start and end row per attempt) and `note` (anything
- * else the loop leaves). One row per line, so a crash cannot corrupt the rows
- * already written; the reader tolerates a truncated final line and a missing
- * file reads as an empty journal.
+ * (the escalation ladder's start and end row per attempt), `deviation` (one
+ * recorded deviation in the ledger) and `note` (anything else the loop leaves).
+ * One row per line, so a crash cannot corrupt the rows already written; the
+ * reader tolerates a truncated final line and a missing file reads as an empty
+ * journal. Spend totals count only dispatch rows, and resume selection reads
+ * only rung rows, so a deviation or note row never shifts either.
  *
  * The spend row takes the provider-reported cost from the dispatch response;
  * when the response carries tokens but no cost, the model store's price table
@@ -34,6 +36,7 @@ import { dirname, join, resolve } from "node:path";
 import { codingAgentDir } from "../core/repo-gate.js";
 import type { SpendTotals } from "../core/status-line.js";
 import { finiteNonNegative, isObject, numberOrNull } from "../core/shape.js";
+import type { DeviationCategory, DeviationDisposition } from "./deviations.js";
 
 // ─── Constants and row types ──────────────────────────────────────────────────
 
@@ -43,8 +46,13 @@ export const JOURNAL_WORK_DIR = ".work";
 /** The journal file's name beside the effort. */
 export const JOURNAL_FILE_NAME = "journal.jsonl";
 
-/** The three row kinds every journal row names. */
-export const JOURNAL_KINDS = ["dispatch", "rung", "note"] as const;
+/** The four row kinds every journal row names. */
+export const JOURNAL_KINDS = [
+  "dispatch",
+  "rung",
+  "note",
+  "deviation",
+] as const;
 export type JournalRowKind = (typeof JOURNAL_KINDS)[number];
 
 /** The usage numbers a dispatch response reports; `cost` is absent on a token-only response. */
@@ -105,7 +113,26 @@ export interface NoteRow {
   [key: string]: unknown;
 }
 
-export type JournalRow = DispatchRow | RungRow | NoteRow;
+/** One recorded deviation in the ledger: its category, evidence, and disposition. */
+export interface DeviationRow {
+  kind: "deviation";
+  timestamp: string;
+  effort: string;
+  ticket: string;
+  level: number | null;
+  rung: number | null;
+  report_path: string | null;
+  categories: DeviationCategory[];
+  divergences: string[];
+  out_of_scope: boolean;
+  api_surface_changed: boolean;
+  disposition: DeviationDisposition;
+  decision?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export type JournalRow = DispatchRow | RungRow | NoteRow | DeviationRow;
 
 /** What a caller hands the writer: a row with a kind, with timestamp and effort filled when omitted. */
 export interface JournalRowInput {
@@ -582,8 +609,8 @@ function rungOutcomeOf(row: RungRow): string {
  * the operator with no dispatch and no new row; clearing the ticket's rung rows
  * is what re-enables a fresh attempt (its dispatch rows carry its spend
  * record). Every other outcome is a stop that restarts the same rung (a
- * blocked or cancelled verification, a scope stop, an uncertainty stop,
- * planning work, the absent-command-config stop or a cancelled diagnostic).
+ * blocked or cancelled verification, an uncertainty stop, planning work, the
+ * absent-command-config stop or a cancelled diagnostic).
  */
 const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set([
   "failed",
