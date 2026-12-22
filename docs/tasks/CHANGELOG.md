@@ -68,6 +68,11 @@ title: Task Changelog
   narrative' core principle. 28 promoted skills.
 
 
+
+## 2026-12-22, Move the dispatch-seam doc comment onto dispatchStep and document recordDispatchRow (move-the-dispatch-seam-doc-comment-onto-dispatch)
+
+Moved the loop's central dispatch-seam doc comment off the private `recordDispatchRow` and onto the exported `dispatchStep` in `src/loop/delegation.ts`, leaving its wording (node id, role-model resolution, envelope check, never throws) accurate for the wrapper. `recordDispatchRow` got its own short comment: it composes one journal row for a finished dispatch and appends it, swallowing any write failure because the journal is a local record that never breaks the dispatch it records. Documentation only, no behaviour change and no test changes; nothing durable outside the source comment, so no docs/ page was touched.
+
 ## 2026-12-22, Guard the command gate's long-output file write so runCommandGate never throws (guard-the-command-gate-s-long-output-file-write)
 
 Landed the long-output write guard in src/loop/command-gate.ts: shapeOutput writes the temp file inside a try/catch, so a mkdir/write failure returns the head lines with no outputFile instead of throwing. The decision that mattered: the record keeps its name, exit status and head, so gateDetailLines renders `output: <head>` and runCommandGate keeps its "Never throws" contract; nothing between the gate and the run (chain.ts, command.ts, drive.ts) has a try/catch, so any new file write the gate adds needs the same guard. tests/command-gate.test.ts pins both a failing and a passing command through blockGateTempDir, which makes the write fail by pointing the temp env var at a scratch dir holding a regular file named task-workflow-gate. A later ticket should note blockGateTempDir sets only TMPDIR: os.tmpdir() reads TEMP then TMP on Windows, so those two tests are POSIX-only and need all three variables (or a platform gate) to pass on the Windows CI job. Harvested the failure fallback into docs/workflow-settings.md and the tempdir-blocking test pattern into docs/testing.md.
