@@ -215,7 +215,11 @@ describe("the journal row for every finished dispatch", () => {
               kind: "structured",
               value: {
                 status: "ok",
-                fields: { merged: false, branch_deleted: false },
+                fields: {
+                  merged: false,
+                  branch_deleted: false,
+                  conflict_paths: [],
+                },
               },
             },
           };

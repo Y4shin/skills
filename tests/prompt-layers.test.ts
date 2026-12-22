@@ -48,6 +48,7 @@ const ALL_POINTERS: StepPointers = {
   branch: "ticket/one",
   budget: 1800000,
   changesets: "pkg-one patch: added a thing",
+  conflict_paths: ["src/a.ts", "tests/a.test.ts"],
   context: ["docs/context/a.md", "docs/context/b.md"],
   deviation_reports: [
     "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
@@ -275,6 +276,7 @@ const VOLATILE_KEYS = new Set([
   "branch",
   "budget",
   "changesets",
+  "conflict_paths",
   "context",
   "deviation_reports",
   "diff",

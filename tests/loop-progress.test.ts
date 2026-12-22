@@ -227,7 +227,11 @@ function chainAnswer(repo: string, request: DelegationRequest): FakeAnswer {
         "ticket(one): One",
       ]);
       runGit(repo, ["branch", "-d", "ticket/one"]);
-      return structured({ merged: true, branch_deleted: true });
+      return structured({
+        merged: true,
+        branch_deleted: true,
+        conflict_paths: [],
+      });
     default:
       return {
         transport: {
@@ -436,7 +440,11 @@ function fullDriveResponder(repo: string) {
           "ticket(one): landed",
         ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       case "loop-harvest-worker":
         return structured({
           documentation_updates: [],

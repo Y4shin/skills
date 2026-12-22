@@ -287,7 +287,11 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
           ]);
           runGit(repo, ["branch", "-d", branch]);
         }
-        return structured({ merged: exists, branch_deleted: exists });
+        return structured({
+          merged: exists,
+          branch_deleted: exists,
+          conflict_paths: [],
+        });
       }
       case "loop-harvest-worker":
         return structured(

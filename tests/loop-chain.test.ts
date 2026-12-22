@@ -29,7 +29,9 @@ import {
   resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
+import { phaseBrief } from "../src/core/git-profile.js";
 import { deviationRows } from "../src/loop/deviations.js";
+import { readJournal } from "../src/loop/journal.js";
 import {
   currentChainPosition,
   createLoopCommandHandler as createHandler,
@@ -162,6 +164,46 @@ function tags(repo: string): string[] {
     .filter((line) => line !== "");
 }
 
+function logSubjects(repo: string, ref = "HEAD"): string[] {
+  return runGit(repo, ["log", "--format=%s", ref])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+function commitCount(repo: string, ref = "HEAD"): number {
+  return Number(runGit(repo, ["rev-list", "--count", ref]).trim());
+}
+
+function parentCount(repo: string, ref = "HEAD"): number {
+  const line = runGit(repo, ["rev-list", "--parents", "-n", "1", ref]).trim();
+  return line.split(/\s+/).length - 1;
+}
+
+function statusPorcelain(repo: string): string {
+  return runGit(repo, ["status", "--porcelain"]).trim();
+}
+
+function unmergedPaths(repo: string): string[] {
+  return runGit(repo, ["diff", "--name-only", "--diff-filter=U"])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+function isAncestor(
+  repo: string,
+  ancestor: string,
+  descendant: string,
+): boolean {
+  try {
+    runGit(repo, ["merge-base", "--is-ancestor", ancestor, descendant]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ─── The stubbed delegation bus ──────────────────────────────────────────────
 
 type BusHandler = (data: unknown) => void;
@@ -269,16 +311,15 @@ function happyResponder(
       case "loop-land-worker": {
         if (merge) {
           runGit(repo, ["checkout", "-q", "effort/demo"]);
-          runGit(repo, [
-            "merge",
-            "--no-ff",
-            "ticket/one",
-            "-m",
-            "ticket(one): One",
-          ]);
-          runGit(repo, ["branch", "-d", "ticket/one"]);
+          runGit(repo, ["merge", "--squash", "ticket/one"]);
+          runGit(repo, ["commit", "-q", "-m", "ticket(one): One"]);
+          runGit(repo, ["branch", "-D", "ticket/one"]);
         }
-        return structured({ merged: merge, branch_deleted: merge });
+        return structured({
+          merged: merge,
+          branch_deleted: merge,
+          conflict_paths: [],
+        });
       }
       default:
         return {
@@ -470,7 +511,11 @@ describe("the branch step follows the git profile brief", () => {
     const gitCalls: string[][] = [];
     const bus = stubBus((request) =>
       request.agent === "loop-land-worker"
-        ? structured({ merged: false, branch_deleted: false })
+        ? structured({
+            merged: false,
+            branch_deleted: false,
+            conflict_paths: [],
+          })
         : happyResponder(repo)(request),
     );
     const handler = createLoopCommandHandler({
@@ -504,6 +549,416 @@ describe("the branch step follows the git profile brief", () => {
     expect(landTask).not.toContain("merge_flag:");
     // The start tag still records the ticket's beginning.
     expect(tags(repo)).toContain("loop/ticket-started/one");
+  });
+});
+
+// ─── Linear ticket landing and stale branch refresh ──────────────────────────
+
+describe("linear ticket landing and stale branch refresh", () => {
+  const BRIEF = {
+    ticketBranch: "ticket/one",
+    effortBranch: "effort/demo",
+    mergeFlag: "--no-ff",
+    pushPolicy: "always",
+  };
+  const INPUT = {
+    effort: "demo",
+    ticket: "one",
+    subtype: "feature" as const,
+    size: "m",
+    brief: BRIEF,
+    budgetMs: ticketBudgetMs("m"),
+  };
+
+  test("a current ticket branch is not rebased, no origin fetch runs, and landing is one semantic squash commit", async () => {
+    const repo = makeRepo();
+    const gitCalls: string[][] = [];
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one passing"]);
+        write(join(repo, "ticket-one.txt"), "one\ntwo\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one more"]);
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo, gitCalls),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    // The two WIP commits collapsed into one semantic squash commit, with no
+    // merge commit and no WIP noise on the effort branch.
+    expect(currentBranch(repo)).toBe("effort/demo");
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(logSubjects(repo)).toEqual(["ticket(one): One", "fixture"]);
+    expect(parentCount(repo)).toBe(1);
+    expect(
+      logSubjects(repo).some((subject) => subject.startsWith("wip:")),
+    ).toBe(false);
+    expect(commitCount(repo)).toBe(2);
+    expect(existsSync(join(repo, "ticket-one.txt"))).toBe(true);
+    // The refresh checked ancestry before verification and before landing, ran
+    // no rebase because the branch was current, and never fetched.
+    expect(
+      gitCalls.filter(
+        (args) =>
+          args[0] === "merge-base" &&
+          args[1] === "--is-ancestor" &&
+          args[2] === "effort/demo",
+      ),
+    ).toHaveLength(2);
+    expect(gitCalls.some((args) => args[0] === "rebase")).toBe(false);
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+  });
+
+  test("a stale ticket branch is rebased onto the local effort branch before verification", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    // The ticket branch was created off the effort branch and committed to.
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    write(join(repo, "ticket-one.txt"), "one\n");
+    runGit(repo, ["add", "ticket-one.txt"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+    // Another ticket then landed on the effort branch, leaving it stale.
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    write(join(repo, "blocker.txt"), "blocker\n");
+    runGit(repo, ["add", "blocker.txt"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket(zero): Zero"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+
+    const gitCalls: string[][] = [];
+    let rebasedBeforeVerify = false;
+    let blockerVisibleAtVerify = false;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        rebasedBeforeVerify = isAncestor(repo, "effort/demo", "HEAD");
+        blockerVisibleAtVerify = existsSync(join(repo, "blocker.txt"));
+        return structured({ verdict: "pass", findings: [] });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    // The rebase ran before verification, so the verifier saw the blocker's code.
+    expect(rebasedBeforeVerify).toBe(true);
+    expect(blockerVisibleAtVerify).toBe(true);
+    // Exactly one rebase ran; the pre-land refresh found the branch current.
+    expect(gitCalls.filter((args) => args[0] === "rebase")).toEqual([
+      ["rebase", "--autostash", "effort/demo"],
+    ]);
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+    // The effort branch carries the blocker commit and one squash commit.
+    expect(logSubjects(repo)).toEqual([
+      "ticket(one): One",
+      "ticket(zero): Zero",
+      "fixture",
+    ]);
+    expect(commitCount(repo)).toBe(3);
+    expect(
+      logSubjects(repo).some((subject) => subject.startsWith("wip:")),
+    ).toBe(false);
+  });
+
+  test("recovers the ticket branch checkout at attempt start after a failed landing left the effort branch checked out", async () => {
+    const repo = makeRepo();
+    const branchesAtTdd: string[] = [];
+    const ticketBranchPresentAtTdd: boolean[] = [];
+    let landAttempts = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        branchesAtTdd.push(currentBranch(repo));
+        ticketBranchPresentAtTdd.push(branches(repo).includes("ticket/one"));
+        if (!existsSync(join(repo, "ticket-one.txt"))) {
+          write(join(repo, "ticket-one.txt"), "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return structured({
+          changed_paths: ["ticket-one.txt"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        landAttempts += 1;
+        if (landAttempts === 1) {
+          // A failed landing that switched to the effort branch and left it checked out.
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          return structured({
+            merged: false,
+            branch_deleted: false,
+            conflict_paths: [],
+          });
+        }
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    // Rung 2's attempt began on the ticket branch again, back from the failed landing.
+    expect(branchesAtTdd).toEqual(["ticket/one", "ticket/one"]);
+    expect(ticketBranchPresentAtTdd).toEqual([true, true]);
+    expect(branches(repo)).toEqual(["effort/demo"]);
+    expect(logSubjects(repo)).toEqual(["ticket(one): One", "fixture"]);
+  });
+
+  test("a conflicted squash landing reports its paths, is aborted cleanly, and climbs keeping the ticket branch", async () => {
+    const repo = makeRepo();
+    let diagnosticState: {
+      status: string;
+      unmerged: string[];
+      branches: string[];
+      squashMessage: boolean;
+      log: string[];
+    } | null = null;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const readme = join(repo, "README.md");
+        if (!readFileSync(readme, "utf-8").startsWith("ticket")) {
+          write(readme, "ticket\n");
+          runGit(repo, ["add", "README.md"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return structured({
+          changed_paths: ["README.md"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        // The effort branch moved after the refresh, so the squash merge conflicts.
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        write(join(repo, "README.md"), "concurrent effort change\n");
+        runGit(repo, ["add", "README.md"]);
+        runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+        try {
+          runGit(repo, ["merge", "--squash", "ticket/one"]);
+        } catch {
+          // The conflicted squash merge is left in progress for the chain.
+        }
+        return structured({
+          merged: false,
+          branch_deleted: false,
+          conflict_paths: unmergedPaths(repo),
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        diagnosticState = {
+          status: statusPorcelain(repo),
+          unmerged: unmergedPaths(repo),
+          branches: branches(repo),
+          squashMessage: existsSync(join(repo, ".git", "SQUASH_MSG")),
+          log: logSubjects(repo, "effort/demo"),
+        };
+        return structured({
+          outcome: "escalate",
+          proposal: "the operator must decide",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    const rows = readJournal("demo", repo).filter((row) => row.kind === "rung");
+    const firstEnd = rows.find(
+      (row: any) =>
+        row.kind === "rung" && row.rung === 1 && row.event === "end",
+    ) as any;
+    expect(firstEnd?.outcome).toBe("failed");
+    expect(firstEnd?.step).toBe("land");
+    expect(String(firstEnd?.detail)).toContain("landing conflict");
+    expect(String(firstEnd?.detail)).toContain("README.md");
+    // The conflicted squash merge was aborted before the next attempt: no
+    // conflict entries, no merge message, and the ticket branch is intact. The
+    // chain's own uncommitted state pointer survives the abort.
+    expect(diagnosticState).not.toBeNull();
+    expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");
+    expect(diagnosticState!.unmerged).toEqual([]);
+    expect(diagnosticState!.squashMessage).toBe(false);
+    expect(diagnosticState!.branches).toContain("effort/demo");
+    expect(diagnosticState!.branches).toContain("ticket/one");
+    expect(diagnosticState!.log).toContain("ticket(zero): concurrent");
+    expect(diagnosticState!.log).not.toContain("ticket(one): One");
+  });
+
+  test("a refresh conflict aborts the rebase cleanly and climbs before verification", async () => {
+    const repo = makeRepo({ workflowState: "in-progress" });
+    runGit(repo, ["branch", "ticket/one", "effort/demo"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
+    write(join(repo, "README.md"), "ticket\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    write(join(repo, "README.md"), "concurrent effort change\n");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+
+    const gitCalls: string[][] = [];
+    const agents: string[] = [];
+    let diagnosticState: {
+      branch: string;
+      status: string;
+      unmerged: string[];
+      rebaseInProgress: boolean;
+      branches: string[];
+      log: string[];
+      readme: string;
+    } | null = null;
+    const bus = stubBus((request) => {
+      agents.push(request.agent);
+      if (request.agent === "loop-tdd-worker") {
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        diagnosticState = {
+          branch: currentBranch(repo),
+          status: statusPorcelain(repo),
+          unmerged: unmergedPaths(repo),
+          rebaseInProgress:
+            existsSync(join(repo, ".git", "rebase-merge")) ||
+            existsSync(join(repo, ".git", "rebase-apply")),
+          branches: branches(repo),
+          log: logSubjects(repo, "effort/demo"),
+          readme: readFileSync(join(repo, "README.md"), "utf-8"),
+        };
+        return structured({
+          outcome: "escalate",
+          proposal: "the operator must decide",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("escalated");
+    // Verification, deviation and landing never ran because the refresh conflicted first.
+    expect(agents).not.toContain("loop-slice-verifier");
+    expect(agents).not.toContain("loop-deviation-reporter");
+    expect(agents).not.toContain("loop-land-worker");
+    expect(gitCalls).toContainEqual(["rebase", "--autostash", "effort/demo"]);
+    expect(gitCalls).toContainEqual(["rebase", "--abort"]);
+    expect(
+      gitCalls.some(
+        (args) =>
+          args[0] === "fetch" || args[0] === "pull" || args.includes("origin"),
+      ),
+    ).toBe(false);
+    const rows = readJournal("demo", repo).filter((row) => row.kind === "rung");
+    const firstEnd = rows.find(
+      (row: any) =>
+        row.kind === "rung" && row.rung === 1 && row.event === "end",
+    ) as any;
+    expect(firstEnd?.outcome).toBe("failed");
+    expect(firstEnd?.step).toBe("verify");
+    expect(String(firstEnd?.detail)).toContain("branch refresh conflict");
+    expect(String(firstEnd?.detail)).toContain("README.md");
+    // The rebase was aborted cleanly: the ticket branch is restored with the
+    // conflict gone and no rebase state left behind.
+    expect(diagnosticState).not.toBeNull();
+    expect(diagnosticState!.branch).toBe("ticket/one");
+    expect(diagnosticState!.status).toBe("M docs/tasks/state.yaml");
+    expect(diagnosticState!.unmerged).toEqual([]);
+    expect(diagnosticState!.rebaseInProgress).toBe(false);
+    expect(diagnosticState!.branches).toContain("ticket/one");
+    expect(diagnosticState!.readme).toBe("ticket\n");
+    expect(diagnosticState!.log).not.toContain("ticket(one): One");
+  });
+
+  test("the final effort landing keeps the profile merge mode and flag while ticket landing squashes", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    // The profile's merge mode and flag still resolve for the effort close.
+    const close = phaseBrief(
+      repo,
+      { name: "finalize-effort", effort: "demo" },
+      isolatedSettings(repo),
+    );
+    expect(close.branch).toBe("effort/demo");
+    expect(close.trunkMerge).toBe("local");
+    expect(close.merge).toBe("--no-ff");
+    // The ticket land task still carries the profile flag, yet the landing
+    // itself is one squash commit with a single parent and no merge commit.
+    const landTask = bus.requests.find(
+      (request) => request.agent === "loop-land-worker",
+    )!.task;
+    expect(landTask).toContain("merge_flag: --no-ff");
+    expect(landTask).toContain("effort_branch: effort/demo");
+    expect(logSubjects(repo)[0]).toBe("ticket(one): One");
+    expect(parentCount(repo)).toBe(1);
   });
 });
 

@@ -56,10 +56,11 @@ that worker requires and the step that creates it off the effort branch. This
 phase, not a worker, creates and checks that branch out before it dispatches
 the chain: every worker expects its branch already checked out, and the spawn
 guard blocks an implementation spawn made from anywhere else, naming the
-branch to create. There is no landing branch. The chain merges the finished
-ticket's branch into the effort branch and deletes it, so the next ticket's
-branch is created off the effort branch and sees the code its blockers
-delivered. `<effort-branch>` below is the branch the brief reported.
+branch to create. There is no landing branch. The chain squash-lands the
+finished ticket's branch onto the effort branch as one semantic commit and
+deletes the ticket branch only on success, so the next ticket's branch is
+created off the effort branch and sees the code its blockers delivered.
+`<effort-branch>` below is the branch the brief reported.
 
 **Communication via context pointers.** Communicate to and from subagents
 primarily through context pointers (to the architecture document, ticket
@@ -131,8 +132,9 @@ for each level in levels:
                 ticket: ticket,
                 ticketPath: ticketPath,
                 subtype: "feature",
-                // The resolved names, and the profile's merge flag: the chain
-                // asserts the branches and merges one into the other.
+                // The resolved names, and the profile's merge flag for the
+                // final landing: the chain asserts the branches and
+                // squash-lands one onto the other.
                 branch: ticketBranch,
                 effortBranch: effortBranch,
                 merge: <this phase's brief merge flag>
@@ -177,8 +179,8 @@ for each level in levels:
         // The close-out runs inline, in this same run, before the next
         // dispatch: CI gate, knowledge harvest, changelog, done-marking,
         // close-out, and the push of <effort-branch> per the profile's policy.
-        // The chain already merged the ticket's branch into the effort branch
-        // and deleted it. The one-owner rule holds: this phase's
+        // The chain already squash-landed the ticket's branch onto the effort
+        // branch and deleted it. The one-owner rule holds: this phase's
         // close-out is the only thing that marks a ticket done (Step 2b).
         // The uncertainty path is
         // docs/tasks/${effortSlug}/tickets/${ticket}/.work/uncertainty.md.

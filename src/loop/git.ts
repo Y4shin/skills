@@ -2,9 +2,13 @@
  * The loop's local git operations over an injected runner.
  *
  * One module owns every git command the loop's code runs: branch create and
- * checkout, push, and the local-only tags that record a ticket's start and
- * completion. The land worker owns the merge and branch deletion itself, in
- * its own child process, so this surface carries no merge or deleteBranch.
+ * checkout, the local refresh of a stale ticket branch onto the local effort
+ * branch, aborting a conflicted rebase or squash landing merge, push, and the
+ * local-only tags that record a ticket's start and completion. The land worker
+ * owns the squash landing and the branch deletion itself, in its own child
+ * process, so this surface carries no merge or deleteBranch; it only aborts the
+ * conflicted landing merge the worker left in progress. The refresh never
+ * fetches from origin: the base is the local effort branch and nothing else.
  * Every tag command carries `--no-sign`: the operator's git configuration signs
  * tags by default and the signing program hangs. Tags are never pushed; the
  * push names one branch and nothing else.
@@ -28,6 +32,12 @@ export function tagName(kind: LoopTagKind, slug: string): string {
   return `${LOOP_TAG_PREFIX}${kind}/${slug}`;
 }
 
+/** What rebasing the ticket branch onto the local effort branch found. */
+export type RebaseOutcome =
+  | { status: "up-to-date" }
+  | { status: "rebased" }
+  | { status: "conflict"; paths: string[] };
+
 /** The loop's local git operations. */
 export interface LoopGit {
   /** Create `branch` at `base` without switching to it. */
@@ -50,6 +60,27 @@ export interface LoopGit {
   deleteTags(names: string[]): Promise<void>;
   /** Read the partial diff (a stat summary) for the escalation ladder's evidence. */
   diff(): Promise<string>;
+  /**
+   * Rebase the checked-out ticket branch onto the local `base` branch.
+   *
+   * An up-to-date branch runs no rebase; a stale branch is rebased with
+   * autostash so an uncommitted local change survives. A conflict leaves the
+   * rebase in progress and reports the conflicted paths, so the repair flow
+   * can resolve it; no fetch ever runs here.
+   */
+  rebaseOnto(base: string): Promise<RebaseOutcome>;
+  /** Continue an in-progress rebase after its conflicts were staged. */
+  rebaseContinue(): Promise<void>;
+  /** Abort an in-progress rebase, restoring the branch's prior tip. */
+  rebaseAbort(): Promise<void>;
+  /** List the unmerged paths in the index. */
+  conflictPaths(): Promise<string[]>;
+  /**
+   * Abort a conflicted landing merge, restoring the index and working tree.
+   * A squash merge conflict carries no MERGE_HEAD, so `merge --abort` refuses
+   * there and `reset --merge` restores the same clean state.
+   */
+  mergeAbort(): Promise<void>;
 }
 
 /** Build the git operations over one injected runner. */
@@ -118,5 +149,51 @@ export function createLoopGit(run: GitRun): LoopGit {
     async diff() {
       return await run(["diff", "--stat"]);
     },
+    async rebaseOnto(base) {
+      try {
+        await run(["merge-base", "--is-ancestor", base, "HEAD"]);
+        return { status: "up-to-date" };
+      } catch {
+        // Not an ancestor of HEAD: the branch is stale (or the base is bad),
+        // so a rebase is the operation that settles which.
+      }
+      try {
+        // Autostash keeps the chain's own uncommitted state pointer (and any
+        // other local edit) intact across the rebase without a commit.
+        await run(["rebase", "--autostash", base]);
+        return { status: "rebased" };
+      } catch (error) {
+        const paths = await listConflictPaths(run);
+        if (paths.length > 0) return { status: "conflict", paths };
+        throw error;
+      }
+    },
+    async rebaseContinue() {
+      await run(["rebase", "--continue"]);
+    },
+    async rebaseAbort() {
+      await run(["rebase", "--abort"]);
+    },
+    async conflictPaths() {
+      return await listConflictPaths(run);
+    },
+    async mergeAbort() {
+      try {
+        await run(["merge", "--abort"]);
+      } catch {
+        // A squash merge conflict writes no MERGE_HEAD, so `merge --abort`
+        // refuses; `reset --merge` restores the index and working tree.
+        await run(["reset", "--merge"]);
+      }
+    },
   };
+}
+
+/** The unmerged paths the index holds, one line each from the diff command. */
+async function listConflictPaths(run: GitRun): Promise<string[]> {
+  const out = await run(["diff", "--name-only", "--diff-filter=U"]);
+  return out
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
 }

@@ -121,9 +121,9 @@ its branch already checked out, and the spawn guard blocks an
 implementation spawn made from anywhere else, naming the branch to create and
 nothing else, so a dispatch that skips the step fails that step instead of
 starting a worker on the wrong branch. There is no landing branch: the chain
-merges the finished ticket's branch into the effort branch and deletes it, so
-the next ticket's branch is created off the effort branch and sees the code
-its blockers delivered. A profile that requires no branch says so, and the
+squash-lands the finished ticket's branch onto the effort branch as one
+semantic commit and deletes it only on success, so the next ticket's branch is
+created off the effort branch and sees the code its blockers delivered. A profile that requires no branch says so, and the
 phase dispatches directly.
 
 `<effort-branch>` below is the branch the brief reported, never a name written
@@ -188,8 +188,8 @@ runId = subagent({
         ticketPath: ticketPath,
         subtype: "<feature|bug>",
         // The resolved branch names: the chain's host gates assert these and
-        // the land step merges one into the other. The merge flag is the
-        // profile's too, so the chain never writes one down.
+        // the land step squash-lands one onto the other. The merge flag is the
+        // profile's final-landing flag, so the chain never writes one down.
         branch: ticketBranch,
         effortBranch: effortBranch,
         merge: <this phase's brief merge flag>,
@@ -240,8 +240,8 @@ separate bash block.
 1. **CI gate.**
 
    The chain leaves the checkout on the effort branch, where its land step
-   merged the ticket's branch and deleted it; a profile that requires no branch
-   leaves the checkout where it found it. Run the
+   squash-landed the ticket's branch and deleted it; a profile that requires no
+   branch leaves the checkout where it found it. Run the
    project's CI command, detected from repo tooling: package.json
    scripts, Makefile, CI config, or the `docs/testing.md` protocol; ask the
    user when ambiguous. If it fails: STOP. Fix forward on the effort branch
@@ -305,8 +305,8 @@ separate bash block.
    checkout.
 
 8. **Record the note on the effort branch** (shell, safe under `set -e`).
-   There is no second merge here: the chain already merged the ticket's branch
-   into `<effort-branch>` and deleted it, so the checkout is on the branch
+   There is no second merge here: the chain already squash-landed the ticket's
+   branch onto `<effort-branch>` and deleted it, so the checkout is on the branch
    this phase must leave its work on.
 
    First write the note the land-worker reported through

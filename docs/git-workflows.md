@@ -84,7 +84,22 @@ the guards can read no branch.
 There are three branch levels in a repository with a develop branch, and two
 without one: the trunk, one **effort branch** per effort, and one **ticket
 branch** per ticket. There is no ticket landing branch: a finished ticket's
-branch is merged into the effort branch and deleted.
+branch is squash-landed onto the effort branch as one semantic commit,
+`ticket(<ticket-slug>): <title>`, and deleted only after that commit
+succeeded. No merge commit and no WIP commit from the ticket branch enters the
+effort branch history. The final landing of the effort branch into the trunk
+keeps the profile's merge mode and merge flag.
+
+The loop keeps ticket history linear without touching origin. Before
+verification and again before landing it checks the ticket branch out and
+rebases it onto the current local effort branch only when the branch is stale;
+a current branch is a no-op and no fetch ever runs. Each attempt's start also
+checks the ticket branch out, recovering from a failed landing that left the
+effort branch checked out. When the land worker's squash merge stops on a
+conflict, the landing contract reports the conflicted paths explicitly and the
+worker leaves the merge in progress; until conflict repair is integrated the
+loop aborts the conflict cleanly and climbs the escalation ladder, keeping the
+ticket branch intact.
 
 ## What a branch step means
 

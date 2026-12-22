@@ -369,7 +369,11 @@ describe("the end-of-effort pass", () => {
           "ticket(one): landed",
         ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       }
       if (request.agent === "loop-harvest-worker") {
         return structured({

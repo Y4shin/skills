@@ -17,9 +17,9 @@
  * the original budget, escalating automatically on failure), escalate, or
  * split (carried out by the separate split agent). A failed implementation,
  * deviation or landing step, an exhausted budget, an infeasible or unjustified
- * spirit contradiction, and a verifier refusal whose recovery allowance or
- * remaining budget is spent climb; a blocked or cancelled verification does
- * not. A benign deviation is recorded in the ledger and the loop continues; a
+ * spirit contradiction, a refresh or landing conflict, and a verifier refusal
+ * whose recovery allowance or remaining budget is spent climb; a blocked or
+ * cancelled verification does not. A benign deviation is recorded in the ledger and the loop continues; a
  * spirit contradiction with a feasible in-scope fix is recorded and sent back
  * to the implementation worker with guidance through the same recovery
  * allowance. A verifier refusal feeds its findings back to the implementation
@@ -28,6 +28,17 @@
  * command gate, and verification. The deviation step runs for feature and bug
  * tickets alike, and each attempt writes its start and end journal `rung`
  * rows.
+ *
+ * Each attempt starts by checking the ticket branch out, recovering from a
+ * failed landing that left the effort branch checked out. Before verification
+ * and before landing, a stale ticket branch is rebased onto the current local
+ * effort branch; a current branch is a no-op and nothing is ever fetched from
+ * origin. The land worker squash-lands the ticket diff as one semantic commit
+ * on the effort branch and deletes the ticket branch only on success. Until
+ * the repair flow takes conflicts over, a refresh or landing conflict aborts
+ * cleanly and climbs; the land contract carries the conflicted paths
+ * explicitly. The final landing of the effort branch into the trunk keeps the
+ * profile's merge mode and merge flag.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -319,6 +330,7 @@ interface DeviationFields extends DeviationJudgment {
 interface LandFields {
   merged: boolean;
   branch_deleted: boolean;
+  conflict_paths: string[];
 }
 
 type DiagnosticFields =
@@ -776,6 +788,56 @@ export async function runTicketChain(
       };
     };
 
+    // Attempt start: the ticket branch must be checked out before any worker
+    // runs. A failed landing can leave the effort branch checked out, so the
+    // chain recovers the checkout here before the implementation cycle.
+    if (brief.ticketBranch !== null) {
+      try {
+        await git.checkout(brief.ticketBranch);
+      } catch (error) {
+        const detail = `the ticket branch '${brief.ticketBranch}' could not be checked out at attempt start: ${messageOf(error)}`;
+        return climb("branch", detail, detail);
+      }
+    }
+
+    // The private branch refresh: check the ticket branch out and rebase it
+    // onto the current local effort branch before verification and before
+    // landing. A current branch is a no-op; no fetch ever runs from origin.
+    // A conflict aborts the rebase cleanly and climbs until the repair flow
+    // takes it over.
+    const refreshTicketBranch = async (
+      step: "verify" | "land",
+    ): Promise<ChainAttemptResult | null> => {
+      if (brief.ticketBranch === null || brief.effortBranch === null)
+        return null;
+      try {
+        await git.checkout(brief.ticketBranch);
+      } catch (error) {
+        const detail =
+          `the ticket branch '${brief.ticketBranch}' could not be checked out for the branch refresh: ` +
+          messageOf(error);
+        return climb(step, detail, detail);
+      }
+      let outcome;
+      try {
+        outcome = await git.rebaseOnto(brief.effortBranch);
+      } catch (error) {
+        const detail =
+          `the branch refresh of '${brief.ticketBranch}' onto '${brief.effortBranch}' failed: ` +
+          messageOf(error);
+        return climb(step, detail, detail);
+      }
+      if (outcome.status !== "conflict") return null;
+      let abortNote = "";
+      try {
+        await git.rebaseAbort();
+      } catch (error) {
+        abortNote = `; aborting the rebase failed: ${messageOf(error)}`;
+      }
+      const detail = `branch refresh conflict: ${outcome.paths.join(", ")}${abortNote}`;
+      return climb(step, detail, detail);
+    };
+
     const spendSince = (startedAt: number): void => {
       remainingMs = Math.max(
         0,
@@ -1062,6 +1124,11 @@ export async function runTicketChain(
         tdd = null;
       }
 
+      // Before verification the stale ticket branch is rebased onto the
+      // current local effort branch; a current branch is a no-op.
+      const verifyRefresh = await refreshTicketBranch("verify");
+      if (verifyRefresh !== null) return verifyRefresh;
+
       // The gate record reaches every reviewing step after the gate in the task
       // layer, so the agent knows the commands already ran and does not re-run
       // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
@@ -1243,13 +1310,17 @@ export async function runTicketChain(
       break;
     }
 
-    // ── The land step merges the ticket branch and deletes it ──────────────
+    // ── The land step squash-lands the ticket branch and deletes it ────────
     if (remainingMs <= 0) {
       position("land");
       const detail =
         "the ticket's wall-clock budget was spent before the land step ran";
       return climb("land", detail, detail);
     }
+    // Before landing the stale ticket branch is rebased onto the current local
+    // effort branch again; a current branch is a no-op.
+    const landRefresh = await refreshTicketBranch("land");
+    if (landRefresh !== null) return landRefresh;
     const landStarted = Date.now();
     const landFirst = await dispatchStep<LandFields>(
       deps,
@@ -1284,18 +1355,36 @@ export async function runTicketChain(
         `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
       );
     }
+    const landFields = landFirst.fields;
     const branchRequired =
       brief.ticketBranch !== null && brief.effortBranch !== null;
+    const conflictPaths = Array.isArray(landFields.conflict_paths)
+      ? landFields.conflict_paths.filter(
+          (path) => typeof path === "string" && path.trim() !== "",
+        )
+      : [];
+    if (conflictPaths.length > 0) {
+      // The land worker leaves a conflicted squash merge in progress with the
+      // paths it reported. Until the repair flow takes it over, abort the
+      // merge cleanly and climb with the paths as evidence.
+      let abortNote = "";
+      if (branchRequired) {
+        try {
+          await git.mergeAbort();
+        } catch (error) {
+          abortNote = `; aborting the conflicted merge failed: ${messageOf(error)}`;
+        }
+      }
+      const detail = `landing conflict: ${conflictPaths.join(", ")}${abortNote}`;
+      return climb("land", detail, detail);
+    }
     if (
       branchRequired &&
-      !(
-        landFirst.fields.merged === true &&
-        landFirst.fields.branch_deleted === true
-      )
+      !(landFields.merged === true && landFields.branch_deleted === true)
     ) {
       const detail =
-        `the land step did not land the ticket: merged=${String(landFirst.fields.merged)}, ` +
-        `branch_deleted=${String(landFirst.fields.branch_deleted)}`;
+        `the land step did not land the ticket: merged=${String(landFields.merged)}, ` +
+        `branch_deleted=${String(landFields.branch_deleted)}`;
       return climb("land", detail, detail);
     }
     refs.land = landFirst.nodeId;
@@ -1316,8 +1405,8 @@ export async function runTicketChain(
       ...(gateDiagnostics.length > 0
         ? { gate_diagnostics: [...gateDiagnostics] }
         : {}),
-      merged: landFirst.fields.merged === true,
-      branch_deleted: landFirst.fields.branch_deleted === true,
+      merged: landFields.merged === true,
+      branch_deleted: landFields.branch_deleted === true,
     };
     return { kind: "landed", result: landed };
   };

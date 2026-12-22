@@ -98,6 +98,7 @@ const ALL_POINTERS = {
   branch: "ticket/one",
   budget: 20,
   changesets: "pkg-one patch: added a thing",
+  conflict_paths: ["src/a.ts", "tests/a.test.ts"],
   context: ["docs/context/a.md", "docs/context/b.md"],
   deviation_reports: [
     "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
@@ -302,12 +303,13 @@ const CASES: StepCase[] = [
     ].join("\n"),
     schema: LAND_FIELDS_SCHEMA,
     valid: [
-      { merged: true, branch_deleted: true },
-      { merged: false, branch_deleted: false },
+      { merged: true, branch_deleted: true, conflict_paths: [] },
+      { merged: false, branch_deleted: false, conflict_paths: [] },
+      { merged: false, branch_deleted: false, conflict_paths: ["src/a.ts"] },
     ],
     invalid: {
-      fields: { merged: true },
-      field: "fields.branch_deleted",
+      fields: { merged: true, branch_deleted: true },
+      field: "fields.conflict_paths",
     },
   },
   {
@@ -605,6 +607,42 @@ describe("the per-step fields schemas", () => {
       DEVIATION_FIELDS_SCHEMA,
     );
     expect(badCategory.ok).toBe(false);
+  });
+
+  test("the land schema requires conflict_paths so a conflicted landing reports its paths", () => {
+    const ok = {
+      merged: true,
+      branch_deleted: true,
+      conflict_paths: [],
+    };
+    expect(
+      checkEnvelope({ status: "ok", fields: ok }, LAND_FIELDS_SCHEMA).ok,
+    ).toBe(true);
+    const conflict = {
+      merged: false,
+      branch_deleted: false,
+      conflict_paths: ["src/a.ts"],
+    };
+    expect(
+      checkEnvelope({ status: "ok", fields: conflict }, LAND_FIELDS_SCHEMA).ok,
+    ).toBe(true);
+    const missing = checkEnvelope(
+      { status: "ok", fields: { merged: true, branch_deleted: true } },
+      LAND_FIELDS_SCHEMA,
+    );
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.field).toBe("fields.conflict_paths");
+    const malformed = checkEnvelope(
+      {
+        status: "ok",
+        fields: { merged: true, branch_deleted: true, conflict_paths: "a.ts" },
+      },
+      LAND_FIELDS_SCHEMA,
+    );
+    expect(malformed.ok).toBe(false);
+    if (malformed.ok) return;
+    expect(malformed.field).toBe("fields.conflict_paths");
   });
 
   test("the verifier schema accepts the optional feasibility fields and refuses a malformed one", () => {

@@ -30,8 +30,8 @@
 //                          out, resolved from the git profile; absent when the
 //                          profile requires no branch
 //   effortBranch optional  the effort branch the phase is on, resolved the
-//                          same way; the land step merges branch into it
-//   merge       optional   the profile's merge flag for the land step
+//                          same way; the land step squash-lands branch onto it
+//   merge       optional   the profile's merge flag for the final landing
 //   bugPath     optional   path to a separate bug doc, only when one exists
 //                          (schema 5 retires docs/bugs as a live substrate)
 //   reproPath   optional   path to a separate reproduction, only when one
@@ -90,9 +90,10 @@ const tddBranchGate =
   ticketBranch === ""
     ? ""
     : " && git rev-parse --verify refs/heads/" + ticketBranch;
-// The land step's host gate: the deliverable is the merge into the effort
-// branch, so that branch must exist afterwards. Without a branch requirement
-// the gate falls back to the ticket doc, which the chain already proved.
+// The land step's host gate: the deliverable is the squash landing on the
+// effort branch, so that branch must exist afterwards. Without a branch
+// requirement the gate falls back to the ticket doc, which the chain already
+// proved.
 const landBranchGate =
   effortBranch === ""
     ? "test -f " + args.ticketPath
@@ -210,14 +211,14 @@ function landTask(tddRef, verifyRef) {
     "TDD output: " + tddRef,
     "Verify output: " + verifyRef,
   ];
-  // Identity and the merge target only: the procedure for the merge lives in
-  // the land-worker's definition.
+  // Identity and the landing target only: the squash procedure lives in the
+  // land-worker's definition.
   if (ticketBranch !== "")
     lines.push("Your branch (already checked out): " + ticketBranch);
   if (effortBranch !== "") lines.push("Merge target: " + effortBranch);
   if (mergeFlag !== "") lines.push("Merge flag: " + mergeFlag);
   if (ticketBranch !== "" && effortBranch !== "") {
-    lines.push("Delete: " + ticketBranch + ", after the merge lands");
+    lines.push("Delete: " + ticketBranch + ", after the squash landing");
   }
   return lines.join("\n");
 }
@@ -380,10 +381,11 @@ if (subtype === "feature") {
   }
 }
 
-// Step 3: land-worker merges the ticket branch into the effort branch and
-// deletes the ticket branch, and appends the implementation note. There is no
-// landing branch. The host gate enforces the deliverable: the resolved effort
-// branch must exist after landing. The ticket is NOT marked done here:
+// Step 3: land-worker squash-lands the ticket branch onto the effort branch as
+// one semantic commit and deletes the ticket branch only on success, and
+// appends the implementation note. There is no landing branch. The host gate
+// enforces the deliverable: the resolved effort branch must exist after
+// landing. The ticket is NOT marked done here:
 // implement-ticket's inlined close-out owns that marking, one owner.
 const land = await runs.run(stepKey("land"), {
   agent: "land-worker",

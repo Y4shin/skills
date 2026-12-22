@@ -1,9 +1,11 @@
 /**
  * The loop's local git operations over the injected runner: branch create and
- * checkout, push, and local-only tags. The land worker owns the merge and the
- * branch deletion in its own child; this surface has neither. Every tag
- * command carries `--no-sign` (the operator's git configuration signs tags by
- * default and the signing program hangs), and the push never carries tags.
+ * checkout, the local rebase refresh of a stale ticket branch, aborting a
+ * conflicted rebase or landing merge, push, and local-only tags. The land
+ * worker owns the squash landing and the branch deletion in its own child;
+ * this surface has neither and never fetches. Every tag command carries
+ * `--no-sign` (the operator's git configuration signs tags by default and the
+ * signing program hangs), and the push never carries tags.
  */
 
 import { describe, expect, test } from "vitest";
@@ -190,8 +192,131 @@ describe("the LoopGit contract surface", () => {
       "add",
       "commit",
       "diff",
+      "rebaseOnto",
+      "rebaseContinue",
+      "rebaseAbort",
+      "conflictPaths",
+      "mergeAbort",
     ] as const) {
       expect(typeof git[method], method).toBe("function");
     }
+  });
+});
+
+describe("the branch refresh operations", () => {
+  test("rebaseOnto answers up-to-date when the base is already an ancestor and runs no rebase", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "up-to-date" });
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+    ]);
+  });
+
+  test("rebaseOnto rebases a stale branch onto the local base and reports rebased", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "rebased" });
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+      ["rebase", "--autostash", "effort/demo"],
+    ]);
+  });
+
+  test("rebaseOnto leaves a conflicted rebase in progress and reports the conflicted paths", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      if (args[0] === "rebase") throw new Error("CONFLICT (content): a.txt");
+      if (args[0] === "diff") return "a.txt\nb.txt\n";
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "conflict", paths: ["a.txt", "b.txt"] });
+    // The rebase is left in progress: no abort or continue runs here.
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+      ["rebase", "--autostash", "effort/demo"],
+      ["diff", "--name-only", "--diff-filter=U"],
+    ]);
+  });
+
+  test("rebaseOnto rethrows a rebase failure that conflicts on nothing", async () => {
+    const git = createLoopGit(async (args) => {
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      if (args[0] === "rebase") throw new Error("fatal: could not rebase");
+      return "";
+    });
+
+    await expect(git.rebaseOnto("effort/demo")).rejects.toThrow(
+      "could not rebase",
+    );
+  });
+
+  test("rebaseContinue and rebaseAbort drive the rebase state commands", async () => {
+    const { calls, git } = fakeRunner();
+    await git.rebaseContinue();
+    await git.rebaseAbort();
+    expect(calls).toEqual([
+      ["rebase", "--continue"],
+      ["rebase", "--abort"],
+    ]);
+  });
+
+  test("conflictPaths lists the unmerged paths from the index and skips blank lines", async () => {
+    const { calls, git } = fakeRunner({
+      diff: "a.txt\r\n\r\nb.txt\n",
+    });
+    expect(await git.conflictPaths()).toEqual(["a.txt", "b.txt"]);
+    expect(calls).toEqual([["diff", "--name-only", "--diff-filter=U"]]);
+  });
+
+  test("conflictPaths answers an empty list when nothing is unmerged", async () => {
+    const { git } = fakeRunner({ diff: "" });
+    expect(await git.conflictPaths()).toEqual([]);
+  });
+
+  test("mergeAbort aborts a merge directly when git has a merge to abort", async () => {
+    const { calls, git } = fakeRunner();
+    await git.mergeAbort();
+    expect(calls).toEqual([["merge", "--abort"]]);
+  });
+
+  test("mergeAbort falls back to reset --merge for a conflicted squash merge", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge")
+        throw new Error(
+          "fatal: There is no merge to abort (MERGE_HEAD missing)",
+        );
+      return "";
+    });
+
+    await git.mergeAbort();
+
+    expect(calls).toEqual([
+      ["merge", "--abort"],
+      ["reset", "--merge"],
+    ]);
   });
 });

@@ -1428,7 +1428,11 @@ describe("the command's review loopback", () => {
             `ticket(${ticket}): landed`,
           ]);
           runGit(repo, ["branch", "-d", branch]);
-          return structured({ merged: true, branch_deleted: true });
+          return structured({
+            merged: true,
+            branch_deleted: true,
+            conflict_paths: [],
+          });
         }
         case "loop-harvest-worker":
           return structured({

@@ -632,7 +632,11 @@ describe("failures that recover or do not climb the ladder", () => {
         });
       }
       if (request.agent === "loop-land-worker") {
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       }
       return {
         transport: {
@@ -736,7 +740,11 @@ describe("failures that recover or do not climb the ladder", () => {
         });
       }
       if (request.agent === "loop-land-worker") {
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       }
       return {
         transport: {
@@ -943,7 +951,11 @@ describe("an exhausted budget climbs the ladder", () => {
       }
       if (request.agent === "loop-land-worker") {
         now += 5_000;
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       }
       if (request.agent === "loop-diagnostic") {
         return structured({
@@ -1259,7 +1271,11 @@ describe("the journal rung rows", () => {
             "ticket(one): One",
           ]);
           runGit(repo, ["branch", "-d", "ticket/one"]);
-          return structured({ merged: true, branch_deleted: true });
+          return structured({
+            merged: true,
+            branch_deleted: true,
+            conflict_paths: [],
+          });
         default:
           return {
             transport: {
@@ -1401,7 +1417,11 @@ describe("the resume path above the diagnostic rung", () => {
         });
       }
       if (request.agent === "loop-land-worker") {
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       }
       return {
         transport: {

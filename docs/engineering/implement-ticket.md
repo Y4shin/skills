@@ -39,8 +39,9 @@ it dispatches the chain. No branch name is written in the skill, and the spawn
 guard blocks an implementation spawn from anywhere else. The same profile row
 gates the close: `tw_close` takes the effort, and a phase whose row carries a
 closing gate refuses to close from any other checkout, naming the branch to
-check out. There is no ticket landing branch: the chain merges the finished
-ticket's branch into the effort branch and deletes it. `docs/git-workflows.md`
+check out. There is no ticket landing branch: the chain squash-lands the
+finished ticket's branch onto the effort branch as one semantic commit and
+deletes the ticket branch only on success. `docs/git-workflows.md`
 has the profiles and the settings keys.
 
 **The ticket frontier and the level loop:** the ready edge comes from

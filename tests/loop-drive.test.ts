@@ -339,7 +339,7 @@ function chainResponder(repo: string) {
           "ticket(one): One",
         ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
-        return { merged: true, branch_deleted: true };
+        return { merged: true, branch_deleted: true, conflict_paths: [] };
       default:
         throw new Error(`unexpected agent ${request.agent}`);
     }
@@ -615,7 +615,7 @@ function responderForSlug(repo: string, slug: string) {
           `ticket(${slug}): ${slug}`,
         ]);
         runGit(repo, ["branch", "-d", `ticket/${slug}`]);
-        return { merged: true, branch_deleted: true };
+        return { merged: true, branch_deleted: true, conflict_paths: [] };
       default:
         throw new Error(`unexpected agent ${request.agent}`);
     }

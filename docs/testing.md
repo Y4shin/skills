@@ -942,6 +942,36 @@ suite normally; do not exclude this file.
   rows. See `tests/loop-recovery.test.ts`, `tests/loop-deviations.test.ts`,
   `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
   `tests/loop-handback.test.ts`.
+- **Ticket landing is a squash commit, and the stale-branch refresh never
+  fetches.** `LoopGit` in `src/loop/git.ts` owns `rebaseOnto(base)` (answering
+  `up-to-date`, `rebased`, or `conflict` with paths), `rebaseContinue()`,
+  `rebaseAbort()`, `conflictPaths()`, and `mergeAbort()`; the land worker owns
+  the squash landing and the branch deletion in its own child, and the chain
+  only aborts a conflicted landing merge. `runAttempt` checks the ticket branch
+  out at its start (recovering from a failed landing that left the effort
+  branch checked out) and refreshes it before verification and before landing
+  by checking it out and calling `rebaseOnto` against the local effort branch
+  only when `merge-base --is-ancestor` says it is stale; no `fetch` or `pull`
+  ever runs, and a chain test asserts that off the recorded git runner. The
+  chain's own `tw_state_set task` call leaves `docs/tasks/state.yaml` modified
+  through the chain, so `rebaseOnto` runs `git rebase --autostash <base>`:
+  a plain rebase refuses with unstaged changes, and `rebase --abort` reapplies
+  the autostash, so a conflict test sees the state pointer still modified and
+  no other leftover. `LAND_FIELDS_SCHEMA` requires `conflict_paths` beside
+  `merged` and `branch_deleted`, so every land stub answers all three
+  (`{ merged: true, branch_deleted: true, conflict_paths: [] }` on success);
+  a conflicted squash merge is reported in an ok envelope with
+  `conflict_paths` populated, and until the repair flow integrates, the chain
+  aborts it (`merge --abort`, falling back to `reset --merge` because a squash
+  conflict carries no `MERGE_HEAD`) and climbs with `landing conflict: <paths>`
+  or `branch refresh conflict: <paths>` in the rung end row's detail.
+  A fixture performing the squash landing uses `git merge --squash` plus
+  `git commit -q -m "ticket(<slug>): <title>"` and `git branch -D` (the
+  ancestry check never sees a squashed branch as merged), and asserts one
+  parent on the commit and no `wip:` subject on the effort branch. Note that
+  the shared land procedure now describes squash landing for both `land-worker`
+  and `loop-land-worker`; run `npm run agents:sync` after editing it. See
+  `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
 - **The deviation ledger is one journal row kind with one category vocabulary.**
   `src/loop/deviations.ts` owns the four category names as the `readonly`
   `DEVIATION_CATEGORIES` tuple, and `DEVIATION_FIELDS_SCHEMA`'s `categories`

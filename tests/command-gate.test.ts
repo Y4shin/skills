@@ -190,7 +190,11 @@ function happyResponder(repo: string, options: StepOptions = {}) {
           "ticket(one): One",
         ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       default:
         return {
           transport: {

@@ -116,14 +116,19 @@ export const DEVIATION_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
-/** Land worker: whether the merge happened and the ticket branch was deleted. */
+/**
+ * Land worker: whether the squash landing happened, whether the ticket branch
+ * was deleted, and the conflicted paths a conflicted squash merge left in
+ * progress (empty on success or an ordinary block).
+ */
 export const LAND_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["merged", "branch_deleted"],
+  required: ["merged", "branch_deleted", "conflict_paths"],
   properties: {
     merged: { type: "boolean" },
     branch_deleted: { type: "boolean" },
+    conflict_paths: stringArray(),
   },
 };
 
@@ -376,6 +381,8 @@ export interface StepPointers {
   failing_tests?: readonly string[];
   /** The changeset entries the effort close wrote, rendered as one line. */
   changesets?: string;
+  /** The paths a refresh or landing conflict left unmerged. */
+  conflict_paths?: readonly string[];
   /** The path of the written diff of the effort branch against the trunk. */
   diff?: string;
   /** The verifier's findings, handed back to the implementation worker on refusal. */
@@ -550,7 +557,7 @@ export function landRequest(input: StepRequestInput): StepRequest {
     "loop-land-worker",
     LAND_FIELDS_SCHEMA,
     ["branch", "context", "effort_branch", "gate", "merge_flag", "ticket_doc"],
-    { phase: "implement-ticket", role: "branch merger" },
+    { phase: "implement-ticket", role: "ticket integrator" },
     input,
   );
 }
