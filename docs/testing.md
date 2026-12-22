@@ -1121,12 +1121,27 @@ suite normally; do not exclude this file.
   commits; `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`, pass
   the same `spec` pointer, commit on either kind of section, and record the
   specification sections (`EffortPassReconcile.specSections` and
-  `ReviewLoopBase.reconcileSpecSections`). `tw_write_spec`'s section argument is
-  pinned in `tests/plugin.test.ts`; the reconciler agent's `outputSchema` is
-  regenerated with `npm run agents:sync` after a schema change. See
-  `tests/loop-closeout.test.ts`, `tests/loop-steps.test.ts`,
-  `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,
-  `tests/loop-report.test.ts`, and `tests/loop-agents.test.ts`.
+  `ReviewLoopBase.reconcileSpecSections`). A `whole_body` architecture answer
+  wins over architecture `sections` and ignores them, while `spec_sections`
+  still apply, so a fixture answering both sees only the whole body plus the
+  specification writes. `tw_write_spec`'s section write appends a `##` section
+  the spec does not have yet beside replacing one it does, leaves the
+  frontmatter and the lifecycle status alone, and both effort-root writers
+  validate the section name through the one `normalizedSectionName` in
+  `src/tools/effort.ts` (an empty or multi-line name is refused); the map writer
+  `tw_write_section` still inlines the same check, so a new section option
+  calls the helper rather than repeating it. The reconcile commit keeps its
+  `docs(architecture): reconcile level <n> of <effort>` title with both paths in
+  it (`docs(architecture): reconcile <effort> at the end of the effort` and
+  `... before the effort review` for the pass and the review loop), and the
+  reconcile failure details read `the reconcile writer refused: <why>` and `the
+  reconciled architecture and specification could not be committed: <why>`.
+  `tw_write_spec`'s section argument is pinned in `tests/plugin.test.ts`; the
+  reconciler agent's `outputSchema` is regenerated with `npm run agents:sync`
+  after a schema change. See `tests/loop-closeout.test.ts`,
+  `tests/loop-steps.test.ts`, `tests/loop-effort-pass.test.ts`,
+  `tests/loop-review-loop.test.ts`, `tests/loop-report.test.ts`, and
+  `tests/loop-agents.test.ts`.
 - **A deviation report heading is added once, through its vocabulary and the
   procedure tokens.** `DEVIATION_SECTIONS` in `src/core/deviation-report.ts` is
   the one list of report headings: `DEVIATION_SECTION_HEADINGS` derives from it,
