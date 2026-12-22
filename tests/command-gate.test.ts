@@ -31,6 +31,7 @@ import {
   isolatedSettings,
   makeLoopRepo,
   runGit,
+  tempDir,
 } from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
@@ -503,6 +504,76 @@ describe("gate output shaping", () => {
     expect(gate.record.line).toContain("check failed (exit 1)");
     expect(gate.remainingMs).toBe(59_995);
     rmSync(record.outputFile!, { force: true });
+  });
+
+  function blockGateTempDir<T>(body: () => Promise<T>): Promise<T> {
+    const scratch = tempDir("command-gate-unwritable");
+    // A regular file where the gate's temp root directory needs to be makes the
+    // gate's mkdir/write target impossible to create.
+    writeFileSync(join(scratch, "task-workflow-gate"), "not a directory\n", "utf-8");
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = scratch;
+    return body().finally(() => {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    });
+  }
+
+  const LONG_OUTPUT = Array.from(
+    { length: 80 },
+    (_, index) => `line ${index} ${"z".repeat(40)}`,
+  ).join("\n");
+  const gateConfig = {
+    entries: [{ name: "check", line: "npm run check" }],
+    warnings: [],
+    diagnostics: [],
+  };
+
+  test("a long output whose file cannot be created still resolves with the head lines and no outputFile", async () => {
+    const { run } = scriptedRun(() => ({ code: 1, output: LONG_OUTPUT, durationMs: 5 }));
+
+    const gate = await blockGateTempDir(() =>
+      runCommandGate({
+        effort: "demo",
+        ticket: "one",
+        config: gateConfig,
+        run,
+        remainingMs: 60_000,
+      }),
+    );
+
+    expect(gate.ok).toBe(false);
+    const record = gate.record.commands[0]!;
+    expect(record.name).toBe("check");
+    expect(record.ok).toBe(false);
+    expect(record.exitCode).toBe(1);
+    expect(record.output).toContain("line 0");
+    expect(record.output).not.toContain("line 79");
+    expect(record.outputFile).toBeUndefined();
+    expect(gate.record.line).toContain("check failed (exit 1)");
+  });
+
+  test("a passing command with long unwritable output still resolves ok with the head lines", async () => {
+    const { run } = scriptedRun(() => ({ code: 0, output: LONG_OUTPUT, durationMs: 5 }));
+
+    const gate = await blockGateTempDir(() =>
+      runCommandGate({
+        effort: "demo",
+        ticket: "one",
+        config: gateConfig,
+        run,
+        remainingMs: 60_000,
+      }),
+    );
+
+    expect(gate.ok).toBe(true);
+    const record = gate.record.commands[0]!;
+    expect(record.ok).toBe(true);
+    expect(record.exitCode).toBe(0);
+    expect(record.output).toContain("line 0");
+    expect(record.output).not.toContain("line 79");
+    expect(record.outputFile).toBeUndefined();
+    expect(gate.record.line).toContain("check ok");
   });
 
   test("a budget spent mid-list names the spent budget on the gate line", async () => {

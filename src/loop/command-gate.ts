@@ -217,9 +217,17 @@ function shapeOutput(
   }
   if (suppliedFile !== undefined) return { output: headOf(output), outputFile: suppliedFile };
   const path = gateOutputFilePath(effort, ticket, name);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, output, "utf-8");
-  return { output: headOf(output), outputFile: path };
+  const head = headOf(output);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, output, "utf-8");
+  } catch {
+    // A temp directory that cannot be created or written must not throw out of
+    // the gate: the shaped head still carries the command's name, status and
+    // first lines, and the missing file is simply omitted from the record.
+    return { output: head };
+  }
+  return { output: head, outputFile: path };
 }
 
 /** One declared command's result in the gate record. */
