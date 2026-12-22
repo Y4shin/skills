@@ -817,6 +817,30 @@ suite normally; do not exclude this file.
   pointer filters `running` out while `report.ts`'s `escalationLines` renders
   it, and `startingRung` reads the last row. See
   `tests/escalation-ladder.test.ts`.
+- **A resumed chain past the diagnostic rung authorises itself from the journal,
+  not from input.** `TicketChainInput.rung` is only the starting rung a fixture
+  hands the chain; what a rung 4 run may do comes from the ticket's last rung 3
+  end row (`lastDiagnosticEndRow` in `src/loop/chain.ts`, which looks for
+  `rung: 3` and `event: "end"` and never at rung 4's row). A fixture therefore
+  seeds rungs 1 and 2 as `failed` plus a rung 3 end row through
+  `appendJournalRow(effort, { kind: "rung", event, ticket, rung, ... }, repo)`
+  in a scratch repo, then runs the chain. Rung 4 is authorised by that rung 3
+  end row's outcome being `redeploy` (whose `nextBudgetMs` sets the budget) or
+  `escalated` (the final hand-back, which is in `ADVANCING_RUNG_OUTCOMES` so
+  `startingRung` puts the operator's re-run at rung 4 and the budget falls back
+  to `redeployBudgetMs(100, original, ladderSettings)`, the clamped base
+  budget).
+  Everything else is the ladder-ended path: an unauthorised rung 4, and any rung
+  above it, including the 5 that `startingRung` answers once a rung 4 has ended
+  `failed`. That path returns an `escalated` stop with the hand-back menu, zero
+  entries in `bus.requests` and no new journal row, which is how a failed
+  redeploy ends at the operator instead of looping.
+  Clearing the ticket's rows is the only way back to rung 1. The operator line
+  naming the journal is `JOURNAL_RESUME_NOTE` in `src/loop/report.ts`:
+  `escalationLines` renders it and `stopHandOff` appends it only when the report
+  text does not already carry it, so a hand-back test asserts the note is there
+  once. See `tests/escalation-ladder.test.ts` and
+  `tests/loop-handback-module.test.ts`.
 - **A wall-clock budget is tested against a controlled `Date.now`, never real
   waiting.** `runAttempt` in `src/loop/chain.ts` charges `Date.now()` elapsed
   around every dispatch it makes, while the command gate charges the
