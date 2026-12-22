@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Linear ticket landing and stale branch refresh
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - recovery-and-verifier-feedback
 size: l
@@ -33,3 +33,5 @@ Before verification and before landing, ensure the ticket branch is checked out,
 Deviation reconciliation before rerun: the architecture now names `LoopGit.mergeAbort()` (merge --abort with reset --merge fallback for a squash conflict), `rebaseOnto`'s `merge-base --is-ancestor` no-op and `git rebase --autostash <base>` (the chain leaves `docs/tasks/state.yaml` dirty), a no-path rebase failure climbing with its error, and the interim climb details `branch refresh conflict: <paths>` and `landing conflict: <paths>` with abort-failure notes. The shared land procedure squash-lands for both land workers; the implement-ticket bug and feature resources, `SKILL.md` chain-args comment, `ticket-chain.js` comments, and the land role label (`ticket lander`) were aligned, and the shared procedure now names `conflict_paths` only where the task schema carries it. `conflict_paths` stays on `StepPointers` for ticket 7's `repairRequest`. Keep `mergeAbort` and the autostash refresh as implemented; no further code change is needed on rerun.
 
 Correction to the reconciliation note: the land role label is `ticket integrator`, not `ticket lander`, because a stable-layer prompt test forbids the `land` step key anywhere in the phase-and-role layer. The architecture matches `ticket integrator`.
+
+Ticket landing is now one squash commit on the effort branch (`ticket(<slug>): <title>`) with the ticket branch deleted only on success, and the chain checks the ticket branch out at attempt start and refreshes a stale ticket branch from the local effort branch before verification and landing without ever fetching origin. `LoopGit` gained `rebaseOnto` (no-op on `merge-base --is-ancestor`, otherwise `git rebase --autostash`), `rebaseAbort`, `rebaseContinue`, `conflictPaths`, and `mergeAbort` (falling back to `reset --merge` because a conflicted squash merge writes no `MERGE_HEAD`). `LAND_FIELDS_SCHEMA` now requires `conflict_paths`; until ticket 8 integrates the repairer, a refresh or landing conflict aborts cleanly and climbs with `branch refresh conflict: <paths>` or `landing conflict: <paths>`, and the land role label is `ticket integrator`. The harvest folded the remaining stale merge prose in `docs/engineering/implement-ticket.md` (close-out push, close-out end, CI gate) and clarified in `docs/git-workflows.md` that the land task receives the merge flag as a pointer but never applies it; `tests/skills.test.ts` still names its non-loop land test as a merge, and `StepPointers.conflict_paths` has no composer allowlist until ticket 7's `repairRequest`.
