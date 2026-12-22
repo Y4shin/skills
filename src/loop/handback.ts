@@ -16,7 +16,7 @@ import {
   type WarningMessage,
   type WarningMessageOptions,
 } from "../warning.js";
-import type { LoopReport } from "./report.js";
+import { JOURNAL_RESUME_NOTE, type LoopReport } from "./report.js";
 
 /** The custom entry type the hand-back appends for the run's timeline. */
 export const EFFORT_LOOP_ENTRY = "task-workflow.effort-loop";
@@ -154,7 +154,10 @@ export async function stopHandOff(
   report: LoopReport,
   live: boolean,
 ): Promise<string> {
-  const text = [report.text, "", STOP_HAND_OFF_INSTRUCTION].join("\n");
+  const lines = [report.text];
+  if (!report.text.includes(JOURNAL_RESUME_NOTE)) lines.push("", JOURNAL_RESUME_NOTE);
+  lines.push("", STOP_HAND_OFF_INSTRUCTION);
+  const text = lines.join("\n");
   if (live) {
     const { entry } = handBackData(report);
     deps.appendEntry?.(EFFORT_LOOP_ENTRY, entry);

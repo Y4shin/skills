@@ -120,6 +120,16 @@ export function emptyReport(base: {
 export const OPERATOR_STOP_REASON = "operator stop: the run was cancelled";
 
 /**
+ * The one operator line naming the journal: the absent-safe record that governs
+ * resume, and what clearing this ticket's rows does. The escalation hand-back
+ * and the stop hand-off both carry it, so the operator is told where the
+ * ladder's position lives and how to re-enable a fresh attempt.
+ */
+export const JOURNAL_RESUME_NOTE =
+  "the journal docs/tasks/<effort>/.work/journal.jsonl is the absent-safe record that governs resume " +
+  "(no file means rung 1); clearing this ticket's rows there starts the ticket again at rung 1.";
+
+/**
  * Refuse a report: mark it not ok with the reason, re-render its text, and
  * return the same object, so every stop path refuses the report the one way.
  */
@@ -288,6 +298,7 @@ function escalationLines(escalation: ChainResult["escalation"]): string[] {
       lines.push(`    - ${item.label}: ${item.description}`);
     }
   }
+  lines.push(`  ${JOURNAL_RESUME_NOTE}`);
   return lines;
 }
 

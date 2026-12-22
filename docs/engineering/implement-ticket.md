@@ -139,8 +139,14 @@ On the `/effort-loop` route the escalation ladder decides: rung 2 runs at 1.5
 times the budget, rung 3 dispatches the diagnostic agent (redeploy, escalate,
 or split), a redeploy runs at a clamped 100 to 150 percent of the original
 budget, and the split is carried out by the split agent through
-`tw_split_ticket`. On this deprecated skill route the failure toolbelt splits
-it through `tw_split_ticket`: sub-tickets registered in the effort under
+`tw_split_ticket`. Re-running `/effort-loop` after the final hand-back takes
+its redeploy option: the ticket gets one more dispatched run at rung 4 on the
+clamped 100 percent base budget, and a failed redeploy ends the ladder at the
+operator without dispatching again. The ladder's position lives in
+`docs/tasks/<effort>/.work/journal.jsonl`, an absent-safe record that governs
+resume (no file means rung 1); clearing this ticket's rows there starts the
+ticket again at rung 1. On this deprecated skill route the failure toolbelt
+splits it through `tw_split_ticket`: sub-tickets registered in the effort under
 `docs/tasks/<effort>/tickets/`, inheriting the subtype, with the superseded
 original left deprecated and done. No ad-hoc off-graph files, and hand edits
 are refused by the write guard.
