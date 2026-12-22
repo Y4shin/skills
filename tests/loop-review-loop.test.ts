@@ -240,6 +240,40 @@ describe("the severity-to-disposition mapping", () => {
     ).toThrow(/not a finding/i);
   });
 
+  test("matches a finding that echoes the rendered severity tag", () => {
+    const mapped = mapTriage([MINOR_ONE, NITPICK], {
+      ticket_proposals: [],
+      dispositions: [
+        { finding: `[minor] ${MINOR_ONE.finding}`, disposition: "informational", reason: "documentary" },
+        { finding: `[nitpick] ${NITPICK.finding}`, disposition: "informational" },
+      ],
+    });
+    expect(mapped.dispositions).toHaveLength(2);
+    expect(mapped.dispositions[0]).toMatchObject({
+      finding: MINOR_ONE.finding,
+      disposition: "informational",
+      waived: true,
+    });
+    expect(mapped.dispositions[1]).toMatchObject({
+      finding: NITPICK.finding,
+      disposition: "informational",
+    });
+
+    const proposal = mapTriage([MAJOR], {
+      ticket_proposals: [
+        {
+          title: "Close the gate hole",
+          subtype: "bug",
+          size: "s",
+          body: "Fix the gap.",
+          findings: [`[major] ${MAJOR.finding}`],
+        },
+      ],
+      dispositions: [{ finding: `[major] ${MAJOR.finding}`, disposition: "ticket" }],
+    });
+    expect(proposal.proposals[0]!.findings).toEqual([MAJOR.finding]);
+  });
+
   test("a fix that would live under docs/tasks/ is informational by construction and never ticketed", () => {
     const docFinding: ReviewFinding = {
       finding: "Refresh the ticket note under docs/tasks/demo/tickets/one/ticket.md",

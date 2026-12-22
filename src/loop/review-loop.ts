@@ -206,7 +206,10 @@ export type ReviewLoopResult =
 
 /** The normalized key a finding is matched on across the step outputs. */
 function findingKey(finding: string): string {
-  return oneLine(finding);
+  // The review artifact renders each finding as `- [severity] <finding>: <evidence>`,
+  // and a triage agent may copy the rendered tag along with the finding text; strip
+  // a leading severity tag so the match stays on the finding's own text.
+  return oneLine(finding).replace(/^\[(?:major|minor|nitpick)\]\s*/i, "");
 }
 
 /** True when the finding's fix would live under the task tree, where no writer lives. */
