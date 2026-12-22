@@ -277,12 +277,17 @@ Existing modules, and what this effort does to each:
 - `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES` (now
   `LADDER_SETTINGS_DEFAULTS.sizeMinutes`) and `ticketBudgetMs(size, settings?)`,
   and the escalation ladder around the attempts replaces the failure toolbelt's
-  retry and automatic split. The gate step lands between tdd and verify; the
-  budget becomes one mutable remaining value shared by the tdd dispatch and the
-  gate, spent down around each tdd dispatch and each command run, while verify,
-  deviation and land receive the current rung's budget (`attemptBudgetMs`,
-  which is `input.budgetMs` at rung 1 and the raised budget on rungs 2 and 4),
-  and `refs` is cleared at the start of each rung attempt, so `ChainResult.refs`
+  retry and automatic split. The gate step lands between tdd and verify. The
+  rung's budget (`attemptBudgetMs`, which is `input.budgetMs` at rung 1 and the
+  raised budget on rungs 2 and 4) bounds the whole attempt: the private attempt
+  helper starts one mutable remaining value from it, spends it down around
+  every dispatch and through the gate's reported `remainingMs`, and hands what
+  is left to each later dispatch and to the gate as its timeout, so the tdd
+  dispatch, the command gate, verify, the deviation report and the land step
+  all share it and a ticket cannot overrun its rung by the time those later
+  steps take; a budget already spent before a step starts climbs the ladder at
+  that step with a `wall-clock budget` detail; and `refs` is cleared at the
+  start of each rung attempt, so `ChainResult.refs`
   names the final attempt's node ids only. `ChainResult` gains
   `gate`, `gate_warnings`, `gate_diagnostics`, `recommended_commands` and
   `escalation` (an `EscalationSummary` of `attempts`, `last_failure`, `proposal`
@@ -893,8 +898,10 @@ New modules this effort adds:
    `tmpdir()/task-workflow-gate/<effort>/<ticket>/<name>.log`, not under
    `.work/`), and the absent-config stop with `absentCommandConfigReason` and
    `recommendedCommands`. The chain's remaining budget is a single mutable value
-   handed to the implementation dispatch and the gate only, spent down around
-   each tdd dispatch and each command run. `ChainResult` carries `gate`,
+   for the whole attempt, spent down around each tdd dispatch, each command run
+   and each later dispatch, so verify, the deviation report and the land step
+   each receive what is left of the rung's budget as their timeout.
+   `ChainResult` carries `gate`,
    `gate_warnings`, `gate_diagnostics` and `recommended_commands`, and a
    missing `runCommand` seam stops the chain at the gate as `failed`. The
    stop fires on zero runnable entries, so an all-`null` config stops the chain
@@ -902,9 +909,10 @@ New modules this effort adds:
    `command config` chain line renders `recommended_commands` when the stop
    carries them and falls back to `chain.reason` when it does not, so the
    recommended list has a reader in production. A budget already spent before
-   the first command escalates with a `question` and `diagnosis` and no `gate`
-   record. Ticket 5 consumes the record and renders `gateBrief` from
-   `chain.gate`; ticket 9 replaces the retry path.
+   the gate runs climbs the ladder as a `command-gate` failure and carries no
+   `gate` record, and a budget spent before verify, the deviation report or the
+   land step climbs at that step. Ticket 5 consumes the record and renders
+   `gateBrief` from `chain.gate`; ticket 9 replaces the retry path.
 5. **Gate record to reviewing agents.** Shipped as `gateBrief(record,
    warnings?)` and `gateDetailLines(record)` in `src/loop/command-gate.ts`, and
    the tdd composer already carries it through `StepPointers.gate`. Ticket 5
