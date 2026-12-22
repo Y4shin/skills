@@ -559,6 +559,112 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
   });
 });
 
+// ─── Write-back atomicity and the done-marking precondition ─────────────────
+
+function taskPathOf(root: string, slug: string): string {
+  return join(root, "docs", "tasks", "demo", "tasks", slug, "task.md");
+}
+
+function mapPathOf(root: string): string {
+  return join(root, "docs", "tasks", "demo", "map.md");
+}
+
+describe("write-back atomicity and the done-marking precondition", () => {
+  test("a whitespace-only map_statement writes no notes and no map line", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research", {
+      body: "\n## The question\n\nAnswer ask-docs.\n\n## Notes\n\n- Prior note.\n",
+    });
+    const taskBefore = readFileSync(taskPathOf(root, "ask-docs"), "utf-8");
+    const mapBefore = readFileSync(mapPathOf(root), "utf-8");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, {
+      status: "ok",
+      fields: { notes: "The settled record for ask-docs.", map_statement: "   \n\t  " },
+    });
+    const result = await run;
+
+    expect(result.completed).toEqual([]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.slug).toBe("ask-docs");
+    expect(result.failed[0]!.reason).toContain("empty map write-back sentence");
+    expect(result.failed[0]!.reason).toContain("tree was left unchanged");
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
+    expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+  });
+
+  test("a statement naming the slug only inside a longer hyphenated slug writes nothing", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research", {
+      body: "\n## The question\n\nAnswer ask-docs.\n\n## Notes\n\n- Prior note.\n",
+    });
+    const taskBefore = readFileSync(taskPathOf(root, "ask-docs"), "utf-8");
+    const mapBefore = readFileSync(mapPathOf(root), "utf-8");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, {
+      status: "ok",
+      fields: {
+        notes: "The settled record for ask-docs.",
+        map_statement: "Looked into ask-docs-archive and settled the question.",
+      },
+    });
+    const result = await run;
+
+    expect(result.completed).toEqual([]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.slug).toBe("ask-docs");
+    expect(result.failed[0]!.reason).toContain("ask-docs");
+    expect(result.failed[0]!.reason).toContain("stand-alone token");
+    expect(result.failed[0]!.reason).toContain("tree was left unchanged");
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
+    expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "ask-docs").body).not.toContain("The settled record for ask-docs.");
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+  });
+
+  test("a statement with no slug at all leaves the map section and the task's Notes exactly as they were", async () => {
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research", {
+      body: "\n## The question\n\nAnswer ask-docs.\n\n## Notes\n\n- Prior note.\n",
+    });
+    const taskBefore = readFileSync(taskPathOf(root, "ask-docs"), "utf-8");
+    const mapBefore = readFileSync(mapPathOf(root), "utf-8");
+    const session = fakeSession(root);
+
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, {
+      status: "ok",
+      fields: {
+        notes: "The settled record for ask-docs.",
+        map_statement: "Decided to use the simpler approach.",
+      },
+    });
+    const result = await run;
+
+    expect(result.completed).toEqual([]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.slug).toBe("ask-docs");
+    expect(result.failed[0]!.reason).toContain("ask-docs");
+    expect(result.failed[0]!.reason).toContain("tree was left unchanged");
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
+    expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
+    expect(taskDocOf(root, "ask-docs").body).toContain("- Prior note.");
+    expect(taskDocOf(root, "ask-docs").body).not.toContain("The settled record for ask-docs.");
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+  });
+});
+
 // ─── AC3: one human-facing task on the main thread, resource injected ────────
 
 /** The main-thread message that carries a human-facing task's resource. */
