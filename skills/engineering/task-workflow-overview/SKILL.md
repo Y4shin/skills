@@ -78,8 +78,9 @@ detail behind this flow: the artifact tree and its types, the gates, the
    review artifact accepted for archival and hands the effort back: the
    changesets, archive, and landing stay with the operator's yes. A
    human-owned ticket, discovered planning work, an uncertainty stop, a red CI
-   gate, a scope boundary, a follow-up candidate, a spent ticket budget, or a
-   failed step stops the loop and hands the effort back.
+   gate, a scope boundary, a follow-up candidate, triage proposals beyond the
+   remaining ticket budget, or a failed step stops the loop and hands the
+   effort back.
 
 6. **`/skill:implement-ticket`** and **`/skill:finalize-effort`** stay
    reachable as the deprecated fallback. `implement-ticket` implements the
