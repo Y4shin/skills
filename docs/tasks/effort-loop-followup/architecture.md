@@ -227,8 +227,8 @@ Existing modules, and what this effort does to each:
   `readSettingsJson`, `settingsPaths`, `walkToGitRoot`) and the remote helpers
   (`readOriginRemote`, `normalizeRemote`). It gains the map-valued settings
   reader `readSettingsMap`, whose return shape is also exported as the
-  interfaces `SettingsMapEntry` and `SettingsMap`, the host split of the
-  normalised remote, and the ladder's light settings beside the ticket budget:
+  interfaces `SettingsMapEntry` and `SettingsMap`, and the ladder's light
+  settings beside the ticket budget:
   `LadderSettings`, `LADDER_SETTINGS_DEFAULTS` beside `LOOP_SETTINGS_DEFAULTS`,
   `readLadderSettings(cwd, deps)` and the `ladder` field on `LoopSettings`,
   read from the nested `taskWorkflow.loop.ladder` block (`rungTwoMultiplier`,
@@ -641,9 +641,10 @@ New modules this effort adds:
   reviewers see one ticket's gate record rather than a roll-up across the
   effort; it unions `chain.gate_warnings` and `chain.gate_diagnostics` into the
   warnings argument, matching the chain's `gateWarningsList()`. The record is
-  absent (`chain.gate` undefined) on the gate's pre-run escalation, which
-  returns `outcome: "escalated"` with a `question` and `diagnosis`, and an
-  absent `gate` field renders no pointer. `readCommandConfig` answers `{
+  absent (`chain.gate` undefined) on an attempt whose budget was spent before
+  the gate ran, which climbs the ladder as a `command-gate` failure, and an
+  absent `gate` field renders no pointer; the ladder's escalation carries
+  whatever record the last attempt left. `readCommandConfig` answers `{
   entries, warnings, diagnostics }`, whose warnings and diagnostics ride
   `ChainResult.gate_warnings` and `gate_diagnostics`; a string entry is the
   command line and an object entry is `{ command, timeout? }` with the timeout
