@@ -384,9 +384,12 @@ Existing modules, and what this effort does to each:
   or the rung exceeds 1 and which `renderReport` renders as an indented
   `resume: <ticket> at rung <rung>` line between the `next:` and `preflight:`
   lines, so a fresh selection renders as it did before and a preflight refusal
-  before any chain names only the tree's pick. The report renders the gate
-  through `gateBrief` and `gateDetailLines`, with `gate warning:` and
-  `gate diagnostic:` lines and a `command config` chain line. On an escalated
+  before any chain names only the tree's pick. The report renders the chain's
+  gate warnings and diagnostics as `gate warning:` and `gate diagnostic:`
+  lines and a `command config` chain line; it never renders the `GateRecord`
+  itself, so a chain's per-command statuses and output reach the briefs through
+  `gateBrief` (and an escalation's last failure where a gate climb recorded its
+  brief) but not the report text. On an escalated
   chain the report says the ticket stays in progress and the loop stops, then
   renders `escalationLines`: the ladder attempts with budgets, the last
   failure's output, the diagnostic proposal, the hand-back menu and
