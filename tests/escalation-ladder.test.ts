@@ -530,9 +530,9 @@ describe("the diagnostic agent's three outcomes", () => {
   });
 });
 
-// ─── Criterion 4: a verifier refusal and a scope stop do not climb ───────────
+// ─── Criterion 4: verifier feedback recovers within the allowance; a scope stop does not climb ─
 
-describe("failures that do not climb the ladder", () => {
+describe("failures that recover or do not climb the ladder", () => {
   function tddOk(): FakeAnswer {
     return structured({
       changed_paths: ["a.txt"],
@@ -542,7 +542,7 @@ describe("failures that do not climb the ladder", () => {
     });
   }
 
-  test("a verifier refusal does not climb: no second rung and no diagnostic dispatch", async () => {
+  test("a verifier refusal feeds findings back within the allowance and climbs when the allowance is exhausted", async () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") return tddOk();
@@ -550,6 +550,12 @@ describe("failures that do not climb the ladder", () => {
         return structured({
           verdict: "refuse",
           findings: ["tests/a.test.ts failed"],
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the verifier kept refusing",
         });
       }
       return {
@@ -563,16 +569,146 @@ describe("failures that do not climb the ladder", () => {
     const result = await runChainWith(repo, bus);
 
     expect(result.ok).toBe(false);
-    expect(result.outcome).toBe("refused");
-    expect(bus.requests.map((request) => request.agent)).toEqual([
-      "loop-tdd-worker",
-      "loop-slice-verifier",
+    expect(result.outcome).toBe("escalated");
+    const agents = bus.requests.map((request) => request.agent);
+    // Two feedbacks then the exhausted refusal, per rung, for rungs 1 and 2.
+    expect(agents.filter((agent) => agent === "loop-tdd-worker")).toHaveLength(
+      6,
+    );
+    expect(
+      agents.filter((agent) => agent === "loop-slice-verifier"),
+    ).toHaveLength(6);
+    expect(agents.filter((agent) => agent === "loop-diagnostic")).toHaveLength(
+      1,
+    );
+    const rows = rungRows(repo);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+      "start:2",
+      "end:2",
+      "start:3",
+      "end:3",
     ]);
+    const rungOneEnd = rows.find(
+      (row) => row.rung === 1 && row.event === "end",
+    );
+    expect(rungOneEnd?.outcome).toBe("failed");
+    expect(rungOneEnd?.step).toBe("verify");
+    expect(String(rungOneEnd?.detail)).toContain("tests/a.test.ts failed");
+    const diagnostic = bus.requests.find(
+      (request) => request.agent === "loop-diagnostic",
+    );
+    expect(diagnostic?.task).toContain("tests/a.test.ts failed");
+  });
+
+  test("the recovery allowance resets when the rung climbs", async () => {
+    const repo = makeRepo();
+    let verifyCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") return tddOk();
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        // Rung 1 refuses three times: two feedbacks then the exhausted climb.
+        // Rung 2 gets a fresh allowance: two feedbacks, then a pass.
+        if (verifyCalls <= 5) {
+          return structured({
+            verdict: "refuse",
+            findings: [`verification ${verifyCalls} failed`],
+          });
+        }
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        return structured({ merged: true, branch_deleted: true });
+      }
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    const result = await runChainWith(repo, bus);
+
+    expect(result.outcome).toBe("landed");
+    expect(verifyCalls).toBe(6);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-tdd-worker"),
+    ).toHaveLength(6);
     expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
       "start:1",
       "end:1",
+      "start:2",
+      "end:2",
     ]);
-    expect(startingRung("demo", "one", repo)).toBe(1);
+  });
+
+  test("a wall-clock budget exhausted during verifier feedback climbs with the findings", async () => {
+    const repo = makeRepo();
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        now += 3_000;
+        return tddOk();
+      }
+      if (request.agent === "loop-slice-verifier") {
+        now += 5_000;
+        return structured({
+          verdict: "refuse",
+          findings: ["tests/a.test.ts failed"],
+        });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({
+          outcome: "escalate",
+          proposal: "the budget ran out during verifier feedback",
+        });
+      }
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
+    });
+
+    try {
+      const result = await runChainWith(repo, bus, { budgetMs: 10_000 });
+
+      expect(result.outcome).toBe("escalated");
+      const rows = rungRows(repo);
+      const rungOneEnd = rows.find(
+        (row) => row.rung === 1 && row.event === "end",
+      );
+      // The feedback cycle spent the rung 1 budget before the gate ran.
+      expect(rungOneEnd?.outcome).toBe("failed");
+      expect(rungOneEnd?.step).toBe("command-gate");
+      expect(String(rungOneEnd?.detail)).toContain("wall-clock budget");
+      expect(String(rungOneEnd?.detail)).toContain("tests/a.test.ts failed");
+      const rungTwoEnd = rows.find(
+        (row) => row.rung === 2 && row.event === "end",
+      );
+      // Rung 2 spent its budget by the second refusal.
+      expect(rungTwoEnd?.outcome).toBe("failed");
+      expect(rungTwoEnd?.step).toBe("verify");
+      expect(String(rungTwoEnd?.detail)).toContain("tests/a.test.ts failed");
+      const diagnostic = bus.requests.find(
+        (request) => request.agent === "loop-diagnostic",
+      );
+      expect(diagnostic?.task).toContain("tests/a.test.ts failed");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("a scope stop does not climb: no second rung and no diagnostic dispatch", async () => {
