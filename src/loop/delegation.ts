@@ -690,11 +690,9 @@ export function roleModelFor(
 }
 
 /**
- * The one structured dispatch wrapper the loop's modules share: build the node
- * id, resolve the role's model (an explicit composed model wins over the
- * `taskWorkflow.models` entry), delegate the composed request, and check the
- * answer's envelope. Never throws; every failure resolves to a `DispatchResult`
- * carrying the node id.
+ * Compose one journal row for a finished dispatch and append it. Any write
+ * failure is swallowed: the journal is a local record that never breaks the
+ * dispatch it records.
  */
 function recordDispatchRow(
   deps: DelegateDeps,
@@ -728,6 +726,13 @@ function recordDispatchRow(
   }
 }
 
+/**
+ * The one structured dispatch wrapper the loop's modules share: build the node
+ * id, resolve the role's model (an explicit composed model wins over the
+ * `taskWorkflow.models` entry), delegate the composed request, and check the
+ * answer's envelope. Never throws; every failure resolves to a `DispatchResult`
+ * carrying the node id.
+ */
 export async function dispatchStep<T>(
   deps: DelegateDeps,
   composed: DispatchableRequest,
