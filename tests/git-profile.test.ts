@@ -12,7 +12,14 @@
  * settings directory the way the factory tests do.
  */
 
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -24,7 +31,11 @@ import {
   loadProfile,
   phaseBrief,
 } from "../src/core/git-profile.js";
-import { GIT_SETTINGS_DEFAULTS, readGitSettings, trunkName } from "../src/core/repo-gate.js";
+import {
+  GIT_SETTINGS_DEFAULTS,
+  readGitSettings,
+  trunkName,
+} from "../src/core/repo-gate.js";
 import { SKILL_REGISTRY } from "../src/disclosure.js";
 import { createTools } from "../src/pi.js";
 
@@ -48,7 +59,10 @@ function writeSettings(path: string, settings: unknown): void {
 /** A settings directory pair: the global file and the project file, both absent until written. */
 function settingsPair(): { globalPath: string; projectPath: string } {
   const dir = tempDir("git-settings");
-  return { globalPath: join(dir, "global", "settings.json"), projectPath: join(dir, "project", ".pi", "settings.json") };
+  return {
+    globalPath: join(dir, "global", "settings.json"),
+    projectPath: join(dir, "project", ".pi", "settings.json"),
+  };
 }
 
 afterAll(() => {
@@ -61,7 +75,10 @@ describe("git settings", () => {
   test("a repository that configures nothing gets the built-in defaults, with no diagnostic", () => {
     const { globalPath, projectPath } = settingsPair();
 
-    const settings = readGitSettings(tempDir("git-cwd"), { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const settings = readGitSettings(tempDir("git-cwd"), {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
 
     expect(settings.profile).toBe("default");
     expect(settings.trunk).toEqual({ develop: false, main: "main" });
@@ -75,12 +92,21 @@ describe("git settings", () => {
     const { globalPath, projectPath } = settingsPair();
     writeSettings(globalPath, {
       taskWorkflow: {
-        git: { profile: "flat", trunk: { develop: "dev", main: "trunk" }, trunkMerge: "handoff" },
+        git: {
+          profile: "flat",
+          trunk: { develop: "dev", main: "trunk" },
+          trunkMerge: "handoff",
+        },
       },
     });
-    writeSettings(projectPath, { taskWorkflow: { git: { profile: "custom-local" } } });
+    writeSettings(projectPath, {
+      taskWorkflow: { git: { profile: "custom-local" } },
+    });
 
-    const settings = readGitSettings(tempDir("git-cwd"), { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const settings = readGitSettings(tempDir("git-cwd"), {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
 
     // profile: the project file names one; the global file's is overridden.
     expect(settings.profile).toBe("custom-local");
@@ -96,7 +122,9 @@ describe("git settings", () => {
     const agentDir = tempDir("git-agent");
     const repo = tempDir("git-repo");
     mkdirSync(join(repo, ".git"), { recursive: true });
-    writeSettings(join(repo, ".pi", "settings.json"), { taskWorkflow: { git: { trunkMerge: "handoff" } } });
+    writeSettings(join(repo, ".pi", "settings.json"), {
+      taskWorkflow: { git: { trunkMerge: "handoff" } },
+    });
     writeSettings(join(agentDir, "settings.json"), {
       taskWorkflow: { git: { profile: "flat", trunkMerge: "local" } },
     });
@@ -124,15 +152,22 @@ describe("git settings", () => {
       },
     });
 
-    const settings = readGitSettings(tempDir("git-cwd"), { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const settings = readGitSettings(tempDir("git-cwd"), {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
 
     expect(settings.trunkMerge).toBe("local");
     expect(settings.trunk).toEqual(GIT_SETTINGS_DEFAULTS.trunk);
     // Each malformed key is named, and none of them throws. `true` is not a
     // develop branch name: the key takes `false` or a name.
     expect(settings.diagnostics.join("\n")).toContain("trunkMerge");
-    expect(settings.diagnostics.join("\n")).toContain("taskWorkflow.git.trunk.develop");
-    expect(settings.diagnostics.join("\n")).toContain("taskWorkflow.git.trunk.main");
+    expect(settings.diagnostics.join("\n")).toContain(
+      "taskWorkflow.git.trunk.develop",
+    );
+    expect(settings.diagnostics.join("\n")).toContain(
+      "taskWorkflow.git.trunk.main",
+    );
   });
 
   test("a malformed settings file is a diagnostic, not a crash", () => {
@@ -140,23 +175,44 @@ describe("git settings", () => {
     mkdirSync(dirname(projectPath), { recursive: true });
     writeFileSync(projectPath, "{ not json", "utf-8");
 
-    const settings = readGitSettings(tempDir("git-cwd"), { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const settings = readGitSettings(tempDir("git-cwd"), {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
 
     expect(settings.profile).toBe("default");
-    expect(settings.diagnostics.join("\n")).toContain("failed to read settings");
+    expect(settings.diagnostics.join("\n")).toContain(
+      "failed to read settings",
+    );
   });
 });
 
 // ─── The bundled profiles ───────────────────────────────────────────────────
 
 /** The six workflow phases and the five implementation sub-agents. */
-const PHASES = ["intake", "wayfinder", "to-spec", "to-tickets", "implement-ticket", "finalize-effort"];
+const PHASES = [
+  "intake",
+  "wayfinder",
+  "to-spec",
+  "to-tickets",
+  "implement-ticket",
+  "finalize-effort",
+];
 const PLANNING_PHASES = ["intake", "wayfinder", "to-spec", "to-tickets"];
 const BRANCH_PHASES = ["implement-ticket", "finalize-effort"];
-const AGENTS = ["implement-preconditions", "tdd-worker", "slice-verifier", "deviation-reporter", "land-worker"];
+const AGENTS = [
+  "implement-preconditions",
+  "tdd-worker",
+  "slice-verifier",
+  "deviation-reporter",
+  "land-worker",
+];
 
 /** A settings pair whose project file selects `profile`. */
-function selecting(profile: string): { globalSettingsPath: string; projectSettingsPath: string } {
+function selecting(profile: string): {
+  globalSettingsPath: string;
+  projectSettingsPath: string;
+} {
   const { globalPath, projectPath } = settingsPair();
   writeSettings(projectPath, { taskWorkflow: { git: { profile } } });
   return { globalSettingsPath: globalPath, projectSettingsPath: projectPath };
@@ -202,8 +258,14 @@ describe("bundled profiles", () => {
         expect(profile.phases[phase].closeInstructions ?? "").toBe("");
       }
       for (const phase of PHASES) {
-        expect(profile.phases[phase].openInstructions ?? "", `${name}.${phase}`).toBe("");
-        expect(profile.phases[phase].closeInstructions ?? "", `${name}.${phase}`).toBe("");
+        expect(
+          profile.phases[phase].openInstructions ?? "",
+          `${name}.${phase}`,
+        ).toBe("");
+        expect(
+          profile.phases[phase].closeInstructions ?? "",
+          `${name}.${phase}`,
+        ).toBe("");
       }
     }
   });
@@ -214,7 +276,11 @@ describe("bundled profiles", () => {
 describe("the phase brief resolver", () => {
   test("default names the effort branch and its step for the implementation phase and the effort close", () => {
     for (const phase of BRANCH_PHASES) {
-      const brief = phaseBrief(tempDir("git-cwd"), { name: phase, effort: "an-effort" }, selecting("default"));
+      const brief = phaseBrief(
+        tempDir("git-cwd"),
+        { name: phase, effort: "an-effort" },
+        selecting("default"),
+      );
 
       expect(brief.kind).toBe("phase");
       expect(brief.branch).toBe("effort/an-effort");
@@ -228,7 +294,11 @@ describe("the phase brief resolver", () => {
 
   test("default carries no branch for the planning phases", () => {
     for (const phase of PLANNING_PHASES) {
-      const brief = phaseBrief(tempDir("git-cwd"), { name: phase, effort: "an-effort" }, selecting("default"));
+      const brief = phaseBrief(
+        tempDir("git-cwd"),
+        { name: phase, effort: "an-effort" },
+        selecting("default"),
+      );
 
       expect(brief.kind).toBe("phase");
       expect(brief.branch).toBeNull();
@@ -258,7 +328,9 @@ describe("the phase brief resolver", () => {
 
   test("a brief reports the trunk and the trunk-merge mode the close-out needs", () => {
     const { globalPath, projectPath } = settingsPair();
-    writeSettings(projectPath, { taskWorkflow: { git: { trunkMerge: "handoff" } } });
+    writeSettings(projectPath, {
+      taskWorkflow: { git: { trunkMerge: "handoff" } },
+    });
 
     const brief = phaseBrief(
       tempDir("git-cwd"),
@@ -279,7 +351,11 @@ describe("the phase brief resolver", () => {
   test("flat resolves nothing for any phase or agent", () => {
     const deps = selecting("flat");
     for (const name of [...PHASES, ...AGENTS]) {
-      const brief = phaseBrief(tempDir("git-cwd"), { name, effort: "an-effort", ticket: "a-ticket" }, deps);
+      const brief = phaseBrief(
+        tempDir("git-cwd"),
+        { name, effort: "an-effort", ticket: "a-ticket" },
+        deps,
+      );
 
       expect(brief.branch, name).toBeNull();
       expect(brief.step, name).toBeNull();
@@ -292,7 +368,9 @@ describe("the phase brief resolver", () => {
   test("the trunk a repository configures names the step's base", () => {
     const { globalPath, projectPath } = settingsPair();
     writeSettings(projectPath, {
-      taskWorkflow: { git: { profile: "default", trunk: { develop: "dev", main: "main" } } },
+      taskWorkflow: {
+        git: { profile: "default", trunk: { develop: "dev", main: "main" } },
+      },
     });
 
     const brief = phaseBrief(
@@ -311,8 +389,14 @@ describe("the phase brief resolver", () => {
       JSON.stringify({
         name: "custom",
         phases: {
-          wayfinder: { openInstructions: "Read the map before you start.", closeInstructions: "Record the decision." },
-          "implement-ticket": { branch: "feature/{effort}", openInstructions: "Work the frontier." },
+          wayfinder: {
+            openInstructions: "Read the map before you start.",
+            closeInstructions: "Record the decision.",
+          },
+          "implement-ticket": {
+            branch: "feature/{effort}",
+            openInstructions: "Work the frontier.",
+          },
           "finalize-effort": { branch: "ticket/{ticket}" },
         },
         agents: {},
@@ -321,14 +405,22 @@ describe("the phase brief resolver", () => {
     );
     const deps = { ...selecting("custom"), profilesDir };
 
-    const planning = phaseBrief(tempDir("git-cwd"), { name: "wayfinder", effort: "an-effort" }, deps);
+    const planning = phaseBrief(
+      tempDir("git-cwd"),
+      { name: "wayfinder", effort: "an-effort" },
+      deps,
+    );
     expect(planning.openInstructions).toBe("Read the map before you start.");
     expect(planning.closeInstructions).toBe("Record the decision.");
     expect(planning.branch).toBeNull();
 
     // A phase's template is resolved as written, and its step still names the
     // trunk the settings configure, not a hardcoded one.
-    const implementation = phaseBrief(tempDir("git-cwd"), { name: "implement-ticket", effort: "an-effort" }, deps);
+    const implementation = phaseBrief(
+      tempDir("git-cwd"),
+      { name: "implement-ticket", effort: "an-effort" },
+      deps,
+    );
     expect(implementation.branch).toBe("feature/an-effort");
     expect(implementation.openInstructions).toBe("Work the frontier.");
   });
@@ -340,7 +432,11 @@ describe("the gate decision", () => {
   test("passes on the required branch", () => {
     const decision = gateDecision(
       tempDir("git-cwd"),
-      { name: "implement-ticket", effort: "an-effort", currentBranch: "effort/an-effort" },
+      {
+        name: "implement-ticket",
+        effort: "an-effort",
+        currentBranch: "effort/an-effort",
+      },
       selecting("default"),
     );
 
@@ -385,7 +481,9 @@ describe("the gate decision", () => {
 describe("the profile fallbacks", () => {
   test("an unknown profile name is a diagnostic and falls back to default", () => {
     const dir = profileFixtureDir();
-    const { profile, diagnostics } = loadProfile("no-such-profile", { profilesDir: dir });
+    const { profile, diagnostics } = loadProfile("no-such-profile", {
+      profilesDir: dir,
+    });
 
     expect(profile.name).toBe("default");
     expect(diagnostics.join("\n")).toContain("no-such-profile");
@@ -403,7 +501,9 @@ describe("the profile fallbacks", () => {
   test("a malformed profile file is a diagnostic and falls back to default", () => {
     const dir = profileFixtureDir();
     writeFileSync(join(dir, "broken.json"), "{ not json", "utf-8");
-    const { profile, diagnostics } = loadProfile("broken", { profilesDir: dir });
+    const { profile, diagnostics } = loadProfile("broken", {
+      profilesDir: dir,
+    });
 
     expect(profile.name).toBe("default");
     expect(diagnostics.join("\n")).toContain("broken");
@@ -411,8 +511,14 @@ describe("the profile fallbacks", () => {
 
   test("a profile whose shape is wrong is a diagnostic, not a crash", () => {
     const dir = profileFixtureDir();
-    writeFileSync(join(dir, "wrongshape.json"), JSON.stringify({ name: "wrongshape", phases: [] }), "utf-8");
-    const { profile, diagnostics } = loadProfile("wrongshape", { profilesDir: dir });
+    writeFileSync(
+      join(dir, "wrongshape.json"),
+      JSON.stringify({ name: "wrongshape", phases: [] }),
+      "utf-8",
+    );
+    const { profile, diagnostics } = loadProfile("wrongshape", {
+      profilesDir: dir,
+    });
 
     // The fallback profile still answers: the implementation phase keeps the
     // effort branch the default profile gives it.
@@ -423,7 +529,9 @@ describe("the profile fallbacks", () => {
 
   test("a profile name that is not a plain name is refused rather than resolved as a path", () => {
     const dir = profileFixtureDir();
-    const { profile, diagnostics } = loadProfile("../../../etc/passwd", { profilesDir: dir });
+    const { profile, diagnostics } = loadProfile("../../../etc/passwd", {
+      profilesDir: dir,
+    });
 
     expect(profile.name).toBe("default");
     expect(diagnostics.join("\n")).toContain("passwd");
@@ -431,7 +539,9 @@ describe("the profile fallbacks", () => {
 
   test("a package with no profile files at all still answers, with a diagnostic", () => {
     const dir = tempDir("empty-profiles");
-    const { profile, diagnostics } = loadProfile("default", { profilesDir: dir });
+    const { profile, diagnostics } = loadProfile("default", {
+      profilesDir: dir,
+    });
     expect(profile.phases).toEqual({});
     expect(diagnostics.length).toBeGreaterThan(0);
 
@@ -467,15 +577,25 @@ describe("tw_phase_brief", () => {
   /** The session directory: a temp repo selecting a profile, nothing else. */
   function sessionDir(settings: Record<string, unknown> = {}): string {
     const dir = tempDir("brief-repo");
-    writeSettings(join(dir, ".pi", "settings.json"), { taskWorkflow: settings });
+    writeSettings(join(dir, ".pi", "settings.json"), {
+      taskWorkflow: settings,
+    });
     return dir;
   }
 
   /** The tool as an extension registers it: driven with a bare directory context. */
-  async function brief(args: Record<string, unknown>, directory: string): Promise<{ text: string; details: any }> {
-    const tools = createTools() as unknown as Record<string, { execute: Function }>;
+  async function brief(
+    args: Record<string, unknown>,
+    directory: string,
+  ): Promise<{ text: string; details: any }> {
+    const tools = createTools() as unknown as Record<
+      string,
+      { execute: Function }
+    >;
     const result = await tools.tw_phase_brief.execute(args, { directory });
-    expect(typeof result, "the brief tool answers with text plus details").toBe("object");
+    expect(typeof result, "the brief tool answers with text plus details").toBe(
+      "object",
+    );
     return result as { text: string; details: any };
   }
 
@@ -495,12 +615,18 @@ describe("tw_phase_brief", () => {
 
   test("names the effort branch, the step that creates it off the trunk, and the instruction text", async () => {
     const { text, details } = await brief(
-      { skill: "implement-ticket", effort: "configurable-git-workflow", ticket: "profile-data-and-phase-briefs" },
+      {
+        skill: "implement-ticket",
+        effort: "configurable-git-workflow",
+        ticket: "profile-data-and-phase-briefs",
+      },
       sessionDir(),
     );
 
     expect(details.branch).toBe("effort/configurable-git-workflow");
-    expect(details.branch_step).toContain("create and check out effort/configurable-git-workflow");
+    expect(details.branch_step).toContain(
+      "create and check out effort/configurable-git-workflow",
+    );
     expect(details.branch_step).toContain("the trunk (main)");
     // Both bundled profiles carry empty instruction fields, so the brief
     // reports that plainly rather than inventing text.
@@ -512,7 +638,11 @@ describe("tw_phase_brief", () => {
 
   test("answers for an implementation agent: its branch and the step that creates it", async () => {
     const { text, details } = await brief(
-      { skill: "tdd-worker", effort: "configurable-git-workflow", ticket: "workflow-prose" },
+      {
+        skill: "tdd-worker",
+        effort: "configurable-git-workflow",
+        ticket: "workflow-prose",
+      },
       sessionDir(),
     );
 
@@ -520,8 +650,12 @@ describe("tw_phase_brief", () => {
     // the brief has to answer for the worker's row as well as a phase's.
     expect(details.kind).toBe("agent");
     expect(details.branch).toBe("ticket/workflow-prose");
-    expect(details.branch_step).toContain("create and check out ticket/workflow-prose");
-    expect(details.branch_step).toContain("off effort/configurable-git-workflow");
+    expect(details.branch_step).toContain(
+      "create and check out ticket/workflow-prose",
+    );
+    expect(details.branch_step).toContain(
+      "off effort/configurable-git-workflow",
+    );
     expect(text).toContain("ticket/workflow-prose");
     expect(text).toContain("Step:");
   });
@@ -529,7 +663,9 @@ describe("tw_phase_brief", () => {
   test("carries the trunk and the trunk-merge mode the effort close acts on", async () => {
     const { details } = await brief(
       { skill: "finalize-effort", effort: "configurable-git-workflow" },
-      sessionDir({ git: { trunk: { develop: "dev", main: "main" }, trunkMerge: "handoff" } }),
+      sessionDir({
+        git: { trunk: { develop: "dev", main: "main" }, trunkMerge: "handoff" },
+      }),
     );
 
     expect(details.trunk).toBe("dev");
@@ -553,7 +689,10 @@ describe("tw_phase_brief", () => {
   test("carries nothing for any phase when the repository selects flat", async () => {
     const dir = sessionDir({ git: { profile: "flat" } });
     for (const skill of PHASES) {
-      const { text, details } = await brief({ skill, effort: "configurable-git-workflow", ticket: "a-ticket" }, dir);
+      const { text, details } = await brief(
+        { skill, effort: "configurable-git-workflow", ticket: "a-ticket" },
+        dir,
+      );
 
       expect(details.branch, skill).toBeNull();
       expect(details.branch_step, skill).toBeNull();
@@ -564,7 +703,10 @@ describe("tw_phase_brief", () => {
   });
 
   test("refuses a name that is neither a phase nor a gated agent, naming what it accepts", async () => {
-    const tools = createTools() as unknown as Record<string, { execute: Function }>;
+    const tools = createTools() as unknown as Record<
+      string,
+      { execute: Function }
+    >;
     const result = (await tools.tw_phase_brief.execute(
       { skill: "nonsense-skill", effort: "configurable-git-workflow" },
       { directory: sessionDir() },
@@ -593,7 +735,10 @@ describe("tw_phase_brief", () => {
   });
 
   test("is declared in every state and belongs to no phase toolset", () => {
-    const tools = createTools() as unknown as Record<string, { activeByDefault?: boolean }>;
+    const tools = createTools() as unknown as Record<
+      string,
+      { activeByDefault?: boolean }
+    >;
     // A phase asks for its brief before it opens, so the tool cannot wait for
     // an opener to activate it.
     expect(tools.tw_phase_brief.activeByDefault).toBe(true);
@@ -615,7 +760,9 @@ describe("tw_phase_brief", () => {
 describe("the push step follows the profile's push policy", () => {
   function sessionDir(settings: Record<string, unknown> = {}): string {
     const dir = tempDir("push-repo");
-    writeSettings(join(dir, ".pi", "settings.json"), { taskWorkflow: settings });
+    writeSettings(join(dir, ".pi", "settings.json"), {
+      taskWorkflow: settings,
+    });
     return dir;
   }
 
@@ -625,7 +772,10 @@ describe("the push step follows the profile's push policy", () => {
     writeSettings(join(dir, "custom.json"), {
       name: "custom",
       push,
-      phases: { "implement-ticket": { branch: "effort/{effort}" }, "finalize-effort": { branch: "effort/{effort}" } },
+      phases: {
+        "implement-ticket": { branch: "effort/{effort}" },
+        "finalize-effort": { branch: "effort/{effort}" },
+      },
     });
     return dir;
   }
@@ -636,7 +786,10 @@ describe("the push step follows the profile's push policy", () => {
     directory: string,
     profilesDir?: string,
   ): Promise<{ text: string; details: any }> {
-    const tools = createTools() as unknown as Record<string, { execute: Function }>;
+    const tools = createTools() as unknown as Record<
+      string,
+      { execute: Function }
+    >;
     const result = await tools.tw_phase_brief.execute(
       args,
       profilesDir === undefined ? { directory } : { directory, profilesDir },
@@ -662,8 +815,12 @@ describe("the push step follows the profile's push policy", () => {
     );
 
     expect(details.push).toBe("never");
-    expect(text).toContain("Push step: none; the profile's push policy is 'never', so nothing is pushed.");
-    expect(text, "no push command appears under a never policy").not.toContain("git push");
+    expect(text).toContain(
+      "Push step: none; the profile's push policy is 'never', so nothing is pushed.",
+    );
+    expect(text, "no push command appears under a never policy").not.toContain(
+      "git push",
+    );
   });
 
   test("a profile that names no push policy renders none either, and still names the branch", async () => {
@@ -678,9 +835,14 @@ describe("the push step follows the profile's push policy", () => {
   });
 
   test("a phase that requires no branch has nothing to push, and says so", async () => {
-    const { text } = await brief({ skill: "wayfinder", effort: "live-effort" }, sessionDir());
+    const { text } = await brief(
+      { skill: "wayfinder", effort: "live-effort" },
+      sessionDir(),
+    );
 
-    expect(text).toContain("Push step: none; 'wayfinder' requires no branch, so there is nothing to push.");
+    expect(text).toContain(
+      "Push step: none; 'wayfinder' requires no branch, so there is nothing to push.",
+    );
     expect(text).not.toContain("git push");
   });
 

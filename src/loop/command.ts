@@ -17,7 +17,10 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
+import {
+  readLoopSettings,
+  type ReadGateConfigDeps,
+} from "../core/repo-gate.js";
 import {
   loopFacts,
   loopRoot,
@@ -26,16 +29,20 @@ import {
   nextTicket,
   preflightHolds,
 } from "../core/loop-state.js";
-import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
+import {
+  findRoot,
+  loadState,
+  resolveEffort,
+  scanMemo,
+} from "../tools/support.js";
 import type { NotifyLevel } from "../warning.js";
 import type { UncertaintyQuestion } from "./chain.js";
 import type { CommandRun } from "./closeout.js";
-import { resetDelegationNodeIds, type DelegationEventBus } from "./delegation.js";
 import {
-  driveEffort,
-  stopRequested,
-  type DriveDeps,
-} from "./drive.js";
+  resetDelegationNodeIds,
+  type DelegationEventBus,
+} from "./delegation.js";
+import { driveEffort, stopRequested, type DriveDeps } from "./drive.js";
 import {
   handBack,
   stopHandOff,
@@ -87,11 +94,16 @@ export interface LoopCommandDeps extends DriveDeps, HandBackDeps {
  * written and nothing is dispatched; the handler hands the report to the drive
  * afterwards when an eligible ticket and the delegation seams are present.
  */
-export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport {
+export function runLoopCommand(
+  deps: LoopCommandDeps,
+  args: string,
+): LoopReport {
   const root = findRoot(deps.cwd);
   const state = loadState(root);
   const schemaVersion =
-    typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
+    typeof state.rest.schema_version === "number"
+      ? state.rest.schema_version
+      : null;
   const budget = readLoopSettings(root, deps.settingsDeps ?? {});
   // The report is built once per run and refused through the one helper, so a
   // refusal path never repeats the literal for the renderer and the return.
@@ -105,7 +117,8 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   const explicitTicket = tokens[1];
 
   const resolution = resolveEffort(root, selector);
-  if (resolution.kind === "refused") return refuseReport(report, resolution.reason);
+  if (resolution.kind === "refused")
+    return refuseReport(report, resolution.reason);
 
   const index = scanMemo(root)();
   const facts = loopFacts(index, resolution.dir, resolution.archived);
@@ -114,7 +127,11 @@ export function runLoopCommand(deps: LoopCommandDeps, args: string): LoopReport 
   const next = nextTicket(facts);
   const eligible = next?.slug ?? null;
   const targetTicket = explicitTicket ?? eligible ?? undefined;
-  const preflight = preflightHolds(loopRoot(index, schemaVersion), resolution.effort, targetTicket);
+  const preflight = preflightHolds(
+    loopRoot(index, schemaVersion),
+    resolution.effort,
+    targetTicket,
+  );
 
   report.effort = resolution.effort;
   report.state = loopState;
@@ -139,7 +156,11 @@ export function createLoopCommandHandler(
   return async (args: string, ctx?: unknown) => {
     resetDelegationNodeIds();
     const context = ctx as
-      | { hasUI?: unknown; signal?: AbortSignal; ui?: { notify?: (message: string, level?: NotifyLevel) => void } }
+      | {
+          hasUI?: unknown;
+          signal?: AbortSignal;
+          ui?: { notify?: (message: string, level?: NotifyLevel) => void };
+        }
       | undefined;
     const stop = deps.stop ?? context?.signal;
     const notify = deps.notify ?? context?.ui?.notify;
@@ -155,7 +176,10 @@ export function createLoopCommandHandler(
     const withProgress: LoopCommandDeps =
       effectiveDeps.progress !== undefined || typeof notify !== "function"
         ? effectiveDeps
-        : { ...effectiveDeps, progress: (event) => notify(progressLine(event), "info") };
+        : {
+            ...effectiveDeps,
+            progress: (event) => notify(progressLine(event), "info"),
+          };
     const report = runLoopCommand(withProgress, args);
     if (
       report.ok &&
@@ -167,7 +191,12 @@ export function createLoopCommandHandler(
     }
     if (stopRequested(withProgress) && !report.stopped) markStopped(report);
     const live = withProgress.hasUI ?? context?.hasUI === true;
-    if (report.ok && !report.stopped && report.state === "accepted-for-archival" && report.effort !== null) {
+    if (
+      report.ok &&
+      !report.stopped &&
+      report.state === "accepted-for-archival" &&
+      report.effort !== null
+    ) {
       report.summary = await handBack(withProgress, report, live);
       report.text = renderReport(report);
       notify?.(report.text, "info");
@@ -194,16 +223,22 @@ const TIMEOUT_EXIT_CODE = 124;
  * signal, so a killed process is reported as the timeout exit code instead of
  * reading as a pass. Exported for the seam's test.
  */
-export function shellRunner(exec: NonNullable<LoopCommandApi["exec"]>, cwd: string): CommandRun {
+export function shellRunner(
+  exec: NonNullable<LoopCommandApi["exec"]>,
+  cwd: string,
+): CommandRun {
   return async (command, timeoutMs) => {
     const [shell, args] =
-      process.platform === "win32" ? ["cmd", ["/c", command]] : ["sh", ["-lc", command]];
+      process.platform === "win32"
+        ? ["cmd", ["/c", command]]
+        : ["sh", ["-lc", command]];
     const started = Date.now();
     const ran = await exec(shell, args, { cwd, timeout: timeoutMs });
     const parts = [ran.stderr, ran.stdout]
       .map((part) => (typeof part === "string" ? part.trim() : ""))
       .filter((part) => part !== "");
-    if (ran.killed) parts.push(`command killed after its ${timeoutMs}ms timeout`);
+    if (ran.killed)
+      parts.push(`command killed after its ${timeoutMs}ms timeout`);
     const code = ran.killed && ran.code === 0 ? TIMEOUT_EXIT_CODE : ran.code;
     return { code, output: parts.join("\n"), durationMs: Date.now() - started };
   };
@@ -214,7 +249,12 @@ export type LoopCommandApi = Pick<ExtensionAPI, "registerCommand"> &
   Partial<
     Pick<
       ExtensionAPI,
-      "events" | "exec" | "getActiveTools" | "setActiveTools" | "sendMessage" | "appendEntry"
+      | "events"
+      | "exec"
+      | "getActiveTools"
+      | "setActiveTools"
+      | "sendMessage"
+      | "appendEntry"
     >
   >;
 
@@ -243,14 +283,17 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
       const entrySeam =
         typeof appendEntry === "function"
           ? {
-              appendEntry: (customType: string, data?: unknown) => appendEntry(customType, data),
+              appendEntry: (customType: string, data?: unknown) =>
+                appendEntry(customType, data),
             }
           : {};
       const messageSeam =
         typeof sendMessage === "function"
           ? {
-              sendMessage: (message: HandBackMessage, options?: HandBackMessageOptions) =>
-                sendMessage(message, options),
+              sendMessage: (
+                message: HandBackMessage,
+                options?: HandBackMessageOptions,
+              ) => sendMessage(message, options),
             }
           : {};
       const handler = createLoopCommandHandler({
@@ -267,7 +310,8 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                 const ran = await exec("git", gitArgs, { cwd: ctx.cwd });
                 if (ran.code !== 0) {
                   throw new Error(
-                    ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`,
+                    ran.stderr.trim() ||
+                      `git ${gitArgs.join(" ")} exited ${ran.code}`,
                   );
                 }
                 return ran.stdout;
@@ -281,7 +325,9 @@ export function registerLoopCommand(pi: LoopCommandApi): void {
                 ctx.ui.confirm(
                   "Create a follow-up effort?",
                   `The effort review proposes follow-up effort '${proposal.target}': ` +
-                    (proposal.reason !== "" ? proposal.reason : proposal.findings.join("; ")),
+                    (proposal.reason !== ""
+                      ? proposal.reason
+                      : proposal.findings.join("; ")),
                 ),
             }
           : {}),

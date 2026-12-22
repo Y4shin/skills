@@ -32,8 +32,16 @@ import {
   type LoopFacts,
 } from "../core/loop-state.js";
 import { allTickets } from "../core/phase-state.js";
-import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
-import { findRoot, loadState, resolveEffort, scanMemo } from "../tools/support.js";
+import {
+  readLoopSettings,
+  type ReadGateConfigDeps,
+} from "../core/repo-gate.js";
+import {
+  findRoot,
+  loadState,
+  resolveEffort,
+  scanMemo,
+} from "../tools/support.js";
 import {
   runTicketChain,
   ticketBudgetMs,
@@ -142,12 +150,25 @@ export function effortBranchFor(
   settingsDeps: ReadGateConfigDeps,
   ticket?: string,
 ): EffortBranchTarget {
-  const phase = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
+  const phase = phaseBrief(
+    root,
+    { name: "implement-ticket", effort },
+    settingsDeps,
+  );
   if (phase.branch !== null) return { branch: phase.branch, base: phase.trunk };
   if (ticket === undefined) return { branch: null, base: null };
-  const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
-  const fallback = brief.base !== null && brief.base !== "the effort branch" ? brief.base : null;
-  return fallback === null ? { branch: null, base: null } : { branch: fallback, base: phase.trunk };
+  const brief = resolveTicketBrief(
+    root,
+    { name: "the chain", effort, ticket },
+    settingsDeps,
+  );
+  const fallback =
+    brief.base !== null && brief.base !== "the effort branch"
+      ? brief.base
+      : null;
+  return fallback === null
+    ? { branch: null, base: null }
+    : { branch: fallback, base: phase.trunk };
 }
 
 /** The resolved git brief for one ticket chain, from the profile alone. */
@@ -157,7 +178,11 @@ export function chainBriefFor(
   ticket: string,
   settingsDeps: ReadGateConfigDeps,
 ): ChainBrief {
-  const brief = resolveTicketBrief(root, { name: "the chain", effort, ticket }, settingsDeps);
+  const brief = resolveTicketBrief(
+    root,
+    { name: "the chain", effort, ticket },
+    settingsDeps,
+  );
   const target = effortBranchFor(root, effort, settingsDeps, ticket);
   return {
     ticketBranch: brief.branch,
@@ -236,7 +261,10 @@ function journalResumeFor(
 /** The last ticket chain's gate brief, rendered once through `gateBrief`. */
 function effortGateBrief(chain: ChainResult | null): string | undefined {
   if (chain === null || chain.gate === undefined) return undefined;
-  const warnings = [...(chain.gate_warnings ?? []), ...(chain.gate_diagnostics ?? [])];
+  const warnings = [
+    ...(chain.gate_warnings ?? []),
+    ...(chain.gate_diagnostics ?? []),
+  ];
   return gateBrief(chain.gate, warnings);
 }
 
@@ -251,7 +279,10 @@ function effortGateBrief(chain: ChainResult | null): string | undefined {
  * the loop can carry the tickets the review creates through their close-outs.
  * Without it the end-of-effort pass is the last step of a partial-seam run.
  */
-export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<void> {
+export async function driveEffort(
+  deps: DriveDeps,
+  report: LoopReport,
+): Promise<void> {
   const effort = report.effort;
   const events = deps.events;
   const git = deps.git;
@@ -269,7 +300,11 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     }
     const resolution = resolveEffort(root, effort);
     if (resolution.kind === "refused") return;
-    const facts = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+    const facts = loopFacts(
+      scanMemo(root)(),
+      resolution.dir,
+      resolution.archived,
+    );
     report.state = loopStateOf(facts);
     report.stateHolds = loopStateHolds(facts);
     report.text = renderReport(report);
@@ -281,7 +316,13 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     // drift.
     if (!effortEnsured) {
       const ready = report.state === "open-tickets" ? nextTicket(facts) : null;
-      const ensured = await ensureEffortBranch(root, effort, settingsDeps, git, ready?.slug);
+      const ensured = await ensureEffortBranch(
+        root,
+        effort,
+        settingsDeps,
+        git,
+        ready?.slug,
+      );
       if (!ensured.ok) {
         refuseReport(report, ensured.reason);
         return;
@@ -294,25 +335,44 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
       report.text = renderReport(report);
       if (!report.ok) return;
       if (deps.run === undefined) return;
-      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+      const after = loopFacts(
+        scanMemo(root)(),
+        resolution.dir,
+        resolution.archived,
+      );
       if (loopStateOf(after) === "open-tickets") return;
       continue;
     }
 
-    const effortBrief = phaseBrief(root, { name: "implement-ticket", effort }, settingsDeps);
-    const brief = { effortBranch: effortBrief.branch, startingBranch: effortBrief.trunk };
+    const effortBrief = phaseBrief(
+      root,
+      { name: "implement-ticket", effort },
+      settingsDeps,
+    );
+    const brief = {
+      effortBranch: effortBrief.branch,
+      startingBranch: effortBrief.trunk,
+    };
     // The effort reviewers see the last ticket chain's gate record so they do
     // not re-run the commands the gate already ran.
     const gate = effortGateBrief(report.chain);
     const pass = await runEndOfEffortPass(
-      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
+      {
+        cwd: root,
+        events,
+        git,
+        settingsDeps,
+        ...(signal !== undefined ? { signal } : {}),
+      },
       { effort, brief, ...(gate !== undefined ? { gate } : {}) },
     );
     report.effortPass = pass;
     deps.progress?.({
       kind: "effort-pass",
       effort,
-      detail: pass.ok ? pass.outcome : `${pass.outcome} (${pass.step}): ${pass.reason}`,
+      detail: pass.ok
+        ? pass.outcome
+        : `${pass.outcome} (${pass.step}): ${pass.reason}`,
     });
     report.text = renderReport(report);
     if (!pass.ok) {
@@ -332,7 +392,9 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
         git,
         settingsDeps,
         ...(signal !== undefined ? { signal } : {}),
-        ...(deps.operatorYes !== undefined ? { operatorYes: deps.operatorYes } : {}),
+        ...(deps.operatorYes !== undefined
+          ? { operatorYes: deps.operatorYes }
+          : {}),
       },
       {
         effort,
@@ -345,11 +407,18 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     deps.progress?.({
       kind: "review",
       effort,
-      detail: loop.outcome === "stop" ? `${loop.outcome}: ${loop.reason}` : loop.outcome,
+      detail:
+        loop.outcome === "stop"
+          ? `${loop.outcome}: ${loop.reason}`
+          : loop.outcome,
     });
     report.text = renderReport(report);
     if (loop.outcome === "accepted") {
-      const after = loopFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+      const after = loopFacts(
+        scanMemo(root)(),
+        resolution.dir,
+        resolution.archived,
+      );
       report.state = loopStateOf(after);
       report.stateHolds = loopStateHolds(after);
       report.text = renderReport(report);
@@ -361,7 +430,10 @@ export async function driveEffort(deps: DriveDeps, report: LoopReport): Promise<
     }
     if (loop.outcome === "loopback") {
       if (loop.ticketsCreated.length === 0) {
-        refuseReport(report, "the review loop returned loopback with no ticket created");
+        refuseReport(
+          report,
+          "the review loop returned loopback with no ticket created",
+        );
         return;
       }
       continue;
@@ -405,8 +477,14 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
 
     const state = loadState(root);
     const schemaVersion =
-      typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
-    const holds = preflightHolds(loopRoot(index, schemaVersion), effort, ticket.slug);
+      typeof state.rest.schema_version === "number"
+        ? state.rest.schema_version
+        : null;
+    const holds = preflightHolds(
+      loopRoot(index, schemaVersion),
+      effort,
+      ticket.slug,
+    );
     if (holds.length > 0) {
       report.preflightHolds = holds;
       refuseReport(report, holds.map(preflightLine).join("; "));
@@ -414,14 +492,17 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
     }
     report.eligible = ticket.slug;
 
-    const levelIndex = ticketLevels(facts).findIndex((level) => level.includes(ticket.slug));
+    const levelIndex = ticketLevels(facts).findIndex((level) =>
+      level.includes(ticket.slug),
+    );
     const ticketLevel = levelIndex === -1 ? null : levelIndex;
 
     const subtype = ticket.subtype === "bug" ? "bug" : "feature";
     const size = ticket.size ?? null;
     const brief = chainBriefFor(root, effort, ticket.slug, settingsDeps);
     const rung = resumed?.rung ?? startingRung(effort, ticket.slug, root);
-    if (resumed !== null || rung > 1) report.resume = { ticket: ticket.slug, rung };
+    if (resumed !== null || rung > 1)
+      report.resume = { ticket: ticket.slug, rung };
     deps.progress?.({ kind: "ticket-start", effort, ticket: ticket.slug });
     const chain = await runChainForTicket(
       deps,
@@ -460,7 +541,13 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
         settingsDeps,
         ...(signal !== undefined ? { signal } : {}),
       },
-      { effort, ticket: ticket.slug, title: ticket.title ?? ticket.slug, brief, level: ticketLevel },
+      {
+        effort,
+        ticket: ticket.slug,
+        title: ticket.title ?? ticket.slug,
+        brief,
+        level: ticketLevel,
+      },
     );
     report.closeouts.push(closeout);
     if (stopRequested(deps)) {
@@ -487,7 +574,13 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       .filter((t): t is NonNullable<typeof t> => t !== undefined)
       .map((t) => ({ slug: t.slug, subtype: t.subtype }));
     const reconciled = await reconcileLevel(
-      { cwd: root, events, git, settingsDeps, ...(signal !== undefined ? { signal } : {}) },
+      {
+        cwd: root,
+        events,
+        git,
+        settingsDeps,
+        ...(signal !== undefined ? { signal } : {}),
+      },
       { effort, level: level.index, tickets: members, brief },
     );
     report.reconciles.push(reconciled);
@@ -538,14 +631,21 @@ async function runChainForTicket(
         : deps.run !== undefined
           ? { runCommand: deps.run }
           : {}),
-      ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
+      ...(deps.settingsDeps !== undefined
+        ? { settingsDeps: deps.settingsDeps }
+        : {}),
       ...(deps.stop !== undefined ? { signal: deps.stop } : {}),
       ...(deps.operatorResolution !== undefined
         ? { operatorResolution: deps.operatorResolution }
         : {}),
       ...(deps.progress !== undefined ? { progress: deps.progress } : {}),
       onPosition: ({ step, refs }) => {
-        chainPosition = { run, ticket, step, refs: { ...refs } as Record<string, string> };
+        chainPosition = {
+          run,
+          ticket,
+          step,
+          refs: { ...refs } as Record<string, string>,
+        };
       },
     },
     { effort, ticket, subtype, size, brief, budgetMs, level, rung },

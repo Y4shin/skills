@@ -11,7 +11,14 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +27,8 @@ import { afterAll, describe, expect, test } from "vitest";
 import { applyRelease } from "../src/core/changesets.js";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/release.sh", import.meta.url));
-const HAS_GIT = spawnSync("git", ["--version"], { encoding: "utf-8" }).status === 0;
+const HAS_GIT =
+  spawnSync("git", ["--version"], { encoding: "utf-8" }).status === 0;
 
 const roots: string[] = [];
 
@@ -37,11 +45,15 @@ afterAll(() => {
 
 /** git, with an identity, over a fixture directory. */
 function git(dir: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], {
-    cwd: dir,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  return execFileSync(
+    "git",
+    ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args],
+    {
+      cwd: dir,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
 }
 
 function write(dir: string, path: string, content: string): void {
@@ -72,18 +84,34 @@ function fixture(): string {
   git(repo, "config", "commit.gpgsign", "false");
   git(repo, "config", "tag.gpgsign", "false");
 
-  write(repo, "package.json", `${JSON.stringify({ name: "@scope/fixture-pkg", version: "1.0.0" }, null, 2)}\n`);
+  write(
+    repo,
+    "package.json",
+    `${JSON.stringify({ name: "@scope/fixture-pkg", version: "1.0.0" }, null, 2)}\n`,
+  );
   write(repo, "README.md", "# Fixture\n\nThe npm page.\n");
-  write(repo, "CHANGELOG.md", "# @scope/fixture-pkg\n\n## 1.0.0\n\n### Minor Changes\n\n- Something older landed.\n");
+  write(
+    repo,
+    "CHANGELOG.md",
+    "# @scope/fixture-pkg\n\n## 1.0.0\n\n### Minor Changes\n\n- Something older landed.\n",
+  );
   write(repo, "docs/migration-target.yaml", 'package_version: "1.0.0"\n');
   write(
     repo,
     ".changeset/config.json",
     `${JSON.stringify({ changelog: "@changesets/cli/changelog", commit: false, access: "restricted", baseBranch: "main" }, null, 2)}\n`,
   );
-  write(repo, ".changeset/add-a-thing.md", '---\n"@scope/fixture-pkg": minor\n---\n\nAdd the thing.\n');
+  write(
+    repo,
+    ".changeset/add-a-thing.md",
+    '---\n"@scope/fixture-pkg": minor\n---\n\nAdd the thing.\n',
+  );
   mkdirSync(join(repo, "scripts"), { recursive: true });
-  writeFileSync(join(repo, "scripts/release.sh"), readFileSync(SCRIPT, "utf-8"), { mode: 0o755 });
+  writeFileSync(
+    join(repo, "scripts/release.sh"),
+    readFileSync(SCRIPT, "utf-8"),
+    { mode: 0o755 },
+  );
 
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "initial");
@@ -94,10 +122,14 @@ function fixture(): string {
 
 /** Run the finisher the way an operator does, and return what it said. */
 function runScript(repo: string): { status: number | null; output: string } {
-  const result = spawnSync("bash", [join(repo, "scripts/release.sh"), "--yes"], {
-    cwd: repo,
-    encoding: "utf-8",
-  });
+  const result = spawnSync(
+    "bash",
+    [join(repo, "scripts/release.sh"), "--yes"],
+    {
+      cwd: repo,
+      encoding: "utf-8",
+    },
+  );
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
@@ -118,7 +150,11 @@ describe.skipIf(!HAS_GIT)("the release finisher", () => {
   test("refuses an entry staged after the bump", async () => {
     const repo = fixture();
     await applyRelease(repo);
-    write(repo, ".changeset/for-later.md", '---\n"@scope/fixture-pkg": patch\n---\n\nFix something later.\n');
+    write(
+      repo,
+      ".changeset/for-later.md",
+      '---\n"@scope/fixture-pkg": patch\n---\n\nFix something later.\n',
+    );
 
     const { status, output } = runScript(repo);
 
@@ -131,7 +167,11 @@ describe.skipIf(!HAS_GIT)("the release finisher", () => {
   test("refuses a change outside the release", async () => {
     const repo = fixture();
     await applyRelease(repo);
-    write(repo, "README.md", "# Fixture\n\nThe npm page, edited mid-release.\n");
+    write(
+      repo,
+      "README.md",
+      "# Fixture\n\nThe npm page, edited mid-release.\n",
+    );
 
     const { status, output } = runScript(repo);
 
@@ -161,20 +201,35 @@ describe.skipIf(!HAS_GIT)("the release finisher", () => {
       .filter((line) => line !== "");
     expect(committed[0]).toBe("chore(release): releasing v1.1.0");
     expect(committed.slice(1).sort()).toEqual(
-      [".changeset/add-a-thing.md", "CHANGELOG.md", "docs/migration-target.yaml", "package.json"].sort(),
+      [
+        ".changeset/add-a-thing.md",
+        "CHANGELOG.md",
+        "docs/migration-target.yaml",
+        "package.json",
+      ].sort(),
     );
     expect(git(repo, "tag").trim()).toBe("v1.1.0");
     expect(git(repo, "status", "--porcelain")).toBe("");
 
     // The tag is what CI reads, so it points at the release commit and origin
     // has both the commit and the tag.
-    expect(git(repo, "rev-parse", "v1.1.0^{commit}").trim()).toBe(git(repo, "rev-parse", "HEAD").trim());
-    expect(git(repo, "ls-remote", "--tags", "origin").trim()).toContain("refs/tags/v1.1.0");
+    expect(git(repo, "rev-parse", "v1.1.0^{commit}").trim()).toBe(
+      git(repo, "rev-parse", "HEAD").trim(),
+    );
+    expect(git(repo, "ls-remote", "--tags", "origin").trim()).toContain(
+      "refs/tags/v1.1.0",
+    );
 
-    const manifest = JSON.parse(readFileSync(join(repo, "package.json"), "utf-8")) as { version: string };
+    const manifest = JSON.parse(
+      readFileSync(join(repo, "package.json"), "utf-8"),
+    ) as { version: string };
     expect(manifest.version).toBe("1.1.0");
-    expect(readFileSync(join(repo, "docs/migration-target.yaml"), "utf-8")).toContain('package_version: "1.1.0"');
-    expect(readFileSync(join(repo, "CHANGELOG.md"), "utf-8")).toContain("## 1.1.0");
+    expect(
+      readFileSync(join(repo, "docs/migration-target.yaml"), "utf-8"),
+    ).toContain('package_version: "1.1.0"');
+    expect(readFileSync(join(repo, "CHANGELOG.md"), "utf-8")).toContain(
+      "## 1.1.0",
+    );
     expect(existsSync(join(repo, ".changeset/add-a-thing.md"))).toBe(false);
 
     // Running it again has nothing to finish and says so.

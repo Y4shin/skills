@@ -123,7 +123,8 @@ export function effortBlock(effort: string): PromptBlock {
 export function phaseRoleBlock(input: PhaseRoleInput): PromptBlock {
   const phase = oneLine(input.phase);
   const role = oneLine(input.role);
-  const instruction = typeof input.instruction === "string" ? input.instruction.trim() : "";
+  const instruction =
+    typeof input.instruction === "string" ? input.instruction.trim() : "";
   const lines = ["## Phase and role", "", `phase: ${phase}`, `role: ${role}`];
   if (instruction !== "") lines.push("", instruction);
   return { id: `phase:${phase}:${role}`, text: lines.join("\n") };
@@ -164,7 +165,8 @@ export const EFFORT_STABLE_POINTERS: ReadonlySet<string> = new Set<string>([
 /** Render one pointer value as the single line the task layer carries. */
 export function renderPointer(value: unknown): string {
   if (typeof value === "string") return oneLine(value);
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number" || typeof value === "boolean")
+    return String(value);
   if (Array.isArray(value)) {
     return value
       .map((item) => (typeof item === "string" ? oneLine(item) : String(item)))

@@ -7,7 +7,12 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { AUTH_FILE, GUIDE_PATH, MODELS_STORE, flagString } from "./config.ts";
-import { classifyMessage, renderWindowEntry, type MessageClass, type WindowEntry } from "./sessions.ts";
+import {
+  classifyMessage,
+  renderWindowEntry,
+  type MessageClass,
+  type WindowEntry,
+} from "./sessions.ts";
 import { readUsage, type Usage } from "./spend.ts";
 
 export interface JudgeConfig {
@@ -94,11 +99,16 @@ export function resolveJudge(flags: Map<string, string | true>): JudgeConfig {
   if (requested) {
     const [maybeProvider, ...rest] = requested.split(/[/:]/);
     const modelId = rest.length > 0 ? rest.join("/") : requested;
-    const provider = rest.length > 0 ? maybeProvider : (process.env.EVAL_PROVIDER ?? maybeProvider);
+    const provider =
+      rest.length > 0
+        ? maybeProvider
+        : (process.env.EVAL_PROVIDER ?? maybeProvider);
 
     const store = readStore();
     const auth = readJson(AUTH_FILE) as Record<string, { key?: string }>;
-    const model = (store[provider]?.models ?? []).find((entry) => entry.id === modelId);
+    const model = (store[provider]?.models ?? []).find(
+      (entry) => entry.id === modelId,
+    );
     const apiKey = auth[provider]?.key ?? process.env.OPENAI_API_KEY;
 
     if (model && apiKey) {
@@ -125,7 +135,13 @@ export function resolveJudge(flags: Map<string, string | true>): JudgeConfig {
       );
       process.exit(2);
     }
-    return { provider, model: modelId, baseUrl, apiKey, source: "EVAL_MODEL + OPENAI_* env" };
+    return {
+      provider,
+      model: modelId,
+      baseUrl,
+      apiKey,
+      source: "EVAL_MODEL + OPENAI_* env",
+    };
   }
 
   const usable = candidates();
@@ -137,8 +153,11 @@ export function resolveJudge(flags: Map<string, string | true>): JudgeConfig {
     process.exit(2);
   }
   if (usable.length > 1) {
-    console.error("more than one usable judge model; pick one with --model <provider>/<id>:");
-    for (const entry of usable) console.error(`  ${entry.provider}/${entry.model.id}`);
+    console.error(
+      "more than one usable judge model; pick one with --model <provider>/<id>:",
+    );
+    for (const entry of usable)
+      console.error(`  ${entry.provider}/${entry.model.id}`);
     process.exit(2);
   }
   const only = usable[0];
@@ -227,14 +246,18 @@ export async function chat(
     }
     if (response.status === 429 || response.status >= 500) {
       if (attempt === 5) {
-        throw new Error(`judge call failed after retries: HTTP ${response.status} ${await response.text()}`);
+        throw new Error(
+          `judge call failed after retries: HTTP ${response.status} ${await response.text()}`,
+        );
       }
       const retryAfter = Number(response.headers.get("retry-after") ?? "0");
       await sleep(retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt);
       continue;
     }
     if (!response.ok) {
-      throw new Error(`judge call failed: HTTP ${response.status} ${await response.text()}`);
+      throw new Error(
+        `judge call failed: HTTP ${response.status} ${await response.text()}`,
+      );
     }
 
     const payload = (await response.json()) as {
@@ -254,13 +277,20 @@ export async function chat(
       // A reasoning model can spend the whole budget thinking, or stop inside
       // the JSON. Either way the message is unusable: give it more room.
       if (options.maxTokens < 8000) {
-        options = { ...options, maxTokens: Math.min(8000, options.maxTokens * 2) };
+        options = {
+          ...options,
+          maxTokens: Math.min(8000, options.maxTokens * 2),
+        };
         continue;
       }
-      throw new Error(`judge output hit max_tokens=${options.maxTokens} and was truncated`);
+      throw new Error(
+        `judge output hit max_tokens=${options.maxTokens} and was truncated`,
+      );
     }
     if (typeof content !== "string" || content.trim() === "") {
-      throw new Error(`judge call returned no message content (finish_reason=${choice?.finish_reason ?? "unknown"})`);
+      throw new Error(
+        `judge call returned no message content (finish_reason=${choice?.finish_reason ?? "unknown"})`,
+      );
     }
     return { content, usage: total, billedCalls };
   }
@@ -290,7 +320,13 @@ const DIMENSIONS = [
   "structure",
 ] as const;
 
-const CLASSES: MessageClass[] = ["report", "answer", "question", "refusal", "ack"];
+const CLASSES: MessageClass[] = [
+  "report",
+  "answer",
+  "question",
+  "refusal",
+  "ack",
+];
 
 export function judgeSystemPrompt(guide: string): string {
   return `You grade one message: the last thing an AI coding agent said to a human operator before waiting for a reply.
@@ -331,7 +367,10 @@ export function judgeUserPrompt(
   const rendered = window.length
     ? window.map((entry) => renderWindowEntry(entry)).join("\n\n")
     : "(nothing earlier in the conversation)";
-  const body = message.length > maxChars ? `${message.slice(0, maxChars)}\n[...truncated]` : message;
+  const body =
+    message.length > maxChars
+      ? `${message.slice(0, maxChars)}\n[...truncated]`
+      : message;
   return `<conversation_window>
 ${rendered}
 </conversation_window>
@@ -350,11 +389,18 @@ function clampScore(value: unknown): number {
 export function parseJudgement(content: string): Judgement {
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error(`judge returned no JSON object: ${content.slice(0, 200)}`);
-  const parsed = JSON.parse(content.slice(start, end + 1)) as Record<string, unknown>;
+  if (start === -1 || end <= start)
+    throw new Error(`judge returned no JSON object: ${content.slice(0, 200)}`);
+  const parsed = JSON.parse(content.slice(start, end + 1)) as Record<
+    string,
+    unknown
+  >;
 
-  const rawClass = typeof parsed.class === "string" ? parsed.class.toLowerCase().trim() : "";
-  const cls = CLASSES.includes(rawClass as MessageClass) ? (rawClass as MessageClass) : "answer";
+  const rawClass =
+    typeof parsed.class === "string" ? parsed.class.toLowerCase().trim() : "";
+  const cls = CLASSES.includes(rawClass as MessageClass)
+    ? (rawClass as MessageClass)
+    : "answer";
 
   return {
     class: cls,
@@ -363,8 +409,10 @@ export function parseJudgement(content: string): Judgement {
     labels_explained: clampScore(parsed.labels_explained),
     selection: clampScore(parsed.selection),
     structure: clampScore(parsed.structure),
-    needs_followup: parsed.needs_followup === true || parsed.needs_followup === "true",
-    reason: typeof parsed.reason === "string" ? parsed.reason.slice(0, 400) : "",
+    needs_followup:
+      parsed.needs_followup === true || parsed.needs_followup === "true",
+    reason:
+      typeof parsed.reason === "string" ? parsed.reason.slice(0, 400) : "",
   };
 }
 

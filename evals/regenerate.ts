@@ -45,7 +45,11 @@ import {
 interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
-  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  tool_calls?: {
+    id: string;
+    type: "function";
+    function: { name: string; arguments: string };
+  }[];
   tool_call_id?: string;
   reasoning_content?: string;
 }
@@ -55,7 +59,10 @@ interface Variant {
   addendum: string | null;
 }
 
-function buildSystem(sections: Record<string, string>, addendum: string | null): string {
+function buildSystem(
+  sections: Record<string, string>,
+  addendum: string | null,
+): string {
   const parts: string[] = [];
   for (const [name, value] of Object.entries(sections)) {
     if (name === "addendum") {
@@ -75,7 +82,11 @@ function buildSystem(sections: Record<string, string>, addendum: string | null):
   return parts.join("\n\n");
 }
 
-function toChatMessages(items: Item[], uptoLine: number, budgetChars: number): ChatMessage[] {
+function toChatMessages(
+  items: Item[],
+  uptoLine: number,
+  budgetChars: number,
+): ChatMessage[] {
   const usable: ChatMessage[] = [];
   for (const item of items) {
     if (item.line >= uptoLine) break;
@@ -103,20 +114,29 @@ function toChatMessages(items: Item[], uptoLine: number, budgetChars: number): C
       continue;
     }
     if (item.kind === "toolResult" && item.toolCallId) {
-      usable.push({ role: "tool", tool_call_id: item.toolCallId, content: item.text });
+      usable.push({
+        role: "tool",
+        tool_call_id: item.toolCallId,
+        content: item.text,
+      });
     }
   }
 
   // Keep the opening user messages and the tail, so the replay fits the
   // budget without moving the state the model is asked to report on.
-  const sizeOf = (message: ChatMessage): number => (message.content ?? "").length;
+  const sizeOf = (message: ChatMessage): number =>
+    (message.content ?? "").length;
   let total = usable.reduce((sum, message) => sum + sizeOf(message), 0);
   if (total <= budgetChars) return usable;
 
   const head: ChatMessage[] = [];
   const tail: ChatMessage[] = [];
   let headIndex = 0;
-  while (headIndex < usable.length && usable[headIndex].role === "user" && head.length < 2) {
+  while (
+    headIndex < usable.length &&
+    usable[headIndex].role === "user" &&
+    head.length < 2
+  ) {
     head.push(usable[headIndex]);
     total -= sizeOf(usable[headIndex]);
     headIndex++;
@@ -126,10 +146,17 @@ function toChatMessages(items: Item[], uptoLine: number, budgetChars: number): C
     tail.unshift(usable[index]);
     total -= sizeOf(usable[index]);
   }
-  return [...head, { role: "user", content: "[earlier conversation truncated]" }, ...tail];
+  return [
+    ...head,
+    { role: "user", content: "[earlier conversation truncated]" },
+    ...tail,
+  ];
 }
 
-function variantsFor(session: SessionRecord, flags: Map<string, string | true>): Variant[] {
+function variantsFor(
+  session: SessionRecord,
+  flags: Map<string, string | true>,
+): Variant[] {
   const guide = loadGuide();
   const stored = session.prompt.addendum;
   const variants: Variant[] = [
@@ -141,7 +168,10 @@ function variantsFor(session: SessionRecord, flags: Map<string, string | true>):
   }
   const candidate = flagString(flags, "candidate");
   if (candidate) {
-    const text = readFileSync(requirePath(candidate, "candidate guide"), "utf-8").trim();
+    const text = readFileSync(
+      requirePath(candidate, "candidate guide"),
+      "utf-8",
+    ).trim();
     variants.push({ name: "candidate", addendum: text });
   }
   return variants;
@@ -160,21 +190,39 @@ function pickTargets(flags: Map<string, string | true>): Target[] {
   if (sessionPath && line > 0) return [{ sessionPath, line }];
 
   if (fromScores) {
-    const scoresPath = flagString(flags, "input") ?? join(OUT_DIR, "scores.jsonl");
+    const scoresPath =
+      flagString(flags, "input") ?? join(OUT_DIR, "scores.jsonl");
     const pick = flagNumber(flags, "pick", 3);
-    const rows = readJsonl<{ sessionPath?: string; line?: number; mean: number; hasAddendum: boolean }>(scoresPath);
+    const rows = readJsonl<{
+      sessionPath?: string;
+      line?: number;
+      mean: number;
+      hasAddendum: boolean;
+    }>(scoresPath);
     const worst = rows
-      .filter((row) => row.hasAddendum && typeof row.sessionPath === "string" && typeof row.line === "number")
+      .filter(
+        (row) =>
+          row.hasAddendum &&
+          typeof row.sessionPath === "string" &&
+          typeof row.line === "number",
+      )
       .sort((a, b) => a.mean - b.mean)
       .slice(0, pick);
     if (worst.length === 0) {
-      console.error("no scored rows carrying a sessionPath and line; re-run score.ts with the current version");
+      console.error(
+        "no scored rows carrying a sessionPath and line; re-run score.ts with the current version",
+      );
       process.exit(2);
     }
-    return worst.map((row) => ({ sessionPath: row.sessionPath as string, line: row.line as number }));
+    return worst.map((row) => ({
+      sessionPath: row.sessionPath as string,
+      line: row.line as number,
+    }));
   }
 
-  console.error("pass --session <path> --line <n>, or --from-scores [--pick N]");
+  console.error(
+    "pass --session <path> --line <n>, or --from-scores [--pick N]",
+  );
   process.exit(2);
 }
 
@@ -207,12 +255,18 @@ async function main(): Promise<void> {
       continue;
     }
     if (!session.rawSections) {
-      console.error(`${basename(target.sessionPath)} stored no system prompt; its treatment cannot be varied`);
+      console.error(
+        `${basename(target.sessionPath)} stored no system prompt; its treatment cannot be varied`,
+      );
       continue;
     }
-    const finalIndex = session.items.findIndex((item) => item.line === target.line && item.isFinal);
+    const finalIndex = session.items.findIndex(
+      (item) => item.line === target.line && item.isFinal,
+    );
     if (finalIndex === -1) {
-      console.error(`line ${target.line} in ${basename(target.sessionPath)} is not a turn-ending message`);
+      console.error(
+        `line ${target.line} in ${basename(target.sessionPath)} is not a turn-ending message`,
+      );
       continue;
     }
     const finalItem = session.items[finalIndex];
@@ -227,38 +281,53 @@ async function main(): Promise<void> {
     for (const variant of variants) {
       const system = buildSystem(session.rawSections, variant.addendum);
       if (dryRun) {
-        console.log(`  [dry-run] ${variant.name}: system ${system.length} chars, history ${history.length}`);
+        console.log(
+          `  [dry-run] ${variant.name}: system ${system.length} chars, history ${history.length}`,
+        );
         continue;
       }
-      const generated = await mapLimit(Array.from({ length: samples }, (_, i) => i), 1, async (sample) => {
-        const itemId = `${session.sessionId}:${target.line}:${variant.name}:${sample}`;
-        const result = await chat(
-          judge,
-          [{ role: "system", content: system }, ...history],
-          { temperature, maxTokens: flagNumber(flags, "max-tokens", 3000), json: false },
-          (usage) => ledger.record(usage, itemId),
-        );
-        const text = result.content;
-        const window: WindowEntry[] = buildWindow(session.items, finalIndex, maxWindow, maxMinutes);
-        rows.push({
-          id: `${session.sessionId}:${target.line}:${variant.name}:${sample}`,
-          sessionId: session.sessionId,
-          sessionPath: target.sessionPath,
-          project: basename(session.cwd || "unknown"),
-          model: session.model,
-          hasAddendum: variant.addendum !== null,
-          addendumChars: variant.addendum?.length ?? null,
-          addendumSha: variant.addendum ? shortHash(variant.addendum) : null,
-          cls: classifyMessage(text),
-          metrics: measureMessage(text),
-          window,
-          text,
-          variant: variant.name,
-          sample,
-        });
-        process.stdout.write(".");
-        return text;
-      });
+      const generated = await mapLimit(
+        Array.from({ length: samples }, (_, i) => i),
+        1,
+        async (sample) => {
+          const itemId = `${session.sessionId}:${target.line}:${variant.name}:${sample}`;
+          const result = await chat(
+            judge,
+            [{ role: "system", content: system }, ...history],
+            {
+              temperature,
+              maxTokens: flagNumber(flags, "max-tokens", 3000),
+              json: false,
+            },
+            (usage) => ledger.record(usage, itemId),
+          );
+          const text = result.content;
+          const window: WindowEntry[] = buildWindow(
+            session.items,
+            finalIndex,
+            maxWindow,
+            maxMinutes,
+          );
+          rows.push({
+            id: `${session.sessionId}:${target.line}:${variant.name}:${sample}`,
+            sessionId: session.sessionId,
+            sessionPath: target.sessionPath,
+            project: basename(session.cwd || "unknown"),
+            model: session.model,
+            hasAddendum: variant.addendum !== null,
+            addendumChars: variant.addendum?.length ?? null,
+            addendumSha: variant.addendum ? shortHash(variant.addendum) : null,
+            cls: classifyMessage(text),
+            metrics: measureMessage(text),
+            window,
+            text,
+            variant: variant.name,
+            sample,
+          });
+          process.stdout.write(".");
+          return text;
+        },
+      );
       void generated;
     }
     process.stdout.write("\n");
@@ -266,10 +335,16 @@ async function main(): Promise<void> {
 
   if (dryRun) return;
   mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(outPath, rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : ""));
+  writeFileSync(
+    outPath,
+    rows.map((row) => JSON.stringify(row)).join("\n") +
+      (rows.length ? "\n" : ""),
+  );
   console.log(`\nwrote ${rows.length} variant messages to ${outPath}`);
   console.log(`  ${ledger.summary()}`);
-  console.log(`grade them with: node evals/score.ts --input ${outPath} --out evals/out/variant-scores.jsonl`);
+  console.log(
+    `grade them with: node evals/score.ts --input ${outPath} --out evals/out/variant-scores.jsonl`,
+  );
 }
 
 await main();

@@ -9,7 +9,16 @@
  * has always printed.
  */
 
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -76,7 +85,10 @@ function writeMd(path: string, frontmatter: string, body = ""): void {
 function makeV3Tree(): string {
   const dir = mkdtempSync(join(tmpdir(), "tw-migrate-tool-"));
   mkdirSync(join(dir, "docs/tasks/maps/effort"), { recursive: true });
-  writeFileSync(join(dir, "docs/tasks/state.yaml"), "slice: null\nschema_version: 3\nmap: effort\ntask: null\n");
+  writeFileSync(
+    join(dir, "docs/tasks/state.yaml"),
+    "slice: null\nschema_version: 3\nmap: effort\ntask: null\n",
+  );
   writeMd(
     join(dir, "docs/tasks/maps/effort/map.md"),
     "kind: map\nslug: effort\ntitle: Effort\nstatus: active\ntasks: []\n",
@@ -136,9 +148,14 @@ describe("tw_migrate in-process execution", () => {
   test("the transformation runs without spawning a Node child", async () => {
     const dir = tracked(makeV3Tree);
     const tools = createTools();
-    const result = (await tools.tw_migrate.execute({}, { directory: dir })) as ToolResult;
+    const result = (await tools.tw_migrate.execute(
+      {},
+      { directory: dir },
+    )) as ToolResult;
     expect(result.text).toBe(REPORT_MIGRATED);
-    expect(existsSync(join(dir, "docs/tasks/effort/tickets/effort-task/ticket.md"))).toBe(true);
+    expect(
+      existsSync(join(dir, "docs/tasks/effort/tickets/effort-task/ticket.md")),
+    ).toBe(true);
   });
 });
 
@@ -164,14 +181,29 @@ describe("tw_migrate disclosure", () => {
       ctx,
     )) as ToolResult & { details: { opened?: boolean } };
     expect(opened.details.opened).toBe(true);
-    for (const tool of ["tw_context", "tw_migrate", "tw_get", "tw_list", "tw_feedback", "tw_close"]) {
-      expect(active, `${tool} must be declared once setup-workflow is open`).toContain(tool);
+    for (const tool of [
+      "tw_context",
+      "tw_migrate",
+      "tw_get",
+      "tw_list",
+      "tw_feedback",
+      "tw_close",
+    ]) {
+      expect(
+        active,
+        `${tool} must be declared once setup-workflow is open`,
+      ).toContain(tool);
     }
 
-    const closed = (await tools.tw_close.execute({ skill: "setup-workflow" }, ctx)) as ToolResult;
+    const closed = (await tools.tw_close.execute(
+      { skill: "setup-workflow" },
+      ctx,
+    )) as ToolResult;
     expect(closed.details.closed).toBe(true);
     expect(active).not.toContain("tw_migrate");
-    expect(active).toEqual(expect.arrayContaining(["tw_open", "tw_next", "tw_close"]));
+    expect(active).toEqual(
+      expect.arrayContaining(["tw_open", "tw_next", "tw_close"]),
+    );
   });
 
   test("the idle default set never declares it", () => {
@@ -179,16 +211,23 @@ describe("tw_migrate disclosure", () => {
     // opener can activate it.
     expect(ALWAYS_DECLARED).not.toContain("tw_migrate");
     const tools = createTools();
-    const registration = tools.tw_migrate as unknown as { activeByDefault?: boolean };
+    const registration = tools.tw_migrate as unknown as {
+      activeByDefault?: boolean;
+    };
     expect(registration.activeByDefault ?? false).toBe(false);
     // Exactly one phase declares it: setup-workflow's.
-    const declaring = SKILL_REGISTRY.filter((entry) => entry.toolset.includes("tw_migrate"));
+    const declaring = SKILL_REGISTRY.filter((entry) =>
+      entry.toolset.includes("tw_migrate"),
+    );
     expect(declaring.map((entry) => entry.name)).toEqual(["setup-workflow"]);
   });
 
   test("the registry entry's comment names the disclosed tool, not the shell", () => {
     const source = readFileSync(join(PROJECT, "src", "disclosure.ts"), "utf-8");
-    const entry = source.slice(source.indexOf("name: \"setup-workflow\""), source.indexOf("name: \"wayfinder\""));
+    const entry = source.slice(
+      source.indexOf('name: "setup-workflow"'),
+      source.indexOf('name: "wayfinder"'),
+    );
     expect(entry).not.toMatch(/runs the migration CLI through the shell/);
     expect(entry).toMatch(/tw_migrate/);
     expect(entry).toMatch(/disclosed tool/);
@@ -196,7 +235,10 @@ describe("tw_migrate disclosure", () => {
 
   test("the glossary's Migration entry names tw_migrate as the disclosed executor", () => {
     const glossary = readFileSync(join(PROJECT, "CONTEXT.md"), "utf-8");
-    const entry = glossary.slice(glossary.indexOf("**Migration**"), glossary.indexOf("**Invocation model**"));
+    const entry = glossary.slice(
+      glossary.indexOf("**Migration**"),
+      glossary.indexOf("**Invocation model**"),
+    );
     expect(entry).toContain("tw_migrate");
     expect(entry).not.toContain("not a tool in the registered surface");
     // The executor is the one the setup-workflow phase discloses.
@@ -209,7 +251,10 @@ describe("tw_migrate through the public tool factory", () => {
     const dir = tracked(makeV3Tree);
     const before = snapshot(dir);
     const tools = createTools();
-    const result = (await tools.tw_migrate.execute({ dryRun: true }, { directory: dir })) as ToolResult;
+    const result = (await tools.tw_migrate.execute(
+      { dryRun: true },
+      { directory: dir },
+    )) as ToolResult;
 
     expect(result.text).toBe(REPORT_DRY_RUN);
     expect(snapshot(dir)).toEqual(before);
@@ -220,16 +265,26 @@ describe("tw_migrate through the public tool factory", () => {
     const slicePath = join(dir, "docs/tasks/login/slices/1-do-thing.md");
     const sliceBefore = readFileSync(slicePath, "utf-8");
     const tools = createTools();
-    const result = (await tools.tw_migrate.execute({}, { directory: dir })) as ToolResult;
+    const result = (await tools.tw_migrate.execute(
+      {},
+      { directory: dir },
+    )) as ToolResult;
 
     expect(result.text).toBe(REPORT_NEEDS_HUMAN);
     // The two sections are distinct: the change lines under "change(s)", the
     // slice directory under "needing human eyes".
-    const changes = result.text.slice(0, result.text.indexOf(" item(s) needing human eyes"));
+    const changes = result.text.slice(
+      0,
+      result.text.indexOf(" item(s) needing human eyes"),
+    );
     expect(changes).toContain("5 change(s):");
-    expect(changes).toContain("move docs/tasks/effort/tickets/effort-task/ticket.md");
+    expect(changes).toContain(
+      "move docs/tasks/effort/tickets/effort-task/ticket.md",
+    );
     expect(changes).not.toContain("slice-dir");
-    const human = result.text.slice(result.text.indexOf(" item(s) needing human eyes"));
+    const human = result.text.slice(
+      result.text.indexOf(" item(s) needing human eyes"),
+    );
     expect(human).toContain("slice-dir docs/tasks/login/slices");
     // The reported slice file is left in place, byte for byte.
     expect(readFileSync(slicePath, "utf-8")).toBe(sliceBefore);
@@ -242,7 +297,10 @@ describe("tw_migrate through the public tool factory", () => {
     await tools.tw_migrate.execute({}, { directory: dir });
     const before = snapshot(dir);
 
-    const result = (await tools.tw_migrate.execute({}, { directory: dir })) as ToolResult;
+    const result = (await tools.tw_migrate.execute(
+      {},
+      { directory: dir },
+    )) as ToolResult;
     expect(result.text).toBe(REPORT_NOOP);
     expect(result.details.noop).toBe(true);
     expect(snapshot(dir)).toEqual(before);
@@ -251,15 +309,22 @@ describe("tw_migrate through the public tool factory", () => {
   test("migrates an old-vintage tree and returns the frozen report", async () => {
     const dir = tracked(makeV3Tree);
     const tools = createTools();
-    const result = (await tools.tw_migrate.execute({}, { directory: dir })) as ToolResult;
+    const result = (await tools.tw_migrate.execute(
+      {},
+      { directory: dir },
+    )) as ToolResult;
 
     // The report is the CLI's rendering, character for character.
     expect(result.text).toBe(REPORT_MIGRATED);
     // The tree state: the migration really ran through the production port.
     expect(existsSync(join(dir, "docs/tasks/index.md"))).toBe(true);
-    expect(existsSync(join(dir, "docs/tasks/effort/tickets/effort-task/ticket.md"))).toBe(true);
+    expect(
+      existsSync(join(dir, "docs/tasks/effort/tickets/effort-task/ticket.md")),
+    ).toBe(true);
     expect(existsSync(join(dir, "docs/tasks/effort-task/task.md"))).toBe(false);
-    expect(readFileSync(join(dir, "docs/tasks/state.yaml"), "utf-8")).toMatch(/^schema_version: 5/m);
+    expect(readFileSync(join(dir, "docs/tasks/state.yaml"), "utf-8")).toMatch(
+      /^schema_version: 5/m,
+    );
   });
 
   test("a failure throws the wrapped reason and the tree stays untouched", async () => {
@@ -270,7 +335,9 @@ describe("tw_migrate through the public tool factory", () => {
     const dir = tracked(makeNonMappingStateTree);
     const before = snapshot(dir);
     const tools = createTools();
-    await expect(tools.tw_migrate.execute({}, { directory: dir })).rejects.toThrow(
+    await expect(
+      tools.tw_migrate.execute({}, { directory: dir }),
+    ).rejects.toThrow(
       /^migration failed: cannot read 'docs\/tasks\/state\.yaml': expected a YAML mapping, got a list$/,
     );
     expect(snapshot(dir)).toEqual(before);

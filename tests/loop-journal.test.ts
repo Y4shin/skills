@@ -49,7 +49,9 @@ const TDD_FIELDS = {
   planning_work: "",
 };
 
-function tddAnswer(transport: Record<string, unknown> = {}): Record<string, unknown> {
+function tddAnswer(
+  transport: Record<string, unknown> = {},
+): Record<string, unknown> {
   return {
     status: "completed",
     result: { kind: "structured", value: { status: "ok", fields: TDD_FIELDS } },
@@ -101,16 +103,16 @@ function stubBus(responder?: Responder): StubBus {
       if (event === DELEGATION_REQUEST_EVENT) {
         const request = data as Record<string, unknown>;
         bus.requests.push(request);
-        const answer =
-          responder?.(request) ??
-          {
-            status: "completed",
-            result: {
-              kind: "structured",
-              value: { status: "ok", fields: { answer: "ok" } },
-            },
-          };
-        for (const handler of [...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? [])]) {
+        const answer = responder?.(request) ?? {
+          status: "completed",
+          result: {
+            kind: "structured",
+            value: { status: "ok", fields: { answer: "ok" } },
+          },
+        };
+        for (const handler of [
+          ...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? []),
+        ]) {
           handler({
             requestId: request.requestId,
             ownerRunId: request.ownerRunId,
@@ -126,7 +128,11 @@ function stubBus(responder?: Responder): StubBus {
   return bus;
 }
 
-function depsOf(bus: StubBus, cwd: string, extra: Record<string, unknown> = {}) {
+function depsOf(
+  bus: StubBus,
+  cwd: string,
+  extra: Record<string, unknown> = {},
+) {
   return {
     events: bus,
     cwd,
@@ -174,7 +180,13 @@ describe("the journal row for every finished dispatch", () => {
         case "loop-slice-verifier":
           return {
             status: "completed",
-            result: { kind: "structured", value: { status: "ok", fields: { verdict: "pass", findings: [] } } },
+            result: {
+              kind: "structured",
+              value: {
+                status: "ok",
+                fields: { verdict: "pass", findings: [] },
+              },
+            },
           };
         case "loop-deviation-reporter":
           return {
@@ -183,7 +195,11 @@ describe("the journal row for every finished dispatch", () => {
               kind: "structured",
               value: {
                 status: "ok",
-                fields: { divergences: [], out_of_scope: false, api_surface_changed: false },
+                fields: {
+                  divergences: [],
+                  out_of_scope: false,
+                  api_surface_changed: false,
+                },
               },
             },
           };
@@ -192,7 +208,10 @@ describe("the journal row for every finished dispatch", () => {
             status: "completed",
             result: {
               kind: "structured",
-              value: { status: "ok", fields: { merged: false, branch_deleted: false } },
+              value: {
+                status: "ok",
+                fields: { merged: false, branch_deleted: false },
+              },
             },
           };
         default:
@@ -205,7 +224,12 @@ describe("the journal row for every finished dispatch", () => {
       ticket: "one",
       subtype: "feature",
       size: "m",
-      brief: { ticketBranch: null, effortBranch: null, mergeFlag: null, pushPolicy: null },
+      brief: {
+        ticketBranch: null,
+        effortBranch: null,
+        mergeFlag: null,
+        pushPolicy: null,
+      },
       budgetMs: 60_000,
       level: 1,
     };
@@ -222,13 +246,28 @@ describe("the journal row for every finished dispatch", () => {
     expect(result.ok).toBe(true);
 
     const path = journalPath(repo, "demo");
-    expect(path).toBe(join(repo, "docs", "tasks", "demo", ".work", JOURNAL_FILE_NAME));
+    expect(path).toBe(
+      join(repo, "docs", "tasks", "demo", ".work", JOURNAL_FILE_NAME),
+    );
     expect(existsSync(path)).toBe(true);
-    const lines = readFileSync(path, "utf-8").split("\n").filter((line) => line !== "");
-    const rows = lines.map((line) => JSON.parse(line) as { kind: string; step?: string; event?: string; rung?: number });
+    const lines = readFileSync(path, "utf-8")
+      .split("\n")
+      .filter((line) => line !== "");
+    const rows = lines.map(
+      (line) =>
+        JSON.parse(line) as {
+          kind: string;
+          step?: string;
+          event?: string;
+          rung?: number;
+        },
+    );
     // The landed attempt writes its rung 1 start and end row beside the dispatches.
     const rungRows = rows.filter((row) => row.kind === "rung");
-    expect(rungRows.map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rungRows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
     const dispatchRows = rows.filter((row) => row.kind === "dispatch");
     expect(dispatchRows).toHaveLength(4);
     expect(dispatchRows.map((row) => row.step)).toEqual([
@@ -371,7 +410,12 @@ describe("the cost and priced flag", () => {
   test("a token-only response falls back to the model store price and marks the row priced: false", async () => {
     const repo = tempDir("loop-journal-fallback");
     mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
-    const storePath = modelsStore({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1 });
+    const storePath = modelsStore({
+      input: 2,
+      output: 8,
+      cacheRead: 0.5,
+      cacheWrite: 1,
+    });
     const bus = stubBus(() =>
       tddAnswer({
         model: "deepseek/deepseek-chat",
@@ -394,11 +438,22 @@ describe("the cost and priced flag", () => {
   test("a provider-reported cost is used even when the model store has a price", async () => {
     const repo = tempDir("loop-journal-provider-cost");
     mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
-    const storePath = modelsStore({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1 });
+    const storePath = modelsStore({
+      input: 2,
+      output: 8,
+      cacheRead: 0.5,
+      cacheWrite: 1,
+    });
     const bus = stubBus(() =>
       tddAnswer({
         model: "deepseek/deepseek-chat",
-        usage: { input: 1000, output: 500, cacheRead: 0, cacheWrite: 0, cost: 0.75 },
+        usage: {
+          input: 1000,
+          output: 500,
+          cacheRead: 0,
+          cacheWrite: 0,
+          cost: 0.75,
+        },
       }),
     );
     const result = await dispatchStep(
@@ -416,7 +471,12 @@ describe("the cost and priced flag", () => {
   test("a token-only response with no price entry is priced false at zero cost", async () => {
     const repo = tempDir("loop-journal-unpriced");
     mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
-    const storePath = modelsStore({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 1 });
+    const storePath = modelsStore({
+      input: 2,
+      output: 8,
+      cacheRead: 0.5,
+      cacheWrite: 1,
+    });
     const bus = stubBus(() =>
       tddAnswer({
         model: "deepseek/unknown-model",
@@ -445,7 +505,13 @@ describe("no telemetry write", () => {
     const bus = stubBus(() =>
       tddAnswer({
         model: "deepseek/deepseek-chat",
-        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost: 0.01 },
+        usage: {
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          cost: 0.01,
+        },
       }),
     );
     const result = await dispatchStep(
@@ -455,9 +521,15 @@ describe("no telemetry write", () => {
       1000,
     );
     expect(result.ok).toBe(true);
-    expect(bus.emitted.map((entry) => entry.event)).toEqual([DELEGATION_REQUEST_EVENT]);
-    expect(bus.emitted.some((entry) => entry.event.includes("telemetry"))).toBe(false);
-    expect(bus.emitted.some((entry) => entry.event.includes("feedback"))).toBe(false);
+    expect(bus.emitted.map((entry) => entry.event)).toEqual([
+      DELEGATION_REQUEST_EVENT,
+    ]);
+    expect(bus.emitted.some((entry) => entry.event.includes("telemetry"))).toBe(
+      false,
+    );
+    expect(bus.emitted.some((entry) => entry.event.includes("feedback"))).toBe(
+      false,
+    );
   });
 });
 
@@ -507,7 +579,10 @@ describe("reading the journal", () => {
 
     const rows = readJournal("demo", repo);
     expect(rows).toHaveLength(2);
-    expect(rows.map((row) => (row as DispatchRow).step)).toEqual(["tdd", "verify"]);
+    expect(rows.map((row) => (row as DispatchRow).step)).toEqual([
+      "tdd",
+      "verify",
+    ]);
 
     // A later append starts a fresh line instead of gluing onto the partial one.
     appendJournalRow(
@@ -525,11 +600,9 @@ describe("reading the journal", () => {
       }),
       repo,
     );
-    expect(readJournal("demo", repo).map((row) => (row as DispatchRow).step)).toEqual([
-      "tdd",
-      "verify",
-      "land",
-    ]);
+    expect(
+      readJournal("demo", repo).map((row) => (row as DispatchRow).step),
+    ).toEqual(["tdd", "verify", "land"]);
   });
 
   test("a missing journal reads as an empty journal, never an error", () => {
@@ -544,7 +617,10 @@ describe("reading the journal", () => {
 
 describe("the journal's place in the repository", () => {
   test("the repository ignores the .work/ directory the journal lives in", () => {
-    const ignore = readFileSync(fileURLToPath(new URL("../.gitignore", import.meta.url)), "utf-8");
+    const ignore = readFileSync(
+      fileURLToPath(new URL("../.gitignore", import.meta.url)),
+      "utf-8",
+    );
     const lines = ignore.split(/\r?\n/).map((line) => line.trim());
     expect(lines).toContain(".work/");
   });
@@ -552,7 +628,10 @@ describe("the journal's place in the repository", () => {
   test("the journal travels into the archive with the effort", async () => {
     const repo = tempDir("loop-journal-archive");
     const base = join(repo, "docs", "tasks");
-    write(join(base, "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+    write(
+      join(base, "state.yaml"),
+      "schema_version: 5\nmap: demo\ntask: null\n",
+    );
     write(
       join(base, "demo", "map.md"),
       "---\ntype: map\ntitle: Demo\nstatus: stable\n---\n",
@@ -583,7 +662,10 @@ describe("the journal's place in the repository", () => {
     );
     const content = readFileSync(journal, "utf-8");
 
-    await effortTools().tw_archive_effort.execute({ selector: "demo" }, { directory: repo });
+    await effortTools().tw_archive_effort.execute(
+      { selector: "demo" },
+      { directory: repo },
+    );
     const archivedJournal = join(
       base,
       "archive",
@@ -650,13 +732,23 @@ describe("the resume state the journal derives", () => {
     rung(repo, "one", 1, "start");
     rung(repo, "one", 1, "end", "failed");
     rung(repo, "one", 2, "start");
-    appendJournalRow("demo", { kind: "note", note: "a note after the start" }, repo);
+    appendJournalRow(
+      "demo",
+      { kind: "note", note: "a note after the start" },
+      repo,
+    );
     expect(unfinishedTicket("demo", repo)).toBe("one");
     expect(startingRung("demo", "one", repo)).toBe(2);
   });
 
   test("a non-climbing stop restarts the same rung instead of advancing", () => {
-    for (const outcome of ["scope-stop", "refused", "uncertainty", "command-config", "stopped"]) {
+    for (const outcome of [
+      "scope-stop",
+      "refused",
+      "uncertainty",
+      "command-config",
+      "stopped",
+    ]) {
       const repo = tempDir(`loop-journal-resume-stop-${outcome}`);
       mkdirSync(join(repo, "docs", "tasks", "demo"), { recursive: true });
       rung(repo, "one", 1, "start");

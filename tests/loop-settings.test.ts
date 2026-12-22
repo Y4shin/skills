@@ -8,7 +8,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { LOOP_SETTINGS_DEFAULTS, readLoopSettings } from "../src/core/repo-gate.js";
+import {
+  LOOP_SETTINGS_DEFAULTS,
+  readLoopSettings,
+} from "../src/core/repo-gate.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 function writeSettings(path: string, settings: unknown): void {
@@ -63,7 +66,9 @@ describe("loop settings", () => {
 
   test("a malformed value falls back to the default with one diagnostic naming the key", () => {
     const { globalPath, projectPath } = settingsPair();
-    writeSettings(projectPath, { taskWorkflow: { loop: { ticketBudget: "many" } } });
+    writeSettings(projectPath, {
+      taskWorkflow: { loop: { ticketBudget: "many" } },
+    });
     const settings = readLoopSettings(tempDir("loop-cwd"), {
       globalSettingsPath: globalPath,
       projectSettingsPath: projectPath,
@@ -77,7 +82,9 @@ describe("loop settings", () => {
   test("a non-integer or negative budget is malformed and falls back", () => {
     for (const bad of [2.5, -1]) {
       const { globalPath, projectPath } = settingsPair();
-      writeSettings(projectPath, { taskWorkflow: { loop: { ticketBudget: bad } } });
+      writeSettings(projectPath, {
+        taskWorkflow: { loop: { ticketBudget: bad } },
+      });
       const settings = readLoopSettings(tempDir("loop-cwd"), {
         globalSettingsPath: globalPath,
         projectSettingsPath: projectPath,

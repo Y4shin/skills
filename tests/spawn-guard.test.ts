@@ -15,14 +15,24 @@
  * branch, because guards block and do not warn.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import factory from "../src/pi.js";
-import { KEY_SEPARATOR, spawnVerdict, ticketFromKey } from "../src/core/spawn-guard.js";
+import {
+  KEY_SEPARATOR,
+  spawnVerdict,
+  ticketFromKey,
+} from "../src/core/spawn-guard.js";
 
 /** The repo root, in POSIX form, for the structure assertions over the chain. */
 const PROJECT = fileURLToPath(new URL("..", import.meta.url));
@@ -61,13 +71,23 @@ function chainLaunch(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** A direct single-agent dispatch: identity lives in `agent` and `args`. */
-function directSpawn(agent: string, args: Record<string, unknown> = {}): Record<string, unknown> {
+function directSpawn(
+  agent: string,
+  args: Record<string, unknown> = {},
+): Record<string, unknown> {
   return { agent, task: "do the thing", args: { ...args } };
 }
 
 /** The `subagent_launch` input a workflow child start sends: identity is the key. */
 function launchCall(key: string, agent: string): Record<string, unknown> {
-  return { workflowRunId: "wf-1", key, agent, task: "do the thing", cwd: "/tmp", async: true };
+  return {
+    workflowRunId: "wf-1",
+    key,
+    agent,
+    task: "do the thing",
+    cwd: "/tmp",
+    async: true,
+  };
 }
 
 interface Stub {
@@ -105,7 +125,12 @@ function stubPi(checkout: { branch: string }): Stub {
     setActiveTools() {},
     async exec(command: string, args: string[], options: any) {
       execCalls.push({ command, args, options });
-      return { stdout: `${checkout.branch}\n`, stderr: "", code: 0, killed: false };
+      return {
+        stdout: `${checkout.branch}\n`,
+        stderr: "",
+        code: 0,
+        killed: false,
+      };
     },
     ui: {
       notify(message: string) {
@@ -119,9 +144,17 @@ function stubPi(checkout: { branch: string }): Stub {
 }
 
 /** Fire the extension's one `tool_call` handler, as pi does before the tool runs. */
-async function fire(stub: Stub, cwd: string, toolName: string, input: Record<string, unknown>): Promise<any> {
+async function fire(
+  stub: Stub,
+  cwd: string,
+  toolName: string,
+  input: Record<string, unknown>,
+): Promise<any> {
   const handlers = stub.handlers["tool_call"];
-  expect(handlers, "the extension must register a tool_call handler").toBeDefined();
+  expect(
+    handlers,
+    "the extension must register a tool_call handler",
+  ).toBeDefined();
   expect(handlers.length).toBe(1);
   return handlers[0](
     { type: "tool_call", toolCallId: "call-1", toolName, input },
@@ -156,7 +189,12 @@ describe("the outer subagent call", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
 
-    const result = await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", identity),
+    );
 
     expect(result, "the spawn is blocked").toMatchObject({ block: true });
   });
@@ -167,7 +205,10 @@ describe("the outer subagent call", () => {
 
     const result = await fire(stub, dir, "subagent", chainLaunch(identity));
 
-    expect(result, "the chain launch is blocked off the ticket branch").toMatchObject({ block: true });
+    expect(
+      result,
+      "the chain launch is blocked off the ticket branch",
+    ).toMatchObject({ block: true });
   });
 
   test("the checkout is read through the session's git seam, against the session directory", async () => {
@@ -177,7 +218,11 @@ describe("the outer subagent call", () => {
     await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
 
     expect(stub.execCalls).toEqual([
-      { command: "git", args: ["rev-parse", "--abbrev-ref", "HEAD"], options: { cwd: dir } },
+      {
+        command: "git",
+        args: ["rev-parse", "--abbrev-ref", "HEAD"],
+        options: { cwd: dir },
+      },
     ]);
   });
 
@@ -185,7 +230,12 @@ describe("the outer subagent call", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "effort/an-effort" });
 
-    const result = await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", identity),
+    );
 
     expect(result.block).toBe(true);
     // The openers' refusal shape: what is checked out, what is required, and
@@ -210,18 +260,29 @@ describe("the outer subagent call", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "HEAD" });
 
-    const result = await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", identity),
+    );
 
     expect(result.block).toBe(true);
-    expect(result.reason).toContain("the checkout is on no branch (a detached HEAD)");
+    expect(result.reason).toContain(
+      "the checkout is on no branch (a detached HEAD)",
+    );
   });
 
   test("a dispatch and a chain launch on the ticket branch pass untouched", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "ticket/one" });
 
-    expect(await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity))).toBeUndefined();
-    expect(await fire(stub, dir, "subagent", chainLaunch(identity))).toBeUndefined();
+    expect(
+      await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity)),
+    ).toBeUndefined();
+    expect(
+      await fire(stub, dir, "subagent", chainLaunch(identity)),
+    ).toBeUndefined();
     expect(stub.notices, "a gate that ran clean reports nothing").toEqual([]);
   });
 });
@@ -239,11 +300,24 @@ describe("the spawn block on a checkout it cannot read", () => {
   test("a git that fails blocks the spawn, naming what could not be read", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
-    stub.api.exec = async () => ({ stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false });
+    stub.api.exec = async () => ({
+      stdout: "",
+      stderr: "fatal: not a git repository",
+      code: 128,
+      killed: false,
+    });
 
-    const result = await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", identity),
+    );
 
-    expect(result, "a checkout the guard never read never spawns").toMatchObject({ block: true });
+    expect(
+      result,
+      "a checkout the guard never read never spawns",
+    ).toMatchObject({ block: true });
     expect(result.reason).toBe(
       "Refused: the checkout could not be read (git rev-parse --abbrev-ref HEAD failed: fatal: not a git repository), " +
         "so 'tdd-worker' cannot confirm it is on 'ticket/one'. " +
@@ -256,34 +330,61 @@ describe("the spawn block on a checkout it cannot read", () => {
     const dir = sessionDir();
 
     // No seam at all: the guard has nothing to read the checkout with.
-    const verdict = await spawnVerdict(dir, "subagent", directSpawn("tdd-worker", identity));
+    const verdict = await spawnVerdict(
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", identity),
+    );
 
-    expect(verdict.pass, "a guard that cannot read the checkout does not pass").toBe(false);
+    expect(
+      verdict.pass,
+      "a guard that cannot read the checkout does not pass",
+    ).toBe(false);
     if (verdict.pass) return;
     expect(verdict.reason).toContain("the checkout could not be read");
     expect(verdict.reason).toContain("no git seam");
     expect(verdict.reason).toContain("cannot confirm it is on 'ticket/one'");
     expect(verdict.reason).toContain("Legal next:");
-    expect(verdict.decision.diagnostics.join(" "), "the cause still reports").toContain("no git seam");
+    expect(
+      verdict.decision.diagnostics.join(" "),
+      "the cause still reports",
+    ).toContain("no git seam");
   });
 
   test("the chain launch is blocked on the same condition, and names the chain", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
-    stub.api.exec = async () => ({ stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false });
+    stub.api.exec = async () => ({
+      stdout: "",
+      stderr: "fatal: not a git repository",
+      code: 128,
+      killed: false,
+    });
 
     const result = await fire(stub, dir, "subagent", chainLaunch(identity));
 
     expect(result).toMatchObject({ block: true });
-    expect(result.reason).toContain("so 'the chain' cannot confirm it is on 'ticket/one'");
+    expect(result.reason).toContain(
+      "so 'the chain' cannot confirm it is on 'ticket/one'",
+    );
   });
 
   test("the per-child launch is blocked on the same condition", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
-    stub.api.exec = async () => ({ stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false });
+    stub.api.exec = async () => ({
+      stdout: "",
+      stderr: "fatal: not a git repository",
+      code: 128,
+      killed: false,
+    });
 
-    const result = await fire(stub, dir, "subagent_launch", launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"),
+    );
 
     expect(result).toMatchObject({ block: true });
     expect(result.reason).toContain("cannot confirm it is on 'ticket/one'");
@@ -292,11 +393,18 @@ describe("the spawn block on a checkout it cannot read", () => {
   test("an ungated spawn still passes when the checkout cannot be read", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
-    stub.api.exec = async () => ({ stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false });
+    stub.api.exec = async () => ({
+      stdout: "",
+      stderr: "fatal: not a git repository",
+      code: 128,
+      killed: false,
+    });
 
     // A profile that gates nothing needs no checkout read, so a broken read
     // cannot block work the profile never gated.
-    expect(await fire(stub, dir, "subagent", directSpawn("code-reviewer", identity))).toBeUndefined();
+    expect(
+      await fire(stub, dir, "subagent", directSpawn("code-reviewer", identity)),
+    ).toBeUndefined();
     expect(stub.execCalls).toEqual([]);
   });
 });
@@ -308,7 +416,12 @@ describe("the per-child subagent_launch call", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "effort/an-effort" });
 
-    const result = await fire(stub, dir, "subagent_launch", launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"),
+    );
 
     expect(result, "the child never starts").toMatchObject({ block: true });
     // The launch carries no effort slug, so the base reads as "the effort
@@ -329,7 +442,12 @@ describe("the per-child subagent_launch call", () => {
       "land-worker",
     ]) {
       const stub = stubPi({ branch: "main" });
-      const result = await fire(stub, dir, "subagent_launch", launchCall(`step${KEY_SEPARATOR}one`, agent));
+      const result = await fire(
+        stub,
+        dir,
+        "subagent_launch",
+        launchCall(`step${KEY_SEPARATOR}one`, agent),
+      );
       expect(result, `${agent} is blocked`).toMatchObject({ block: true });
       expect(result.reason).toContain("requires 'ticket/one'");
     }
@@ -339,7 +457,12 @@ describe("the per-child subagent_launch call", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "ticket/one" });
 
-    const result = await fire(stub, dir, "subagent_launch", launchCall(`verify${KEY_SEPARATOR}one`, "slice-verifier"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall(`verify${KEY_SEPARATOR}one`, "slice-verifier"),
+    );
 
     expect(result).toBeUndefined();
   });
@@ -349,7 +472,10 @@ describe("the per-child subagent_launch call", () => {
 
 describe("the chain's step keys", () => {
   const chain = readFileSync(
-    join(PROJECT, "skills/engineering/implement-ticket/scripts/ticket-chain.js"),
+    join(
+      PROJECT,
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    ),
     "utf-8",
   );
 
@@ -357,10 +483,21 @@ describe("the chain's step keys", () => {
     // One helper builds every key, and it is the ticket that rides along.
     const separator = KEY_SEPARATOR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     expect(chain).toMatch(
-      new RegExp(`function stepKey\\(step\\) \\{\\s*return step \\+ "${separator}" \\+ args\\.ticket;\\s*\\}`),
+      new RegExp(
+        `function stepKey\\(step\\) \\{\\s*return step \\+ "${separator}" \\+ args\\.ticket;\\s*\\}`,
+      ),
     );
-    for (const step of ["gate", "gate-retry", "tdd", "verify", "deviation", "land"]) {
-      expect(chain, `the ${step} step key carries the ticket`).toContain(`stepKey("${step}")`);
+    for (const step of [
+      "gate",
+      "gate-retry",
+      "tdd",
+      "verify",
+      "deviation",
+      "land",
+    ]) {
+      expect(chain, `the ${step} step key carries the ticket`).toContain(
+        `stepKey("${step}")`,
+      );
     }
     // No step is left with a bare literal key: those carry no identity at all.
     expect(chain).not.toMatch(/runs\.run\("/);
@@ -369,10 +506,22 @@ describe("the chain's step keys", () => {
 
   test("the key's slug is the text after the last separator, and nothing else is a slug", () => {
     expect(ticketFromKey(`tdd${KEY_SEPARATOR}one`)).toBe("one");
-    expect(ticketFromKey(`gate-retry${KEY_SEPARATOR}a-ticket`)).toBe("a-ticket");
+    expect(ticketFromKey(`gate-retry${KEY_SEPARATOR}a-ticket`)).toBe(
+      "a-ticket",
+    );
     // A slug never carries the separator, so the last one wins.
-    expect(ticketFromKey(`step${KEY_SEPARATOR}two${KEY_SEPARATOR}one`)).toBe("one");
-    for (const anonymous of ["tdd", "", `tdd${KEY_SEPARATOR}`, 42, null, undefined, { key: `tdd${KEY_SEPARATOR}one` }]) {
+    expect(ticketFromKey(`step${KEY_SEPARATOR}two${KEY_SEPARATOR}one`)).toBe(
+      "one",
+    );
+    for (const anonymous of [
+      "tdd",
+      "",
+      `tdd${KEY_SEPARATOR}`,
+      42,
+      null,
+      undefined,
+      { key: `tdd${KEY_SEPARATOR}one` },
+    ]) {
       expect(ticketFromKey(anonymous), String(anonymous)).toBe("");
     }
   });
@@ -395,7 +544,12 @@ describe("the chain's step keys", () => {
 
     // The script's `step + "." + args.ticket`, from the shared separator.
     const key = ["tdd", "one"].join(KEY_SEPARATOR);
-    const result = await fire(stub, dir, "subagent_launch", launchCall(key, "tdd-worker"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall(key, "tdd-worker"),
+    );
 
     expect(result).toMatchObject({ block: true });
     expect(result.reason).toContain("requires 'ticket/one'");
@@ -413,21 +567,34 @@ describe("calls the guard must leave untouched", () => {
     "spec-reconciler",
     "architecture-scout",
     "test-runner",
-  ])("a dispatch of %s passes, and the checkout is never read", async (agent) => {
-    const dir = sessionDir();
-    const stub = stubPi({ branch: "main" });
+  ])(
+    "a dispatch of %s passes, and the checkout is never read",
+    async (agent) => {
+      const dir = sessionDir();
+      const stub = stubPi({ branch: "main" });
 
-    const result = await fire(stub, dir, "subagent", directSpawn(agent, identity));
+      const result = await fire(
+        stub,
+        dir,
+        "subagent",
+        directSpawn(agent, identity),
+      );
 
-    expect(result).toBeUndefined();
-    expect(stub.execCalls, "an ungated agent costs no git call").toEqual([]);
-  });
+      expect(result).toBeUndefined();
+      expect(stub.execCalls, "an ungated agent costs no git call").toEqual([]);
+    },
+  );
 
   test("a launch of an agent outside the profile passes untouched", async () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
 
-    const result = await fire(stub, dir, "subagent_launch", launchCall(`review${KEY_SEPARATOR}one`, "code-reviewer"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall(`review${KEY_SEPARATOR}one`, "code-reviewer"),
+    );
 
     expect(result).toBeUndefined();
     expect(stub.execCalls).toEqual([]);
@@ -453,9 +620,17 @@ describe("calls the guard must leave untouched", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
 
-    const result = await fire(stub, dir, "subagent", directSpawn("tdd-worker", { effort: "an-effort" }));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent",
+      directSpawn("tdd-worker", { effort: "an-effort" }),
+    );
 
-    expect(result, "no ticket means no ticket branch to require").toBeUndefined();
+    expect(
+      result,
+      "no ticket means no ticket branch to require",
+    ).toBeUndefined();
     expect(stub.execCalls).toEqual([]);
   });
 
@@ -463,7 +638,12 @@ describe("calls the guard must leave untouched", () => {
     const dir = sessionDir();
     const stub = stubPi({ branch: "main" });
 
-    const result = await fire(stub, dir, "subagent_launch", launchCall("tdd", "tdd-worker"));
+    const result = await fire(
+      stub,
+      dir,
+      "subagent_launch",
+      launchCall("tdd", "tdd-worker"),
+    );
 
     expect(result).toBeUndefined();
     expect(stub.execCalls).toEqual([]);
@@ -474,7 +654,9 @@ describe("calls the guard must leave untouched", () => {
     const stub = stubPi({ branch: "main" });
 
     for (const toolName of ["bash", "read", "tw_get", "tw_open"]) {
-      const result = await fire(stub, dir, toolName, { command: "git checkout main" });
+      const result = await fire(stub, dir, toolName, {
+        command: "git checkout main",
+      });
       expect(result, toolName).toBeUndefined();
     }
     expect(stub.execCalls).toEqual([]);
@@ -484,12 +666,25 @@ describe("calls the guard must leave untouched", () => {
     const dir = sessionDir({ git: { profile: "flat" } });
     const stub = stubPi({ branch: "main" });
 
-    expect(await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity))).toBeUndefined();
-    expect(await fire(stub, dir, "subagent", chainLaunch(identity))).toBeUndefined();
-    expect(await fire(stub, dir, "subagent_launch", launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"))).toBeUndefined();
-    expect(stub.execCalls, "a profile with no branch gate reads no checkout").toEqual([]);
+    expect(
+      await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity)),
+    ).toBeUndefined();
+    expect(
+      await fire(stub, dir, "subagent", chainLaunch(identity)),
+    ).toBeUndefined();
+    expect(
+      await fire(
+        stub,
+        dir,
+        "subagent_launch",
+        launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"),
+      ),
+    ).toBeUndefined();
+    expect(
+      stub.execCalls,
+      "a profile with no branch gate reads no checkout",
+    ).toEqual([]);
   });
-
 });
 
 // ─── The block is a step failure, not a session failure ──────────────────────
@@ -504,7 +699,14 @@ describe("a blocked spawn fails its step and the session continues", () => {
     // A returned block becomes an error tool result for that call alone; a
     // thrown error would not be the same shape for the workflow that started
     // the child.
-    await expect(fire(stub, dir, "subagent_launch", launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"))).resolves.toMatchObject({
+    await expect(
+      fire(
+        stub,
+        dir,
+        "subagent_launch",
+        launchCall(`tdd${KEY_SEPARATOR}one`, "tdd-worker"),
+      ),
+    ).resolves.toMatchObject({
       block: true,
     });
   });
@@ -513,7 +715,8 @@ describe("a blocked spawn fails its step and the session continues", () => {
     const dir = sessionDir();
     const checkout = { branch: "main" };
     const stub = stubPi(checkout);
-    const call = () => fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
+    const call = () =>
+      fire(stub, dir, "subagent", directSpawn("tdd-worker", identity));
 
     expect(await call()).toMatchObject({ block: true });
 
@@ -527,15 +730,28 @@ describe("a blocked spawn fails its step and the session continues", () => {
     const stub = stubPi({ branch: "main" });
     const statePath = join(dir, "docs", "tasks", "state.yaml");
     mkdirSync(dirname(statePath), { recursive: true });
-    writeFileSync(statePath, "schema_version: 5\nmap: null\ntask: null\n", "utf-8");
+    writeFileSync(
+      statePath,
+      "schema_version: 5\nmap: null\ntask: null\n",
+      "utf-8",
+    );
 
-    expect(await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity))).toMatchObject({ block: true });
+    expect(
+      await fire(stub, dir, "subagent", directSpawn("tdd-worker", identity)),
+    ).toMatchObject({ block: true });
 
     // The write lockdown still refuses inside the tree, and a call outside it
     // still passes: one blocked spawn changed nothing else about the session.
-    expect(await fire(stub, dir, "write", { path: "docs/tasks/an-effort/map.md", content: "x" })).toMatchObject({
+    expect(
+      await fire(stub, dir, "write", {
+        path: "docs/tasks/an-effort/map.md",
+        content: "x",
+      }),
+    ).toMatchObject({
       block: true,
     });
-    expect(await fire(stub, dir, "write", { path: "src/app.ts", content: "x" })).toBeUndefined();
+    expect(
+      await fire(stub, dir, "write", { path: "src/app.ts", content: "x" }),
+    ).toBeUndefined();
   });
 });

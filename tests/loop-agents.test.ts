@@ -68,7 +68,9 @@ describe.each(AGENTS)("agent %s", (name, fieldsSchema) => {
     const raw = doc.data.outputSchema;
     expect(typeof raw).toBe("string");
     const declared = JSON.parse(String(raw));
-    expect(declared).toEqual(envelopeSchema(fieldsSchema as Record<string, unknown>));
+    expect(declared).toEqual(
+      envelopeSchema(fieldsSchema as Record<string, unknown>),
+    );
   });
 
   test("holds no tw_* tool in its allowlist", () => {
@@ -98,7 +100,9 @@ describe.each(AGENTS)("agent %s", (name, fieldsSchema) => {
 
 describe("the one schema source (agent-schema-source)", () => {
   test("maps every loop agent, and only the loop agents, to a step schema", () => {
-    expect(LOOP_AGENTS.map((agent) => agent.name)).toEqual(AGENTS.map(([name]) => name));
+    expect(LOOP_AGENTS.map((agent) => agent.name)).toEqual(
+      AGENTS.map(([name]) => name),
+    );
   });
 });
 
@@ -123,9 +127,18 @@ describe("the shared procedure source (agent-procedure-source)", () => {
       for (const name of [existing, loop]) {
         const content = readAgent(name);
         const matched = block.exec(content);
-        expect(matched, `${name}.md carries no ${procedure} block`).not.toBeNull();
-        expect(matched![1], `${name}.md drifted from the shared ${procedure}`).toBe(fragment.trim());
-        expect(renderAgentFile(content), `${name}.md is not rendered from its source`).toBe(content);
+        expect(
+          matched,
+          `${name}.md carries no ${procedure} block`,
+        ).not.toBeNull();
+        expect(
+          matched![1],
+          `${name}.md drifted from the shared ${procedure}`,
+        ).toBe(fragment.trim());
+        expect(
+          renderAgentFile(content),
+          `${name}.md is not rendered from its source`,
+        ).toBe(content);
       }
     },
   );

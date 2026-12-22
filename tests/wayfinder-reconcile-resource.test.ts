@@ -28,17 +28,23 @@ function flat(text: string): string {
 describe("criterion 1: the reconcile instructions live in the resource file", () => {
   test("resources/reconcile.md exists and is the reconcile instruction resource", () => {
     expect(existsSync(join(PROJECT, RECONCILE_PATH))).toBe(true);
-    expect(readFile(RECONCILE_PATH)).toMatch(/^# Wayfinder Planning Resource, Reconcile$/m);
+    expect(readFile(RECONCILE_PATH)).toMatch(
+      /^# Wayfinder Planning Resource, Reconcile$/m,
+    );
   });
 
   test("it carries the reconcile step the skill used to spell out", () => {
     const content = flat(readFile(RECONCILE_PATH));
     // Verify each done task's recorded results against the map, never
     // re-synthesizing from task bodies.
-    expect(content).toMatch(/Read each done planning task's recorded results against the map\./i);
+    expect(content).toMatch(
+      /Read each done planning task's recorded results against the map\./i,
+    );
     expect(content).toMatch(/Verify; never re-synthesize from task bodies\./i);
     // Repair what is missing through the named writer.
-    expect(content).toMatch(/Fix what is missing through `tw_write_section`\./i);
+    expect(content).toMatch(
+      /Fix what is missing through `tw_write_section`\./i,
+    );
     // The one setter of the ready flag, and it sets it last.
     expect(content).toMatch(
       /Set the ready flag to true through `tw_finalize_map`: the only setter of the flag, and it sets it last\./i,
@@ -54,8 +60,12 @@ describe("criterion 1: the reconcile instructions live in the resource file", ()
     );
     expect(content).toMatch(/`## Fog` is empty/i);
     // The fog check and the literal-empty rule.
-    expect(content).toMatch(/fog check is the one that keeps the hand-off honest/i);
-    expect(content).toMatch(/Leave the section literally empty when there is nothing left/i);
+    expect(content).toMatch(
+      /fog check is the one that keeps the hand-off honest/i,
+    );
+    expect(content).toMatch(
+      /Leave the section literally empty when there is nothing left/i,
+    );
     expect(content).toMatch(
       /placeholding sentence such as "Nothing open\." counts as an open question/i,
     );
@@ -64,8 +74,12 @@ describe("criterion 1: the reconcile instructions live in the resource file", ()
       /Before finalizing, promote each fog line into a planning task, fold it into a canonical section, or record it through `tw_record_out_of_scope`\./i,
     );
     // Refusal recovery and the downstream refusal.
-    expect(content).toMatch(/When the tool refuses, fix what it names and call it again\./i);
-    expect(content).toMatch(/Never set the flag any other way: `to-spec` checks only the ready flag/i);
+    expect(content).toMatch(
+      /When the tool refuses, fix what it names and call it again\./i,
+    );
+    expect(content).toMatch(
+      /Never set the flag any other way: `to-spec` checks only the ready flag/i,
+    );
     expect(content).toMatch(/refused there with a pointer back to Wayfinder/i);
   });
 });
@@ -77,7 +91,9 @@ describe("criterion 2: the wayfinder skill points at the resource and behaves as
 
   test("points at resources/reconcile.md for the reconcile step", () => {
     expect(skill).toContain("resources/reconcile.md");
-    expect(skill).toMatch(/\[resources\/reconcile\.md\]\(resources\/reconcile\.md\)/);
+    expect(skill).toMatch(
+      /\[resources\/reconcile\.md\]\(resources\/reconcile\.md\)/,
+    );
   });
 
   test("keeps the wayfinder sections and the empty-frontier reconcile trigger", () => {
@@ -120,7 +136,9 @@ describe("criterion 3: the skill names the /wayfinder command as the other entry
     // The command drives the pass automatically; the skill stays the manual
     // route where the model works the pass itself.
     expect(skill).toMatch(/manual route/i);
-    expect(skill).toMatch(/`\/wayfinder`[^.]*automatic|`\/wayfinder`[^.]*drives/i);
+    expect(skill).toMatch(
+      /`\/wayfinder`[^.]*automatic|`\/wayfinder`[^.]*drives/i,
+    );
   });
 });
 
@@ -147,7 +165,8 @@ describe("criterion 4: the resource directory's docs and references stay consist
         const target = match[1]!.split("#")[0]!;
         if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
         const base = dirname(join(PROJECT, rel));
-        if (!existsSync(resolve(base, target))) broken.push(`${rel} -> ${target}`);
+        if (!existsSync(resolve(base, target)))
+          broken.push(`${rel} -> ${target}`);
       }
     }
     expect(broken).toEqual([]);
@@ -155,7 +174,12 @@ describe("criterion 4: the resource directory's docs and references stay consist
 
   test("every resource file is reachable from the skill", () => {
     const skill = readFile(SKILL_PATH);
-    const planningSubtypes = new Set(["research.md", "prototype.md", "grilling.md", "manual.md"]);
+    const planningSubtypes = new Set([
+      "research.md",
+      "prototype.md",
+      "grilling.md",
+      "manual.md",
+    ]);
     const orphans = readdirSync(join(PROJECT, RESOURCES_DIR))
       .filter((name) => name.endsWith(".md"))
       .filter((name) => !planningSubtypes.has(name))
@@ -174,10 +198,15 @@ describe("criterion 4: the resource directory's docs and references stay consist
 
   test("every resource path the wayfinder docs page names exists", () => {
     const page = readFile("docs/engineering/wayfinder.md");
-    const paths = [...page.matchAll(/resources\/[a-z-]+\.md/g)].map((match) => match[0]);
+    const paths = [...page.matchAll(/resources\/[a-z-]+\.md/g)].map(
+      (match) => match[0],
+    );
     expect(paths.length).toBeGreaterThan(0);
     for (const path of paths) {
-      expect(existsSync(join(PROJECT, "skills/engineering/wayfinder", path)), path).toBe(true);
+      expect(
+        existsSync(join(PROJECT, "skills/engineering/wayfinder", path)),
+        path,
+      ).toBe(true);
     }
   });
 });

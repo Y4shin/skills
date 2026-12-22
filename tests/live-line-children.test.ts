@@ -15,7 +15,13 @@
  *   costing no status request.
  */
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -67,9 +73,17 @@ function fakeBus(): FakeBus {
     bus,
     emitted,
     statusRequests: () =>
-      emitted.filter((entry) => entry.channel === SUBAGENT_RPC_REQUEST_EVENT && entry.data?.method === "status").length,
+      emitted.filter(
+        (entry) =>
+          entry.channel === SUBAGENT_RPC_REQUEST_EVENT &&
+          entry.data?.method === "status",
+      ).length,
     pingRequests: () =>
-      emitted.filter((entry) => entry.channel === SUBAGENT_RPC_REQUEST_EVENT && entry.data?.method === "ping").length,
+      emitted.filter(
+        (entry) =>
+          entry.channel === SUBAGENT_RPC_REQUEST_EVENT &&
+          entry.data?.method === "ping",
+      ).length,
   };
 }
 
@@ -101,7 +115,8 @@ function attachPeer(h: FakeBus, options: PeerOptions = {}): void {
         method: "ping",
         success: true,
         data: {
-          capabilities: options.capability === false ? {} : { fleetStatus: { version: 1 } },
+          capabilities:
+            options.capability === false ? {} : { fleetStatus: { version: 1 } },
           events: { jobsChanged: JOBS_CHANGED },
         },
       };
@@ -111,14 +126,24 @@ function attachPeer(h: FakeBus, options: PeerOptions = {}): void {
     if (request.method !== "status") return;
     if (options.answerStatus === false) return;
     if (options.rawStatusReplies !== undefined) {
-      reply(h, request, options.rawStatusReplies.length > 1 ? options.rawStatusReplies.shift() : options.rawStatusReplies[0]);
+      reply(
+        h,
+        request,
+        options.rawStatusReplies.length > 1
+          ? options.rawStatusReplies.shift()
+          : options.rawStatusReplies[0],
+      );
       return;
     }
     const next =
-      replies.length > 1 ? replies.shift() : (replies[0] ?? {
-        success: true,
-        data: { fleet: { version: 1, entries: [], totalActive: 0, omitted: 0 } },
-      });
+      replies.length > 1
+        ? replies.shift()
+        : (replies[0] ?? {
+            success: true,
+            data: {
+              fleet: { version: 1, entries: [], totalActive: 0, omitted: 0 },
+            },
+          });
     reply(h, request, {
       version: 1,
       requestId: request.requestId,
@@ -128,9 +153,14 @@ function attachPeer(h: FakeBus, options: PeerOptions = {}): void {
   });
 }
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+const flush = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 5));
 
-function entry(agent: string, goal: string, key = agent): Record<string, unknown> {
+function entry(
+  agent: string,
+  goal: string,
+  key = agent,
+): Record<string, unknown> {
   return { key, agent, goal, startedAt: 1, tokens: { input: 0, output: 0 } };
 }
 
@@ -163,15 +193,27 @@ const TICKET = (slug: string, workflowState: string) =>
 
 function seedEffort(root: string, effort = "demo-effort"): void {
   const dir = join(root, "docs", "tasks", effort);
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
   write(join(dir, "tickets", "alpha", "ticket.md"), TICKET("alpha", "done"));
   write(join(dir, "tickets", "beta", "ticket.md"), TICKET("beta", "ready"));
-  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${effort}\ntask: null\n`);
+  write(
+    join(root, "docs", "tasks", "state.yaml"),
+    `schema_version: 5\nmap: ${effort}\ntask: null\n`,
+  );
 }
 
 function fixtureRoot(prefix: string): string {
-  const root = join(tmpdir(), `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const root = join(
+    tmpdir(),
+    `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(root, ".git"), { recursive: true });
   mkdirSync(join(root, "docs", "tasks"), { recursive: true });
   roots.push(root);
@@ -192,7 +234,12 @@ interface RecordingSurface {
 function surface(): RecordingSurface {
   const calls: Array<[string, string | undefined]> = [];
   const notifies: string[] = [];
-  return { calls, notifies, setStatus: (key, text) => calls.push([key, text]), notify: (message) => notifies.push(message) };
+  return {
+    calls,
+    notifies,
+    setStatus: (key, text) => calls.push([key, text]),
+    notify: (message) => notifies.push(message),
+  };
 }
 
 // ─── Criterion 1: two running children are named with their goals ────────────
@@ -201,7 +248,12 @@ describe("the child segment names the running children", () => {
   test("a peer that advertises the capability reports two children, named with their goals", async () => {
     const h = fakeBus();
     attachPeer(h, {
-      statusReplies: [fleet([entry("tdd-worker", "implement ticket alpha"), entry("reviewer", "review beta")])],
+      statusReplies: [
+        fleet([
+          entry("tdd-worker", "implement ticket alpha"),
+          entry("reviewer", "review beta"),
+        ]),
+      ],
     });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
@@ -220,12 +272,18 @@ describe("the child segment names the running children", () => {
 
   test("the segment is a plain single line even when a goal wraps", async () => {
     const h = fakeBus();
-    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement\nticket   alpha")])] });
+    attachPeer(h, {
+      statusReplies: [
+        fleet([entry("tdd-worker", "implement\nticket   alpha")]),
+      ],
+    });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
     h.bus.emit(JOBS_CHANGED, {});
     await flush();
-    expect(client.segment()).toBe("1 child: tdd-worker (implement ticket alpha)");
+    expect(client.segment()).toBe(
+      "1 child: tdd-worker (implement ticket alpha)",
+    );
   });
 });
 
@@ -236,7 +294,10 @@ describe("a finished child leaves the segment", () => {
     const h = fakeBus();
     attachPeer(h, {
       statusReplies: [
-        fleet([entry("tdd-worker", "implement alpha"), entry("reviewer", "review beta")]),
+        fleet([
+          entry("tdd-worker", "implement alpha"),
+          entry("reviewer", "review beta"),
+        ]),
         fleet([entry("tdd-worker", "implement alpha")]),
         fleet([]),
       ],
@@ -326,9 +387,17 @@ describe("the capability gate", () => {
           requestId: "",
           method: "ping",
           success: true,
-          data: { capabilities: { fleetStatus }, events: { jobsChanged: JOBS_CHANGED } },
+          data: {
+            capabilities: { fleetStatus },
+            events: { jobsChanged: JOBS_CHANGED },
+          },
         },
-        statusReplies: [fleet([entry("tdd-worker", "implement alpha"), entry("reviewer", "review beta")])],
+        statusReplies: [
+          fleet([
+            entry("tdd-worker", "implement alpha"),
+            entry("reviewer", "review beta"),
+          ]),
+        ],
       });
       const client = createSubagentClient({ bus: h.bus });
       client.ping();
@@ -336,7 +405,9 @@ describe("the capability gate", () => {
       await flush();
 
       expect(h.statusRequests()).toBe(1);
-      expect(client.segment()).toBe("2 children: tdd-worker (implement alpha), reviewer (review beta)");
+      expect(client.segment()).toBe(
+        "2 children: tdd-worker (implement alpha), reviewer (review beta)",
+      );
     });
   }
 
@@ -381,7 +452,9 @@ describe("a silent peer", () => {
     const root = fixtureRoot("children-silent");
     seedEffort(root);
     const ui = surface();
-    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, { children: () => client.segment() });
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, {
+      children: () => client.segment(),
+    });
     expect(ui.calls.at(-1)![0]).toBe(LIVE_STATUS_KEY);
     expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
     expect(ui.calls.at(-1)![1]).toContain("beta");
@@ -404,7 +477,9 @@ describe("a silent peer", () => {
 describe("job event coalescing", () => {
   test("a burst of job events produces one status read", async () => {
     const h = fakeBus();
-    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
+    attachPeer(h, {
+      statusReplies: [fleet([entry("tdd-worker", "implement alpha")])],
+    });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
     for (let i = 0; i < 6; i++) h.bus.emit(JOBS_CHANGED, { seq: i });
@@ -429,7 +504,9 @@ describe("job event coalescing", () => {
 // ─── Criterion 6: foreground children cost no status request ───────────────
 
 describe("foreground children", () => {
-  const update = (rows: Array<Record<string, unknown>>) => ({ details: { progress: rows } });
+  const update = (rows: Array<Record<string, unknown>>) => ({
+    details: { progress: rows },
+  });
 
   test("appear from the subagent tool call update without a status request", async () => {
     const h = fakeBus();
@@ -438,7 +515,12 @@ describe("foreground children", () => {
     client.ping();
     client.observeForeground(
       update([
-        { index: 0, agent: "tdd-worker", status: "running", task: "implement alpha" },
+        {
+          index: 0,
+          agent: "tdd-worker",
+          status: "running",
+          task: "implement alpha",
+        },
         { index: 1, agent: "reviewer", status: "running", task: "review beta" },
       ]),
     );
@@ -452,8 +534,18 @@ describe("foreground children", () => {
     const client = createSubagentClient({ bus: fakeBus().bus });
     client.observeForeground(
       update([
-        { index: 0, agent: "tdd-worker", status: "running", task: "implement alpha" },
-        { index: 1, agent: "reviewer", status: "completed", task: "review beta" },
+        {
+          index: 0,
+          agent: "tdd-worker",
+          status: "running",
+          task: "implement alpha",
+        },
+        {
+          index: 1,
+          agent: "reviewer",
+          status: "completed",
+          task: "review beta",
+        },
       ]),
     );
     expect(client.segment()).toBe("1 child: tdd-worker (implement alpha)");
@@ -461,7 +553,16 @@ describe("foreground children", () => {
 
   test("the rows leave when the subagent call ends", () => {
     const client = createSubagentClient({ bus: fakeBus().bus });
-    client.observeForeground(update([{ index: 0, agent: "tdd-worker", status: "running", task: "implement alpha" }]));
+    client.observeForeground(
+      update([
+        {
+          index: 0,
+          agent: "tdd-worker",
+          status: "running",
+          task: "implement alpha",
+        },
+      ]),
+    );
     expect(client.segment()).not.toBeNull();
     client.clearForeground();
     expect(client.segment()).toBeNull();
@@ -480,8 +581,18 @@ describe("foreground children", () => {
     registerSubagentChildren(pi as unknown as ExtensionAPI, client);
 
     for (const handler of handlers["tool_execution_update"] ?? []) {
-      await handler({ toolName: "subagent", partialResult: update([{ agent: "tdd-worker", status: "running", task: "a" }]) });
-      await handler({ toolName: "bash", partialResult: update([{ agent: "nope", status: "running", task: "b" }]) });
+      await handler({
+        toolName: "subagent",
+        partialResult: update([
+          { agent: "tdd-worker", status: "running", task: "a" },
+        ]),
+      });
+      await handler({
+        toolName: "bash",
+        partialResult: update([
+          { agent: "nope", status: "running", task: "b" },
+        ]),
+      });
     }
     expect(client.segment()).toBe("1 child: tdd-worker (a)");
 
@@ -503,7 +614,8 @@ describe("foreground children", () => {
 describe("the child segment bounds each goal", () => {
   const LONG_GOAL =
     "rewrite the child segment so every goal fits the line without pushing the footer past a readable width";
-  const LONG_GOAL_CUT = "rewrite the child segment so every goal fits the line withou";
+  const LONG_GOAL_CUT =
+    "rewrite the child segment so every goal fits the line withou";
 
   test("a goal longer than the bound is cut at the bound and ends with the ellipsis", () => {
     expect(childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }])).toBe(
@@ -512,7 +624,8 @@ describe("the child segment bounds each goal", () => {
   });
 
   test("a goal exactly at the bound is drawn as written", () => {
-    const exactFit = "implement ticket alpha exactly as written and verify it all!";
+    const exactFit =
+      "implement ticket alpha exactly as written and verify it all!";
     expect(exactFit.length).toBe(60);
     expect(childSegmentText([{ agent: "tdd-worker", goal: exactFit }])).toBe(
       `1 child: tdd-worker (${exactFit})`,
@@ -520,7 +633,9 @@ describe("the child segment bounds each goal", () => {
   });
 
   test("a goal under the bound is drawn as written", () => {
-    expect(childSegmentText([{ agent: "reviewer", goal: "review beta" }])).toBe("1 child: reviewer (review beta)");
+    expect(childSegmentText([{ agent: "reviewer", goal: "review beta" }])).toBe(
+      "1 child: reviewer (review beta)",
+    );
   });
 
   // The bound counts what the footer draws, so the collapse and the trim run
@@ -535,7 +650,8 @@ describe("the child segment bounds each goal", () => {
   });
 
   test("a goal whose flattened form is exactly at the bound is unchanged, so the trim happens first", () => {
-    const padded = "   implement ticket alpha exactly as written and verify it all!    ";
+    const padded =
+      "   implement ticket alpha exactly as written and verify it all!    ";
     expect(childSegmentText([{ agent: "tdd-worker", goal: padded }])).toBe(
       "1 child: tdd-worker (implement ticket alpha exactly as written and verify it all!)",
     );
@@ -544,7 +660,8 @@ describe("the child segment bounds each goal", () => {
   // The agent name is the child's identity: an operator looking a child up needs
   // it whole, so the bound applies to the goal alone.
   test("the agent name is drawn whole even when it is longer than the bound", () => {
-    const agent = "a-very-long-agent-name-that-runs-past-the-sixty-character-bound";
+    const agent =
+      "a-very-long-agent-name-that-runs-past-the-sixty-character-bound";
     expect(agent.length).toBeGreaterThan(60);
     expect(childSegmentText([{ agent, goal: LONG_GOAL }])).toBe(
       `1 child: ${agent} (${LONG_GOAL_CUT}\u2026)`,
@@ -554,7 +671,9 @@ describe("the child segment bounds each goal", () => {
   // Both forms share the bound and the marker, so a bounded plural entry reads
   // the same way as a bounded singular one.
   test("the plural form bounds each goal with the same marker", () => {
-    const short = childSegmentText([{ agent: "reviewer", goal: "review beta" }]);
+    const short = childSegmentText([
+      { agent: "reviewer", goal: "review beta" },
+    ]);
     const long = childSegmentText([{ agent: "tdd-worker", goal: LONG_GOAL }]);
     expect(short).toBe("1 child: reviewer (review beta)");
     expect(long).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
@@ -563,14 +682,20 @@ describe("the child segment bounds each goal", () => {
         { agent: "tdd-worker", goal: LONG_GOAL },
         { agent: "reviewer", goal: "review beta" },
       ]),
-    ).toBe(`2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer (review beta)`);
+    ).toBe(
+      `2 children: tdd-worker (${LONG_GOAL_CUT}\u2026), reviewer (review beta)`,
+    );
   });
 
   // An entry that names no goal draws the agent alone, exactly as before the
   // bound existed: there is nothing to cut.
   test("an entry with no goal draws the agent alone", () => {
-    expect(childSegmentText([{ agent: "tdd-worker", goal: "" }])).toBe("1 child: tdd-worker");
-    expect(childSegmentText([{ agent: "tdd-worker", goal: "   " }])).toBe("1 child: tdd-worker");
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "" }])).toBe(
+      "1 child: tdd-worker",
+    );
+    expect(childSegmentText([{ agent: "tdd-worker", goal: "   " }])).toBe(
+      "1 child: tdd-worker",
+    );
     expect(
       childSegmentText([
         { agent: "tdd-worker", goal: LONG_GOAL },
@@ -587,7 +712,14 @@ describe("the child segment bounds each goal", () => {
       rawStatusReplies: [
         {
           success: true,
-          data: { fleet: { entries: [{ goal: "orphan" }, entry("tdd-worker", "implement alpha")] } },
+          data: {
+            fleet: {
+              entries: [
+                { goal: "orphan" },
+                entry("tdd-worker", "implement alpha"),
+              ],
+            },
+          },
         },
       ],
     });
@@ -607,7 +739,9 @@ describe("the child segment bounds each goal", () => {
     client.ping();
     h.bus.emit(JOBS_CHANGED, {});
     await flush();
-    expect(client.segment()).toBe(`1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`);
+    expect(client.segment()).toBe(
+      `1 child: tdd-worker (${LONG_GOAL_CUT}\u2026)`,
+    );
   });
 });
 
@@ -616,14 +750,25 @@ describe("the child segment bounds each goal", () => {
 describe("every unusable reply removes the segment", () => {
   const unusable: Array<[string, unknown]> = [
     ["a reply that omits the fleet", { success: true, data: {} }],
-    ["a failed reply", { success: false, error: { code: "execution_failed", message: "no" } }],
-    ["a fleet whose entries are not a list", { success: true, data: { fleet: { entries: "nope" } } }],
+    [
+      "a failed reply",
+      { success: false, error: { code: "execution_failed", message: "no" } },
+    ],
+    [
+      "a fleet whose entries are not a list",
+      { success: true, data: { fleet: { entries: "nope" } } },
+    ],
     ["a reply that is not an object", "not a reply"],
   ];
 
   for (const [name, malformed] of unusable) {
     test(name, async () => {
-      const good = { version: 1, requestId: "", method: "status", ...fleet([entry("tdd-worker", "implement alpha")]) };
+      const good = {
+        version: 1,
+        requestId: "",
+        method: "status",
+        ...fleet([entry("tdd-worker", "implement alpha")]),
+      };
       const h = fakeBus();
       attachPeer(h, { rawStatusReplies: [good, malformed] });
       const client = createSubagentClient({ bus: h.bus });
@@ -663,22 +808,31 @@ describe("the child segment writes nothing", () => {
     const before = snapshot(tree);
 
     const h = fakeBus();
-    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
+    attachPeer(h, {
+      statusReplies: [fleet([entry("tdd-worker", "implement alpha")])],
+    });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
     h.bus.emit(JOBS_CHANGED, {});
     await flush();
 
     const ui = surface();
-    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, { children: () => client.segment() });
-    expect(ui.calls.at(-1)![1]).toContain("1 child: tdd-worker (implement alpha)");
+    refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui, {
+      children: () => client.segment(),
+    });
+    expect(ui.calls.at(-1)![1]).toContain(
+      "1 child: tdd-worker (implement alpha)",
+    );
     expect(snapshot(tree)).toEqual(before);
   });
 
   test("no count survives a refresh: each read replaces the last answer", async () => {
     const h = fakeBus();
     attachPeer(h, {
-      statusReplies: [fleet([entry("a", "one"), entry("b", "two")]), fleet([entry("a", "one")])],
+      statusReplies: [
+        fleet([entry("a", "one"), entry("b", "two")]),
+        fleet([entry("a", "one")]),
+      ],
     });
     const client = createSubagentClient({ bus: h.bus });
     client.ping();
@@ -714,7 +868,9 @@ describe("the session shutdown ends the child client", () => {
     const root = fixtureRoot("children-dispose");
     seedEffort(root);
     const h = fakeBus();
-    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
+    attachPeer(h, {
+      statusReplies: [fleet([entry("tdd-worker", "implement alpha")])],
+    });
     const handlers: Record<string, Array<(...args: any[]) => any>> = {};
     const pi = {
       events: h.bus,
@@ -731,8 +887,12 @@ describe("the session shutdown ends the child client", () => {
     taskWorkflow(pi as unknown as ExtensionAPI);
 
     const ui = surface();
-    const ctx = { cwd: root, ui: { setStatus: ui.setStatus, notify: () => {} } };
-    for (const handler of handlers["session_start"] ?? []) await handler({ type: "session_start", reason: "start" }, ctx);
+    const ctx = {
+      cwd: root,
+      ui: { setStatus: ui.setStatus, notify: () => {} },
+    };
+    for (const handler of handlers["session_start"] ?? [])
+      await handler({ type: "session_start", reason: "start" }, ctx);
     await flush();
     expect(h.pingRequests()).toBe(1);
     h.bus.emit(JOBS_CHANGED, {});
@@ -742,7 +902,8 @@ describe("the session shutdown ends the child client", () => {
     // The session ends: the client stops listening, so the next event asks the
     // peer nothing and no footer is drawn from a reply that arrives later.
     expect(handlers["session_shutdown"]?.length ?? 0).toBeGreaterThan(0);
-    for (const handler of handlers["session_shutdown"] ?? []) await handler({ type: "session_shutdown", reason: "exit" }, ctx);
+    for (const handler of handlers["session_shutdown"] ?? [])
+      await handler({ type: "session_shutdown", reason: "exit" }, ctx);
     const callsBefore = ui.calls.length;
     h.bus.emit(JOBS_CHANGED, {});
     await flush();
@@ -760,9 +921,13 @@ describe("the refresh draws the child segment after the derived one", () => {
     const active = skillEntry("implement-ticket")!.toolset;
 
     const withChild = surface();
-    refreshLiveLine(root, active, withChild, { children: () => "2 children: tdd-worker (implement alpha)" });
+    refreshLiveLine(root, active, withChild, {
+      children: () => "2 children: tdd-worker (implement alpha)",
+    });
     expect(withChild.calls.at(-1)![1]).toContain("implement-ticket");
-    expect(withChild.calls.at(-1)![1]).toContain("2 children: tdd-worker (implement alpha)");
+    expect(withChild.calls.at(-1)![1]).toContain(
+      "2 children: tdd-worker (implement alpha)",
+    );
 
     const broken = surface();
     refreshLiveLine(root, active, broken, {
@@ -776,9 +941,14 @@ describe("the refresh draws the child segment after the derived one", () => {
 
   test("a status reply after a refresh redraws the footer through the change callback", async () => {
     const h = fakeBus();
-    attachPeer(h, { statusReplies: [fleet([entry("tdd-worker", "implement alpha")])] });
+    attachPeer(h, {
+      statusReplies: [fleet([entry("tdd-worker", "implement alpha")])],
+    });
     let redraws = 0;
-    const client = createSubagentClient({ bus: h.bus, onChange: () => (redraws += 1) });
+    const client = createSubagentClient({
+      bus: h.bus,
+      onChange: () => (redraws += 1),
+    });
     client.ping();
     h.bus.emit(JOBS_CHANGED, {});
     await flush();

@@ -67,9 +67,14 @@ export interface InputRow extends Partial<CorpusRow> {
   sample?: number;
 }
 
-function filterRows(rows: InputRow[], flags: Map<string, string | true>): InputRow[] {
+function filterRows(
+  rows: InputRow[],
+  flags: Map<string, string | true>,
+): InputRow[] {
   const classes = flagString(flags, "classes");
-  const wanted = classes ? new Set(classes.split(",").map((value) => value.trim())) : null;
+  const wanted = classes
+    ? new Set(classes.split(",").map((value) => value.trim()))
+    : null;
   let selected = wanted ? rows.filter((row) => wanted.has(row.cls)) : rows;
 
   const project = flagString(flags, "project");
@@ -78,18 +83,23 @@ function filterRows(rows: InputRow[], flags: Map<string, string | true>): InputR
   const ids = flagString(flags, "ids");
   if (ids) {
     const wanted = ids.split(",").map((value) => value.trim());
-    selected = selected.filter((row) => wanted.some((want) => row.id.startsWith(want)));
+    selected = selected.filter((row) =>
+      wanted.some((want) => row.id.startsWith(want)),
+    );
   }
 
   const treated = flagString(flags, "guide");
-  if (treated === "yes") selected = selected.filter((row) => row.hasAddendum === true);
-  if (treated === "no") selected = selected.filter((row) => row.hasAddendum !== true);
+  if (treated === "yes")
+    selected = selected.filter((row) => row.hasAddendum === true);
+  if (treated === "no")
+    selected = selected.filter((row) => row.hasAddendum !== true);
 
   const limit = flagNumber(flags, "limit", 0);
   if (limit > 0 && selected.length > limit) {
     const stride = Math.max(1, Math.floor(selected.length / limit));
     const thinned: InputRow[] = [];
-    for (let i = 0; i < selected.length && thinned.length < limit; i += stride) thinned.push(selected[i]);
+    for (let i = 0; i < selected.length && thinned.length < limit; i += stride)
+      thinned.push(selected[i]);
     selected = thinned;
   }
   return selected;
@@ -123,7 +133,10 @@ async function main(): Promise<void> {
   console.log(`scoring ${rows.length} messages from ${inputPath}`);
   if (dryRun) {
     console.log("\n--- system prompt ---\n" + system);
-    console.log("\n--- first user prompt ---\n" + judgeUserPrompt(rows[0].text, rows[0].window ?? []));
+    console.log(
+      "\n--- first user prompt ---\n" +
+        judgeUserPrompt(rows[0].text, rows[0].window ?? []),
+    );
     return;
   }
 
@@ -138,13 +151,19 @@ async function main(): Promise<void> {
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        { temperature, maxTokens: flagNumber(flags, "max-tokens", 3000), json: true },
+        {
+          temperature,
+          maxTokens: flagNumber(flags, "max-tokens", 3000),
+          json: true,
+        },
         (usage) => ledger.record(usage, row.id),
       );
       judgement = parseJudgement(result.content);
     } catch (error) {
       failures++;
-      console.error(`  failed ${row.id}: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(
+        `  failed ${row.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return null;
     }
     const result: ScoreRow = {
@@ -180,12 +199,18 @@ async function main(): Promise<void> {
 
   const kept = scored.filter((row): row is ScoreRow => row !== null);
   mkdirSync(OUT_DIR, { recursive: true });
-  writeFileSync(outPath, kept.map((row) => JSON.stringify(row)).join("\n") + (kept.length ? "\n" : ""));
+  writeFileSync(
+    outPath,
+    kept.map((row) => JSON.stringify(row)).join("\n") +
+      (kept.length ? "\n" : ""),
+  );
   process.stdout.write("\n");
 
   const means = kept.map((row) => row.mean);
   const followups = kept.filter((row) => row.judgement.needs_followup).length;
-  console.log(`wrote ${kept.length} scores to ${outPath} (${failures} failures)`);
+  console.log(
+    `wrote ${kept.length} scores to ${outPath} (${failures} failures)`,
+  );
   if (kept.length > 0) {
     console.log(
       `  mean score ${median(means).toFixed(2)} (median), needs_followup ${followups}/${kept.length}`,

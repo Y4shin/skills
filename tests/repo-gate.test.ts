@@ -87,22 +87,32 @@ const onlyFakeGit = (p: string): boolean => p === FAKE_GIT;
 describe("walkToGitRoot", () => {
   test("returns null when no .git exists", () => {
     const existsSync = () => false;
-    expect(walkToGitRoot(join(FAKE_REPO, "nowhere"), { existsSync })).toBeNull();
+    expect(
+      walkToGitRoot(join(FAKE_REPO, "nowhere"), { existsSync }),
+    ).toBeNull();
   });
 
   test("finds .git in the starting directory", () => {
-    expect(walkToGitRoot(FAKE_REPO, { existsSync: onlyFakeGit })).toBe(FAKE_REPO);
+    expect(walkToGitRoot(FAKE_REPO, { existsSync: onlyFakeGit })).toBe(
+      FAKE_REPO,
+    );
   });
 
   test("walks up to find .git in a parent directory", () => {
-    expect(walkToGitRoot(join(FAKE_REPO, "src", "core"), { existsSync: onlyFakeGit })).toBe(FAKE_REPO);
+    expect(
+      walkToGitRoot(join(FAKE_REPO, "src", "core"), {
+        existsSync: onlyFakeGit,
+      }),
+    ).toBe(FAKE_REPO);
   });
 });
 
 describe("readOriginRemote", () => {
   test("returns null when no .git directory exists", () => {
     const existsSync = () => false;
-    expect(readOriginRemote(join(FAKE_REPO, "nowhere"), { existsSync })).toBeNull();
+    expect(
+      readOriginRemote(join(FAKE_REPO, "nowhere"), { existsSync }),
+    ).toBeNull();
   });
 
   test("reads origin URL from synthetic .git/config", () => {
@@ -113,7 +123,11 @@ describe("readOriginRemote", () => {
       throw new Error(`unexpected read: ${p}`);
     };
     expect(
-      readOriginRemote(FAKE_REPO, { existsSync: onlyFakeGit, isDir: () => true, readFileSync }),
+      readOriginRemote(FAKE_REPO, {
+        existsSync: onlyFakeGit,
+        isDir: () => true,
+        readFileSync,
+      }),
     ).toBe("git@github.com:QNCGmbH/openai.git");
   });
 
@@ -125,7 +139,11 @@ describe("readOriginRemote", () => {
       throw new Error(`unexpected read: ${p}`);
     };
     expect(
-      readOriginRemote(FAKE_REPO, { existsSync: onlyFakeGit, isDir: () => true, readFileSync }),
+      readOriginRemote(FAKE_REPO, {
+        existsSync: onlyFakeGit,
+        isDir: () => true,
+        readFileSync,
+      }),
     ).toBeNull();
   });
 
@@ -137,7 +155,11 @@ describe("readOriginRemote", () => {
       throw new Error(`unexpected exec: ${cmd}`);
     };
     expect(
-      readOriginRemote(FAKE_REPO, { existsSync: onlyFakeGit, isDir: () => false, execSync }),
+      readOriginRemote(FAKE_REPO, {
+        existsSync: onlyFakeGit,
+        isDir: () => false,
+        execSync,
+      }),
     ).toBe("git@github.com:QNCGmbH/openai.git");
   });
 
@@ -146,7 +168,11 @@ describe("readOriginRemote", () => {
       throw new Error("git not found");
     };
     expect(
-      readOriginRemote(FAKE_REPO, { existsSync: onlyFakeGit, isDir: () => false, execSync }),
+      readOriginRemote(FAKE_REPO, {
+        existsSync: onlyFakeGit,
+        isDir: () => false,
+        execSync,
+      }),
     ).toBeNull();
   });
 });
@@ -320,9 +346,7 @@ describe("resolveGate integration", () => {
     return dir;
   }
 
-  function makeGlobalSettings(
-    disableOnRepo: string[],
-  ): string {
+  function makeGlobalSettings(disableOnRepo: string[]): string {
     const dir = mkdtempSync(join(tmpdir(), "repo-gate-global-"));
     const path = join(dir, "settings.json");
     const settings: Record<string, unknown> = {
@@ -437,25 +461,39 @@ describe("isWorkRepo", () => {
   });
 
   test("enable:true forces on regardless of a pattern match", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["github.com/QNCGmbH"], true);
+    const result = isWorkRepo(
+      "github.com/QNCGmbH/openai",
+      ["github.com/QNCGmbH"],
+      true,
+    );
     expect(result.active).toBe(false);
     expect(result.reason).toContain("forced on");
   });
 
   test("enable:false forces off regardless of a pattern match", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["github.com/QNCGmbH"], false);
+    const result = isWorkRepo(
+      "github.com/QNCGmbH/openai",
+      ["github.com/QNCGmbH"],
+      false,
+    );
     expect(result.active).toBe(true);
     expect(result.reason).toContain("forced off");
   });
 
   test("enable:false forces off even for a personal repo", () => {
-    const result = isWorkRepo("github.com/other/org", ["github.com/QNCGmbH"], false);
+    const result = isWorkRepo(
+      "github.com/other/org",
+      ["github.com/QNCGmbH"],
+      false,
+    );
     expect(result.active).toBe(true);
     expect(result.reason).toContain("forced off");
   });
 
   test("no local enable + match -> active=true (work repo)", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["github.com/QNCGmbH"]);
+    const result = isWorkRepo("github.com/QNCGmbH/openai", [
+      "github.com/QNCGmbH",
+    ]);
     expect(result.active).toBe(true);
   });
 
@@ -477,7 +515,10 @@ describe("isWorkRepo", () => {
   });
 
   test("invalid regex is skipped and produces a diagnostic", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["[", "github.com/QNCGmbH"]);
+    const result = isWorkRepo("github.com/QNCGmbH/openai", [
+      "[",
+      "github.com/QNCGmbH",
+    ]);
     expect(result.active).toBe(true);
     expect(result.diagnostics).toBeDefined();
     expect(result.diagnostics!.length).toBeGreaterThan(0);
@@ -485,18 +526,24 @@ describe("isWorkRepo", () => {
   });
 
   test("prefix pattern matches", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["^github\\.com/QNCGmbH"]);
+    const result = isWorkRepo("github.com/QNCGmbH/openai", [
+      "^github\\.com/QNCGmbH",
+    ]);
     expect(result.active).toBe(true);
   });
 
   test("full normalized string must match the pattern", () => {
-    const result = isWorkRepo("github.com/QNCGmbH/openai", ["^github\\.com/QNCGmbH$"]);
+    const result = isWorkRepo("github.com/QNCGmbH/openai", [
+      "^github\\.com/QNCGmbH$",
+    ]);
     expect(result.active).toBe(false);
     expect(result.reason).toContain("personal");
   });
 
   test("origin with trailing slash normalizes before matching", () => {
-    const result = isWorkRepo("https://github.com/QNCGmbH/openai/", ["github.com/QNCGmbH"]);
+    const result = isWorkRepo("https://github.com/QNCGmbH/openai/", [
+      "github.com/QNCGmbH",
+    ]);
     expect(result.active).toBe(true);
   });
 });

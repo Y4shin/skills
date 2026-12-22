@@ -35,7 +35,9 @@ import {
 } from "./integration/harness.js";
 
 const sessions: TaskSession[] = [];
-afterEach(() => { while (sessions.length) sessions.pop()?.dispose(); });
+afterEach(() => {
+  while (sessions.length) sessions.pop()?.dispose();
+});
 
 /** Read the version of the actually-installed pi-coding-agent. */
 function installedPiVersion(): string {
@@ -74,13 +76,15 @@ const disclosureProbe: ExtensionFactory = (pi) => {
     parameters: Type.Object({}),
     async execute() {
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            active: pi.getActiveTools(),
-            all: pi.getAllTools().map((t) => t.name),
-          }),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              active: pi.getActiveTools(),
+              all: pi.getAllTools().map((t) => t.name),
+            }),
+          },
+        ],
         details: {},
       };
     },
@@ -89,16 +93,19 @@ const disclosureProbe: ExtensionFactory = (pi) => {
   pi.registerTool({
     name: "probe_activate",
     label: "Probe Activate",
-    description: "Activates the gated probe via setActiveTools and reports the set.",
+    description:
+      "Activates the gated probe via setActiveTools and reports the set.",
     parameters: Type.Object({}),
     async execute() {
       const before = pi.getActiveTools();
       pi.setActiveTools([...before, "probe_gated"]);
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ before, after: pi.getActiveTools() }),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ before, after: pi.getActiveTools() }),
+          },
+        ],
         details: {},
       };
     },
@@ -116,7 +123,10 @@ async function probeSession(): Promise<TaskSession> {
   return s;
 }
 
-function jsonResult(s: TaskSession, toolName: string): {
+function jsonResult(
+  s: TaskSession,
+  toolName: string,
+): {
   active?: string[];
   all?: string[];
   before?: string[];
@@ -130,7 +140,10 @@ describe("pi-coding-agent disclosure APIs (smoke)", () => {
   test("the installed package resolves to 1.0.0 or later", () => {
     const version = installedPiVersion();
     const [major = 0] = version.split(".").map((n) => Number.parseInt(n, 10));
-    expect(major, `installed pi-coding-agent is ${version}`).toBeGreaterThanOrEqual(1);
+    expect(
+      major,
+      `installed pi-coding-agent is ${version}`,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   test("defaultActive: false keeps a direct tool registered but inactive", async () => {

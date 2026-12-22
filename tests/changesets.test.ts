@@ -65,7 +65,12 @@ afterAll(() => {
 const MANIFEST = { name: "@scope/fixture-pkg", version: "1.0.0" };
 
 /** The config a fixture repository carries unless a test says otherwise. */
-const CONFIG = { changelog: false, commit: false, access: "restricted", baseBranch: "main" };
+const CONFIG = {
+  changelog: false,
+  commit: false,
+  access: "restricted",
+  baseBranch: "main",
+};
 
 interface FixtureOptions {
   manifest?: unknown;
@@ -77,11 +82,20 @@ interface FixtureOptions {
 function fixtureRepository(options: FixtureOptions = {}): string {
   const dir = tempDir("changesets");
   const manifest = options.manifest ?? MANIFEST;
-  if (manifest !== null) writeFileSync(join(dir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
+  if (manifest !== null)
+    writeFileSync(
+      join(dir, "package.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      "utf-8",
+    );
   const config = options.config === undefined ? CONFIG : options.config;
   if (config !== null) {
     mkdirSync(join(dir, ".changeset"), { recursive: true });
-    writeFileSync(join(dir, ".changeset", "config.json"), `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "config.json"),
+      `${JSON.stringify(config, null, 2)}\n`,
+      "utf-8",
+    );
   }
   return dir;
 }
@@ -92,18 +106,31 @@ function fixtureRepository(options: FixtureOptions = {}): string {
  */
 function fixtureWorkspace(): string {
   const dir = fixtureRepository({
-    manifest: { name: "@scope/root", version: "1.0.0", private: true, workspaces: ["packages/*"] },
+    manifest: {
+      name: "@scope/root",
+      version: "1.0.0",
+      private: true,
+      workspaces: ["packages/*"],
+    },
   });
   // The workspace reader recognises an npm monorepo by its workspaces field
   // and its lockfile, so a two-member workspace carries both.
-  writeFileSync(join(dir, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3, packages: {} }, null, 2)}\n`, "utf-8");
+  writeFileSync(
+    join(dir, "package-lock.json"),
+    `${JSON.stringify({ lockfileVersion: 3, packages: {} }, null, 2)}\n`,
+    "utf-8",
+  );
   for (const [name, version] of [
     ["@scope/alpha", "0.1.0"],
     ["@scope/beta", "0.2.0"],
   ]) {
     const memberDir = join(dir, "packages", name.replace("@scope/", ""));
     mkdirSync(memberDir, { recursive: true });
-    writeFileSync(join(memberDir, "package.json"), `${JSON.stringify({ name, version }, null, 2)}\n`, "utf-8");
+    writeFileSync(
+      join(memberDir, "package.json"),
+      `${JSON.stringify({ name, version }, null, 2)}\n`,
+      "utf-8",
+    );
   }
   return dir;
 }
@@ -125,9 +152,14 @@ async function writeChangesets(
   args: Record<string, unknown>,
   directory: string,
 ): Promise<{ text: string; details: any }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
   const result = await tools.tw_write_changesets.execute(args, { directory });
-  expect(typeof result, "the writer answers with text plus details").toBe("object");
+  expect(typeof result, "the writer answers with text plus details").toBe(
+    "object",
+  );
   return result as { text: string; details: any };
 }
 
@@ -142,7 +174,11 @@ describe("the generic patch", () => {
     expect(proposal.refusal).toBeNull();
     expect(proposal.generic).toBe(true);
     expect(proposal.entries).toEqual([
-      { package: "@scope/fixture-pkg", level: "patch", summary: GENERIC_SUMMARY },
+      {
+        package: "@scope/fixture-pkg",
+        level: "patch",
+        summary: GENERIC_SUMMARY,
+      },
     ]);
     expect(proposal.skipped).toEqual([]);
   });
@@ -151,12 +187,22 @@ describe("the generic patch", () => {
     const dir = fixtureRepository();
 
     const proposal = await proposeEntries(dir, {
-      changes: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+      changes: [
+        {
+          package: "@scope/fixture-pkg",
+          level: "minor",
+          summary: "Add the release skill.",
+        },
+      ],
     });
 
     expect(proposal.generic).toBe(false);
     expect(proposal.entries).toEqual([
-      { package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." },
+      {
+        package: "@scope/fixture-pkg",
+        level: "minor",
+        summary: "Add the release skill.",
+      },
     ]);
   });
 
@@ -176,21 +222,31 @@ describe("the generic patch", () => {
     expect(proposal.entries).toEqual([]);
     expect(proposal.generic).toBe(true);
     expect(proposal.skipped).toEqual([
-      { package: "@scope/fixture-pkg", level: "patch", summary: GENERIC_SUMMARY },
+      {
+        package: "@scope/fixture-pkg",
+        level: "patch",
+        summary: GENERIC_SUMMARY,
+      },
     ]);
   });
 
   test("is staged by the writer when nothing is proposed, and not a second time", async () => {
     const dir = fixtureRepository();
 
-    const first = await writeChangesets({ effort: "configurable-git-workflow" }, dir);
+    const first = await writeChangesets(
+      { effort: "configurable-git-workflow" },
+      dir,
+    );
     expect(changesetFiles(dir)).toHaveLength(1);
     expect(first.details.generic).toBe(true);
     expect(changesetBytes(dir, changesetFiles(dir)[0])).toBe(
       `---\n"@scope/fixture-pkg": patch\n---\n\n${GENERIC_SUMMARY}\n`,
     );
 
-    const second = await writeChangesets({ effort: "configurable-git-workflow" }, dir);
+    const second = await writeChangesets(
+      { effort: "configurable-git-workflow" },
+      dir,
+    );
     expect(changesetFiles(dir)).toHaveLength(1);
     expect(second.details.written).toEqual([]);
     expect(second.details.skipped).toHaveLength(1);
@@ -207,8 +263,16 @@ describe("the generic patch", () => {
       {
         effort: "configurable-git-workflow",
         entries: [
-          { package: "@scope/fixture-pkg", level: "patch", summary: "Fix the writer's refusal text." },
-          { package: "@scope/fixture-pkg", level: "patch", summary: "Fix the writer's refusal text." },
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "Fix the writer's refusal text.",
+          },
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "Fix the writer's refusal text.",
+          },
         ],
       },
       dir,
@@ -231,19 +295,36 @@ describe("the generic patch", () => {
       {
         effort: "configurable-git-workflow",
         entries: [
-          { package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." },
-          { package: "@scope/fixture-pkg", level: "patch", summary: "Fix the writer's refusal text." },
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "Fix the writer's refusal text.",
+          },
         ],
       },
       dir,
     );
 
     expect(details.skipped).toEqual([
-      { package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." },
+      {
+        package: "@scope/fixture-pkg",
+        level: "minor",
+        summary: "Add the release skill.",
+      },
     ]);
     expect(details.written).toHaveLength(1);
     expect(changesetFiles(dir)).toHaveLength(2);
-    expect(changesetBytes(dir, changesetFiles(dir).find((file) => file !== "already-staged.md")!)).toBe(
+    expect(
+      changesetBytes(
+        dir,
+        changesetFiles(dir).find((file) => file !== "already-staged.md")!,
+      ),
+    ).toBe(
       '---\n"@scope/fixture-pkg": patch\n---\n\nFix the writer\'s refusal text.\n',
     );
   });
@@ -261,7 +342,11 @@ describe("readStagedEntries", () => {
     expect(nothing.entries).toEqual([]);
 
     const broken = fixtureRepository();
-    writeFileSync(join(broken, ".changeset", "broken-entry.md"), "not a changeset at all\n", "utf-8");
+    writeFileSync(
+      join(broken, ".changeset", "broken-entry.md"),
+      "not a changeset at all\n",
+      "utf-8",
+    );
     const read = await readWorkspace(broken);
     const unreadable = await readStagedEntries(read.workspace!);
 
@@ -286,7 +371,11 @@ describe("readStagedEntries", () => {
 
     expect(staged.refusal).toBeNull();
     expect(staged.entries).toEqual([
-      { package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." },
+      {
+        package: "@scope/fixture-pkg",
+        level: "minor",
+        summary: "Add the release skill.",
+      },
     ]);
   });
 });
@@ -301,14 +390,24 @@ describe("tw_write_changesets with dry_run", () => {
       {
         effort: "configurable-git-workflow",
         dry_run: true,
-        entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+        ],
       },
       dir,
     );
 
     expect(details.dry_run).toBe(true);
     expect(details.entries).toEqual([
-      { package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." },
+      {
+        package: "@scope/fixture-pkg",
+        level: "minor",
+        summary: "Add the release skill.",
+      },
     ]);
     expect(details.skipped).toEqual([]);
     expect(details.generic).toBe(false);
@@ -321,11 +420,18 @@ describe("tw_write_changesets with dry_run", () => {
   test("reports the generic entry as the proposal for an effort with nothing observable", async () => {
     const dir = fixtureRepository();
 
-    const { text, details } = await writeChangesets({ effort: "configurable-git-workflow", dry_run: true }, dir);
+    const { text, details } = await writeChangesets(
+      { effort: "configurable-git-workflow", dry_run: true },
+      dir,
+    );
 
     expect(details.generic).toBe(true);
     expect(details.entries).toEqual([
-      { package: "@scope/fixture-pkg", level: "patch", summary: GENERIC_SUMMARY },
+      {
+        package: "@scope/fixture-pkg",
+        level: "patch",
+        summary: GENERIC_SUMMARY,
+      },
     ]);
     expect(changesetFiles(dir)).toEqual([]);
     expect(text).toContain(GENERIC_SUMMARY);
@@ -339,11 +445,18 @@ describe("tw_write_changesets with dry_run", () => {
       "utf-8",
     );
 
-    const { text, details } = await writeChangesets({ effort: "configurable-git-workflow", dry_run: true }, dir);
+    const { text, details } = await writeChangesets(
+      { effort: "configurable-git-workflow", dry_run: true },
+      dir,
+    );
 
     expect(details.entries).toEqual([]);
     expect(details.skipped).toEqual([
-      { package: "@scope/fixture-pkg", level: "patch", summary: GENERIC_SUMMARY },
+      {
+        package: "@scope/fixture-pkg",
+        level: "patch",
+        summary: GENERIC_SUMMARY,
+      },
     ]);
     expect(details.generic).toBe(true);
     expect(changesetFiles(dir)).toEqual(["already-staged.md"]);
@@ -357,7 +470,13 @@ describe("tw_write_changesets with dry_run", () => {
       {
         effort: "configurable-git-workflow",
         dry_run: true,
-        entries: [{ package: "@scope/fixture-pkg", level: "patch", summary: "A change." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "A change.",
+          },
+        ],
       },
       dir,
     );
@@ -374,7 +493,13 @@ describe("tw_write_changesets with dry_run", () => {
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+        ],
       },
       dir,
     );
@@ -396,7 +521,13 @@ describe("the changeset outcome", () => {
     const dir = fixtureRepository();
 
     const proposal: Proposal | WriteOutcome = await proposeEntries(dir, {
-      changes: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+      changes: [
+        {
+          package: "@scope/fixture-pkg",
+          level: "minor",
+          summary: "Add the release skill.",
+        },
+      ],
     });
 
     expect(proposal.kind).toBe("proposal");
@@ -410,7 +541,13 @@ describe("the changeset outcome", () => {
     const dir = fixtureRepository();
 
     const outcome: Proposal | WriteOutcome = await writeEntries(dir, {
-      entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+      entries: [
+        {
+          package: "@scope/fixture-pkg",
+          level: "minor",
+          summary: "Add the release skill.",
+        },
+      ],
     });
 
     expect(outcome.kind).toBe("write");
@@ -430,7 +567,13 @@ describe("tw_write_changesets", () => {
     const { text, details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+        ],
       },
       dir,
     );
@@ -441,7 +584,9 @@ describe("tw_write_changesets", () => {
     expect(changesetBytes(dir, changesetFiles(dir)[0])).toBe(
       '---\n"@scope/fixture-pkg": minor\n---\n\nAdd the release skill.\n',
     );
-    expect(details.written).toEqual([join(dir, ".changeset", changesetFiles(dir)[0])]);
+    expect(details.written).toEqual([
+      join(dir, ".changeset", changesetFiles(dir)[0]),
+    ]);
     expect(text).toContain("Add the release skill.");
   });
 
@@ -450,23 +595,38 @@ describe("tw_write_changesets", () => {
     // and leaves a half-applied tree when the formatter fails. The fixture
     // declares prettier and carries a formatter shim on the local bin path, so
     // a write that let the default through would run it and leave a marker.
-    const dir = fixtureRepository({ manifest: { ...MANIFEST, devDependencies: { prettier: "^3.0.0" } } });
+    const dir = fixtureRepository({
+      manifest: { ...MANIFEST, devDependencies: { prettier: "^3.0.0" } },
+    });
     writeFileSync(join(dir, ".prettierrc.json"), "{}\n", "utf-8");
     const marker = join(dir, "FORMATTER_RAN");
     mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
-    writeFileSync(join(dir, "node_modules", ".bin", "prettier"), `#!/bin/sh\necho "$@" >> '${marker}'\n`, {
-      mode: 0o755,
-    });
+    writeFileSync(
+      join(dir, "node_modules", ".bin", "prettier"),
+      `#!/bin/sh\necho "$@" >> '${marker}'\n`,
+      {
+        mode: 0o755,
+      },
+    );
 
     await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+        ],
       },
       dir,
     );
 
-    expect(existsSync(marker), "no formatter should run over a written changeset").toBe(false);
+    expect(
+      existsSync(marker),
+      "no formatter should run over a written changeset",
+    ).toBe(false);
     // And the bytes are the library's own, unformatted: one frontmatter line,
     // one blank line, the summary, one trailing newline.
     expect(changesetBytes(dir, changesetFiles(dir)[0])).toBe(
@@ -481,30 +641,50 @@ describe("the round trip", () => {
   test("the written files parse back to the entries that were written", async () => {
     const dir = fixtureWorkspace();
     const entries = [
-      { package: "@scope/alpha", level: "minor" as const, summary: "Add the alpha reader." },
-      { package: "@scope/beta", level: "patch" as const, summary: "Fix the beta reader." },
+      {
+        package: "@scope/alpha",
+        level: "minor" as const,
+        summary: "Add the alpha reader.",
+      },
+      {
+        package: "@scope/beta",
+        level: "patch" as const,
+        summary: "Fix the beta reader.",
+      },
     ];
 
-    const { details } = await writeChangesets({ effort: "configurable-git-workflow", entries }, dir);
+    const { details } = await writeChangesets(
+      { effort: "configurable-git-workflow", entries },
+      dir,
+    );
     expect(details.written).toHaveLength(2);
 
     // The changesets parser reads the files back: one release each, the level
     // and the summary exactly as they were written. The file names are the
     // tool's generated ids, so the comparison is keyed by package, not order.
-    const parsed = changesetFiles(dir).map((file) => parseChangesetFile(changesetBytes(dir, file)));
-    expect(Object.fromEntries(parsed.flatMap((entry) => entry.releases.map((r) => [r.name, r.type])))).toEqual({
+    const parsed = changesetFiles(dir).map((file) =>
+      parseChangesetFile(changesetBytes(dir, file)),
+    );
+    expect(
+      Object.fromEntries(
+        parsed.flatMap((entry) => entry.releases.map((r) => [r.name, r.type])),
+      ),
+    ).toEqual({
       "@scope/alpha": "minor",
       "@scope/beta": "patch",
     });
-    expect(parsed.map((entry) => entry.summary).sort()).toEqual(["Add the alpha reader.", "Fix the beta reader."]);
+    expect(parsed.map((entry) => entry.summary).sort()).toEqual([
+      "Add the alpha reader.",
+      "Fix the beta reader.",
+    ]);
 
     // And the seam's own reader returns the same entries, so the dedupe reads
     // what the writer wrote.
     const read = await readWorkspace(dir);
     const staged = await readStagedEntries(read.workspace!);
-    expect(staged.entries.sort((a, b) => a.package.localeCompare(b.package))).toEqual(
-      [...entries].sort((a, b) => a.package.localeCompare(b.package)),
-    );
+    expect(
+      staged.entries.sort((a, b) => a.package.localeCompare(b.package)),
+    ).toEqual([...entries].sort((a, b) => a.package.localeCompare(b.package)));
   });
 
   test("the command line tool accepts and consumes a written entry", async () => {
@@ -515,19 +695,37 @@ describe("the round trip", () => {
     await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "minor", summary: "Add the release skill." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "minor",
+            summary: "Add the release skill.",
+          },
+        ],
       },
       dir,
     );
     const copy = tempDir("changesets-cli");
     cpSync(dir, copy, { recursive: true });
-    const cli = join(dirname(require.resolve("@changesets/cli/package.json")), "bin.js");
+    const cli = join(
+      dirname(require.resolve("@changesets/cli/package.json")),
+      "bin.js",
+    );
 
-    const output = execFileSync(process.execPath, [cli, "version"], { cwd: copy, encoding: "utf-8" });
+    const output = execFileSync(process.execPath, [cli, "version"], {
+      cwd: copy,
+      encoding: "utf-8",
+    });
 
     expect(output).toContain("All files have been updated");
-    expect(JSON.parse(readFileSync(join(copy, "package.json"), "utf-8")).version).toBe("1.1.0");
-    expect(readdirSync(join(copy, ".changeset")).filter((file) => file.endsWith(".md"))).toEqual([]);
+    expect(
+      JSON.parse(readFileSync(join(copy, "package.json"), "utf-8")).version,
+    ).toBe("1.1.0");
+    expect(
+      readdirSync(join(copy, ".changeset")).filter((file) =>
+        file.endsWith(".md"),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -541,9 +739,16 @@ describe("an unreadable staged entry", () => {
       `---\n"@scope/fixture-pkg": patch\n---\n\n${GENERIC_SUMMARY}\n`,
       "utf-8",
     );
-    writeFileSync(join(dir, ".changeset", "broken-entry.md"), "not a changeset at all\n", "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "broken-entry.md"),
+      "not a changeset at all\n",
+      "utf-8",
+    );
 
-    const { text, details } = await writeChangesets({ effort: "configurable-git-workflow" }, dir);
+    const { text, details } = await writeChangesets(
+      { effort: "configurable-git-workflow" },
+      dir,
+    );
 
     expect(details.refusal.code).toBe("unreadable-staged");
     expect(details.written).toEqual([]);
@@ -552,17 +757,29 @@ describe("an unreadable staged entry", () => {
     // The tree holds exactly what it held: the one generic entry and the file
     // the reader could not parse. A second, identical generic entry would bump
     // the package twice for one change, so no file may be written at all.
-    expect(changesetFiles(dir)).toEqual(["already-staged.md", "broken-entry.md"]);
-    expect(changesetFiles(dir).filter((file) => changesetBytes(dir, file).includes(GENERIC_SUMMARY))).toEqual([
+    expect(changesetFiles(dir)).toEqual([
       "already-staged.md",
+      "broken-entry.md",
     ]);
+    expect(
+      changesetFiles(dir).filter((file) =>
+        changesetBytes(dir, file).includes(GENERIC_SUMMARY),
+      ),
+    ).toEqual(["already-staged.md"]);
   });
 
   test("refuses the proposal too, so the close never shows a set the write would refuse", async () => {
     const dir = fixtureRepository();
-    writeFileSync(join(dir, ".changeset", "broken-entry.md"), "not a changeset at all\n", "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "broken-entry.md"),
+      "not a changeset at all\n",
+      "utf-8",
+    );
 
-    const { text, details } = await writeChangesets({ effort: "configurable-git-workflow", dry_run: true }, dir);
+    const { text, details } = await writeChangesets(
+      { effort: "configurable-git-workflow", dry_run: true },
+      dir,
+    );
 
     expect(details.refusal.code).toBe("unreadable-staged");
     expect(details.entries).toEqual([]);
@@ -580,7 +797,13 @@ describe("package validation", () => {
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/root", level: "minor", summary: "Add the shared config." }],
+        entries: [
+          {
+            package: "@scope/root",
+            level: "minor",
+            summary: "Add the shared config.",
+          },
+        ],
       },
       dir,
     );
@@ -590,17 +813,25 @@ describe("package validation", () => {
     // workspace plainly has.
     expect(details.refusal).toBeNull();
     expect(details.entries).toEqual([
-      { package: "@scope/root", level: "minor", summary: "Add the shared config." },
+      {
+        package: "@scope/root",
+        level: "minor",
+        summary: "Add the shared config.",
+      },
     ]);
     expect(changesetFiles(dir)).toHaveLength(1);
-    expect(changesetBytes(dir, changesetFiles(dir)[0])).toContain('"@scope/root": minor');
+    expect(changesetBytes(dir, changesetFiles(dir)[0])).toContain(
+      '"@scope/root": minor',
+    );
   });
 
   test("names the monorepo root package in the workspace's package set", async () => {
     const read = await readWorkspace(fixtureWorkspace());
 
     expect(read.workspace!.names).toHaveLength(3);
-    expect(read.workspace!.names).toEqual(expect.arrayContaining(["@scope/alpha", "@scope/beta", "@scope/root"]));
+    expect(read.workspace!.names).toEqual(
+      expect.arrayContaining(["@scope/alpha", "@scope/beta", "@scope/root"]),
+    );
   });
 
   test("validates the generic entry like any other, rather than exempting it", () => {
@@ -632,13 +863,21 @@ describe("tw_write_changesets without a changeset config", () => {
     const { text, details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "patch", summary: "A change." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "A change.",
+          },
+        ],
       },
       dir,
     );
 
     expect(details.refusal.code).toBe("no-config");
-    expect(details.refusal.reason).toContain(join(dir, ".changeset", "config.json"));
+    expect(details.refusal.reason).toContain(
+      join(dir, ".changeset", "config.json"),
+    );
     expect(text).toContain("Refused:");
     expect(text).toContain("changeset init");
     // A refusal leaves the tree as it found it: no `.changeset` directory, so
@@ -649,12 +888,22 @@ describe("tw_write_changesets without a changeset config", () => {
   test("refuses a .changeset directory that holds changesets but no config", async () => {
     const dir = fixtureRepository({ config: null });
     mkdirSync(join(dir, ".changeset"), { recursive: true });
-    writeFileSync(join(dir, ".changeset", "staged-change.md"), '---\n"@scope/fixture-pkg": patch\n---\n\nOld.\n', "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "staged-change.md"),
+      '---\n"@scope/fixture-pkg": patch\n---\n\nOld.\n',
+      "utf-8",
+    );
 
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "patch", summary: "A change." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "A change.",
+          },
+        ],
       },
       dir,
     );
@@ -666,12 +915,22 @@ describe("tw_write_changesets without a changeset config", () => {
   test("refuses a config file that is not JSON at all", async () => {
     const dir = fixtureRepository({ config: null });
     mkdirSync(join(dir, ".changeset"), { recursive: true });
-    writeFileSync(join(dir, ".changeset", "config.json"), "{ not json\n", "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "config.json"),
+      "{ not json\n",
+      "utf-8",
+    );
 
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "patch", summary: "A change." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "A change.",
+          },
+        ],
       },
       dir,
     );
@@ -687,7 +946,13 @@ describe("tw_write_changesets without a changeset config", () => {
     const { text, details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/fixture-pkg", level: "patch", summary: "A change." }],
+        entries: [
+          {
+            package: "@scope/fixture-pkg",
+            level: "patch",
+            summary: "A change.",
+          },
+        ],
       },
       dir,
     );
@@ -708,15 +973,27 @@ describe("tw_write_changesets validation", () => {
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/alpha", level: "patch", summary: "Fix the alpha reader." }],
+        entries: [
+          {
+            package: "@scope/alpha",
+            level: "patch",
+            summary: "Fix the alpha reader.",
+          },
+        ],
       },
       dir,
     );
 
     expect(changesetFiles(dir)).toHaveLength(1);
-    expect(changesetBytes(dir, changesetFiles(dir)[0])).toContain('"@scope/alpha": patch');
+    expect(changesetBytes(dir, changesetFiles(dir)[0])).toContain(
+      '"@scope/alpha": patch',
+    );
     expect(details.entries).toEqual([
-      { package: "@scope/alpha", level: "patch", summary: "Fix the alpha reader." },
+      {
+        package: "@scope/alpha",
+        level: "patch",
+        summary: "Fix the alpha reader.",
+      },
     ]);
   });
 
@@ -726,7 +1003,13 @@ describe("tw_write_changesets validation", () => {
     const { details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/beta", level: "patch", summary: "Fix the beta reader." }],
+        entries: [
+          {
+            package: "@scope/beta",
+            level: "patch",
+            summary: "Fix the beta reader.",
+          },
+        ],
       },
       join(dir, "packages", "beta"),
     );
@@ -734,7 +1017,9 @@ describe("tw_write_changesets validation", () => {
     // A changeset belongs to the repository's workspace root, which is where
     // the command line tool reads and writes it too.
     expect(changesetFiles(dir)).toHaveLength(1);
-    expect(details.written).toEqual([join(dir, ".changeset", changesetFiles(dir)[0])]);
+    expect(details.written).toEqual([
+      join(dir, ".changeset", changesetFiles(dir)[0]),
+    ]);
   });
 
   test("refuses a package name outside the workspace, naming the workspace packages", async () => {
@@ -744,8 +1029,16 @@ describe("tw_write_changesets validation", () => {
       {
         effort: "configurable-git-workflow",
         entries: [
-          { package: "@scope/alpha", level: "patch", summary: "A real change." },
-          { package: "@scope/not-a-package", level: "patch", summary: "A change to nothing." },
+          {
+            package: "@scope/alpha",
+            level: "patch",
+            summary: "A real change.",
+          },
+          {
+            package: "@scope/not-a-package",
+            level: "patch",
+            summary: "A change to nothing.",
+          },
         ],
       },
       dir,
@@ -766,7 +1059,13 @@ describe("tw_write_changesets validation", () => {
     const { text, details } = await writeChangesets(
       {
         effort: "configurable-git-workflow",
-        entries: [{ package: "@scope/alpha", level: "huge", summary: "An oversized change." }],
+        entries: [
+          {
+            package: "@scope/alpha",
+            level: "huge",
+            summary: "An oversized change.",
+          },
+        ],
       },
       dir,
     );

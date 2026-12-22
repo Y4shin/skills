@@ -16,17 +16,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import {
-  readSettingsMap,
-  type ReadGateConfigDeps,
-} from "../core/repo-gate.js";
+import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { messageOf } from "../core/err.js";
 import { cutTo, isObject, oneLine } from "../core/shape.js";
 
 // ─── The conventional names and the recommendation ────────────────────────────
 
 /** The command names whose absence produces a one-line warning. */
-export const CONVENTIONAL_COMMANDS = ["typecheck", "lint", "test", "format"] as const;
+export const CONVENTIONAL_COMMANDS = [
+  "typecheck",
+  "lint",
+  "test",
+  "format",
+] as const;
 
 /** The recommended command lines named by the absent-config stop. */
 export const RECOMMENDED_COMMANDS: Readonly<Record<string, string>> = {
@@ -37,8 +39,14 @@ export const RECOMMENDED_COMMANDS: Readonly<Record<string, string>> = {
 };
 
 /** The recommended commands as an ordered name/command list. */
-export function recommendedCommands(): Array<{ name: string; command: string }> {
-  return Object.entries(RECOMMENDED_COMMANDS).map(([name, command]) => ({ name, command }));
+export function recommendedCommands(): Array<{
+  name: string;
+  command: string;
+}> {
+  return Object.entries(RECOMMENDED_COMMANDS).map(([name, command]) => ({
+    name,
+    command,
+  }));
 }
 
 /** The reason the loop stops when the repository declares no command config. */
@@ -99,13 +107,21 @@ function parseEntry(name: string, value: unknown): ParsedEntry {
     if (timeout === undefined) {
       return { entry: { name, line: command.trim() } };
     }
-    if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0) {
+    if (
+      typeof timeout !== "number" ||
+      !Number.isFinite(timeout) ||
+      timeout <= 0
+    ) {
       return {
         diagnostic: `taskWorkflow.commands.${name}.timeout must be a positive number of seconds, skipping the entry`,
       };
     }
     return {
-      entry: { name, line: command.trim(), timeoutMs: Math.round(timeout * 1000) },
+      entry: {
+        name,
+        line: command.trim(),
+        timeoutMs: Math.round(timeout * 1000),
+      },
     };
   }
   return {
@@ -165,7 +181,10 @@ export interface CommandOutcome {
  * run through it. `timeoutMs` is the wall-clock bound the caller grants the
  * command.
  */
-export type CommandRun = (command: string, timeoutMs: number) => Promise<CommandOutcome>;
+export type CommandRun = (
+  command: string,
+  timeoutMs: number,
+) => Promise<CommandOutcome>;
 
 // ─── Output shaping and the gate record ───────────────────────────────────────
 
@@ -179,12 +198,19 @@ export const GATE_HEAD_LINES = 12;
 export const GATE_HEAD_LIMIT = 800;
 
 function safeSegment(raw: string): string {
-  const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   return cleaned === "" ? "command" : cleaned;
 }
 
 /** Where the gate writes a command's full output when the output is long. */
-export function gateOutputFilePath(effort: string, ticket: string, name: string): string {
+export function gateOutputFilePath(
+  effort: string,
+  ticket: string,
+  name: string,
+): string {
   return join(
     tmpdir(),
     "task-workflow-gate",
@@ -215,7 +241,8 @@ function shapeOutput(
       ...(suppliedFile !== undefined ? { outputFile: suppliedFile } : {}),
     };
   }
-  if (suppliedFile !== undefined) return { output: headOf(output), outputFile: suppliedFile };
+  if (suppliedFile !== undefined)
+    return { output: headOf(output), outputFile: suppliedFile };
   const path = gateOutputFilePath(effort, ticket, name);
   const head = headOf(output);
   try {
@@ -251,8 +278,13 @@ function commandStatus(command: GateCommandRecord): string {
   return command.ok ? "ok" : `failed (exit ${command.exitCode})`;
 }
 
-function gateLine(commands: readonly GateCommandRecord[], stoppedForBudget: boolean): string {
-  const statuses = commands.map((command) => `${command.name} ${commandStatus(command)}`).join(", ");
+function gateLine(
+  commands: readonly GateCommandRecord[],
+  stoppedForBudget: boolean,
+): string {
+  const statuses = commands
+    .map((command) => `${command.name} ${commandStatus(command)}`)
+    .join(", ");
   if (commands.length === 0) {
     return stoppedForBudget
       ? "commands ran: none (the remaining budget was spent before the gate ran)"
@@ -286,7 +318,10 @@ export function gateDetailLines(record: GateRecord): string[] {
  * the per-command detail, then any warnings or diagnostics. One line is enough
  * for the task-layer pointer renderer, which collapses whitespace.
  */
-export function gateBrief(record: GateRecord, warnings: readonly string[] = []): string {
+export function gateBrief(
+  record: GateRecord,
+  warnings: readonly string[] = [],
+): string {
   return [
     record.line,
     ...gateDetailLines(record),
@@ -320,7 +355,9 @@ export interface GateRunResult {
  * nothing to the budget when the entry names no timeout is bounded by the
  * remaining budget. Never throws.
  */
-export async function runCommandGate(input: GateRunInput): Promise<GateRunResult> {
+export async function runCommandGate(
+  input: GateRunInput,
+): Promise<GateRunResult> {
   const { effort, ticket, config, run } = input;
   let remainingMs = Math.max(0, input.remainingMs);
   const commands: GateCommandRecord[] = [];
@@ -342,7 +379,11 @@ export async function runCommandGate(input: GateRunInput): Promise<GateRunResult
     try {
       outcome = await run(entry.line, bounded);
     } catch (error) {
-      outcome = { code: 1, output: messageOf(error), durationMs: Date.now() - started };
+      outcome = {
+        code: 1,
+        output: messageOf(error),
+        durationMs: Date.now() - started,
+      };
     }
     const measured = Date.now() - started;
     const duration =
@@ -353,16 +394,26 @@ export async function runCommandGate(input: GateRunInput): Promise<GateRunResult
         : measured;
     remainingMs = Math.max(0, remainingMs - duration);
     const exitCode =
-      typeof outcome.code === "number" && Number.isFinite(outcome.code) ? outcome.code : 1;
+      typeof outcome.code === "number" && Number.isFinite(outcome.code)
+        ? outcome.code
+        : 1;
     const output = typeof outcome.output === "string" ? outcome.output : "";
-    const shaped = shapeOutput(output, outcome.outputFile, effort, ticket, entry.name);
+    const shaped = shapeOutput(
+      output,
+      outcome.outputFile,
+      effort,
+      ticket,
+      entry.name,
+    );
     const commandOk = exitCode === 0;
     commands.push({
       name: entry.name,
       ok: commandOk,
       exitCode,
       ...(shaped.output !== undefined ? { output: shaped.output } : {}),
-      ...(shaped.outputFile !== undefined ? { outputFile: shaped.outputFile } : {}),
+      ...(shaped.outputFile !== undefined
+        ? { outputFile: shaped.outputFile }
+        : {}),
     });
     if (!commandOk) {
       ok = false;

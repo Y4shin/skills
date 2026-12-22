@@ -7,15 +7,41 @@
  * that only one family uses stays in that family's module.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve as resolvePath,
+} from "node:path";
 import { type TSchema } from "typebox";
 import YAML from "yaml";
 import { parse, type Document } from "../core/frontmatter.js";
 import { decodeText } from "../core/encoding.js";
-import { fromFrontmatter, findAnomalies, TYPE_LEAF, TYPE_LEAVES, type Artifact, type Anomaly } from "../core/art.js";
+import {
+  fromFrontmatter,
+  findAnomalies,
+  TYPE_LEAF,
+  TYPE_LEAVES,
+  type Artifact,
+  type Anomaly,
+} from "../core/art.js";
 import { type EffortGraph } from "../core/graph.js";
-import { toObject, fromObject, freshState, type WorkflowState } from "../core/state.js";
+import {
+  toObject,
+  fromObject,
+  freshState,
+  type WorkflowState,
+} from "../core/state.js";
 import { FrontmatterError, ResolutionError } from "../core/err.js";
 import { feedbackCall } from "../core/feedback.js";
 import { type GitRun } from "../core/git-profile.js";
@@ -26,7 +52,8 @@ import type { WarningMessage, WarningMessageOptions } from "../warning.js";
 export function findRoot(start: string): string {
   let dir = resolvePath(start);
   while (true) {
-    if (existsSync(join(dir, "docs", "tasks")) || existsSync(join(dir, ".git"))) return dir;
+    if (existsSync(join(dir, "docs", "tasks")) || existsSync(join(dir, ".git")))
+      return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -39,11 +66,19 @@ export function taskRoot(root: string): string {
 }
 
 export function isDir(p: string): boolean {
-  try { return statSync(p).isDirectory(); } catch { return false; }
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 export function isFile(p: string): boolean {
-  try { return statSync(p).isFile(); } catch { return false; }
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -75,7 +110,15 @@ export function readArtifactTitle(path: string): string | null {
 
 function writeYaml(p: string, data: unknown): void {
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, YAML.stringify(data, { sortMapEntries: false, indentSeq: false, lineWidth: 0 }), "utf-8");
+  writeFileSync(
+    p,
+    YAML.stringify(data, {
+      sortMapEntries: false,
+      indentSeq: false,
+      lineWidth: 0,
+    }),
+    "utf-8",
+  );
 }
 
 // ─── Artifact resolution ──────────────────────────────────────────────────────
@@ -84,12 +127,20 @@ export function isInitialized(root: string): boolean {
   return isDir(taskRoot(root));
 }
 
-export function listSubdirs(base: string, skip: Set<string> = new Set()): string[] {
+export function listSubdirs(
+  base: string,
+  skip: Set<string> = new Set(),
+): string[] {
   if (!isDir(base)) return [];
-  return readdirSync(base).sort().filter((n) => isDir(join(base, n)) && !skip.has(n));
+  return readdirSync(base)
+    .sort()
+    .filter((n) => isDir(join(base, n)) && !skip.has(n));
 }
 
-export function parseArtifactFile(path: string): { art: Artifact; doc: Document } {
+export function parseArtifactFile(path: string): {
+  art: Artifact;
+  doc: Document;
+} {
   const text = readText(path);
   const doc = parse(text);
   const art = fromFrontmatter(doc.data, slugDirFor(path));
@@ -102,7 +153,14 @@ export function parseArtifactFile(path: string): { art: Artifact; doc: Document 
  * container directory (tasks/, tickets/, slices/, ...) where the file's own
  * name carries the slug.
  */
-const CONTAINER_DIRS = new Set(["tasks", "tickets", "slices", "deviation-reports", "archive", "maps"]);
+const CONTAINER_DIRS = new Set([
+  "tasks",
+  "tickets",
+  "slices",
+  "deviation-reports",
+  "archive",
+  "maps",
+]);
 
 function slugDirFor(path: string): string {
   const parent = basename(dirname(path));
@@ -122,7 +180,11 @@ function walkMarkdown(dir: string, out: string[]): void {
   }
 }
 
-export interface ScanHit { path: string; art: Artifact; doc: Document }
+export interface ScanHit {
+  path: string;
+  art: Artifact;
+  doc: Document;
+}
 
 /** Every artifact on disk, live and archived, in both shapes. */
 function scanArtifacts(root: string): ScanHit[] {
@@ -133,7 +195,9 @@ function scanArtifacts(root: string): ScanHit[] {
     try {
       const { art, doc } = parseArtifactFile(p);
       hits.push({ path: p, art, doc });
-    } catch { /* not an artifact: skip, never fatal */ }
+    } catch {
+      /* not an artifact: skip, never fatal */
+    }
   }
   return hits;
 }
@@ -160,34 +224,47 @@ export function directoryLeaf(dir: string, want?: string): string | null {
 }
 
 /** Resolve a slug or path to an artifact file path and its frontmatter document. */
-export function resolveArt(root: string, selector: string, want?: string): ScanHit {
+export function resolveArt(
+  root: string,
+  selector: string,
+  want?: string,
+): ScanHit {
   // (1) An explicit path, or a path-like selector, resolved directly.
   let target = "";
   if (existsSync(selector)) target = resolvePath(selector);
-  else if (existsSync(join(process.cwd(), selector))) target = resolvePath(process.cwd(), selector);
-  else if (isAbsolute(selector) && existsSync(selector)) target = resolvePath(selector);
-  else if (existsSync(join(root, selector))) target = resolvePath(root, selector);
+  else if (existsSync(join(process.cwd(), selector)))
+    target = resolvePath(process.cwd(), selector);
+  else if (isAbsolute(selector) && existsSync(selector))
+    target = resolvePath(selector);
+  else if (existsSync(join(root, selector)))
+    target = resolvePath(root, selector);
 
   if (target) {
     if (isDir(target)) {
       const leaf = directoryLeaf(target, want);
       if (leaf === null) {
         throw new ResolutionError(
-          want ? `no ${want} in directory '${selector}'` : `'${selector}' is not a recognised artifact`,
+          want
+            ? `no ${want} in directory '${selector}'`
+            : `'${selector}' is not a recognised artifact`,
         );
       }
       target = leaf;
     }
-    if (!isFile(target)) throw new ResolutionError(`'${selector}' is not a recognised artifact`);
+    if (!isFile(target))
+      throw new ResolutionError(`'${selector}' is not a recognised artifact`);
     let parsed: { art: Artifact; doc: Document };
     try {
       parsed = parseArtifactFile(target);
     } catch (e) {
-      if (e instanceof FrontmatterError) throw new ResolutionError(`'${selector}' is not a recognised artifact`);
+      if (e instanceof FrontmatterError)
+        throw new ResolutionError(`'${selector}' is not a recognised artifact`);
       throw e;
     }
     if (want && parsed.art.type !== want) {
-      throw new ResolutionError(`'${selector}' has type '${parsed.art.type}', not '${want}'`);
+      throw new ResolutionError(
+        `'${selector}' has type '${parsed.art.type}', not '${want}'`,
+      );
     }
     return { path: target, art: parsed.art, doc: parsed.doc };
   }
@@ -200,8 +277,12 @@ export function resolveArt(root: string, selector: string, want?: string): ScanH
 
   if (candidates.length === 0) {
     if (want && bySlug.length > 0) {
-      const best = [...bySlug].sort((a, b) => typeRank(a.art.type) - typeRank(b.art.type))[0];
-      throw new ResolutionError(`'${selector}' has type '${best.art.type}', not '${want}'`);
+      const best = [...bySlug].sort(
+        (a, b) => typeRank(a.art.type) - typeRank(b.art.type),
+      )[0];
+      throw new ResolutionError(
+        `'${selector}' has type '${best.art.type}', not '${want}'`,
+      );
     }
     throw new ResolutionError(`no ${want ?? "artifact"} matches '${selector}'`);
   }
@@ -219,12 +300,17 @@ export function resolveArt(root: string, selector: string, want?: string): ScanH
     }
   }
 
-  return [...candidates].sort((a, b) => typeRank(a.art.type) - typeRank(b.art.type))[0];
+  return [...candidates].sort(
+    (a, b) => typeRank(a.art.type) - typeRank(b.art.type),
+  )[0];
 }
 
 // ─── Scan layer ────────────────────────────────────────────────────────────────
 
-export interface ScanIndex { hits: ScanHit[]; anomalies: Anomaly[] }
+export interface ScanIndex {
+  hits: ScanHit[];
+  anomalies: Anomaly[];
+}
 
 /** One scan of the tree plus one anomaly pass over everything it found. */
 function scanIndex(root: string): ScanIndex {
@@ -243,9 +329,18 @@ export function scanMemo(root: string): () => ScanIndex {
 }
 
 /** The effort graph a resolved artifact path belongs to, or null. */
-export function graphForPath(graphs: Map<string, EffortGraph>, path: string): EffortGraph | null {
+export function graphForPath(
+  graphs: Map<string, EffortGraph>,
+  path: string,
+): EffortGraph | null {
   for (const g of graphs.values()) {
-    for (const a of [g.map, g.spec, ...g.tasks, ...g.tickets, ...g.deprecated]) {
+    for (const a of [
+      g.map,
+      g.spec,
+      ...g.tasks,
+      ...g.tickets,
+      ...g.deprecated,
+    ]) {
       if (a?.path === path) return g;
     }
   }
@@ -257,14 +352,21 @@ export function graphForPath(graphs: Map<string, EffortGraph>, path: string): Ef
 export function loadState(root: string): WorkflowState {
   const sp = join(taskRoot(root), "state.yaml");
   if (!existsSync(sp)) return freshState();
-  try { return fromObject(readYaml(sp)); } catch { return freshState(); }
+  try {
+    return fromObject(readYaml(sp));
+  } catch {
+    return freshState();
+  }
 }
 
 export function saveState(root: string, state: WorkflowState): void {
   writeYaml(join(taskRoot(root), "state.yaml"), toObject(state));
 }
 
-export function outcome(text: string, details: Record<string, unknown>): ToolOutcome {
+export function outcome(
+  text: string,
+  details: Record<string, unknown>,
+): ToolOutcome {
   return { text, details };
 }
 
@@ -277,7 +379,9 @@ export function outcome(text: string, details: Record<string, unknown>): ToolOut
  */
 export function requireV4Shape(art: Artifact): void {
   if (art.shape === "v3") {
-    throw new Error(`'${art.slug}' is a v3-shape artifact; run the schema-5 migration before using the v5 writers`);
+    throw new Error(
+      `'${art.slug}' is a v3-shape artifact; run the schema-5 migration before using the v5 writers`,
+    );
   }
 }
 
@@ -302,7 +406,9 @@ export function liveEffortDir(root: string, selector: string): string | null {
   const candidates = [resolvePath(taskRoot(root), selector)];
   try {
     candidates.push(dirname(resolveArt(root, selector, "map").path));
-  } catch { /* not a map selector */ }
+  } catch {
+    /* not a map selector */
+  }
   for (const candidate of candidates) {
     const rel = relPosix(taskRoot(root), candidate);
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) continue;
@@ -335,7 +441,10 @@ export type EffortResolution =
  * live effort and an archived effort of the same name resolve to the live
  * one, which is the tree the workflow is working in.
  */
-export function resolveEffort(root: string, selector: string): EffortResolution {
+export function resolveEffort(
+  root: string,
+  selector: string,
+): EffortResolution {
   const name = typeof selector === "string" ? selector.trim() : "";
   const live = listSubdirs(taskRoot(root), new Set(["archive"]));
   const archived = listSubdirs(join(taskRoot(root), "archive"));
@@ -346,9 +455,20 @@ export function resolveEffort(root: string, selector: string): EffortResolution 
       candidates: [...live, ...archived],
     };
   }
-  if (live.includes(name)) return { kind: "resolved", dir: join(taskRoot(root), name), effort: name, archived: false };
+  if (live.includes(name))
+    return {
+      kind: "resolved",
+      dir: join(taskRoot(root), name),
+      effort: name,
+      archived: false,
+    };
   if (archived.includes(name)) {
-    return { kind: "resolved", dir: join(taskRoot(root), "archive", name), effort: name, archived: true };
+    return {
+      kind: "resolved",
+      dir: join(taskRoot(root), "archive", name),
+      effort: name,
+      archived: true,
+    };
   }
   // A name that is not exact names its candidates and stops there: an effort
   // view of the wrong effort is worse than no view at all.
@@ -451,7 +571,10 @@ export interface Tool {
    * the same picture from the structured details and the text alike.
    */
   renderResult?(result: ToolRenderInput): ToolResultComponent;
-  execute(args: Record<string, any>, ctx: ToolContext): Promise<string> | Promise<ToolOutcome>;
+  execute(
+    args: Record<string, any>,
+    ctx: ToolContext,
+  ): Promise<string> | Promise<ToolOutcome>;
 }
 
 /** A tool result: text for the model plus structured details. */
@@ -562,7 +685,11 @@ interface ToolInfo {
   parameters?: unknown;
 }
 
-export function def(description: string, args: Record<string, unknown>, exec: (args: any, ctx: any) => Promise<string>): Tool {
+export function def(
+  description: string,
+  args: Record<string, unknown>,
+  exec: (args: any, ctx: any) => Promise<string>,
+): Tool {
   return { description, args, execute: exec };
 }
 
@@ -583,14 +710,20 @@ export function defStructured(
     parameters,
     activeByDefault: options.activeByDefault,
     executionMode: options.executionMode,
-    ...(options.renderResult !== undefined ? { renderResult: options.renderResult } : {}),
+    ...(options.renderResult !== undefined
+      ? { renderResult: options.renderResult }
+      : {}),
     execute: exec,
   };
 }
 
 export const Str = (d: string) => ({ type: "string" as const, description: d });
 
-export const OptStr = (d: string) => ({ type: "string" as const, optional: true as const, description: d });
+export const OptStr = (d: string) => ({
+  type: "string" as const,
+  optional: true as const,
+  description: d,
+});
 
 const Bool = (d: string) => ({ type: "boolean" as const, description: d });
 
@@ -644,8 +777,7 @@ export async function sendWorkflowFeedback(
   const target = ctx.tools?.find((tool) => tool.name === FEEDBACK_TOOL);
   const call = feedbackCall(kind, data, target?.parameters);
   const result = (await ctx.executeTool(FEEDBACK_TOOL, call.args)) as
-    | { isError?: boolean; content?: Array<{ text?: string }> }
-    | undefined;
+    { isError?: boolean; content?: Array<{ text?: string }> } | undefined;
   if (result?.isError) {
     const detail = (result.content ?? [])
       .map((part) => part.text ?? "")

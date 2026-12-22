@@ -33,7 +33,9 @@ function normalizeName(name) {
 function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
-    fail("Usage: node scaffold_skill.mjs <name> [--path <dir>] [--resources scripts,references,assets]");
+    fail(
+      "Usage: node scaffold_skill.mjs <name> [--path <dir>] [--resources scripts,references,assets]",
+    );
   }
 
   const rawName = args[0];
@@ -58,7 +60,9 @@ function main() {
 
   // Refuse to overwrite an existing skill
   if (existsSync(skillDir)) {
-    fail(`Error: skill directory "${skillDir}" already exists. To UPDATE, edit in place.`);
+    fail(
+      `Error: skill directory "${skillDir}" already exists. To UPDATE, edit in place.`,
+    );
   }
 
   // Create the skill directory

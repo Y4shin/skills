@@ -27,7 +27,9 @@ function readFile(relativePath: string): string {
 // ─── Seam 2e: improve-codebase-architecture delegates, does not restate ──
 
 describe("seam 2e - improve-codebase-architecture delegates grilling to the skill", () => {
-  const content = readFile("skills/engineering/improve-codebase-architecture/SKILL.md");
+  const content = readFile(
+    "skills/engineering/improve-codebase-architecture/SKILL.md",
+  );
 
   test("delegates the session to the grilling skill by name", () => {
     expect(content).toMatch(/`grilling` skill/);
@@ -82,7 +84,9 @@ describe("seam 2c - text-based grilling skill uses plain-text rounds, not the CL
 // ─── Seam 2d: wayfinder grilling.md drives the text path ─────────
 
 describe("seam 2d - wayfinder grilling.md delegates the method to the grilling skill", () => {
-  const content = readFile("skills/engineering/wayfinder/resources/grilling.md");
+  const content = readFile(
+    "skills/engineering/wayfinder/resources/grilling.md",
+  );
 
   test("delegates every session to the grilling skill", () => {
     expect(content).toMatch(/`grilling` skill/);
@@ -165,71 +169,93 @@ function reportPath(skill: string): string {
 }
 
 describe("seam 4 - each workflow skill ships its report resource", () => {
-  test.each(WORKFLOW_SKILLS)("%s has a report resource with the fixed five-part order", (skill) => {
-    const report = readFile(reportPath(skill));
-    // The five parts carry the exact names, in the fixed order, and they
-    // are the only sections: no reordering, no added sections.
-    const positions = REPORT_PARTS.map((part) => report.indexOf(`## ${part}`));
-    expect(positions.every((p) => p >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    const sections = [...report.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    expect(sections).toEqual(REPORT_PARTS);
-  });
+  test.each(WORKFLOW_SKILLS)(
+    "%s has a report resource with the fixed five-part order",
+    (skill) => {
+      const report = readFile(reportPath(skill));
+      // The five parts carry the exact names, in the fixed order, and they
+      // are the only sections: no reordering, no added sections.
+      const positions = REPORT_PARTS.map((part) =>
+        report.indexOf(`## ${part}`),
+      );
+      expect(positions.every((p) => p >= 0)).toBe(true);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+      const sections = [...report.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+      expect(sections).toEqual(REPORT_PARTS);
+    },
+  );
 
-  test.each(WORKFLOW_SKILLS)("%s points at its report resource instead of restating the shape", (skill) => {
-    const skillDoc = readFile(`skills/engineering/${skill}/SKILL.md`);
-    // The skill carries a pointer to its own report resource, not a copy
-    // of the shape: the part names live only in the resource.
-    expect(skillDoc).toMatch(/resources\/report\.md/);
-    const lowered = skillDoc.toLowerCase();
-    for (const phrase of [...ReportShapePhrases, "one pointer to the detail"]) {
-      expect(lowered).not.toContain(phrase);
-    }
-  });
+  test.each(WORKFLOW_SKILLS)(
+    "%s points at its report resource instead of restating the shape",
+    (skill) => {
+      const skillDoc = readFile(`skills/engineering/${skill}/SKILL.md`);
+      // The skill carries a pointer to its own report resource, not a copy
+      // of the shape: the part names live only in the resource.
+      expect(skillDoc).toMatch(/resources\/report\.md/);
+      const lowered = skillDoc.toLowerCase();
+      for (const phrase of [
+        ...ReportShapePhrases,
+        "one pointer to the detail",
+      ]) {
+        expect(lowered).not.toContain(phrase);
+      }
+    },
+  );
 
-  test.each(WORKFLOW_SKILLS)("%s report resource keeps failure, refusal, and escalation in the same shape", (skill) => {
-    const report = readFile(reportPath(skill)).replace(/\s+/g, " ");
-    const intro = report.slice(0, report.indexOf("1. What is now true"));
-    // The shape applies to completion, refusal, failure, and escalation alike.
-    for (const word of [/completion/i, /refusal/i, /failure/i, /escalation/i]) {
-      expect(intro).toMatch(word);
-    }
-    // In a failure, part 1 becomes the not-done line and part 2 carries the
-    // escalation question: same five parts, no variant sections.
-    expect(intro).toMatch(/part 1/i);
-    expect(intro).toMatch(/part 2/i);
-    expect(intro).toMatch(/escalation question/i);
-  });
+  test.each(WORKFLOW_SKILLS)(
+    "%s report resource keeps failure, refusal, and escalation in the same shape",
+    (skill) => {
+      const report = readFile(reportPath(skill)).replace(/\s+/g, " ");
+      const intro = report.slice(0, report.indexOf("1. What is now true"));
+      // The shape applies to completion, refusal, failure, and escalation alike.
+      for (const word of [
+        /completion/i,
+        /refusal/i,
+        /failure/i,
+        /escalation/i,
+      ]) {
+        expect(intro).toMatch(word);
+      }
+      // In a failure, part 1 becomes the not-done line and part 2 carries the
+      // escalation question: same five parts, no variant sections.
+      expect(intro).toMatch(/part 1/i);
+      expect(intro).toMatch(/part 2/i);
+      expect(intro).toMatch(/escalation question/i);
+    },
+  );
 
-  test.each(WORKFLOW_SKILLS)("%s report resource names the never-inline categories and carries no machine receipt", (skill) => {
-    // Prose wraps; squeeze whitespace before matching.
-    const report = readFile(reportPath(skill)).replace(/\s+/g, " ");
-    // The template names every category of run noise that must never be
-    // inlined (the shared rules, duplicated per skill by design).
-    for (const category of [
-      /run ids?/i,
-      /receipts?/i,
-      /output references?/i,
-      /harness counts?/i,
-      /tool-call detail/i,
-      /chain JSON/i,
-      /workflow-internal terms/i,
-    ]) {
-      expect(report).toMatch(category);
-    }
-    // And the template itself must not embed a machine receipt, a sample
-    // report, or any chain machine shape.
-    for (const shape of [
-      /outputReference/,
-      /\brefs\s*:/,
-      /\bstep\s*:\s*\{/,
-      /\brunId\s*[:=]/,
-      /\.chain\.json/,
-      /runs\.run\(/,
-    ]) {
-      expect(report).not.toMatch(shape);
-    }
-  });
+  test.each(WORKFLOW_SKILLS)(
+    "%s report resource names the never-inline categories and carries no machine receipt",
+    (skill) => {
+      // Prose wraps; squeeze whitespace before matching.
+      const report = readFile(reportPath(skill)).replace(/\s+/g, " ");
+      // The template names every category of run noise that must never be
+      // inlined (the shared rules, duplicated per skill by design).
+      for (const category of [
+        /run ids?/i,
+        /receipts?/i,
+        /output references?/i,
+        /harness counts?/i,
+        /tool-call detail/i,
+        /chain JSON/i,
+        /workflow-internal terms/i,
+      ]) {
+        expect(report).toMatch(category);
+      }
+      // And the template itself must not embed a machine receipt, a sample
+      // report, or any chain machine shape.
+      for (const shape of [
+        /outputReference/,
+        /\brefs\s*:/,
+        /\bstep\s*:\s*\{/,
+        /\brunId\s*[:=]/,
+        /\.chain\.json/,
+        /runs\.run\(/,
+      ]) {
+        expect(report).not.toMatch(shape);
+      }
+    },
+  );
 });
 
 // ─── Seam 5: the machine contracts are untouched (skill-report-resources) ──
@@ -240,7 +266,9 @@ describe("seam 4 - each workflow skill ships its report resource", () => {
 // report resource is what keeps them out of the human-facing message.
 describe("seam 5 - chain and end-of-effort return shapes unchanged", () => {
   test("the shipped chain scripts still return the settled machine shape", () => {
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
     expect(chain).toMatch(/ok: false/);
     expect(chain).toMatch(/failed: "args"/);
     expect(chain).toMatch(/error: "ticket-chain\.js missing required args/);
@@ -252,7 +280,9 @@ describe("seam 5 - chain and end-of-effort return shapes unchanged", () => {
     expect(chain).toMatch(/step: gate/);
     expect(chain).toMatch(/refs/);
 
-    const end = readFile("skills/engineering/implement-ticket/scripts/end-of-effort.js");
+    const end = readFile(
+      "skills/engineering/implement-ticket/scripts/end-of-effort.js",
+    );
     expect(end).toMatch(/ok: false/);
     expect(end).toMatch(/failed: "args"/);
     expect(end).toMatch(/step: spec/);
@@ -264,7 +294,10 @@ describe("seam 5 - chain and end-of-effort return shapes unchanged", () => {
     // The implement-ticket report resource is the one tuned to the chain: it
     // tells the model where the machine receipt belongs and where it does
     // not.
-    const report = readFile(reportPath("implement-ticket")).replace(/\s+/g, " ");
+    const report = readFile(reportPath("implement-ticket")).replace(
+      /\s+/g,
+      " ",
+    );
     expect(report).toMatch(/machine result/);
     expect(report).toMatch(/failure toolbelt/);
     expect(report).not.toMatch(/refs\s*:|step\s*:\s*\{/);
@@ -326,7 +359,9 @@ describe("seam 6 - no shared report skill, file, or gate", () => {
   test("no reporting skill is registered or shipped", () => {
     const pkg = JSON.parse(readFile("package.json"));
     expect(pkg.pi.skills.filter((s: string) => /report/.test(s))).toEqual([]);
-    expect(existsSync(join(PROJECT, "skills/engineering/reporting"))).toBe(false);
+    expect(existsSync(join(PROJECT, "skills/engineering/reporting"))).toBe(
+      false,
+    );
     // The registry has no report entry: opening one is not a phase.
     expect(readFile("src/disclosure.ts")).not.toMatch(/name: "report/);
   });
@@ -335,9 +370,18 @@ describe("seam 6 - no shared report skill, file, or gate", () => {
     // Every report.md under skills/ sits at <skill>/resources/report.md:
     // a shared contract file would live anywhere else.
     const offenders: string[] = [];
-    for (const bucket of ["engineering", "productivity", "misc", "in-progress", "deprecated"]) {
+    for (const bucket of [
+      "engineering",
+      "productivity",
+      "misc",
+      "in-progress",
+      "deprecated",
+    ]) {
       for (const file of filesUnder(join(PROJECT, "skills", bucket))) {
-        if (file.endsWith("report.md") && !/skills\/[^/]+\/[\w-]+\/resources\/report\.md$/.test(file)) {
+        if (
+          file.endsWith("report.md") &&
+          !/skills\/[^/]+\/[\w-]+\/resources\/report\.md$/.test(file)
+        ) {
           offenders.push(file);
         }
       }
@@ -348,11 +392,12 @@ describe("seam 6 - no shared report skill, file, or gate", () => {
   test("no skill points at another skill's report resource", () => {
     for (const skill of WORKFLOW_SKILLS) {
       const skillDoc = readFile(`skills/engineering/${skill}/SKILL.md`);
-      const pointers = [...skillDoc.matchAll(/\]\(([^)]*report\.md)\)/g)].map((m) => m[1]);
+      const pointers = [...skillDoc.matchAll(/\]\(([^)]*report\.md)\)/g)].map(
+        (m) => m[1],
+      );
       for (const pointer of pointers) {
         expect(pointer).toBe("resources/report.md");
       }
     }
   });
 });
-

@@ -19,7 +19,11 @@ import {
   stopHandOff,
   type EffortLoopEntryData,
 } from "../src/loop/handback.js";
-import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
+import {
+  emptyReport,
+  refuseReport,
+  type LoopReport,
+} from "../src/loop/report.js";
 import type { ReviewLoopResult } from "../src/loop/review-loop.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -154,19 +158,30 @@ describe("the hand-back in a live session", () => {
       content: text,
       display: true,
     });
-    expect(messages[0]!.message).toMatchObject({ customType: "task-workflow.effort-loop-summary" });
+    expect(messages[0]!.message).toMatchObject({
+      customType: "task-workflow.effort-loop-summary",
+    });
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
   });
 
   test("names the tickets the review rounds created, once each, and how many rounds ran", async () => {
     const report = acceptedReport();
     report.reviewLoops = [
-      { outcome: "loopback", ticketsCreated: ["fix-a", "fix-b"] } as unknown as ReviewLoopResult,
-      { outcome: "loopback", ticketsCreated: ["fix-b"] } as unknown as ReviewLoopResult,
+      {
+        outcome: "loopback",
+        ticketsCreated: ["fix-a", "fix-b"],
+      } as unknown as ReviewLoopResult,
+      {
+        outcome: "loopback",
+        ticketsCreated: ["fix-b"],
+      } as unknown as ReviewLoopResult,
     ];
     const entries: EffortLoopEntryData[] = [];
     const text = await handBack(
-      { appendEntry: (_customType, data) => entries.push(data as EffortLoopEntryData) },
+      {
+        appendEntry: (_customType, data) =>
+          entries.push(data as EffortLoopEntryData),
+      },
       report,
       true,
     );
@@ -230,7 +245,9 @@ describe("the stop hand-off in a live session", () => {
       content: text,
       display: true,
     });
-    expect(messages[0]!.message).toMatchObject({ customType: "task-workflow.effort-loop-stop" });
+    expect(messages[0]!.message).toMatchObject({
+      customType: "task-workflow.effort-loop-stop",
+    });
     expect(text).toContain(report.text);
     expect(text).toContain("verification refused");
     expect(text).toContain("tests/one.test.ts failed");
@@ -243,7 +260,9 @@ describe("the stop hand-off in a live session", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]!.customType).toBe(EFFORT_LOOP_ENTRY);
     expect((entries[0]!.data as EffortLoopEntryData).accepted).toBe(false);
-    expect((entries[0]!.data as EffortLoopEntryData).needsOperator).toContain("verification refused");
+    expect((entries[0]!.data as EffortLoopEntryData).needsOperator).toContain(
+      "verification refused",
+    );
   });
 });
 
@@ -263,7 +282,9 @@ describe("the close-tool activation", () => {
       expect(after).toContain(tool);
     }
     // No duplicates: the changeset writer was already active.
-    expect(after.filter((name) => name === "tw_write_changesets")).toHaveLength(1);
+    expect(after.filter((name) => name === "tw_write_changesets")).toHaveLength(
+      1,
+    );
     expect(activations).toEqual([after]);
   });
 

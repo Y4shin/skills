@@ -6,11 +6,38 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
-import { applyRelease, planRelease, proposeEntries, writeEntries, type ChangeLevel, type ChangesetEntry, type ChangesetsRefusalCode, type ReleaseRead, type ReleaseRefusalCode, type ReleaseWrite } from "../core/changesets.js";
+import {
+  applyRelease,
+  planRelease,
+  proposeEntries,
+  writeEntries,
+  type ChangeLevel,
+  type ChangesetEntry,
+  type ChangesetsRefusalCode,
+  type ReleaseRead,
+  type ReleaseRefusalCode,
+  type ReleaseWrite,
+} from "../core/changesets.js";
 import { phaseBrief } from "../core/git-profile.js";
 import { readOriginRemote } from "../core/repo-gate.js";
-import { detectProvider, ghReady, landEffort, preparePullRequestBody, pushNamesCommand, shortPullRequestBody } from "../loop/provider.js";
-import { Tool, defStructured, findRoot, isDir, isFile, outcome, readArtifactTitle, refusedOuttext } from "./support.js";
+import {
+  detectProvider,
+  ghReady,
+  landEffort,
+  preparePullRequestBody,
+  pushNamesCommand,
+  shortPullRequestBody,
+} from "../loop/provider.js";
+import {
+  Tool,
+  defStructured,
+  findRoot,
+  isDir,
+  isFile,
+  outcome,
+  readArtifactTitle,
+  refusedOuttext,
+} from "./support.js";
 
 /**
  * The one legal next call for a refused changeset write, per named outcome.
@@ -66,7 +93,10 @@ function releaseLegalNext(code: ReleaseRefusalCode): string {
 /** The structured half of a release result: the plan, and what a write touched. */
 function releaseDetails(
   release: ReleaseRead,
-  files: { written: string[]; removed: string[] } = { written: [], removed: [] },
+  files: { written: string[]; removed: string[] } = {
+    written: [],
+    removed: [],
+  },
 ): Record<string, unknown> {
   return {
     refusal: release.refusal,
@@ -82,7 +112,8 @@ function releaseDetails(
 /** The versions, then each section, in the shape both release tools report. */
 function releaseVersionLines(release: ReleaseRead): string[] {
   const lines = release.versions.map(
-    (version) => `- ${version.name} ${version.oldVersion} -> ${version.newVersion} (${version.level})`,
+    (version) =>
+      `- ${version.name} ${version.oldVersion} -> ${version.newVersion} (${version.level})`,
   );
   return lines.length > 0 ? lines : ["- nothing: no package would move"];
 }
@@ -91,15 +122,20 @@ function releaseVersionLines(release: ReleaseRead): string[] {
 function releasePlanText(plan: ReleaseRead): string {
   const lines: string[] = ["Release plan:", "Pending changesets:"];
   for (const entry of plan.entries) {
-    const releases = entry.releases.map((release) => `${release.package} ${release.level}`).join(", ");
+    const releases = entry.releases
+      .map((release) => `${release.package} ${release.level}`)
+      .join(", ");
     lines.push(`- ${entry.id}: ${entry.summary} (${releases})`);
   }
   lines.push("Versions:", ...releaseVersionLines(plan));
   for (const section of plan.changelog) {
     lines.push(`Changelog section for ${section.file}:`, section.text);
   }
-  lines.push("Nothing has been written: call tw_release_apply once the operator confirms this release.");
-  if (plan.diagnostics.length > 0) lines.push(`Diagnostics: ${plan.diagnostics.join("; ")}`);
+  lines.push(
+    "Nothing has been written: call tw_release_apply once the operator confirms this release.",
+  );
+  if (plan.diagnostics.length > 0)
+    lines.push(`Diagnostics: ${plan.diagnostics.join("; ")}`);
   return lines.join("\n");
 }
 
@@ -111,7 +147,8 @@ function releaseApplyText(applied: ReleaseWrite): string {
   for (const section of applied.changelog) {
     lines.push(`Changelog section in ${section.file}:`, section.text);
   }
-  if (applied.diagnostics.length > 0) lines.push(`Diagnostics: ${applied.diagnostics.join("; ")}`);
+  if (applied.diagnostics.length > 0)
+    lines.push(`Diagnostics: ${applied.diagnostics.join("; ")}`);
   return lines.join("\n");
 }
 
@@ -120,7 +157,10 @@ function releaseApplyText(applied: ReleaseWrite): string {
  * effort (or the live one before the archive), falling back to the effort
  * slug when no map is readable.
  */
-function effortLandingContent(root: string, effort: string): { title: string; body: string } {
+function effortLandingContent(
+  root: string,
+  effort: string,
+): { title: string; body: string } {
   for (const base of [
     join(root, "docs", "tasks", "archive", effort),
     join(root, "docs", "tasks", effort),
@@ -135,7 +175,9 @@ function effortLandingContent(root: string, effort: string): { title: string; bo
           .sort()
           .map((slug) => {
             const ticketPath = join(ticketsDir, slug, "ticket.md");
-            const ticketTitle = isFile(ticketPath) ? readArtifactTitle(ticketPath) : null;
+            const ticketTitle = isFile(ticketPath)
+              ? readArtifactTitle(ticketPath)
+              : null;
             return { slug, title: ticketTitle ?? slug };
           })
       : [];
@@ -164,30 +206,46 @@ export function releaseTools(): Record<string, Tool> {
         "already staged that it would not repeat, and whether the generic entry applies, and it writes " +
         "nothing, so the close can show the operator what it is about to write.",
       Type.Object({
-        effort: Type.String({ description: "The effort the entries belong to" }),
+        effort: Type.String({
+          description: "The effort the entries belong to",
+        }),
         entries: Type.Optional(
           Type.Array(
             Type.Object({
-              package: Type.String({ description: "The workspace package name the entry versions" }),
-              level: Type.String({ description: "The bump level: patch, minor, or major" }),
-              summary: Type.String({ description: "The entry body: what a user can observe" }),
+              package: Type.String({
+                description: "The workspace package name the entry versions",
+              }),
+              level: Type.String({
+                description: "The bump level: patch, minor, or major",
+              }),
+              summary: Type.String({
+                description: "The entry body: what a user can observe",
+              }),
             }),
           ),
         ),
         dry_run: Type.Optional(
           Type.Boolean({
-            description: "Return the proposal without writing anything, for the operator to confirm first",
+            description:
+              "Return the proposal without writing anything, for the operator to confirm first",
           }),
         ),
       }),
       async (p, ctx) => {
         const effort = typeof p.effort === "string" ? p.effort.trim() : "";
-        if (effort === "") throw new Error("tw_write_changesets needs a non-empty effort");
+        if (effort === "")
+          throw new Error("tw_write_changesets needs a non-empty effort");
         const dryRun = p.dry_run === true;
-        const requested: ChangesetEntry[] = (Array.isArray(p.entries) ? p.entries : []).map((entry: any) => ({
-          package: typeof entry?.package === "string" ? entry.package.trim() : "",
-          level: (typeof entry?.level === "string" ? entry.level.trim() : "") as ChangeLevel,
-          summary: typeof entry?.summary === "string" ? entry.summary.trim() : "",
+        const requested: ChangesetEntry[] = (
+          Array.isArray(p.entries) ? p.entries : []
+        ).map((entry: any) => ({
+          package:
+            typeof entry?.package === "string" ? entry.package.trim() : "",
+          level: (typeof entry?.level === "string"
+            ? entry.level.trim()
+            : "") as ChangeLevel,
+          summary:
+            typeof entry?.summary === "string" ? entry.summary.trim() : "",
         }));
         // One resolution answers both surfaces: the dry run is the same
         // workspace read, config read, validation, generic fallback, and
@@ -219,13 +277,18 @@ export function releaseTools(): Record<string, Tool> {
               (dryRun ? "is the proposed entry." : "is the entry."),
           );
         } else if (dryRun) {
-          lines.push(`Proposed changesets for effort '${effort}', nothing written yet:`);
+          lines.push(
+            `Proposed changesets for effort '${effort}', nothing written yet:`,
+          );
         } else {
           lines.push(`Changesets for effort '${effort}':`);
         }
-        for (const entry of resolved.entries) lines.push(`- ${entry.package} ${entry.level}: ${entry.summary}`);
+        for (const entry of resolved.entries)
+          lines.push(`- ${entry.package} ${entry.level}: ${entry.summary}`);
         for (const entry of resolved.skipped) {
-          lines.push(`Already staged, not repeated: ${entry.package} ${entry.level}: ${entry.summary}`);
+          lines.push(
+            `Already staged, not repeated: ${entry.package} ${entry.level}: ${entry.summary}`,
+          );
         }
         for (const file of written) lines.push(`Wrote ${file}`);
         if (dryRun) {
@@ -241,7 +304,8 @@ export function releaseTools(): Record<string, Tool> {
               : "Nothing to write.",
           );
         }
-        if (resolved.diagnostics.length > 0) lines.push(`Diagnostics: ${resolved.diagnostics.join("; ")}`);
+        if (resolved.diagnostics.length > 0)
+          lines.push(`Diagnostics: ${resolved.diagnostics.join("; ")}`);
         return outcome(lines.join("\n"), {
           effort,
           dry_run: dryRun,
@@ -273,7 +337,8 @@ export function releaseTools(): Record<string, Tool> {
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const effort = typeof p.effort === "string" ? p.effort.trim() : "";
-        if (effort === "") throw new Error("tw_land_effort needs a non-empty effort");
+        if (effort === "")
+          throw new Error("tw_land_effort needs a non-empty effort");
         const brief = phaseBrief(
           root,
           { name: "finalize-effort", effort },
@@ -283,13 +348,20 @@ export function releaseTools(): Record<string, Tool> {
         const origin = readOriginRemote(root);
         const exec = ctx.exec;
         const run = async (command: string, args: string[], cwd: string) => {
-          if (exec === undefined) throw new Error("the session offered no command runner seam");
+          if (exec === undefined)
+            throw new Error("the session offered no command runner seam");
           const result = await exec(command, args, { cwd });
-          return { code: result.code, stdout: result.stdout, stderr: result.stderr };
+          return {
+            code: result.code,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          };
         };
         const push = async (branch: string) => {
           if (ctx.git === undefined) {
-            throw new Error("the session offered no git seam for pushing the effort branch");
+            throw new Error(
+              "the session offered no git seam for pushing the effort branch",
+            );
           }
           await ctx.git(["push", "origin", branch]);
         };
@@ -305,7 +377,9 @@ export function releaseTools(): Record<string, Tool> {
           branch !== null &&
           pushNamesCommand(brief.push) &&
           detectProvider(origin) !== null;
-        const ghNotReady = landingCanOpen ? await ghReady(run, root) : undefined;
+        const ghNotReady = landingCanOpen
+          ? await ghReady(run, root)
+          : undefined;
         const willOpen = ghNotReady === null;
         let title = content.title;
         let body = content.body;
@@ -359,7 +433,8 @@ export function releaseTools(): Record<string, Tool> {
           url: landed.kind === "opened" ? landed.url : null,
           provider: landed.kind === "opened" ? landed.provider : null,
           reason: landed.kind === "instruction" ? landed.reason : null,
-          instruction: landed.kind === "instruction" ? landed.instruction : null,
+          instruction:
+            landed.kind === "instruction" ? landed.instruction : null,
           merged: false,
           deleted: false,
           diagnostics: brief.diagnostics,
@@ -380,9 +455,14 @@ export function releaseTools(): Record<string, Tool> {
       async (_p, ctx) => {
         const planned = await planRelease(ctx.directory);
         if (planned.refusal !== null) {
-          return outcome(refusedOuttext(planned.refusal.reason, [releaseLegalNext(planned.refusal.code)]), {
-            ...releaseDetails(planned),
-          });
+          return outcome(
+            refusedOuttext(planned.refusal.reason, [
+              releaseLegalNext(planned.refusal.code),
+            ]),
+            {
+              ...releaseDetails(planned),
+            },
+          );
         }
         return outcome(releasePlanText(planned), releaseDetails(planned));
       },
@@ -398,13 +478,21 @@ export function releaseTools(): Record<string, Tool> {
       async (_p, ctx) => {
         const applied = await applyRelease(ctx.directory);
         if (applied.refusal !== null) {
-          return outcome(refusedOuttext(applied.refusal.reason, [releaseLegalNext(applied.refusal.code)]), {
-            ...releaseDetails(applied),
-          });
+          return outcome(
+            refusedOuttext(applied.refusal.reason, [
+              releaseLegalNext(applied.refusal.code),
+            ]),
+            {
+              ...releaseDetails(applied),
+            },
+          );
         }
         return outcome(
           releaseApplyText(applied),
-          releaseDetails(applied, { written: applied.written, removed: applied.removed }),
+          releaseDetails(applied, {
+            written: applied.written,
+            removed: applied.removed,
+          }),
         );
       },
       { activeByDefault: true },
@@ -412,4 +500,3 @@ export function releaseTools(): Record<string, Tool> {
   };
 }
 // ── the release: the plan, then the write ──
-

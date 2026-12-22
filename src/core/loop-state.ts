@@ -22,7 +22,11 @@ import {
 
 // ─── The three states ─────────────────────────────────────────────────────────
 
-export const LOOP_STATES = ["open-tickets", "ready-for-review", "accepted-for-archival"] as const;
+export const LOOP_STATES = [
+  "open-tickets",
+  "ready-for-review",
+  "accepted-for-archival",
+] as const;
 
 export type LoopState = (typeof LOOP_STATES)[number];
 
@@ -33,11 +37,14 @@ export const ACCEPTED_FOR_ARCHIVAL_FIELD = "accepted_for_archival";
  * Why the loop is not at the accepted-for-archival stop, in the style of
  * phaseHolds. Empty means the effort is accepted for archival.
  */
-export type LoopHold = "tickets-unfinished" | "no-review" | "not-accepted-for-archival";
+export type LoopHold =
+  "tickets-unfinished" | "no-review" | "not-accepted-for-archival";
 
 /** True when the finalize review artifact carries the accepted-for-archival marker. */
 function acceptedForArchival(facts: EffortFacts): boolean {
-  return gatingReviews(facts).some((r) => r.data[ACCEPTED_FOR_ARCHIVAL_FIELD] === true);
+  return gatingReviews(facts).some(
+    (r) => r.data[ACCEPTED_FOR_ARCHIVAL_FIELD] === true,
+  );
 }
 
 /** The loop's state, derived from the artifact tree alone. */
@@ -55,7 +62,9 @@ export function loopStateHolds(facts: EffortFacts): LoopHold[] {
   const state = loopStateOf(facts);
   if (state === "accepted-for-archival") return [];
   if (state === "open-tickets") return ["tickets-unfinished"];
-  return gatingReviews(facts).length === 0 ? ["no-review"] : ["not-accepted-for-archival"];
+  return gatingReviews(facts).length === 0
+    ? ["no-review"]
+    : ["not-accepted-for-archival"];
 }
 
 // ─── Facts with review bodies ────────────────────────────────────────────────
@@ -79,7 +88,11 @@ interface HitWithDoc {
  * The effort facts for the loop: the phase-state facts plus the review
  * artifacts' bodies. The caller hands over the scan index; no file is read.
  */
-export function loopFacts(index: EffortFactsSource, dir: string, archived = false): LoopFacts {
+export function loopFacts(
+  index: EffortFactsSource,
+  dir: string,
+  archived = false,
+): LoopFacts {
   const facts = effortFacts(index, dir, archived);
   const hits = index.hits as ReadonlyArray<HitWithDoc>;
   const bodies = new Map<string, string>();
@@ -90,7 +103,9 @@ export function loopFacts(index: EffortFactsSource, dir: string, archived = fals
     ...facts,
     reviews: facts.reviews.map((r) => ({
       ...r,
-      ...(r.path !== undefined && bodies.has(r.path) ? { body: bodies.get(r.path) } : {}),
+      ...(r.path !== undefined && bodies.has(r.path)
+        ? { body: bodies.get(r.path) }
+        : {}),
     })),
   };
 }
@@ -111,7 +126,10 @@ export interface LoopRoot {
 }
 
 /** One tree snapshot for the preflight: the scan index and the state schema version. */
-export function loopRoot(index: EffortFactsSource, schemaVersion: number | null): LoopRoot {
+export function loopRoot(
+  index: EffortFactsSource,
+  schemaVersion: number | null,
+): LoopRoot {
   return { index, schemaVersion };
 }
 
@@ -160,7 +178,10 @@ function liveDirOf(index: EffortFactsSource, effort: string): string | null {
 }
 
 /** The archived directory of `effort`, when only an archived copy exists. */
-function archivedDirOf(index: EffortFactsSource, effort: string): string | null {
+function archivedDirOf(
+  index: EffortFactsSource,
+  effort: string,
+): string | null {
   for (const hit of index.hits) {
     const dir = dirUnderTasks(hit.path, [`archive/${effort}`]);
     if (dir !== null) return dir;
@@ -175,7 +196,11 @@ function archivedDirOf(index: EffortFactsSource, effort: string): string | null 
  * (ready, or in-progress for resume), not human-owned, and a feature or bug.
  * Empty means every precondition held.
  */
-export function preflightHolds(root: LoopRoot, effort: string, ticket?: string): PreflightHold[] {
+export function preflightHolds(
+  root: LoopRoot,
+  effort: string,
+  ticket?: string,
+): PreflightHold[] {
   const holds: PreflightHold[] = [];
   if (root.schemaVersion !== 5) holds.push("tree-not-schema-5");
 
@@ -212,8 +237,11 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
 
     const done = new Set(tickets.filter(itemDone).map((t) => t.slug));
     const known = new Set(tickets.map((t) => t.slug));
-    const blockedByUnfinished = target.blocked_by.some((b) => known.has(b) && !done.has(b));
-    if (target.workflow_state === "blocked" || blockedByUnfinished) holds.push("ticket-blocked");
+    const blockedByUnfinished = target.blocked_by.some(
+      (b) => known.has(b) && !done.has(b),
+    );
+    if (target.workflow_state === "blocked" || blockedByUnfinished)
+      holds.push("ticket-blocked");
     if (
       !itemDone(target) &&
       target.workflow_state !== "blocked" &&
@@ -224,7 +252,10 @@ export function preflightHolds(root: LoopRoot, effort: string, ticket?: string):
       holds.push("ticket-not-ready");
     }
     if (target.mode === "human") holds.push("ticket-human-owned");
-    if (target.subtype === null || !VALID_TICKET_SUBTYPES.includes(target.subtype)) {
+    if (
+      target.subtype === null ||
+      !VALID_TICKET_SUBTYPES.includes(target.subtype)
+    ) {
       holds.push("subtype-mismatch");
     }
   }
@@ -258,7 +289,11 @@ export function closedLevelOf(
   const index = levels.findIndex((level) => level.includes(ticket));
   if (index === -1) return null;
   const members = levels[index]!;
-  const done = new Set(allTickets(facts).filter(itemDone).map((t) => t.slug));
+  const done = new Set(
+    allTickets(facts)
+      .filter(itemDone)
+      .map((t) => t.slug),
+  );
   if (!members.every((slug) => done.has(slug))) return null;
   return { index, tickets: [...members] };
 }
@@ -284,17 +319,24 @@ export function nextTicket(facts: EffortFacts): Artifact | null {
   const known = new Set(allTicketsOfEffort.map((t) => t.slug));
 
   for (const level of levels) {
-    const members = level.map((slug) => bySlug.get(slug)).filter((t): t is Artifact => t !== undefined);
+    const members = level
+      .map((slug) => bySlug.get(slug))
+      .filter((t): t is Artifact => t !== undefined);
     if (members.length === 0) continue;
     if (members.every(itemDone)) continue;
     // The level barrier: an unfinished lower level stops the walk here.
     const eligible = members.filter((t) => {
       if (itemDone(t)) return false;
-      if (t.workflow_state !== "ready" && t.workflow_state !== "in-progress") return false;
+      if (t.workflow_state !== "ready" && t.workflow_state !== "in-progress")
+        return false;
       return t.blocked_by.every((b) => !known.has(b) || done.has(b));
     });
     if (eligible.length === 0) return null;
-    return eligible.find((t) => t.workflow_state === "in-progress") ?? eligible[0] ?? null;
+    return (
+      eligible.find((t) => t.workflow_state === "in-progress") ??
+      eligible[0] ??
+      null
+    );
   }
   return null;
 }
@@ -310,9 +352,10 @@ function reviewTicketTargets(review: LoopReview): Set<string> {
   if (body !== "") {
     // The writer's disposition record is the `## Dispositions` section; a
     // body without headings still gets the line scan.
-    const section = body.indexOf("## Dispositions") !== -1
-      ? body.slice(body.indexOf("## Dispositions"))
-      : body;
+    const section =
+      body.indexOf("## Dispositions") !== -1
+        ? body.slice(body.indexOf("## Dispositions"))
+        : body;
     for (const line of section.split(/\r?\n/)) {
       if (!/^\s*[-*]\s+/.test(line)) continue;
       const match = TICKET_TARGET.exec(line);
@@ -324,7 +367,11 @@ function reviewTicketTargets(review: LoopReview): Set<string> {
   if (Array.isArray(rawFindings)) {
     for (const entry of rawFindings) {
       const e = (entry ?? {}) as Record<string, unknown>;
-      if (e.disposition === "ticket" && typeof e.target === "string" && e.target.trim() !== "") {
+      if (
+        e.disposition === "ticket" &&
+        typeof e.target === "string" &&
+        e.target.trim() !== ""
+      ) {
         targets.add(e.target.trim());
       }
     }
@@ -343,7 +390,9 @@ function reviewTicketTargets(review: LoopReview): Set<string> {
 export function ticketsCreatedAfterFirstReview(facts: EffortFacts): number {
   const first = gatingReviews(facts)[0];
   const targets =
-    first === undefined ? new Set<string>() : reviewTicketTargets(first as LoopReview);
+    first === undefined
+      ? new Set<string>()
+      : reviewTicketTargets(first as LoopReview);
   return allTickets(facts).filter(
     (t) => t.data.review_created === true || targets.has(t.slug),
   ).length;

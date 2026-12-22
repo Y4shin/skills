@@ -46,7 +46,8 @@ function snapshot(root: string): Record<string, string> {
     for (const name of readdirSync(dir).sort()) {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
-      else out[relative(root, p).split("\\").join("/")] = readFileSync(p, "utf-8");
+      else
+        out[relative(root, p).split("\\").join("/")] = readFileSync(p, "utf-8");
     }
   };
   walk(root);
@@ -132,7 +133,10 @@ function seedV3(root: string): void {
     join(root, "docs/tasks/my-task/task.md"),
     "---\nkind: task\ntype: feature\nslug: my-task\ntitle: My task\nmap: effort\nstatus: ready\nblocked_by: []\nslices: [my-task]\n---\n",
   );
-  writeFileSync(join(root, "docs/tasks/state.yaml"), "task: null\nslice: null\nschema_version: 3\n");
+  writeFileSync(
+    join(root, "docs/tasks/state.yaml"),
+    "task: null\nslice: null\nschema_version: 3\n",
+  );
 }
 
 describe("FsPort: staged changes do not land until commit", () => {
@@ -142,8 +146,14 @@ describe("FsPort: staged changes do not land until commit", () => {
       seedV3(root);
       const before = snapshot(root);
       const port = new FsPort(root);
-      port.stageWrite("docs/tasks/new.md", "---\ntype: findings\ntitle: N\nstatus: stable\n---\n");
-      port.stageMove("docs/tasks/my-task/task.md", "docs/tasks/effort/tickets/my-task/ticket.md");
+      port.stageWrite(
+        "docs/tasks/new.md",
+        "---\ntype: findings\ntitle: N\nstatus: stable\n---\n",
+      );
+      port.stageMove(
+        "docs/tasks/my-task/task.md",
+        "docs/tasks/effort/tickets/my-task/ticket.md",
+      );
       port.stageDelete("docs/tasks/state.yaml");
       expect(snapshot(root)).toEqual(before);
       port.rollback();
@@ -158,11 +168,19 @@ describe("FsPort: staged changes do not land until commit", () => {
     try {
       seedV3(root);
       const port = new FsPort(root);
-      port.stageMove("docs/tasks/my-task/task.md", "docs/tasks/effort/tickets/my-task/ticket.md");
-      port.stageWrite("docs/tasks/index.md", "---\ntype: changelog\ntitle: Index\nstatus: stable\n---\n");
+      port.stageMove(
+        "docs/tasks/my-task/task.md",
+        "docs/tasks/effort/tickets/my-task/ticket.md",
+      );
+      port.stageWrite(
+        "docs/tasks/index.md",
+        "---\ntype: changelog\ntitle: Index\nstatus: stable\n---\n",
+      );
       port.stageDelete("docs/tasks/state.yaml");
       port.commit();
-      expect(existsSync(join(root, "docs/tasks/effort/tickets/my-task/ticket.md"))).toBe(true);
+      expect(
+        existsSync(join(root, "docs/tasks/effort/tickets/my-task/ticket.md")),
+      ).toBe(true);
       expect(existsSync(join(root, "docs/tasks/my-task/task.md"))).toBe(false);
       expect(existsSync(join(root, "docs/tasks/index.md"))).toBe(true);
       expect(existsSync(join(root, "docs/tasks/state.yaml"))).toBe(false);
@@ -195,35 +213,38 @@ describe("FsPort: corruption safety on real disk", () => {
 
   // Skipped where directory modes are not enforced: Windows, and a POSIX host
   // running as root. docs/testing.md lists both capability gates.
-  test.skipIf(!CHMOD_LOCKS)("a real I/O failure mid-commit restores the tree byte-identically", () => {
-    // The reproduction from the deviation report: a rename fails with EACCES
-    // because the destination directory is read-only. The first move has
-    // already landed when the second fails, so without a journal the tree is
-    // left half-migrated.
-    const root = mkTmp();
-    try {
-      seedV3(root);
-      const before = snapshot(root);
-      const dirsBefore = dirSnapshot(root);
-      // Pre-create the ticket destination read-only so a nested mkdir fails.
-      const dest = join(root, "docs/tasks/effort/tickets");
-      mkdirSync(dest, { recursive: true });
-      const dirsWithDest = dirSnapshot(root);
-      chmodSync(dest, 0o500);
+  test.skipIf(!CHMOD_LOCKS)(
+    "a real I/O failure mid-commit restores the tree byte-identically",
+    () => {
+      // The reproduction from the deviation report: a rename fails with EACCES
+      // because the destination directory is read-only. The first move has
+      // already landed when the second fails, so without a journal the tree is
+      // left half-migrated.
+      const root = mkTmp();
       try {
-        const port = new FsPort(root);
-        expect(() => migrate(port)).toThrow();
+        seedV3(root);
+        const before = snapshot(root);
+        const dirsBefore = dirSnapshot(root);
+        // Pre-create the ticket destination read-only so a nested mkdir fails.
+        const dest = join(root, "docs/tasks/effort/tickets");
+        mkdirSync(dest, { recursive: true });
+        const dirsWithDest = dirSnapshot(root);
+        chmodSync(dest, 0o500);
+        try {
+          const port = new FsPort(root);
+          expect(() => migrate(port)).toThrow();
+        } finally {
+          chmodSync(dest, 0o700);
+        }
+        expect(snapshot(root)).toEqual(before);
+        expect(dirSnapshot(root)).toEqual(dirsWithDest);
+        expect(dirsWithDest).toContain("docs/tasks/effort/tickets");
+        expect(dirsBefore).not.toContain("docs/tasks/effort/tickets");
       } finally {
-        chmodSync(dest, 0o700);
+        rmSync(root, { recursive: true, force: true });
       }
-      expect(snapshot(root)).toEqual(before);
-      expect(dirSnapshot(root)).toEqual(dirsWithDest);
-      expect(dirsWithDest).toContain("docs/tasks/effort/tickets");
-      expect(dirsBefore).not.toContain("docs/tasks/effort/tickets");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   test("a blocked destination path mid-commit restores the tree byte-identically", () => {
     // The same guarantee as the read-only-directory case, built from a
@@ -236,7 +257,10 @@ describe("FsPort: corruption safety on real disk", () => {
     try {
       seedV3(root);
       mkdirSync(join(root, "docs/tasks/effort"), { recursive: true });
-      writeFileSync(join(root, "docs/tasks/effort/tickets"), "a file where a directory must go\n");
+      writeFileSync(
+        join(root, "docs/tasks/effort/tickets"),
+        "a file where a directory must go\n",
+      );
       const before = snapshot(root);
       const dirsBefore = dirSnapshot(root);
 
@@ -255,7 +279,10 @@ describe("FsPort: corruption safety on real disk", () => {
       seedV3(root);
       const before = snapshot(root);
       const port = new FsPort(root);
-      port.stageWrite("docs/tasks/ok.md", "---\ntype: findings\ntitle: Ok\nstatus: stable\n---\n");
+      port.stageWrite(
+        "docs/tasks/ok.md",
+        "---\ntype: findings\ntitle: Ok\nstatus: stable\n---\n",
+      );
       port.stageWrite("docs/tasks/broken.md", "no frontmatter fence here");
       expect(() => port.commit()).toThrow();
       expect(snapshot(root)).toEqual(before);
@@ -270,7 +297,10 @@ describe("FsPort: corruption safety on real disk", () => {
       seedV3(root);
       const before = snapshot(root);
       const port = new FsPort(root);
-      port.stageWrite("docs/tasks/created.md", "---\ntype: findings\ntitle: C\nstatus: stable\n---\n");
+      port.stageWrite(
+        "docs/tasks/created.md",
+        "---\ntype: findings\ntitle: C\nstatus: stable\n---\n",
+      );
       expect(() => port.commit({ failAfterWrites: 1 })).toThrow();
       expect(existsSync(join(root, "docs/tasks/created.md"))).toBe(false);
       expect(snapshot(root)).toEqual(before);
@@ -282,33 +312,36 @@ describe("FsPort: corruption safety on real disk", () => {
 
 describe("FsPort: the tree walk tolerates symlink hazards", () => {
   // Skipped where symlinks need privileges: Windows without Developer Mode.
-  test.skipIf(!SYMLINKS_AVAILABLE)("a dangling symlink outside the bundle is skipped, not fatal", () => {
-    // The reproduction from the live 3-to-4 run: a gitignored experiment
-    // tree carries .devenv pointers to ephemeral runtime dirs, and statSync
-    // (which follows links) threw ENOENT, killing the whole migration
-    // before anything was staged.
-    const root = mkTmp();
-    try {
-      seedV3(root);
-      mkdirSync(join(root, "prototype-bundle/.devenv"), { recursive: true });
-      symlinkSync(
-        "/run/user/1000/nowhere-devenv",
-        join(root, "prototype-bundle/.devenv/run"),
-      );
-      const port = new FsPort(root);
-      const paths = port.list();
-      expect(paths).toContain("docs/tasks/state.yaml");
-      expect(paths).not.toContain("prototype-bundle/.devenv/run");
-      // The full migration over the same tree still runs to completion.
-      const report = migrate(port);
-      expect(report.noop).toBe(false);
-      expect(
-        readFileSync(join(root, "docs/tasks/state.yaml"), "utf-8"),
-      ).toContain("schema_version: 5");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+  test.skipIf(!SYMLINKS_AVAILABLE)(
+    "a dangling symlink outside the bundle is skipped, not fatal",
+    () => {
+      // The reproduction from the live 3-to-4 run: a gitignored experiment
+      // tree carries .devenv pointers to ephemeral runtime dirs, and statSync
+      // (which follows links) threw ENOENT, killing the whole migration
+      // before anything was staged.
+      const root = mkTmp();
+      try {
+        seedV3(root);
+        mkdirSync(join(root, "prototype-bundle/.devenv"), { recursive: true });
+        symlinkSync(
+          "/run/user/1000/nowhere-devenv",
+          join(root, "prototype-bundle/.devenv/run"),
+        );
+        const port = new FsPort(root);
+        const paths = port.list();
+        expect(paths).toContain("docs/tasks/state.yaml");
+        expect(paths).not.toContain("prototype-bundle/.devenv/run");
+        // The full migration over the same tree still runs to completion.
+        const report = migrate(port);
+        expect(report.noop).toBe(false);
+        expect(
+          readFileSync(join(root, "docs/tasks/state.yaml"), "utf-8"),
+        ).toContain("schema_version: 5");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("FsPort: the real migration is idempotent on disk", () => {
@@ -337,7 +370,9 @@ describe("FsPort: the real migration is idempotent on disk", () => {
       expect(state).toContain("schema_version: 5");
       expect(existsSync(join(root, "docs/tasks/index.md"))).toBe(true);
       // The task landed under the effort's tickets/ subtree.
-      expect(existsSync(join(root, "docs/tasks/effort/tickets/my-task/ticket.md"))).toBe(true);
+      expect(
+        existsSync(join(root, "docs/tasks/effort/tickets/my-task/ticket.md")),
+      ).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

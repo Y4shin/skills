@@ -17,19 +17,32 @@ import type { FrontmatterData } from "./frontmatter.js";
 
 /** The OKF type values this workflow knows. Unknown values are tolerated. */
 export const KNOWN_TYPES = [
-  "task", "ticket", "map", "spec",
-  "findings", "changelog", "out-of-scope note",
-  "deviation report", "arch spec",
-  "architecture", "review",
+  "task",
+  "ticket",
+  "map",
+  "spec",
+  "findings",
+  "changelog",
+  "out-of-scope note",
+  "deviation report",
+  "arch spec",
+  "architecture",
+  "review",
 ] as const;
 export type KnownType = (typeof KNOWN_TYPES)[number];
 
 /** Workflow category: task subtypes, then ticket subtypes. */
-export const TASK_SUBTYPES = ["research", "prototype", "grilling", "manual"] as const;
+export const TASK_SUBTYPES = [
+  "research",
+  "prototype",
+  "grilling",
+  "manual",
+] as const;
 export const TICKET_SUBTYPES = ["feature", "bug"] as const;
 
 export type OkfStatus = "draft" | "stable" | "deprecated";
-export type WorkflowStateValue = "todo" | "ready" | "in-progress" | "blocked" | "done";
+export type WorkflowStateValue =
+  "todo" | "ready" | "in-progress" | "blocked" | "done";
 
 export type ArtifactShape = "v3" | "v4";
 
@@ -100,7 +113,10 @@ function strList(v: unknown): string[] {
  * neither is not an artifact. An unknown type value is tolerated (OKF
  * requires consumers to tolerate unknown values).
  */
-export function fromFrontmatter(data: FrontmatterData, dirName?: string): Artifact {
+export function fromFrontmatter(
+  data: FrontmatterData,
+  dirName?: string,
+): Artifact {
   const v3Kind = str(data.kind);
   const shape: ArtifactShape = v3Kind !== null ? "v3" : "v4";
 
@@ -157,7 +173,11 @@ export function validateCombination(
 }
 
 export interface Anomaly {
-  kind: "invalid-combination" | "missing-type" | "orphan" | "missing-blocked-by-target";
+  kind:
+    | "invalid-combination"
+    | "missing-type"
+    | "orphan"
+    | "missing-blocked-by-target";
   /** Slug, or path when the slug is unknown. */
   artifact: string;
   /** One sentence, actionable. */
@@ -262,7 +282,8 @@ export const TYPE_LEAVES: readonly (readonly [type: string, file: string])[] = [
 ];
 
 /** Type to filename, derived from TYPE_LEAVES. */
-export const TYPE_LEAF: Record<string, string> = Object.fromEntries(TYPE_LEAVES);
+export const TYPE_LEAF: Record<string, string> =
+  Object.fromEntries(TYPE_LEAVES);
 
 /**
  * The type a filename implies, or null when the filename is type-neutral.
@@ -388,7 +409,11 @@ export function readMapSection(body: string, name: string): string[] | null {
  * Empty content seeds an empty placeholder, which reads as `[]` through
  * `readMapSection`.
  */
-export function writeMapSection(body: string, name: string, content: string): string {
+export function writeMapSection(
+  body: string,
+  name: string,
+  content: string,
+): string {
   const wanted = canonicalSectionName(name.trim());
   const lines = body.split("\n");
   let start = -1;
@@ -396,13 +421,20 @@ export function writeMapSection(body: string, name: string, content: string): st
   for (let i = 0; i < lines.length; i++) {
     const heading = /^##\s+(.+?)\s*$/.exec(lines[i]);
     if (heading === null) continue;
-    if (start >= 0) { end = i; break; }
+    if (start >= 0) {
+      end = i;
+      break;
+    }
     if (canonicalSectionName(heading[1]) === wanted) start = i;
   }
-  const contentLines = content.replace(/^\n+/, "").replace(/\n+$/, "").split("\n");
+  const contentLines = content
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "")
+    .split("\n");
   if (start === -1) {
     const trimmed = [...lines];
-    while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "") trimmed.pop();
+    while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "")
+      trimmed.pop();
     return [...trimmed, "", `## ${wanted}`, "", ...contentLines, ""].join("\n");
   }
   const out = [...lines.slice(0, start + 1), "", ...contentLines];
@@ -451,7 +483,11 @@ export function findAnomalies(artifacts: Artifact[]): Anomaly[] {
       // Only the v4 effort-grouped layout requires an anchor. A v3 flat task
       // directory is its own effort and carries no map or spec by design, so
       // checking it there would flag every live v3 task.
-      if (art.shape === "v4" && effort !== null && !effortsWithAnchor.has(effort)) {
+      if (
+        art.shape === "v4" &&
+        effort !== null &&
+        !effortsWithAnchor.has(effort)
+      ) {
         anomalies.push({
           kind: "orphan",
           artifact: label,

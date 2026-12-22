@@ -63,12 +63,15 @@ describe("no phase file, worker agent, or chain script states a fixed branch rul
     ["a push command", /\bgit push\b/],
   ];
 
-  test.each([...PHASE_FILES, ...WORKER_AGENTS])("%s carries no hardcoded branch model", (file) => {
-    const content = readFile(file);
-    for (const [label, shape] of shapes) {
-      expect(content, `${file} still states ${label}`).not.toMatch(shape);
-    }
-  });
+  test.each([...PHASE_FILES, ...WORKER_AGENTS])(
+    "%s carries no hardcoded branch model",
+    (file) => {
+      const content = readFile(file);
+      for (const [label, shape] of shapes) {
+        expect(content, `${file} still states ${label}`).not.toMatch(shape);
+      }
+    },
+  );
 });
 
 describe("the implementation phase states its branch step and the gate that follows it", () => {
@@ -103,10 +106,13 @@ describe("the implementation phase states its branch step and the gate that foll
 });
 
 describe("the five worker agents expect their branch to be checked out", () => {
-  test.each(WORKER_AGENTS)("%s states the branch is already checked out", (file) => {
-    const content = readFile(file);
-    expect(content).toMatch(/already checked out/i);
-  });
+  test.each(WORKER_AGENTS)(
+    "%s states the branch is already checked out",
+    (file) => {
+      const content = readFile(file);
+      expect(content).toMatch(/already checked out/i);
+    },
+  );
 
   test("the tdd-worker does not create a branch and stops instead of switching one", () => {
     const content = readFile("agents/tdd-worker.md");
@@ -122,7 +128,9 @@ describe("the five worker agents expect their branch to be checked out", () => {
 });
 
 describe("the chain merges a ticket branch into the effort branch and deletes it", () => {
-  const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+  const chain = readFile(
+    "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+  );
 
   test("takes both branch names from its args", () => {
     // A workflow script has no filesystem and no tools, so the phase resolves
@@ -180,7 +188,11 @@ describe("the docs page describes the profiles, the keys, and the refusal behavi
     const page = readFile(PAGE);
     expect(page).toContain("default");
     expect(page).toContain("flat");
-    for (const key of ["taskWorkflow.git.profile", "taskWorkflow.git.trunk", "taskWorkflow.git.trunkMerge"]) {
+    for (const key of [
+      "taskWorkflow.git.profile",
+      "taskWorkflow.git.trunk",
+      "taskWorkflow.git.trunkMerge",
+    ]) {
       expect(page).toContain(key);
     }
     // The two trunk-merge modes are part of the contract, with what each does.
@@ -231,13 +243,16 @@ describe("the push step is the brief's, and the closing gate is stated", () => {
     expect(skill).toMatch(/push policy|policy/i);
   });
 
-  test.each([IMPLEMENT, CLOSE])("%s states the closing gate and the effort the close names", (file) => {
-    const content = readFile(file);
+  test.each([IMPLEMENT, CLOSE])(
+    "%s states the closing gate and the effort the close names",
+    (file) => {
+      const content = readFile(file);
 
-    // The close is the second half of the gate, and it needs the effort to
-    // resolve the branch its profile row gates on.
-    expect(content).toMatch(/clos(e|ing) gate|closes on/i);
-    expect(content).toMatch(/tw_close/);
-    expect(content).toMatch(/effort-slug/);
-  });
+      // The close is the second half of the gate, and it needs the effort to
+      // resolve the branch its profile row gates on.
+      expect(content).toMatch(/clos(e|ing) gate|closes on/i);
+      expect(content).toMatch(/tw_close/);
+      expect(content).toMatch(/effort-slug/);
+    },
+  );
 });

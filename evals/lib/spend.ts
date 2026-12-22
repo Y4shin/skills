@@ -48,7 +48,9 @@ export function priceFor(provider: string, model: string): Pricing | null {
     return null;
   }
   const block = (store as Record<string, unknown>).providers ?? store;
-  const models = (block as Record<string, { models?: { id: string; cost?: Pricing }[] }>)[provider]?.models;
+  const models = (
+    block as Record<string, { models?: { id: string; cost?: Pricing }[] }>
+  )[provider]?.models;
   const entry = (models ?? []).find((candidate) => candidate.id === model);
   const cost = entry?.cost;
   if (!cost) return null;
@@ -59,20 +61,30 @@ export function priceFor(provider: string, model: string): Pricing | null {
   };
 }
 
-export function costOf(pricing: Pricing | null, usage: Usage): { usd: number; priced: boolean } {
+export function costOf(
+  pricing: Pricing | null,
+  usage: Usage,
+): { usd: number; priced: boolean } {
   if (!pricing) return { usd: 0, priced: false };
   const cached = Math.min(usage.cached, usage.prompt);
   const fresh = Math.max(0, usage.prompt - cached);
   const usd =
-    (fresh * pricing.input + cached * pricing.cacheRead + usage.completion * pricing.output) / 1_000_000;
+    (fresh * pricing.input +
+      cached * pricing.cacheRead +
+      usage.completion * pricing.output) /
+    1_000_000;
   return { usd, priced: true };
 }
 
 /** Pull a token count out of either the OpenAI or the DeepSeek usage shape. */
 export function readUsage(responseUsage: unknown): Usage {
   const usage = (responseUsage ?? {}) as Record<string, unknown>;
-  const details = (usage.prompt_tokens_details ?? {}) as Record<string, unknown>;
-  const cached = Number(details.cached_tokens ?? usage.prompt_cache_hit_tokens ?? 0) || 0;
+  const details = (usage.prompt_tokens_details ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const cached =
+    Number(details.cached_tokens ?? usage.prompt_cache_hit_tokens ?? 0) || 0;
   return {
     prompt: Number(usage.prompt_tokens ?? 0) || 0,
     completion: Number(usage.completion_tokens ?? 0) || 0,
@@ -136,7 +148,8 @@ export class Ledger {
       `spent $${this.totalUsd.toFixed(4)} this run over ${this.calls} calls`,
       `ledger total $${all.reduce((sum, entry) => sum + entry.cost_usd, 0).toFixed(3)}`,
     ];
-    if (this.unpriced > 0) parts.push(`${this.unpriced} calls had no pricing entry`);
+    if (this.unpriced > 0)
+      parts.push(`${this.unpriced} calls had no pricing entry`);
     return parts.join(", ");
   }
 }
@@ -164,7 +177,10 @@ export interface SpendGroup {
   medianUsd: number;
 }
 
-export function groupSpend(entries: SpendEntry[], keyOf: (entry: SpendEntry) => string): SpendGroup[] {
+export function groupSpend(
+  entries: SpendEntry[],
+  keyOf: (entry: SpendEntry) => string,
+): SpendGroup[] {
   const groups = new Map<string, SpendEntry[]>();
   for (const entry of entries) {
     const key = keyOf(entry);

@@ -58,7 +58,9 @@ function nameSimilarity(intent, skillName) {
 function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
-    fail('Usage: node discover_skill.mjs "<intent>" --skills-dir <dir> [--threshold 0.4] [--json]');
+    fail(
+      'Usage: node discover_skill.mjs "<intent>" --skills-dir <dir> [--threshold 0.4] [--json]',
+    );
   }
 
   const intent = args[0];
@@ -138,11 +140,15 @@ function main() {
     process.stdout.write(JSON.stringify(candidates, null, 2) + "\n");
   } else {
     if (candidates.length === 0) {
-      process.stdout.write("No matching skills found. Consider creating a new skill.\n");
+      process.stdout.write(
+        "No matching skills found. Consider creating a new skill.\n",
+      );
     } else {
       process.stdout.write("Matching skills (UPDATE over create):\n");
       for (const c of candidates) {
-        process.stdout.write(`  ${c.name} (score: ${c.score}) : UPDATE over create\n`);
+        process.stdout.write(
+          `  ${c.name} (score: ${c.score}) : UPDATE over create\n`,
+        );
         process.stdout.write(`    ${c.description}\n`);
         process.stdout.write(`    ${c.path}\n`);
       }

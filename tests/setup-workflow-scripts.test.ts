@@ -43,7 +43,14 @@ describe("docs/migration-target.yaml", () => {
   test("the phase chain is the v5 one, with no retired phase in the target", () => {
     const flow = data.planning_flow as { phases: Array<{ step: string }> };
     const steps = flow.phases.map((p) => p.step);
-    for (const phase of ["intake", "wayfinder", "to-spec", "to-tickets", "implement-ticket", "finalize-effort"]) {
+    for (const phase of [
+      "intake",
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "implement-ticket",
+      "finalize-effort",
+    ]) {
       expect(steps).toContain(phase);
     }
     for (const retired of ["implement-task", "finalize-task", "triage"]) {

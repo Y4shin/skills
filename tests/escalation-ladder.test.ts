@@ -10,7 +10,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { LADDER_SETTINGS_DEFAULTS, readLoopSettings } from "../src/core/repo-gate.js";
+import {
+  LADDER_SETTINGS_DEFAULTS,
+  readLoopSettings,
+} from "../src/core/repo-gate.js";
 import {
   runTicketChain as runChain,
   ticketBudgetMs,
@@ -59,7 +62,11 @@ const CHAIN_COMMANDS = {
   check: "npm run check",
 };
 
-const PASSING_COMMAND_RUN: CommandRun = async () => ({ code: 0, output: "", durationMs: 0 });
+const PASSING_COMMAND_RUN: CommandRun = async () => ({
+  code: 0,
+  output: "",
+  durationMs: 0,
+});
 
 const BRIEF = {
   ticketBranch: "ticket/one",
@@ -73,7 +80,13 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, "utf-8");
 }
 
-function makeRepo(options: { ticketBody?: string; workflowState?: string; ladder?: unknown } = {}): string {
+function makeRepo(
+  options: {
+    ticketBody?: string;
+    workflowState?: string;
+    ladder?: unknown;
+  } = {},
+): string {
   const { repo } = makeLoopRepo({
     prefix: "escalation-ladder",
     packageJson: false,
@@ -84,13 +97,18 @@ function makeRepo(options: { ticketBody?: string; workflowState?: string; ladder
         title: "One",
         size: "m",
         workflow_state: options.workflowState ?? "in-progress",
-        ...(options.ticketBody !== undefined ? { body: options.ticketBody } : {}),
+        ...(options.ticketBody !== undefined
+          ? { body: options.ticketBody }
+          : {}),
       },
     ],
   });
   if (options.ladder !== undefined) {
     const path = join(repo, ".pi", "settings.json");
-    const settings = JSON.parse(readFileSync(path, "utf-8")) as Record<string, any>;
+    const settings = JSON.parse(readFileSync(path, "utf-8")) as Record<
+      string,
+      any
+    >;
     settings.taskWorkflow = {
       ...settings.taskWorkflow,
       loop: { ...(settings.taskWorkflow.loop ?? {}), ladder: options.ladder },
@@ -121,7 +139,9 @@ interface StubBus extends DelegationEventBus {
   requests: DelegationRequest[];
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const deliver = (event: string, data: unknown): void => {
@@ -153,7 +173,11 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer): StubBus
         const response =
           "transport" in answer
             ? { ...base, ...answer.transport }
-            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+            : {
+                ...base,
+                status: "completed",
+                result: { kind: "structured", value: answer.value },
+              };
         queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
       });
     },
@@ -188,8 +212,14 @@ async function runChainWith(
   const input = chainInput(options.budgetMs, options.rung);
   if (options.ladderSettings !== undefined) {
     const path = join(repo, ".pi", "settings.json");
-    const settings = JSON.parse(readFileSync(path, "utf-8")) as Record<string, any>;
-    settings.taskWorkflow = { ...settings.taskWorkflow, ...(options.ladderSettings as object) };
+    const settings = JSON.parse(readFileSync(path, "utf-8")) as Record<
+      string,
+      any
+    >;
+    settings.taskWorkflow = {
+      ...settings.taskWorkflow,
+      ...(options.ladderSettings as object),
+    };
     writeFileSync(path, JSON.stringify(settings), "utf-8");
   }
   const deps: TicketChainDeps = {
@@ -203,7 +233,9 @@ async function runChainWith(
 }
 
 function rungRows(repo: string): RungRow[] {
-  return readJournal("demo", repo).filter((row): row is RungRow => row.kind === "rung");
+  return readJournal("demo", repo).filter(
+    (row): row is RungRow => row.kind === "rung",
+  );
 }
 
 /** Seed one journal rung row for ticket one, as a prior run would have left it. */
@@ -213,7 +245,11 @@ function seedRung(
   event: "start" | "end",
   extra: Record<string, unknown> = {},
 ): void {
-  appendJournalRow("demo", { kind: "rung", event, ticket: "one", rung, ...extra }, repo);
+  appendJournalRow(
+    "demo",
+    { kind: "rung", event, ticket: "one", rung, ...extra },
+    repo,
+  );
 }
 
 /** Seed rungs 1 and 2 as failed and a rung 3 end row with the diagnostic's answer. */
@@ -222,9 +258,17 @@ function seedThroughDiagnostic(
   diagnostic: Record<string, unknown>,
 ): void {
   seedRung(repo, 1, "start");
-  seedRung(repo, 1, "end", { outcome: "failed", step: "tdd", detail: "rung 1 failed" });
+  seedRung(repo, 1, "end", {
+    outcome: "failed",
+    step: "tdd",
+    detail: "rung 1 failed",
+  });
   seedRung(repo, 2, "start");
-  seedRung(repo, 2, "end", { outcome: "failed", step: "tdd", detail: "rung 2 failed" });
+  seedRung(repo, 2, "end", {
+    outcome: "failed",
+    step: "tdd",
+    detail: "rung 2 failed",
+  });
   seedRung(repo, 3, "start");
   seedRung(repo, 3, "end", diagnostic);
 }
@@ -239,20 +283,32 @@ describe("the rung budgets and the diagnostic agent", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "another run would not plausibly help" });
+        return structured({
+          outcome: "escalate",
+          proposal: "another run would not plausibly help",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(2);
     expect(tdd[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
     expect(tdd[1]!.timeoutMs).toBe(Math.round(ticketBudgetMs("m") * 1.5));
-    const diagnostic = bus.requests.filter((request) => request.agent === "loop-diagnostic");
+    const diagnostic = bus.requests.filter(
+      (request) => request.agent === "loop-diagnostic",
+    );
     expect(diagnostic).toHaveLength(1);
     expect(bus.requests.map((request) => request.agent)).toEqual([
       "loop-tdd-worker",
@@ -285,14 +341,21 @@ describe("the diagnostic agent's three outcomes", () => {
             proposal: "one more run with a bigger budget",
           });
         }
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
       });
 
       const result = await runChainWith(repo, bus);
 
       expect(result.ok, String(requested)).toBe(false);
       expect(result.outcome, String(requested)).toBe("escalated");
-      const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+      const tdd = bus.requests.filter(
+        (request) => request.agent === "loop-tdd-worker",
+      );
       expect(tdd, String(requested)).toHaveLength(3);
       expect(tdd[2]!.timeoutMs, String(requested)).toBe(
         Math.round((ticketBudgetMs("m") * expected) / 100),
@@ -314,7 +377,9 @@ describe("the diagnostic agent's three outcomes", () => {
         "end:4",
       ]);
       // The proposal survives into the final hand-back.
-      expect(result.escalation?.proposal).toBe("one more run with a bigger budget");
+      expect(result.escalation?.proposal).toBe(
+        "one more run with a bigger budget",
+      );
     }
   });
 
@@ -325,15 +390,25 @@ describe("the diagnostic agent's three outcomes", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the ticket needs a plan" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the ticket needs a plan",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
 
     expect(result.outcome).toBe("escalated");
-    expect(bus.requests.map((request) => request.agent)).not.toContain("loop-split");
+    expect(bus.requests.map((request) => request.agent)).not.toContain(
+      "loop-split",
+    );
     expect(result.escalation?.menu.map((item) => item.id)).toEqual([
       "redeploy",
       "split",
@@ -346,10 +421,15 @@ describe("the diagnostic agent's three outcomes", () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
-        return { transport: { status: "failed", error: "too much for one pass" } };
+        return {
+          transport: { status: "failed", error: "too much for one pass" },
+        };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "split", proposal: "two independent pieces" });
+        return structured({
+          outcome: "split",
+          proposal: "two independent pieces",
+        });
       }
       if (request.agent === "loop-split") {
         return structured({
@@ -371,14 +451,21 @@ describe("the diagnostic agent's three outcomes", () => {
           ],
         });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("split");
-    const split = bus.requests.filter((request) => request.agent === "loop-split");
+    const split = bus.requests.filter(
+      (request) => request.agent === "loop-split",
+    );
     expect(split).toHaveLength(1);
     expect(split[0]!.task).toContain("ticket_doc:");
     expect(result.created).toEqual([
@@ -391,7 +478,9 @@ describe("the diagnostic agent's three outcomes", () => {
     );
     expect(original).toContain("status: deprecated");
     expect(original).toContain("workflow_state: done");
-    expect(bus.requests.filter((request) => request.agent === "loop-tdd-worker")).toHaveLength(2);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-tdd-worker"),
+    ).toHaveLength(2);
   });
 
   test("a non-atomic ticket no longer splits automatically: the old toolbelt split is gone", async () => {
@@ -402,15 +491,27 @@ describe("the diagnostic agent's three outcomes", () => {
     });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
-        return { transport: { status: "failed", error: "too much for one pass" } };
+        return {
+          transport: { status: "failed", error: "too much for one pass" },
+        };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "ask the operator" });
+        return structured({
+          outcome: "escalate",
+          proposal: "ask the operator",
+        });
       }
       if (request.agent === "loop-split") {
-        throw new Error("the split agent must not be dispatched on an escalate outcome");
+        throw new Error(
+          "the split agent must not be dispatched on an escalate outcome",
+        );
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
@@ -419,7 +520,10 @@ describe("the diagnostic agent's three outcomes", () => {
     expect(result.created).toBeUndefined();
     const ticketsDir = join(repo, "docs", "tasks", "demo", "tickets");
     expect(existsSync(join(ticketsDir, "one-1"))).toBe(false);
-    const original = readFileSync(join(ticketsDir, "one", "ticket.md"), "utf-8");
+    const original = readFileSync(
+      join(ticketsDir, "one", "ticket.md"),
+      "utf-8",
+    );
     expect(original).toContain("status: stable");
     expect(original).toContain("workflow_state: in-progress");
     expect(original).not.toContain("deprecated");
@@ -443,9 +547,17 @@ describe("failures that do not climb the ladder", () => {
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") return tddOk();
       if (request.agent === "loop-slice-verifier") {
-        return structured({ verdict: "refuse", findings: ["tests/a.test.ts failed"] });
+        return structured({
+          verdict: "refuse",
+          findings: ["tests/a.test.ts failed"],
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
@@ -456,7 +568,10 @@ describe("failures that do not climb the ladder", () => {
       "loop-tdd-worker",
       "loop-slice-verifier",
     ]);
-    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
     expect(startingRung("demo", "one", repo)).toBe(1);
   });
 
@@ -474,7 +589,12 @@ describe("failures that do not climb the ladder", () => {
           api_surface_changed: false,
         });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
@@ -486,7 +606,10 @@ describe("failures that do not climb the ladder", () => {
       "loop-slice-verifier",
       "loop-deviation-reporter",
     ]);
-    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
     expect(startingRung("demo", "one", repo)).toBe(1);
   });
 
@@ -497,7 +620,12 @@ describe("failures that do not climb the ladder", () => {
       if (request.agent === "loop-slice-verifier") {
         return structured({ findings: [] });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
@@ -506,7 +634,10 @@ describe("failures that do not climb the ladder", () => {
     expect(result.outcome).toBe("failed");
     expect(result.step).toBe("verify");
     const rows = rungRows(repo);
-    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
     expect(rows[1]!.outcome).toBe("stopped");
     expect(startingRung("demo", "one", repo)).toBe(1);
   });
@@ -527,9 +658,17 @@ describe("an exhausted budget climbs the ladder", () => {
         });
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the gate never went green" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the gate never went green",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
     const run: CommandRun = async () => ({
       code: 1,
@@ -537,15 +676,22 @@ describe("an exhausted budget climbs the ladder", () => {
       durationMs: 20_000,
     });
 
-    const result = await runChainWith(repo, bus, { budgetMs: 10_000, runCommand: run });
+    const result = await runChainWith(repo, bus, {
+      budgetMs: 10_000,
+      runCommand: run,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(2);
     expect(tdd[0]!.timeoutMs).toBe(10_000);
     expect(tdd[1]!.timeoutMs).toBe(15_000);
-    const diagnostic = bus.requests.filter((request) => request.agent === "loop-diagnostic");
+    const diagnostic = bus.requests.filter(
+      (request) => request.agent === "loop-diagnostic",
+    );
     expect(diagnostic).toHaveLength(1);
     expect(diagnostic[0]!.task).toContain("still red");
     expect(diagnostic[0]!.task).toContain("commands ran:");
@@ -571,7 +717,9 @@ describe("an exhausted budget climbs the ladder", () => {
             planning_work: "",
           });
         }
-        return { transport: { status: "failed", error: "worker crashed on rung 2" } };
+        return {
+          transport: { status: "failed", error: "worker crashed on rung 2" },
+        };
       }
       if (request.agent === "loop-slice-verifier") {
         now += 5_000;
@@ -590,14 +738,29 @@ describe("an exhausted budget climbs the ladder", () => {
         return structured({ merged: true, branch_deleted: true });
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the later steps spent the budget" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the later steps spent the budget",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
-    const run: CommandRun = async () => ({ code: 0, output: "", durationMs: 5_000 });
+    const run: CommandRun = async () => ({
+      code: 0,
+      output: "",
+      durationMs: 5_000,
+    });
 
     try {
-      const result = await runChainWith(repo, bus, { budgetMs: 20_000, runCommand: run });
+      const result = await runChainWith(repo, bus, {
+        budgetMs: 20_000,
+        runCommand: run,
+      });
 
       expect(result.ok).toBe(false);
       expect(result.outcome).toBe("escalated");
@@ -613,12 +776,20 @@ describe("an exhausted budget climbs the ladder", () => {
         "loop-deviation-reporter",
         "loop-tdd-worker",
       ]);
-      expect(bus.requests.filter((request) => request.agent === "loop-land-worker")).toHaveLength(0);
-      const verify = bus.requests.find((request) => request.agent === "loop-slice-verifier");
+      expect(
+        bus.requests.filter((request) => request.agent === "loop-land-worker"),
+      ).toHaveLength(0);
+      const verify = bus.requests.find(
+        (request) => request.agent === "loop-slice-verifier",
+      );
       expect(verify?.timeoutMs).toBe(10_000);
-      const deviation = bus.requests.find((request) => request.agent === "loop-deviation-reporter");
+      const deviation = bus.requests.find(
+        (request) => request.agent === "loop-deviation-reporter",
+      );
       expect(deviation?.timeoutMs).toBe(5_000);
-      const rungOneEnd = rungRows(repo).find((row) => row.rung === 1 && row.event === "end");
+      const rungOneEnd = rungRows(repo).find(
+        (row) => row.rung === 1 && row.event === "end",
+      );
       expect(rungOneEnd?.outcome).toBe("failed");
       expect(rungOneEnd?.step).toBe("land");
       expect(String(rungOneEnd?.detail)).toContain("wall-clock budget");
@@ -641,20 +812,42 @@ describe("an exhausted budget climbs the ladder", () => {
             planning_work: "",
           });
         }
-        return { transport: { status: "failed", error: "the implementation worker crashed" } };
+        return {
+          transport: {
+            status: "failed",
+            error: "the implementation worker crashed",
+          },
+        };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the gate never went green" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the gate never went green",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
-    const run: CommandRun = async () => ({ code: 1, output: "still red", durationMs: 20 });
+    const run: CommandRun = async () => ({
+      code: 1,
+      output: "still red",
+      durationMs: 20,
+    });
 
-    const result = await runChainWith(repo, bus, { budgetMs: 10_000, runCommand: run });
+    const result = await runChainWith(repo, bus, {
+      budgetMs: 10_000,
+      runCommand: run,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    const diagnostic = bus.requests.filter((request) => request.agent === "loop-diagnostic");
+    const diagnostic = bus.requests.filter(
+      (request) => request.agent === "loop-diagnostic",
+    );
     expect(diagnostic).toHaveLength(1);
     expect(diagnostic[0]!.task).toContain("still red");
     expect(diagnostic[0]!.task).toContain("commands ran:");
@@ -665,7 +858,11 @@ describe("an exhausted budget climbs the ladder", () => {
 // ─── Criterion 7: the ladder settings beside the ticket budget ────────────────
 
 describe("the ladder settings", () => {
-  function settingsPair(): { globalPath: string; projectPath: string; cwd: string } {
+  function settingsPair(): {
+    globalPath: string;
+    projectPath: string;
+    cwd: string;
+  } {
     const dir = tempDir("ladder-settings");
     return {
       globalPath: join(dir, "global", "settings.json"),
@@ -695,7 +892,9 @@ describe("the ladder settings", () => {
     write(
       globalPath,
       JSON.stringify({
-        taskWorkflow: { loop: { ladder: { rungTwoMultiplier: 2, redeployMaxPercent: 140 } } },
+        taskWorkflow: {
+          loop: { ladder: { rungTwoMultiplier: 2, redeployMaxPercent: 140 } },
+        },
       }),
     );
     write(
@@ -717,7 +916,12 @@ describe("the ladder settings", () => {
     expect(settings.ladder.rungTwoMultiplier).toBe(3);
     expect(settings.ladder.redeployMaxPercent).toBe(140);
     expect(settings.ladder.redeployMinPercent).toBe(100);
-    expect(settings.ladder.sizeMinutes).toEqual({ s: 15, m: 40, l: 45, xl: 60 });
+    expect(settings.ladder.sizeMinutes).toEqual({
+      s: 15,
+      m: 40,
+      l: 45,
+      xl: 60,
+    });
     expect(settings.diagnostics).toEqual([]);
 
     write(
@@ -731,7 +935,9 @@ describe("the ladder settings", () => {
       projectSettingsPath: projectPath,
     });
     expect(broken.ladder.rungTwoMultiplier).toBe(1.5);
-    expect(broken.diagnostics.join("\n")).toContain("taskWorkflow.loop.ladder.rungTwoMultiplier");
+    expect(broken.diagnostics.join("\n")).toContain(
+      "taskWorkflow.loop.ladder.rungTwoMultiplier",
+    );
   });
 
   test("the chain reads the ladder multiplier override for rung 2", async () => {
@@ -741,15 +947,25 @@ describe("the ladder settings", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "ask the operator" });
+        return structured({
+          outcome: "escalate",
+          proposal: "ask the operator",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus);
 
     expect(result.outcome).toBe("escalated");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(2);
     expect(tdd[1]!.timeoutMs).toBe(Math.round(ticketBudgetMs("m") * 2));
   });
@@ -765,9 +981,17 @@ describe("the journal rung rows", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "ask the operator" });
+        return structured({
+          outcome: "escalate",
+          proposal: "ask the operator",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     await runChainWith(repo, bus);
@@ -814,11 +1038,22 @@ describe("the journal rung rows", () => {
           });
         case "loop-land-worker":
           runGit(repo, ["checkout", "-q", "effort/demo"]);
-          runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"]);
+          runGit(repo, [
+            "merge",
+            "--no-ff",
+            "ticket/one",
+            "-m",
+            "ticket(one): One",
+          ]);
           runGit(repo, ["branch", "-d", "ticket/one"]);
           return structured({ merged: true, branch_deleted: true });
         default:
-          return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+          return {
+            transport: {
+              status: "failed",
+              error: `unexpected agent ${request.agent}`,
+            },
+          };
       }
     });
 
@@ -826,7 +1061,10 @@ describe("the journal rung rows", () => {
 
     expect(result.ok).toBe(true);
     const rows = rungRows(repo);
-    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual(["start:1", "end:1"]);
+    expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
+      "start:1",
+      "end:1",
+    ]);
     expect(rows[1]!.outcome).toBe("landed");
   });
 });
@@ -860,18 +1098,29 @@ describe("the resume path above the diagnostic rung", () => {
     expect(startingRung("demo", "one", repo)).toBe(4);
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") return tddFails();
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus, { rung: 4 });
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(1);
     expect(tdd[0]!.timeoutMs).toBe(redeployBudget);
-    expect(bus.requests.filter((request) => request.agent === "loop-diagnostic")).toHaveLength(0);
-    const start4 = rungRows(repo).find((row) => row.rung === 4 && row.event === "start");
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-diagnostic"),
+    ).toHaveLength(0);
+    const start4 = rungRows(repo).find(
+      (row) => row.rung === 4 && row.event === "start",
+    );
     expect(start4?.budgetMs).toBe(redeployBudget);
     expect(result.escalation?.menu.map((item) => item.id)).toEqual([
       "redeploy",
@@ -883,7 +1132,10 @@ describe("the resume path above the diagnostic rung", () => {
   test("a resumed rung 4 redeploy without nextBudgetMs falls back to the clamped 100 percent budget", async () => {
     const cases: Array<{ ladder: unknown; percent: number }> = [
       { ladder: undefined, percent: 100 },
-      { ladder: { redeployMinPercent: 120, redeployMaxPercent: 150 }, percent: 120 },
+      {
+        ladder: { redeployMinPercent: 120, redeployMaxPercent: 150 },
+        percent: 120,
+      },
     ];
     for (const { ladder, percent } of cases) {
       resetDelegationNodeIds();
@@ -899,9 +1151,13 @@ describe("the resume path above the diagnostic rung", () => {
       const result = await runChainWith(repo, bus, { rung: 4 });
 
       expect(result.outcome, String(percent)).toBe("escalated");
-      const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+      const tdd = bus.requests.filter(
+        (request) => request.agent === "loop-tdd-worker",
+      );
       expect(tdd, String(percent)).toHaveLength(1);
-      expect(tdd[0]!.timeoutMs, String(percent)).toBe(Math.round((budget * percent) / 100));
+      expect(tdd[0]!.timeoutMs, String(percent)).toBe(
+        Math.round((budget * percent) / 100),
+      );
     }
   });
 
@@ -920,12 +1176,21 @@ describe("the resume path above the diagnostic rung", () => {
         return structured({ verdict: "pass", findings: [] });
       }
       if (request.agent === "loop-deviation-reporter") {
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
       }
       if (request.agent === "loop-land-worker") {
         return structured({ merged: true, branch_deleted: true });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
 
     const result = await runChainWith(repo, bus, {
@@ -934,10 +1199,14 @@ describe("the resume path above the diagnostic rung", () => {
 
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("landed");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(1);
     expect(tdd[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
-    expect(bus.requests.filter((request) => request.agent === "loop-diagnostic")).toHaveLength(0);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-diagnostic"),
+    ).toHaveLength(0);
     const rows = rungRows(repo);
     expect(rows.map((row) => `${row.event}:${row.rung}`)).toEqual([
       "start:1",
@@ -965,7 +1234,9 @@ describe("the resume path above the diagnostic rung", () => {
     const first = await runChainWith(repo, bus, { rung: 4 });
 
     expect(first.outcome).toBe("escalated");
-    expect(bus.requests.filter((request) => request.agent === "loop-tdd-worker")).toHaveLength(1);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-tdd-worker"),
+    ).toHaveLength(1);
     expect(first.escalation?.menu.map((item) => item.id)).toEqual([
       "redeploy",
       "split",
@@ -974,7 +1245,9 @@ describe("the resume path above the diagnostic rung", () => {
 
     resetDelegationNodeIds();
     const secondBus = stubBus(() => tddFails());
-    const rowsBeforeSecond = rungRows(repo).map((row) => `${row.event}:${row.rung}`);
+    const rowsBeforeSecond = rungRows(repo).map(
+      (row) => `${row.event}:${row.rung}`,
+    );
     const second = await runChainWith(repo, secondBus, {
       rung: startingRung("demo", "one", repo),
     });
@@ -987,7 +1260,9 @@ describe("the resume path above the diagnostic rung", () => {
       "split",
       "planning",
     ]);
-    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(rowsBeforeSecond);
+    expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual(
+      rowsBeforeSecond,
+    );
   });
 
   test("each ladder-ended resume escalates with no dispatch and the hand-back menu", async () => {
@@ -999,17 +1274,29 @@ describe("the resume path above the diagnostic rung", () => {
       {
         name: "rung 5 after a diagnostic redeploy",
         rung: 5,
-        diagnostic: { outcome: "redeploy", step: "diagnostic", nextBudgetMs: 123 },
+        diagnostic: {
+          outcome: "redeploy",
+          step: "diagnostic",
+          nextBudgetMs: 123,
+        },
       },
       {
         name: "rung 4 with no redeploy on the diagnostic end row",
         rung: 4,
-        diagnostic: { outcome: "split", step: "split", reason: "split into a and b" },
+        diagnostic: {
+          outcome: "split",
+          step: "split",
+          reason: "split into a and b",
+        },
       },
       {
         name: "rung 5 after a hand-back escalation",
         rung: 5,
-        diagnostic: { outcome: "escalated", step: "diagnostic", reason: "the ticket needs a plan" },
+        diagnostic: {
+          outcome: "escalated",
+          step: "diagnostic",
+          reason: "the ticket needs a plan",
+        },
       },
     ];
     for (const { name, rung, diagnostic } of cases) {
@@ -1017,20 +1304,23 @@ describe("the resume path above the diagnostic rung", () => {
       const repo = makeRepo();
       seedThroughDiagnostic(repo, diagnostic);
       const bus = stubBus(() => tddFails());
-      const rowsBefore = rungRows(repo).map((row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`);
+      const rowsBefore = rungRows(repo).map(
+        (row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`,
+      );
 
       const result = await runChainWith(repo, bus, { rung });
 
       expect(result.ok, name).toBe(false);
       expect(result.outcome, name).toBe("escalated");
       expect(bus.requests, name).toHaveLength(0);
-      expect(result.escalation?.menu.map((item) => item.id), name).toEqual([
-        "redeploy",
-        "split",
-        "planning",
-      ]);
       expect(
-        rungRows(repo).map((row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`),
+        result.escalation?.menu.map((item) => item.id),
+        name,
+      ).toEqual(["redeploy", "split", "planning"]);
+      expect(
+        rungRows(repo).map(
+          (row) => `${row.event}:${row.rung}:${row.outcome ?? ""}`,
+        ),
         name,
       ).toEqual(rowsBefore);
     }
@@ -1044,15 +1334,29 @@ describe("the final hand-back", () => {
     const repo = makeRepo({ workflowState: "in-progress" });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
-        return { transport: { status: "failed", error: "worker crashed at step three" } };
+        return {
+          transport: {
+            status: "failed",
+            error: "worker crashed at step three",
+          },
+        };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the ticket needs a plan" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the ticket needs a plan",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
     const messages: Array<{ message: unknown; options: unknown }> = [];
-    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const notifications: Array<{ message: string; level: string | undefined }> =
+      [];
     const handler = createLoopCommandHandler({
       cwd: repo,
       settingsDeps: isolatedSettings(repo),
@@ -1103,7 +1407,10 @@ describe("the final hand-back", () => {
     // The stop hand-off carried the same escalation hand-back to the model.
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
-    const sent = messages[0]!.message as { content: string; customType: string };
+    const sent = messages[0]!.message as {
+      content: string;
+      customType: string;
+    };
     expect(sent.customType).toBe("task-workflow.effort-loop-stop");
     expect(sent.content).toContain("redeploy");
     expect(sent.content).toContain("the ticket needs a plan");

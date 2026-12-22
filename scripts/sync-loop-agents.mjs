@@ -19,9 +19,15 @@ const server = await createViteServer({
 });
 
 try {
-  const sources = await server.ssrLoadModule("/src/agents/loop-agent-sources.ts");
+  const sources = await server.ssrLoadModule(
+    "/src/agents/loop-agent-sources.ts",
+  );
   const changed = sources.syncAgentFiles(root);
-  console.log(changed.length === 0 ? "loop agents are in sync" : `updated ${changed.join(", ")}`);
+  console.log(
+    changed.length === 0
+      ? "loop agents are in sync"
+      : `updated ${changed.join(", ")}`,
+  );
 } finally {
   await server.close();
 }

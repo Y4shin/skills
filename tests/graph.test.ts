@@ -28,12 +28,18 @@ interface ArtOpts {
   origin_effort?: string | null;
 }
 
-function art(type: string, slug: string, path: string, opts: ArtOpts = {}): Artifact {
+function art(
+  type: string,
+  slug: string,
+  path: string,
+  opts: ArtOpts = {},
+): Artifact {
   return {
     type,
     subtype: opts.subtype ?? null,
     status: opts.status === undefined ? "stable" : opts.status,
-    workflow_state: opts.workflow_state === undefined ? null : opts.workflow_state,
+    workflow_state:
+      opts.workflow_state === undefined ? null : opts.workflow_state,
     slug,
     title: slug,
     mode: null,
@@ -52,7 +58,12 @@ function task(slug: string, effort: string, opts: ArtOpts = {}): Artifact {
 }
 
 function ticket(slug: string, effort: string, opts: ArtOpts = {}): Artifact {
-  return art("ticket", slug, `docs/tasks/${effort}/tickets/${slug}/ticket.md`, opts);
+  return art(
+    "ticket",
+    slug,
+    `docs/tasks/${effort}/tickets/${slug}/ticket.md`,
+    opts,
+  );
 }
 
 function map(slug: string, effort: string, opts: ArtOpts = {}): Artifact {
@@ -82,14 +93,24 @@ describe("effortGraphs", () => {
       task("research", "billing", { workflow_state: "todo" }),
       task("prototype", "billing", { workflow_state: "done" }),
       ticket("login", "billing", { workflow_state: "ready" }),
-      ticket("legacy", "billing", { status: "deprecated", workflow_state: "done" }),
-      art("findings", "login-findings", "docs/tasks/billing/tickets/login/findings.md"),
+      ticket("legacy", "billing", {
+        status: "deprecated",
+        workflow_state: "done",
+      }),
+      art(
+        "findings",
+        "login-findings",
+        "docs/tasks/billing/tickets/login/findings.md",
+      ),
       map("auth", "auth"),
       task("sso", "auth", { workflow_state: "todo" }),
     ]);
 
     const graphs = effortGraphs(idx);
-    expect([...graphs.values()].map((g) => g.slug).sort()).toEqual(["auth", "billing"]);
+    expect([...graphs.values()].map((g) => g.slug).sort()).toEqual([
+      "auth",
+      "billing",
+    ]);
 
     const billing = graphFor(idx, "billing");
     expect(billing.map?.slug).toBe("billing");
@@ -101,17 +122,35 @@ describe("effortGraphs", () => {
 
   test("carries the anomalies touching the effort", () => {
     const idx: ScanIndexLike = {
-      hits: [{ path: "docs/tasks/billing/tasks/research/task.md", art: task("research", "billing", { workflow_state: "todo" }) }],
+      hits: [
+        {
+          path: "docs/tasks/billing/tasks/research/task.md",
+          art: task("research", "billing", { workflow_state: "todo" }),
+        },
+      ],
       anomalies: [
-        { kind: "missing-blocked-by-target", artifact: "research", detail: "artifact 'research' is blocked by 'ghost'" },
-        { kind: "orphan", artifact: "elsewhere", detail: "artifact 'elsewhere' sits in effort 'other'" },
+        {
+          kind: "missing-blocked-by-target",
+          artifact: "research",
+          detail: "artifact 'research' is blocked by 'ghost'",
+        },
+        {
+          kind: "orphan",
+          artifact: "elsewhere",
+          detail: "artifact 'elsewhere' sits in effort 'other'",
+        },
       ],
     };
-    expect(graphFor(idx, "billing").anomalies.map((a) => a.artifact)).toEqual(["research"]);
+    expect(graphFor(idx, "billing").anomalies.map((a) => a.artifact)).toEqual([
+      "research",
+    ]);
   });
 
   test("an effort with no map anchors on the directory name", () => {
-    const idx = index([spec("spec-only", "spec-only"), task("decide", "spec-only", { workflow_state: "todo" })]);
+    const idx = index([
+      spec("spec-only", "spec-only"),
+      task("decide", "spec-only", { workflow_state: "todo" }),
+    ]);
     expect(graphFor(idx, "spec-only").map).toBeNull();
     expect(graphFor(idx, "spec-only").spec?.slug).toBe("spec-only");
   });
@@ -131,32 +170,56 @@ describe("effortFrontier", () => {
     const idx = index([
       map("billing", "billing"),
       task("done-task", "billing", { workflow_state: "done" }),
-      task("ready-task", "billing", { workflow_state: "todo", blocked_by: ["done-task"] }),
-      task("blocked-task", "billing", { workflow_state: "todo", blocked_by: ["ready-task"] }),
-      ticket("blocked-ticket", "billing", { workflow_state: "todo", blocked_by: ["open-ticket"] }),
+      task("ready-task", "billing", {
+        workflow_state: "todo",
+        blocked_by: ["done-task"],
+      }),
+      task("blocked-task", "billing", {
+        workflow_state: "todo",
+        blocked_by: ["ready-task"],
+      }),
+      ticket("blocked-ticket", "billing", {
+        workflow_state: "todo",
+        blocked_by: ["open-ticket"],
+      }),
       ticket("open-ticket", "billing", { workflow_state: "in-progress" }),
     ]);
 
     const frontier = effortFrontier(graphFor(idx, "billing"));
-    expect(frontier.map((a) => a.slug).sort()).toEqual(["open-ticket", "ready-task"]);
+    expect(frontier.map((a) => a.slug).sort()).toEqual([
+      "open-ticket",
+      "ready-task",
+    ]);
   });
 
   test("kind scoping: a ticket blocked by a task slug is not gated by that task", () => {
     const idx = index([
       map("billing", "billing"),
       task("research", "billing", { workflow_state: "todo" }),
-      ticket("login", "billing", { workflow_state: "todo", blocked_by: ["research"] }),
+      ticket("login", "billing", {
+        workflow_state: "todo",
+        blocked_by: ["research"],
+      }),
     ]);
-    expect(effortFrontier(graphFor(idx, "billing")).map((a) => a.slug).sort()).toEqual(["login", "research"]);
+    expect(
+      effortFrontier(graphFor(idx, "billing"))
+        .map((a) => a.slug)
+        .sort(),
+    ).toEqual(["login", "research"]);
   });
 
   test("deprecated items sit out of the frontier", () => {
     const idx = index([
       map("billing", "billing"),
-      ticket("legacy", "billing", { status: "deprecated", workflow_state: "done" }),
+      ticket("legacy", "billing", {
+        status: "deprecated",
+        workflow_state: "done",
+      }),
       ticket("login", "billing", { workflow_state: "todo" }),
     ]);
-    expect(effortFrontier(graphFor(idx, "billing")).map((a) => a.slug)).toEqual(["login"]);
+    expect(effortFrontier(graphFor(idx, "billing")).map((a) => a.slug)).toEqual(
+      ["login"],
+    );
   });
 });
 
@@ -196,8 +259,14 @@ describe("effortLevels", () => {
     const idx = index([
       map("billing", "billing"),
       task("finished", "billing", { workflow_state: "done" }),
-      task("dropped", "billing", { status: "deprecated", workflow_state: "done" }),
-      ticket("open", "billing", { workflow_state: "ready", blocked_by: ["finished"] }),
+      task("dropped", "billing", {
+        status: "deprecated",
+        workflow_state: "done",
+      }),
+      ticket("open", "billing", {
+        workflow_state: "ready",
+        blocked_by: ["finished"],
+      }),
     ]);
 
     const levels = effortLevels(graphFor(idx, "billing"));
@@ -250,7 +319,10 @@ describe("effortFinalizable", () => {
     const idx = index([
       map("billing", "billing"),
       spec("billing", "billing"),
-      ticket("legacy", "billing", { status: "deprecated", workflow_state: "done" }),
+      ticket("legacy", "billing", {
+        status: "deprecated",
+        workflow_state: "done",
+      }),
     ]);
     expect(effortFinalizable(graphFor(idx, "billing"))).toBeNull();
   });
@@ -273,7 +345,11 @@ describe("liveFrontier", () => {
       map("billing", "billing", { blocked_by: ["auth"] }),
       task("research", "billing", { workflow_state: "todo" }),
     ]);
-    expect(liveFrontier(done).map((g) => g.slug).sort()).toEqual(["billing"]);
+    expect(
+      liveFrontier(done)
+        .map((g) => g.slug)
+        .sort(),
+    ).toEqual(["billing"]);
   });
 
   test("a fully done effort is not in the frontier", () => {
@@ -303,7 +379,10 @@ describe("schema 5 graph semantics", () => {
     const idx = index([
       map("billing", "billing"),
       spec("billing", "billing"),
-      ticket("fix-login", "billing", { subtype: "bug", workflow_state: "done" }),
+      ticket("fix-login", "billing", {
+        subtype: "bug",
+        workflow_state: "done",
+      }),
     ]);
     const g = graphFor(idx, "billing");
     expect(g.anomalies).toEqual([]);
@@ -315,9 +394,14 @@ describe("schema 5 graph semantics", () => {
     const idx = index([
       map("billing", "billing"),
       spec("billing", "billing"),
-      ticket("fix-login", "billing", { subtype: "bug", workflow_state: "todo" }),
+      ticket("fix-login", "billing", {
+        subtype: "bug",
+        workflow_state: "todo",
+      }),
     ]);
-    expect(effortFrontier(graphFor(idx, "billing")).map((a) => a.slug)).toEqual(["fix-login"]);
+    expect(effortFrontier(graphFor(idx, "billing")).map((a) => a.slug)).toEqual(
+      ["fix-login"],
+    );
   });
 
   test("architecture and review artifacts ride along without entering the graph", () => {
@@ -331,12 +415,17 @@ describe("schema 5 graph semantics", () => {
       art("architecture", "billing", "docs/tasks/billing/architecture.md"),
       art("review", "billing", "docs/tasks/billing/review.md"),
     ];
-    expect(effortFrontier(graphFor(index(withAux), "billing")).map((a) => a.slug))
-      .toEqual(effortFrontier(graphFor(index(core), "billing")).map((a) => a.slug));
-    expect(effortLevels(graphFor(index(withAux), "billing")).tickets)
-      .toEqual(effortLevels(graphFor(index(core), "billing")).tickets);
-    expect(effortFinalizable(graphFor(index(withAux), "billing")))
-      .toEqual(effortFinalizable(graphFor(index(core), "billing")));
+    expect(
+      effortFrontier(graphFor(index(withAux), "billing")).map((a) => a.slug),
+    ).toEqual(
+      effortFrontier(graphFor(index(core), "billing")).map((a) => a.slug),
+    );
+    expect(effortLevels(graphFor(index(withAux), "billing")).tickets).toEqual(
+      effortLevels(graphFor(index(core), "billing")).tickets,
+    );
+    expect(effortFinalizable(graphFor(index(withAux), "billing"))).toEqual(
+      effortFinalizable(graphFor(index(core), "billing")),
+    );
   });
 
   test("a spec-plus-zero-tickets effort stays not finalizable on the same terms as before", () => {
@@ -356,30 +445,49 @@ describe("schema 5 graph semantics", () => {
 
 describe("itemFinalizable", () => {
   test("done is ready to finalize", () => {
-    expect(itemFinalizable(task("research", "billing", { workflow_state: "done" }))).toBeNull();
+    expect(
+      itemFinalizable(task("research", "billing", { workflow_state: "done" })),
+    ).toBeNull();
   });
 
-  test.each(["todo", "ready", "in-progress", "blocked"])("names the state when it is '%s'", (state) => {
-    const reason = itemFinalizable(task("research", "billing", { workflow_state: state }));
-    expect(reason).not.toBeNull();
-    expect(reason).toContain(state);
-  });
+  test.each(["todo", "ready", "in-progress", "blocked"])(
+    "names the state when it is '%s'",
+    (state) => {
+      const reason = itemFinalizable(
+        task("research", "billing", { workflow_state: state }),
+      );
+      expect(reason).not.toBeNull();
+      expect(reason).toContain(state);
+    },
+  );
 
   test("an absent workflow_state names that instead of passing", () => {
-    const reason = itemFinalizable(task("research", "billing", { workflow_state: null }));
+    const reason = itemFinalizable(
+      task("research", "billing", { workflow_state: null }),
+    );
     expect(reason).not.toBeNull();
     expect(reason).toMatch(/workflow_state/);
   });
 
   test("a v3-shape artifact falls back to status: done", () => {
     expect(
-      itemFinalizable(task("legacy", "legacy", { shape: "v3", status: "done", workflow_state: null })),
+      itemFinalizable(
+        task("legacy", "legacy", {
+          shape: "v3",
+          status: "done",
+          workflow_state: null,
+        }),
+      ),
     ).toBeNull();
   });
 
   test("a v3-shape artifact with an unfinished status names it", () => {
     const reason = itemFinalizable(
-      task("legacy", "legacy", { shape: "v3", status: "ready", workflow_state: null }),
+      task("legacy", "legacy", {
+        shape: "v3",
+        status: "ready",
+        workflow_state: null,
+      }),
     );
     expect(reason).not.toBeNull();
     expect(reason).toContain("ready");

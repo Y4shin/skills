@@ -108,17 +108,23 @@ export interface SubagentClientOptions {
  */
 export function childSegmentText(rows: readonly ChildRow[]): string | null {
   const clean = rows
-    .map((row) => ({ agent: oneLine(row.agent), goal: boundGoal(oneLine(row.goal)) }))
+    .map((row) => ({
+      agent: oneLine(row.agent),
+      goal: boundGoal(oneLine(row.goal)),
+    }))
     .filter((row) => row.agent !== "");
   if (clean.length === 0) return null;
   const noun = clean.length === 1 ? "child" : "children";
-  const named = clean.map((row) => (row.goal === "" ? row.agent : `${row.agent} (${row.goal})`)).join(", ");
+  const named = clean
+    .map((row) => (row.goal === "" ? row.agent : `${row.agent} (${row.goal})`))
+    .join(", ");
   return `${clean.length} ${noun}: ${named}`;
 }
 
 /** The fleet rows a status reply carries, or null when the reply is unusable. */
 function fleetRowsFrom(reply: unknown): ChildRow[] | null {
-  if (!isObject(reply) || reply.success !== true || !isObject(reply.data)) return null;
+  if (!isObject(reply) || reply.success !== true || !isObject(reply.data))
+    return null;
   const fleet = reply.data.fleet;
   if (!isObject(fleet) || !Array.isArray(fleet.entries)) return null;
   const rows: ChildRow[] = [];
@@ -127,7 +133,11 @@ function fleetRowsFrom(reply: unknown): ChildRow[] | null {
     // own: one malformed row must not hide the children the reply does name.
     if (!isObject(entry) || typeof entry.agent !== "string") continue;
     const goal =
-      typeof entry.goal === "string" ? entry.goal : typeof entry.role === "string" ? entry.role : "";
+      typeof entry.goal === "string"
+        ? entry.goal
+        : typeof entry.role === "string"
+          ? entry.role
+          : "";
     rows.push({ agent: entry.agent, goal });
   }
   return rows;
@@ -150,9 +160,15 @@ function foregroundRowsFrom(result: unknown): ChildRow[] | null {
   return rows;
 }
 
-function sameRows(left: readonly ChildRow[] | null, right: readonly ChildRow[]): boolean {
+function sameRows(
+  left: readonly ChildRow[] | null,
+  right: readonly ChildRow[],
+): boolean {
   if (left === null || left.length !== right.length) return false;
-  return left.every((row, index) => row.agent === right[index]!.agent && row.goal === right[index]!.goal);
+  return left.every(
+    (row, index) =>
+      row.agent === right[index]!.agent && row.goal === right[index]!.goal,
+  );
 }
 
 /**
@@ -161,7 +177,9 @@ function sameRows(left: readonly ChildRow[] | null, right: readonly ChildRow[]):
  * The bus is injected so a fake can stand in for pi-subagents; the client
  * itself never imports the peer's internals.
  */
-export function createSubagentClient(options: SubagentClientOptions): SubagentClient {
+export function createSubagentClient(
+  options: SubagentClientOptions,
+): SubagentClient {
   const { bus } = options;
   const unsubscribers = new Set<() => void>();
   let capable = false;
@@ -176,7 +194,10 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
     options.onChange?.();
   };
 
-  const listen = (channel: string, handler: (data: unknown) => void): (() => void) => {
+  const listen = (
+    channel: string,
+    handler: (data: unknown) => void,
+  ): (() => void) => {
     if (bus === undefined) return () => {};
     const off = bus.on(channel, handler);
     unsubscribers.add(off);
@@ -186,7 +207,10 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
     };
   };
 
-  const request = (method: "ping" | "status", handler: (reply: unknown) => void): void => {
+  const request = (
+    method: "ping" | "status",
+    handler: (reply: unknown) => void,
+  ): void => {
     if (disposed || bus === undefined) return;
     const requestId = `task-workflow-${method}-${++sequence}`;
     const off = listen(`${SUBAGENT_RPC_REPLY_PREFIX}${requestId}`, (reply) => {
@@ -238,7 +262,8 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
     if (disposed || capable) return;
     request("ping", (reply) => {
       if (disposed) return;
-      if (!isObject(reply) || reply.success !== true || !isObject(reply.data)) return;
+      if (!isObject(reply) || reply.success !== true || !isObject(reply.data))
+        return;
       const capabilities = reply.data.capabilities;
       const events = reply.data.events;
       if (!isObject(capabilities)) return;
@@ -294,7 +319,10 @@ export function createSubagentClient(options: SubagentClientOptions): SubagentCl
  * Feed the client the `subagent` tool call's own progress updates, and clear
  * the foreground rows when that call ends. No status request is involved.
  */
-export function registerSubagentChildren(pi: ExtensionAPI, client: SubagentClient): void {
+export function registerSubagentChildren(
+  pi: ExtensionAPI,
+  client: SubagentClient,
+): void {
   pi.on("tool_execution_update", async (event) => {
     if (event.toolName !== "subagent") return;
     client.observeForeground(event.partialResult);

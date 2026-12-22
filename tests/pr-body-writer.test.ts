@@ -6,12 +6,22 @@
  * dispatch fails.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { renderAgentFile, LOOP_AGENTS } from "../src/agents/loop-agent-sources.js";
+import {
+  renderAgentFile,
+  LOOP_AGENTS,
+} from "../src/agents/loop-agent-sources.js";
 import { parse } from "../src/core/frontmatter.js";
 import {
   DELEGATION_REQUEST_EVENT,
@@ -48,7 +58,9 @@ describe("the loop-pr-writer preset", () => {
   test("declares structured output matching its title-and-body schema", () => {
     const raw = doc.data.outputSchema;
     expect(typeof raw).toBe("string");
-    expect(JSON.parse(String(raw))).toEqual(envelopeSchema(PR_WRITER_FIELDS_SCHEMA));
+    expect(JSON.parse(String(raw))).toEqual(
+      envelopeSchema(PR_WRITER_FIELDS_SCHEMA),
+    );
   });
 
   test("holds no tw_* tool, runs fresh, and carries the canonical ladder sentence", () => {
@@ -87,7 +99,9 @@ describe("the pr-body request composer", () => {
     expect(composed.skill).toBe("pr");
     expect(composed.schema).toEqual(envelopeSchema(PR_WRITER_FIELDS_SCHEMA));
     expect(composed.task).toContain("changesets: pkg-one patch: added a thing");
-    expect(composed.task).toContain("diff: docs/tasks/archive/demo/.work/pr-diff.patch");
+    expect(composed.task).toContain(
+      "diff: docs/tasks/archive/demo/.work/pr-diff.patch",
+    );
   });
 
   test("the other step composers carry no skill", () => {
@@ -134,7 +148,10 @@ interface RepoOptions {
 function landingRepo(options: RepoOptions = {}): string {
   const repo = tempDir("pr-writer-repo");
   const settings = options.settings ?? { git: { trunkMerge: "handoff" } };
-  writeText(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: settings }));
+  writeText(
+    join(repo, ".pi", "settings.json"),
+    JSON.stringify({ taskWorkflow: settings }),
+  );
   writeText(
     join(repo, ".git", "config"),
     `[remote "origin"]\n\turl = ${options.origin ?? "https://github.com/acme/demo.git"}\n`,
@@ -152,7 +169,10 @@ function landingRepo(options: RepoOptions = {}): string {
     '---\n"@scope/demo": minor\n---\n\nAdded the widget toggle.\n',
   );
   const base = join(repo, "docs", "tasks", "archive", "demo");
-  writeText(join(base, "map.md"), "---\ntype: map\ntitle: Demo effort\nstatus: deprecated\n---\n");
+  writeText(
+    join(base, "map.md"),
+    "---\ntype: map\ntitle: Demo effort\nstatus: deprecated\n---\n",
+  );
   writeText(
     join(base, "tickets", "one", "ticket.md"),
     "---\ntype: ticket\nsubtype: feature\ntitle: First ticket\nstatus: stable\nworkflow_state: done\nblocked_by: []\n---\n",
@@ -192,7 +212,9 @@ function stubBus(answer?: (request: SentRequest) => unknown): StubBus {
         bus.requests.push(request);
         const value = answer?.(request);
         if (value !== undefined) {
-          for (const handler of [...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? [])]) {
+          for (const handler of [
+            ...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? []),
+          ]) {
             handler({
               requestId: request.requestId,
               nodeId: request.nodeId,
@@ -215,23 +237,42 @@ interface ExecCall {
 
 /** An exec seam over a healthy gh that opens a pull request, recording every call. */
 function ghExec(url = "https://github.com/acme/demo/pull/7"): {
-  exec: (command: string, args: string[], options?: { cwd?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
+  exec: (
+    command: string,
+    args: string[],
+    options?: { cwd?: string },
+  ) => Promise<{ code: number; stdout: string; stderr: string }>;
   calls: ExecCall[];
 } {
   const calls: ExecCall[] = [];
   const exec = async (command: string, args: string[]) => {
     calls.push({ command, args: [...args] });
-    if (command !== "gh") return { code: 127, stdout: "", stderr: `unexpected command: ${command}` };
-    if (args[0] === "--version") return { code: 0, stdout: "gh version 2.106.1\n", stderr: "" };
-    if (args[0] === "auth") return { code: 0, stdout: "", stderr: "Logged in\n" };
-    if (args[0] === "pr" && args[1] === "create") return { code: 0, stdout: `${url}\n`, stderr: "" };
-    return { code: 1, stdout: "", stderr: `unexpected gh call: ${args.join(" ")}` };
+    if (command !== "gh")
+      return {
+        code: 127,
+        stdout: "",
+        stderr: `unexpected command: ${command}`,
+      };
+    if (args[0] === "--version")
+      return { code: 0, stdout: "gh version 2.106.1\n", stderr: "" };
+    if (args[0] === "auth")
+      return { code: 0, stdout: "", stderr: "Logged in\n" };
+    if (args[0] === "pr" && args[1] === "create")
+      return { code: 0, stdout: `${url}\n`, stderr: "" };
+    return {
+      code: 1,
+      stdout: "",
+      stderr: `unexpected gh call: ${args.join(" ")}`,
+    };
   };
   return { exec, calls };
 }
 
 /** A git seam that answers the diff and records every argument list. */
-function gitSeam(diff = EFFORT_DIFF): { git: (args: string[]) => Promise<string>; calls: string[][] } {
+function gitSeam(diff = EFFORT_DIFF): {
+  git: (args: string[]) => Promise<string>;
+  calls: string[][];
+} {
   const calls: string[][] = [];
   const git = async (args: string[]): Promise<string> => {
     calls.push([...args]);
@@ -246,7 +287,10 @@ async function land(
   args: Record<string, unknown>,
   ctx: Record<string, unknown>,
 ): Promise<{ text: string; details: Record<string, any> }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
   return (await tools.tw_land_effort.execute(args, ctx)) as {
     text: string;
     details: Record<string, any>;
@@ -255,7 +299,9 @@ async function land(
 
 /** The `gh pr create` call's argument following a flag, or undefined. */
 function flagValue(calls: ExecCall[], flag: string): string | undefined {
-  const pr = calls.find((call) => call.command === "gh" && call.args[0] === "pr");
+  const pr = calls.find(
+    (call) => call.command === "gh" && call.args[0] === "pr",
+  );
   if (pr === undefined) return undefined;
   const at = pr.args.indexOf(flag);
   return at === -1 ? undefined : pr.args[at + 1];
@@ -271,7 +317,8 @@ beforeAll(() => {
 afterAll(() => {
   if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 // ─── Criterion 2: the request carries the diff and the changeset entries ────
@@ -282,7 +329,10 @@ describe("the body writer's request", () => {
     const repo = landingRepo();
     const bus = stubBus(() => ({
       status: "ok",
-      fields: { title: "Add the widget toggle", body: "## Summary\n\nThe widget toggles." },
+      fields: {
+        title: "Add the widget toggle",
+        body: "## Summary\n\nThe widget toggles.",
+      },
     }));
     const gitRun = gitSeam();
     const exec = ghExec();
@@ -297,18 +347,32 @@ describe("the body writer's request", () => {
     expect(request.agent).toBe("loop-pr-writer");
     expect(request.skill).toBe("pr");
     expect(request.nodeId).toBe("pr-body");
-    expect(request.result.schema).toEqual(envelopeSchema(PR_WRITER_FIELDS_SCHEMA));
+    expect(request.result.schema).toEqual(
+      envelopeSchema(PR_WRITER_FIELDS_SCHEMA),
+    );
 
     // The diff is the effort branch's diff against the trunk, read through
     // the git seam, and the request points at the file that carries it.
     expect(gitRun.calls).toContainEqual(["diff", "main...effort/demo"]);
-    const diffPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-diff.patch");
+    const diffPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "archive",
+      "demo",
+      ".work",
+      "pr-diff.patch",
+    );
     expect(readFileSync(diffPath, "utf-8")).toBe(EFFORT_DIFF);
     expect(request.task).toContain("effort: demo");
-    expect(request.task).toContain("diff: docs/tasks/archive/demo/.work/pr-diff.patch");
+    expect(request.task).toContain(
+      "diff: docs/tasks/archive/demo/.work/pr-diff.patch",
+    );
 
     // The changeset entries are the ones the close wrote under `.changeset/`.
-    expect(request.task).toContain("changesets: @scope/demo minor: Added the widget toggle.");
+    expect(request.task).toContain(
+      "changesets: @scope/demo minor: Added the widget toggle.",
+    );
   });
 });
 
@@ -316,15 +380,21 @@ describe("the body writer's request", () => {
 
 describe("the body and title file renderers", () => {
   test("the body file holds the trimmed body plus a trailing newline, with no title heading", () => {
-    expect(renderPullRequestBody("\n## Summary\n\nThe widget toggles.\n\n")).toBe(
-      "## Summary\n\nThe widget toggles.\n",
-    );
-    expect(renderPullRequestBody("## Summary\n\nThe widget toggles.")).not.toContain("# Add");
+    expect(
+      renderPullRequestBody("\n## Summary\n\nThe widget toggles.\n\n"),
+    ).toBe("## Summary\n\nThe widget toggles.\n");
+    expect(
+      renderPullRequestBody("## Summary\n\nThe widget toggles."),
+    ).not.toContain("# Add");
   });
 
   test("the title file holds the one-line title plus a trailing newline", () => {
-    expect(renderPullRequestTitle("Add the widget toggle")).toBe("Add the widget toggle\n");
-    expect(renderPullRequestTitle("  Add\nthe widget  ")).toBe("Add the widget\n");
+    expect(renderPullRequestTitle("Add the widget toggle")).toBe(
+      "Add the widget toggle\n",
+    );
+    expect(renderPullRequestTitle("  Add\nthe widget  ")).toBe(
+      "Add the widget\n",
+    );
     expect(PR_TITLE_FILE_NAME).toBe("pr-title.txt");
   });
 });
@@ -337,7 +407,10 @@ describe("the written pull-request body file", () => {
     const repo = landingRepo();
     const bus = stubBus(() => ({
       status: "ok",
-      fields: { title: "Add the widget toggle", body: "## Summary\n\nThe widget toggles.\n" },
+      fields: {
+        title: "Add the widget toggle",
+        body: "## Summary\n\nThe widget toggles.\n",
+      },
     }));
     const exec = ghExec();
 
@@ -350,11 +423,17 @@ describe("the written pull-request body file", () => {
     const bodyPath = join(workDir, "pr-body.md");
     // The posted body file starts with the body alone: the title heading is
     // not repeated as the first line of the pull-request body.
-    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nThe widget toggles.\n");
+    expect(readFileSync(bodyPath, "utf-8")).toBe(
+      "## Summary\n\nThe widget toggles.\n",
+    );
     expect(readFileSync(bodyPath, "utf-8").startsWith("## Summary")).toBe(true);
-    expect(readFileSync(join(workDir, "pr-title.txt"), "utf-8")).toBe("Add the widget toggle\n");
+    expect(readFileSync(join(workDir, "pr-title.txt"), "utf-8")).toBe(
+      "Add the widget toggle\n",
+    );
     expect(flagValue(exec.calls, "--title")).toBe("Add the widget toggle");
-    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+    expect(flagValue(exec.calls, "--body-file")).toBe(
+      "docs/tasks/archive/demo/.work/pr-body.md",
+    );
     // The file wins over the inline body: gh is never given both.
     expect(flagValue(exec.calls, "--body")).toBeUndefined();
     expect(result.details).toMatchObject({
@@ -387,30 +466,96 @@ describe("the written pull-request body file", () => {
   });
 
   test("no body is dispatched or written when the landing opens no pull request", async () => {
-    const localRepo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
-    const localBus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const localRepo = landingRepo({
+      settings: { git: { trunkMerge: "local" } },
+    });
+    const localBus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "T", body: "B" },
+    }));
     const localGit = gitSeam();
     await land(
       { effort: "demo" },
-      { directory: localRepo, git: localGit.git, exec: ghExec().exec, events: localBus },
+      {
+        directory: localRepo,
+        git: localGit.git,
+        exec: ghExec().exec,
+        events: localBus,
+      },
     );
     expect(localBus.requests).toEqual([]);
     expect(localGit.calls).toEqual([]);
-    expect(existsSync(join(localRepo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
-    expect(existsSync(join(localRepo, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt"))).toBe(false);
+    expect(
+      existsSync(
+        join(
+          localRepo,
+          "docs",
+          "tasks",
+          "archive",
+          "demo",
+          ".work",
+          "pr-body.md",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        join(
+          localRepo,
+          "docs",
+          "tasks",
+          "archive",
+          "demo",
+          ".work",
+          "pr-title.txt",
+        ),
+      ),
+    ).toBe(false);
 
     const otherHost = landingRepo({
       settings: { git: { trunkMerge: "handoff" } },
       origin: "https://codeberg.org/acme/demo.git",
     });
-    const otherBus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const otherBus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "T", body: "B" },
+    }));
     await land(
       { effort: "demo" },
-      { directory: otherHost, git: gitSeam().git, exec: ghExec().exec, events: otherBus },
+      {
+        directory: otherHost,
+        git: gitSeam().git,
+        exec: ghExec().exec,
+        events: otherBus,
+      },
     );
     expect(otherBus.requests).toEqual([]);
-    expect(existsSync(join(otherHost, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"))).toBe(false);
-    expect(existsSync(join(otherHost, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt"))).toBe(false);
+    expect(
+      existsSync(
+        join(
+          otherHost,
+          "docs",
+          "tasks",
+          "archive",
+          "demo",
+          ".work",
+          "pr-body.md",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        join(
+          otherHost,
+          "docs",
+          "tasks",
+          "archive",
+          "demo",
+          ".work",
+          "pr-title.txt",
+        ),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -443,15 +588,28 @@ describe("a rerun", () => {
     expect(readFileSync(bodyPath, "utf-8")).toBe(WRITTEN_BODY);
     expect(readFileSync(titlePath, "utf-8")).toBe(WRITTEN_TITLE);
     expect(flagValue(exec.calls, "--title")).toBe("First run title");
-    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+    expect(flagValue(exec.calls, "--body-file")).toBe(
+      "docs/tasks/archive/demo/.work/pr-body.md",
+    );
   });
 
   test("a missing title file falls back to the effort title and still reuses the written body", async () => {
     resetDelegationNodeIds();
     const repo = landingRepo();
-    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    const bodyPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "archive",
+      "demo",
+      ".work",
+      "pr-body.md",
+    );
     writeText(bodyPath, "## Summary\n\nA hand-written body.\n");
-    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "T", body: "B" },
+    }));
     const exec = ghExec();
 
     await land(
@@ -460,9 +618,13 @@ describe("a rerun", () => {
     );
 
     expect(bus.requests).toEqual([]);
-    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nA hand-written body.\n");
+    expect(readFileSync(bodyPath, "utf-8")).toBe(
+      "## Summary\n\nA hand-written body.\n",
+    );
     expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
-    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+    expect(flagValue(exec.calls, "--body-file")).toBe(
+      "docs/tasks/archive/demo/.work/pr-body.md",
+    );
   });
 
   test("an empty title file falls back to the effort title and still reuses the written body", async () => {
@@ -472,7 +634,10 @@ describe("a rerun", () => {
     const bodyPath = join(workDir, "pr-body.md");
     writeText(bodyPath, "## Summary\n\nA hand-written body.\n");
     writeText(join(workDir, "pr-title.txt"), "\n\n");
-    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "T", body: "B" },
+    }));
     const exec = ghExec();
 
     await land(
@@ -481,17 +646,32 @@ describe("a rerun", () => {
     );
 
     expect(bus.requests).toEqual([]);
-    expect(readFileSync(bodyPath, "utf-8")).toBe("## Summary\n\nA hand-written body.\n");
+    expect(readFileSync(bodyPath, "utf-8")).toBe(
+      "## Summary\n\nA hand-written body.\n",
+    );
     expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
-    expect(flagValue(exec.calls, "--body-file")).toBe("docs/tasks/archive/demo/.work/pr-body.md");
+    expect(flagValue(exec.calls, "--body-file")).toBe(
+      "docs/tasks/archive/demo/.work/pr-body.md",
+    );
   });
 
   test("an empty written body file falls back to the short body instead of posting an empty body", async () => {
     resetDelegationNodeIds();
     const repo = landingRepo();
-    const bodyPath = join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md");
+    const bodyPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "archive",
+      "demo",
+      ".work",
+      "pr-body.md",
+    );
     writeText(bodyPath, "\n  \n");
-    const bus = stubBus(() => ({ status: "ok", fields: { title: "T", body: "B" } }));
+    const bus = stubBus(() => ({
+      status: "ok",
+      fields: { title: "T", body: "B" },
+    }));
     const exec = ghExec();
 
     const result = await land(
@@ -530,10 +710,14 @@ describe("a failed body dispatch", () => {
     expect(body).toContain("First ticket");
     expect(flagValue(exec.calls, "--body-file")).toBeUndefined();
     expect(
-      existsSync(join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md")),
+      existsSync(
+        join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-body.md"),
+      ),
     ).toBe(false);
     expect(
-      existsSync(join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt")),
+      existsSync(
+        join(repo, "docs", "tasks", "archive", "demo", ".work", "pr-title.txt"),
+      ),
     ).toBe(false);
     expect(result.text).toContain("fell back to the short body");
   });
@@ -543,7 +727,10 @@ describe("a failed body dispatch", () => {
     const repo = landingRepo();
     const exec = ghExec();
 
-    await land({ effort: "demo" }, { directory: repo, git: gitSeam().git, exec: exec.exec });
+    await land(
+      { effort: "demo" },
+      { directory: repo, git: gitSeam().git, exec: exec.exec },
+    );
 
     expect(flagValue(exec.calls, "--title")).toBe("Demo effort");
     expect(flagValue(exec.calls, "--body") ?? "").toContain("First ticket");

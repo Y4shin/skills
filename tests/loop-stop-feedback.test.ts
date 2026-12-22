@@ -12,10 +12,20 @@
 
 import { afterAll, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler, runLoopCommand } from "../src/loop/command.js";
+import {
+  createLoopCommandHandler,
+  runLoopCommand,
+} from "../src/loop/command.js";
 import type { DelegationEventBus } from "../src/loop/delegation.js";
-import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
-import { recordStopFeedback, stopFeedbackRow } from "../src/loop/stop-feedback.js";
+import {
+  emptyReport,
+  refuseReport,
+  type LoopReport,
+} from "../src/loop/report.js";
+import {
+  recordStopFeedback,
+  stopFeedbackRow,
+} from "../src/loop/stop-feedback.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -26,7 +36,9 @@ import {
 afterAll(cleanupTempDirs);
 
 /** An events bus that records every event emitted on it. */
-function recordingBus(): DelegationEventBus & { emitted: Array<{ event: string; data: unknown }> } {
+function recordingBus(): DelegationEventBus & {
+  emitted: Array<{ event: string; data: unknown }>;
+} {
   const emitted: Array<{ event: string; data: unknown }> = [];
   return {
     emitted,
@@ -90,7 +102,10 @@ describe("the feedback kind", () => {
 
     const refused = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     refused.effort = "demo";
-    refuseReport(refused, "the architecture document (architecture.md) is missing");
+    refuseReport(
+      refused,
+      "the architecture document (architecture.md) is missing",
+    );
     expect(stopFeedbackRow(refused).kind).toBe("bad");
 
     const chainStop = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
@@ -128,7 +143,10 @@ describe("the feedback kind", () => {
     expect(report.stopped).toBe(true);
     expect(report.ok).toBe(false);
     expect(bus.emitted).toHaveLength(1);
-    expect(bus.emitted[0]!.data).toMatchObject({ source: "workflow", kind: "expected" });
+    expect(bus.emitted[0]!.data).toMatchObject({
+      source: "workflow",
+      kind: "expected",
+    });
   });
 });
 
@@ -194,8 +212,14 @@ describe("the stop feedback data", () => {
       reason: "the refactoring drifted",
     } as unknown as LoopReport["effortPass"];
     report.reviewLoops = [
-      { outcome: "loopback", reason: "" } as unknown as LoopReport["reviewLoops"][number],
-      { outcome: "stop", reason: "the triage waived a major finding" } as unknown as LoopReport["reviewLoops"][number],
+      {
+        outcome: "loopback",
+        reason: "",
+      } as unknown as LoopReport["reviewLoops"][number],
+      {
+        outcome: "stop",
+        reason: "the triage waived a major finding",
+      } as unknown as LoopReport["reviewLoops"][number],
     ];
     report.worked = ["one", "two"];
 
@@ -236,7 +260,10 @@ describe("the stop feedback data", () => {
     report.effort = "demo";
     report.state = "open-tickets";
     report.eligible = "one";
-    refuseReport(report, "the architecture document (architecture.md) is missing");
+    refuseReport(
+      report,
+      "the architecture document (architecture.md) is missing",
+    );
 
     expect(stopFeedbackRow(report).data).toEqual({
       event: "effort-loop-stop",
@@ -326,7 +353,10 @@ function refusedReport(): LoopReport {
   report.effort = "demo";
   report.state = "open-tickets";
   report.eligible = "one";
-  return refuseReport(report, "the architecture document (architecture.md) is missing");
+  return refuseReport(
+    report,
+    "the architecture document (architecture.md) is missing",
+  );
 }
 
 describe("an absent or uncooperative bus", () => {
@@ -349,7 +379,9 @@ describe("an absent or uncooperative bus", () => {
     expect(recordStopFeedback(bus, report)).toBe(false);
     // The report itself was not touched by the failed record.
     expect(report.ok).toBe(false);
-    expect(report.refusal).toBe("the architecture document (architecture.md) is missing");
+    expect(report.refusal).toBe(
+      "the architecture document (architecture.md) is missing",
+    );
   });
 
   test("the stop report and notification are unchanged when no bus is present", async () => {
@@ -358,7 +390,8 @@ describe("an absent or uncooperative bus", () => {
       architecture: false,
       tickets: [{ slug: "one", workflow_state: "ready" }],
     });
-    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const notifications: Array<{ message: string; level: string | undefined }> =
+      [];
     const handler = createLoopCommandHandler({
       cwd: repo,
       settingsDeps: isolatedSettings(repo),
@@ -392,7 +425,8 @@ describe("an absent or uncooperative bus", () => {
       },
     };
     const messages: unknown[] = [];
-    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const notifications: Array<{ message: string; level: string | undefined }> =
+      [];
     const handler = createLoopCommandHandler({
       cwd: repo,
       settingsDeps: isolatedSettings(repo),

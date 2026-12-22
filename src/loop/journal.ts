@@ -19,7 +19,16 @@
  * repository ignores and the archive moves with the effort directory.
  */
 
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  closeSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { codingAgentDir } from "../core/repo-gate.js";
@@ -181,12 +190,15 @@ function priceFromStore(
   return null;
 }
 
-function costFromPricing(pricing: ModelPricing, tokens: {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}): number {
+function costFromPricing(
+  pricing: ModelPricing,
+  tokens: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+  },
+): number {
   return (
     (tokens.input * pricing.input +
       tokens.output * pricing.output +
@@ -241,7 +253,8 @@ export interface DispatchRowInput {
 
 function timestampOf(value: DispatchRowInput["timestamp"]): string {
   if (value instanceof Date) return value.toISOString();
-  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+  if (typeof value === "number" && Number.isFinite(value))
+    return new Date(value).toISOString();
   if (typeof value === "string" && value.trim() !== "") return value.trim();
   return new Date().toISOString();
 }
@@ -278,15 +291,31 @@ function splitModel(
 export function dispatchRow(input: DispatchRowInput): DispatchRow {
   const usage = input.usage ?? null;
   const inputTokens =
-    finiteNonNegative(input.inputTokens) ?? finiteNonNegative(usage?.input) ?? 0;
+    finiteNonNegative(input.inputTokens) ??
+    finiteNonNegative(usage?.input) ??
+    0;
   const outputTokens =
-    finiteNonNegative(input.outputTokens) ?? finiteNonNegative(usage?.output) ?? 0;
+    finiteNonNegative(input.outputTokens) ??
+    finiteNonNegative(usage?.output) ??
+    0;
   const cacheReadTokens =
-    finiteNonNegative(input.cacheReadTokens) ?? finiteNonNegative(usage?.cacheRead) ?? 0;
+    finiteNonNegative(input.cacheReadTokens) ??
+    finiteNonNegative(usage?.cacheRead) ??
+    0;
   const cacheWriteTokens =
-    finiteNonNegative(input.cacheWriteTokens) ?? finiteNonNegative(usage?.cacheWrite) ?? 0;
-  const tokens = { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens };
-  const { provider, model } = splitModel(input.model ?? null, input.provider ?? null);
+    finiteNonNegative(input.cacheWriteTokens) ??
+    finiteNonNegative(usage?.cacheWrite) ??
+    0;
+  const tokens = {
+    input: inputTokens,
+    output: outputTokens,
+    cacheRead: cacheReadTokens,
+    cacheWrite: cacheWriteTokens,
+  };
+  const { provider, model } = splitModel(
+    input.model ?? null,
+    input.provider ?? null,
+  );
 
   let cost = 0;
   let priced = false;
@@ -299,10 +328,15 @@ export function dispatchRow(input: DispatchRowInput): DispatchRow {
     if (reported !== null) {
       cost = reported;
       priced = true;
-    } else if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens > 0) {
+    } else if (
+      inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens >
+      0
+    ) {
       const storePath = input.modelsStorePath ?? defaultModelsStorePath();
       const pricing =
-        provider !== null && model !== null ? priceFromStore(provider, model, storePath) : null;
+        provider !== null && model !== null
+          ? priceFromStore(provider, model, storePath)
+          : null;
       cost = pricing === null ? 0 : costFromPricing(pricing, tokens);
       priced = false;
     } else if (typeof input.priced === "boolean") {
@@ -358,7 +392,10 @@ function applyRowToTotals(totals: TotalsState, row: JournalRow): void {
   if (row.kind !== "dispatch") return;
   const cost = finiteNonNegative(row.cost) ?? 0;
   totals.effortCost += cost;
-  const ticket = typeof row.ticket === "string" && row.ticket.trim() !== "" ? row.ticket.trim() : null;
+  const ticket =
+    typeof row.ticket === "string" && row.ticket.trim() !== ""
+      ? row.ticket.trim()
+      : null;
   if (ticket !== null) {
     totals.byTicket.set(ticket, (totals.byTicket.get(ticket) ?? 0) + cost);
     totals.currentTicket = ticket;
@@ -380,10 +417,15 @@ function loadTotals(root: string, effort: string): TotalsState {
  * current ticket's running cost, and which ticket that is. Seeded once from
  * the journal on first read, then updated by every `appendJournalRow` call.
  */
-export function spendTotals(effort: string, root: string = defaultRoot()): SpendTotals {
+export function spendTotals(
+  effort: string,
+  root: string = defaultRoot(),
+): SpendTotals {
   const totals = loadTotals(root, effort);
   const ticketCost =
-    totals.currentTicket === null ? 0 : (totals.byTicket.get(totals.currentTicket) ?? 0);
+    totals.currentTicket === null
+      ? 0
+      : (totals.byTicket.get(totals.currentTicket) ?? 0);
   return {
     effortCost: totals.effortCost,
     ticketCost,
@@ -399,7 +441,10 @@ export function resetSpendTotals(): void {
 // ─── Reading and writing ──────────────────────────────────────────────────────
 
 function isJournalKind(value: unknown): value is JournalRowKind {
-  return typeof value === "string" && (JOURNAL_KINDS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (JOURNAL_KINDS as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -407,7 +452,10 @@ function isJournalKind(value: unknown): value is JournalRowKind {
  * does not parse (a crash-truncated final line, most of all) is skipped, so the
  * earlier rows still read.
  */
-export function readJournal(effort: string, root: string = defaultRoot()): JournalRow[] {
+export function readJournal(
+  effort: string,
+  root: string = defaultRoot(),
+): JournalRow[] {
   const path = journalPath(root, effort);
   if (!existsSync(path)) return [];
   let text: string;
@@ -466,8 +514,14 @@ export function appendJournalRow(
       ? row.timestamp
       : new Date().toISOString();
   const rowEffort =
-    typeof row.effort === "string" && row.effort.trim() !== "" ? row.effort : effort;
-  const normalized: Record<string, unknown> = { kind: row.kind, timestamp, effort: rowEffort };
+    typeof row.effort === "string" && row.effort.trim() !== ""
+      ? row.effort
+      : effort;
+  const normalized: Record<string, unknown> = {
+    kind: row.kind,
+    timestamp,
+    effort: rowEffort,
+  };
   for (const [key, value] of Object.entries(row)) {
     if (key === "kind" || key === "timestamp" || key === "effort") continue;
     if (value !== undefined) normalized[key] = value;
@@ -486,7 +540,9 @@ export function appendJournalRow(
 // ─── Resume state ─────────────────────────────────────────────────────────────
 
 function rungRowsOf(effort: string, root: string): RungRow[] {
-  return readJournal(effort, root).filter((row): row is RungRow => row.kind === "rung");
+  return readJournal(effort, root).filter(
+    (row): row is RungRow => row.kind === "rung",
+  );
 }
 
 /**
@@ -500,11 +556,15 @@ function isTerminalRung(row: RungRow): boolean {
 }
 
 function ticketOfRung(row: RungRow): string | null {
-  return typeof row.ticket === "string" && row.ticket.trim() !== "" ? row.ticket.trim() : null;
+  return typeof row.ticket === "string" && row.ticket.trim() !== ""
+    ? row.ticket.trim()
+    : null;
 }
 
 function rungNumberOf(row: RungRow): number {
-  return typeof row.rung === "number" && Number.isFinite(row.rung) ? row.rung : 1;
+  return typeof row.rung === "number" && Number.isFinite(row.rung)
+    ? row.rung
+    : 1;
 }
 
 function rungOutcomeOf(row: RungRow): string {
@@ -525,7 +585,11 @@ function rungOutcomeOf(row: RungRow): string {
  * verifier refusal, a scope stop, an uncertainty stop, planning work, the
  * absent-command-config stop or a cancelled diagnostic).
  */
-const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set(["failed", "redeploy", "escalated"]);
+const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set([
+  "failed",
+  "redeploy",
+  "escalated",
+]);
 
 /**
  * The ticket a resumed run continues first: the ticket of the journal's last
@@ -534,7 +598,10 @@ const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set(["failed", "redeplo
  * missing or rung-less journal answers null. The caller still excludes a
  * ticket the tree marks done.
  */
-export function unfinishedTicket(effort: string, root: string = defaultRoot()): string | null {
+export function unfinishedTicket(
+  effort: string,
+  root: string = defaultRoot(),
+): string | null {
   const rungs = rungRowsOf(effort, root);
   if (rungs.length === 0) return null;
   const last = rungs[rungs.length - 1]!;
@@ -558,7 +625,9 @@ export function startingRung(
   root: string = defaultRoot(),
 ): number {
   const slug = ticket.trim();
-  const rows = rungRowsOf(effort, root).filter((row) => ticketOfRung(row) === slug);
+  const rows = rungRowsOf(effort, root).filter(
+    (row) => ticketOfRung(row) === slug,
+  );
   if (rows.length === 0) return 1;
   const last = rows[rows.length - 1]!;
   const rung = rungNumberOf(last);

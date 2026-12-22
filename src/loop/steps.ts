@@ -17,7 +17,12 @@ import type { PhaseKind } from "../core/phase-state.js";
 import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
-import { subagentPrompt, EFFORT_STABLE_POINTERS, renderPointer, type TaskPointer } from "./prompt-layers.js";
+import {
+  subagentPrompt,
+  EFFORT_STABLE_POINTERS,
+  renderPointer,
+  type TaskPointer,
+} from "./prompt-layers.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────
 
@@ -45,7 +50,12 @@ const REVIEW_FINDING_SCHEMA: JsonSchema = {
 export const TDD_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["changed_paths", "test_files", "uncertainty_stop", "planning_work"],
+  required: [
+    "changed_paths",
+    "test_files",
+    "uncertainty_stop",
+    "planning_work",
+  ],
   properties: {
     changed_paths: stringArray(),
     test_files: stringArray(),
@@ -184,7 +194,11 @@ export const SUITE_GATE_FIELDS_SCHEMA: JsonSchema = {
       required: ["verdict", "failing_tests"],
       properties: {
         verdict: { const: "red" },
-        failing_tests: { type: "array", minItems: 1, items: { type: "string" } },
+        failing_tests: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
+        },
       },
     },
   ],
@@ -398,12 +412,17 @@ function composeTask(
   for (const key of [...allowed].sort()) {
     const rendered = renderPointer(pointers[key]);
     if (rendered === "") continue;
-    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({ key, value: rendered });
+    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({
+      key,
+      value: rendered,
+    });
   }
   const ordered: TaskPointer[] = [
     { key: "effort", value: oneLine(identity.effort) },
     ...stable,
-    ...(identity.ticket === "" ? [] : [{ key: "ticket", value: identity.ticket }]),
+    ...(identity.ticket === ""
+      ? []
+      : [{ key: "ticket", value: identity.ticket }]),
     ...volatile,
   ];
   return ordered;
@@ -435,7 +454,11 @@ function compose(
       effort: input.effort,
       phase: input.phase ?? prompt.phase,
       role: prompt.role,
-      pointers: composeTask({ effort: input.effort, ticket }, pointers, allowed),
+      pointers: composeTask(
+        { effort: input.effort, ticket },
+        pointers,
+        allowed,
+      ),
     }),
     schema: envelopeSchema(fieldsSchema),
     effort: input.effort,

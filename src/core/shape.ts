@@ -73,8 +73,14 @@ export const ELLIPSIS = "…";
  * footer's whole width to itself and a marker there would eat one character of
  * text for no information.
  */
-export function cutTo(value: string, limit: number, marker: string = ELLIPSIS): string {
-  return value.length > limit ? `${value.slice(0, Math.max(0, limit))}${marker}` : value;
+export function cutTo(
+  value: string,
+  limit: number,
+  marker: string = ELLIPSIS,
+): string {
+  return value.length > limit
+    ? `${value.slice(0, Math.max(0, limit))}${marker}`
+    : value;
 }
 
 /** Whether a value is a plain object: not null, and not an array. */
@@ -84,7 +90,9 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 
 /** A finite number at or above zero, or null when the value is not one. */
 export function finiteNonNegative(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
 }
 
 /** A finite number, or null when the value is not one. */

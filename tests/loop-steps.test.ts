@@ -99,7 +99,9 @@ const ALL_POINTERS = {
   budget: 20,
   changesets: "pkg-one patch: added a thing",
   context: ["docs/context/a.md", "docs/context/b.md"],
-  deviation_reports: ["docs/tasks/effort-one/tickets/one/deviation-reports/one.md"],
+  deviation_reports: [
+    "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
+  ],
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
@@ -116,7 +118,11 @@ const ALL_POINTERS = {
 } as unknown as StepPointers;
 
 interface StepCase {
-  composer: (input: { effort: string; ticket?: string; pointers?: StepPointers }) => StepRequest;
+  composer: (input: {
+    effort: string;
+    ticket?: string;
+    pointers?: StepPointers;
+  }) => StepRequest;
   step: string;
   agent: string;
   ticketScoped: boolean;
@@ -135,11 +141,13 @@ const BUDGET = "budget: 20";
 const CHANGESETS = "changesets: pkg-one patch: added a thing";
 const DIFF = "diff: docs/tasks/effort-one/.work/pr-diff.patch";
 const CONTEXT = "context: docs/context/a.md, docs/context/b.md";
-const DEVIATION = "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
+const DEVIATION =
+  "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
 const EFFORT_BRANCH = "effort_branch: effort/effort-one";
 const FAILING = "failing_tests: tests/a.test.ts, tests/b.test.ts";
 const GATE = "gate: commands ran: check ok; check: ok";
-const INCONSISTENCIES = "inconsistencies: docs/tasks/effort-one/.work/inconsistencies.md";
+const INCONSISTENCIES =
+  "inconsistencies: docs/tasks/effort-one/.work/inconsistencies.md";
 const MAP = "map: docs/tasks/effort-one/map.md";
 const MERGE_FLAG = "merge_flag: --no-ff";
 const REVIEW = "review: docs/tasks/effort-one/review.md";
@@ -153,7 +161,16 @@ const CASES: StepCase[] = [
     step: "tdd",
     agent: "loop-tdd-worker",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BRANCH, BUDGET, CONTEXT, GATE, TICKET_DOC].join("\n"),
+    task: [
+      TASK_BASE,
+      ARCH,
+      TICKET,
+      BRANCH,
+      BUDGET,
+      CONTEXT,
+      GATE,
+      TICKET_DOC,
+    ].join("\n"),
     schema: TDD_FIELDS_SCHEMA,
     valid: [
       {
@@ -172,7 +189,8 @@ const CASES: StepCase[] = [
         changed_paths: [],
         test_files: [],
         uncertainty_stop: false,
-        planning_work: "the config schema needs a research spike before this ticket can be implemented",
+        planning_work:
+          "the config schema needs a research spike before this ticket can be implemented",
       },
     ],
     invalid: {
@@ -190,7 +208,9 @@ const CASES: StepCase[] = [
     step: "verify",
     agent: "loop-slice-verifier",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join(
+      "\n",
+    ),
     schema: VERIFY_FIELDS_SCHEMA,
     valid: [
       { verdict: "pass", findings: [] },
@@ -206,14 +226,31 @@ const CASES: StepCase[] = [
     step: "deviation",
     agent: "loop-deviation-reporter",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
+    task: [
+      TASK_BASE,
+      ARCH,
+      TICKET,
+      BASE,
+      BRANCH,
+      CONTEXT,
+      GATE,
+      TICKET_DOC,
+    ].join("\n"),
     schema: DEVIATION_FIELDS_SCHEMA,
     valid: [
       { divergences: [], out_of_scope: false, api_surface_changed: false },
-      { divergences: ["new helper"], out_of_scope: true, api_surface_changed: true },
+      {
+        divergences: ["new helper"],
+        out_of_scope: true,
+        api_surface_changed: true,
+      },
     ],
     invalid: {
-      fields: { divergences: [], out_of_scope: "no", api_surface_changed: false },
+      fields: {
+        divergences: [],
+        out_of_scope: "no",
+        api_surface_changed: false,
+      },
       field: "fields.out_of_scope",
     },
   },
@@ -222,7 +259,16 @@ const CASES: StepCase[] = [
     step: "land",
     agent: "loop-land-worker",
     ticketScoped: true,
-    task: [TASK_BASE, EFFORT_BRANCH, MERGE_FLAG, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join("\n"),
+    task: [
+      TASK_BASE,
+      EFFORT_BRANCH,
+      MERGE_FLAG,
+      TICKET,
+      BRANCH,
+      CONTEXT,
+      GATE,
+      TICKET_DOC,
+    ].join("\n"),
     schema: LAND_FIELDS_SCHEMA,
     valid: [
       { merged: true, branch_deleted: true },
@@ -254,7 +300,9 @@ const CASES: StepCase[] = [
     step: "harvest",
     agent: "loop-harvest-worker",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, TICKET_DOC].join("\n"),
+    task: [TASK_BASE, ARCH, TICKET, BASE, BRANCH, CONTEXT, TICKET_DOC].join(
+      "\n",
+    ),
     schema: HARVEST_FIELDS_SCHEMA,
     valid: [
       { documentation_updates: ["README.md"], ticket_note: "what landed" },
@@ -290,10 +338,18 @@ const CASES: StepCase[] = [
     schema: ADVISORY_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [] },
-      { findings: [{ finding: "duplication", severity: "minor", evidence: "src/a.ts:3" }] },
+      {
+        findings: [
+          { finding: "duplication", severity: "minor", evidence: "src/a.ts:3" },
+        ],
+      },
     ],
     invalid: {
-      fields: { findings: [{ finding: "duplication", severity: "huge", evidence: "src/a.ts:3" }] },
+      fields: {
+        findings: [
+          { finding: "duplication", severity: "huge", evidence: "src/a.ts:3" },
+        ],
+      },
       field: "fields.findings[0].severity",
     },
   },
@@ -337,14 +393,22 @@ const CASES: StepCase[] = [
     task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, GATE, REVIEW].join("\n"),
     schema: EFFORT_REVIEW_FIELDS_SCHEMA,
     valid: [
-      { findings: [], effort_claim: { verdict: "holds", evidence: "map and code agree" } },
       {
-        findings: [{ finding: "one gap", severity: "major", evidence: "src/a.ts:9" }],
+        findings: [],
+        effort_claim: { verdict: "holds", evidence: "map and code agree" },
+      },
+      {
+        findings: [
+          { finding: "one gap", severity: "major", evidence: "src/a.ts:9" },
+        ],
         effort_claim: { verdict: "drifted", evidence: "non-goal changed" },
       },
     ],
     invalid: {
-      fields: { findings: [], effort_claim: { verdict: "maybe", evidence: "x" } },
+      fields: {
+        findings: [],
+        effort_claim: { verdict: "maybe", evidence: "x" },
+      },
       field: "fields.effort_claim.verdict",
     },
   },
@@ -358,16 +422,31 @@ const CASES: StepCase[] = [
     valid: [
       {
         ticket_proposals: [
-          { title: "Fix gap", subtype: "feature", size: "m", body: "Body", findings: ["one gap"] },
+          {
+            title: "Fix gap",
+            subtype: "feature",
+            size: "m",
+            body: "Body",
+            findings: ["one gap"],
+          },
         ],
         dispositions: [{ finding: "one gap", disposition: "ticket" }],
       },
-      { ticket_proposals: [], dispositions: [{ finding: "nit", disposition: "informational" }] },
+      {
+        ticket_proposals: [],
+        dispositions: [{ finding: "nit", disposition: "informational" }],
+      },
     ],
     invalid: {
       fields: {
         ticket_proposals: [
-          { title: "Fix gap", subtype: "chore", size: "m", body: "Body", findings: ["one gap"] },
+          {
+            title: "Fix gap",
+            subtype: "chore",
+            size: "m",
+            body: "Body",
+            findings: ["one gap"],
+          },
         ],
         dispositions: [{ finding: "one gap", disposition: "ticket" }],
       },
@@ -410,7 +489,9 @@ describe("the step request composers", () => {
       expect(composed.step).toBe(entry.step);
       expect(composed.agent).toBe(entry.agent);
       expect(composed.ticketSlug).toBe(entry.ticketScoped ? "one" : undefined);
-      expect(composed.task.startsWith(effortBlock("effort-one").text)).toBe(true);
+      expect(composed.task.startsWith(effortBlock("effort-one").text)).toBe(
+        true,
+      );
       expect(taskLayerOf(composed.task)).toBe(entry.task);
       expect(composed.task).not.toContain("Write the code in prose");
       for (const line of taskLayerOf(composed.task).split("\n")) {
@@ -433,8 +514,13 @@ describe("the step request composers", () => {
   }
 
   test("an effort-level composer omits the ticket line when no ticket is given", () => {
-    const composed = reconcileRequest({ effort: "effort-one", pointers: ALL_POINTERS });
-    expect(taskLayerOf(composed.task).split("\n")[0]).toBe("effort: effort-one");
+    const composed = reconcileRequest({
+      effort: "effort-one",
+      pointers: ALL_POINTERS,
+    });
+    expect(taskLayerOf(composed.task).split("\n")[0]).toBe(
+      "effort: effort-one",
+    );
     expect(taskLayerOf(composed.task)).not.toContain("ticket: ");
     expect(composed.ticketSlug).toBeUndefined();
   });
@@ -444,8 +530,12 @@ describe("the step request composers", () => {
 
 describe("the per-step fields schemas", () => {
   test("both review finding schemas offer exactly the shared severity values", () => {
-    for (const schema of [ADVISORY_REVIEW_FIELDS_SCHEMA, EFFORT_REVIEW_FIELDS_SCHEMA]) {
-      const severity = (schema as any).properties.findings.items.properties.severity;
+    for (const schema of [
+      ADVISORY_REVIEW_FIELDS_SCHEMA,
+      EFFORT_REVIEW_FIELDS_SCHEMA,
+    ]) {
+      const severity = (schema as any).properties.findings.items.properties
+        .severity;
       expect(severity.enum).toEqual(["major", "minor", "nitpick"]);
     }
   });
@@ -456,7 +546,10 @@ describe("the per-step fields schemas", () => {
         const checked = checkEnvelope({ status: "ok", fields }, entry.schema);
         expect(checked.ok, JSON.stringify(fields)).toBe(true);
       }
-      const refused = checkEnvelope({ status: "ok", fields: entry.invalid.fields }, entry.schema);
+      const refused = checkEnvelope(
+        { status: "ok", fields: entry.invalid.fields },
+        entry.schema,
+      );
       expect(refused.ok).toBe(false);
       if (refused.ok) return;
       expect(refused.field).toBe(entry.invalid.field);
@@ -468,7 +561,10 @@ describe("the per-step fields schemas", () => {
         ...(entry.ticketScoped ? { ticket: "one" } : {}),
         pointers: ALL_POINTERS,
       });
-      const ok = await delegateValue(composed, { status: "ok", fields: entry.valid[0] });
+      const ok = await delegateValue(composed, {
+        status: "ok",
+        fields: entry.valid[0],
+      });
       expect(ok.ok).toBe(true);
       const blocked = await delegateValue(composed, {
         status: "blocked",

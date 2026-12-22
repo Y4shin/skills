@@ -17,7 +17,13 @@
  * tree the module already knows how to read.
  */
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -51,11 +57,20 @@ const TICKET = (slug: string, workflowState: string) =>
 /** One effort with a map, a published spec, and two tickets, one done. */
 function seedEffort(root: string, effort = "demo-effort"): void {
   const dir = join(root, "docs", "tasks", effort);
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
   write(join(dir, "tickets", "alpha", "ticket.md"), TICKET("alpha", "done"));
   write(join(dir, "tickets", "beta", "ticket.md"), TICKET("beta", "ready"));
-  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${effort}\ntask: null\n`);
+  write(
+    join(root, "docs", "tasks", "state.yaml"),
+    `schema_version: 5\nmap: ${effort}\ntask: null\n`,
+  );
 }
 
 interface RecordingSurface {
@@ -78,7 +93,10 @@ function surface(): RecordingSurface {
 }
 
 function fixtureRoot(prefix: string): string {
-  const root = join(tmpdir(), `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const root = join(
+    tmpdir(),
+    `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(root, ".git"), { recursive: true });
   mkdirSync(join(root, "docs", "tasks"), { recursive: true });
   roots.push(root);
@@ -89,7 +107,11 @@ afterEach(() => {
   while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
-const POSITION = { done: 1, total: 4, inFlight: { slug: "beta", type: "ticket" } };
+const POSITION = {
+  done: 1,
+  total: 4,
+  inFlight: { slug: "beta", type: "ticket" },
+};
 
 // ─── Criterion 1: the position sentence ──────────────────────────────────────
 
@@ -110,7 +132,11 @@ describe("the live line at position detail", () => {
     const line = composeLiveLine({
       phase: "implement-ticket",
       effort: "workflow-visibility",
-      position: { done: 2, total: 5, inFlight: { slug: "gamma", type: "ticket" } },
+      position: {
+        done: 2,
+        total: 5,
+        inFlight: { slug: "gamma", type: "ticket" },
+      },
       detail: "position",
     });
     expect(line).toContain("ticket 3 of 5");
@@ -158,7 +184,10 @@ describe("the taskWorkflow.status.live settings key", () => {
 
   test("defaults to position when neither file names the key", () => {
     const { root, globalPath, projectPath } = settingsRepo(null, null);
-    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const read = readStatusSettings(root, {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
     expect(read.live).toBe("position");
     expect(read.diagnostics).toEqual([]);
   });
@@ -168,7 +197,10 @@ describe("the taskWorkflow.status.live settings key", () => {
       { taskWorkflow: { status: { live: "off" } } },
       { taskWorkflow: { status: { live: "detail" } } },
     );
-    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const read = readStatusSettings(root, {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
     expect(read.live).toBe("detail");
     expect(read.diagnostics).toEqual([]);
   });
@@ -177,7 +209,10 @@ describe("the taskWorkflow.status.live settings key", () => {
     const { root, globalPath, projectPath } = settingsRepo(null, {
       taskWorkflow: { status: { live: "verbose" } },
     });
-    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const read = readStatusSettings(root, {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
     expect(read.live).toBe("position");
     expect(read.diagnostics).toHaveLength(1);
     expect(read.diagnostics[0]).toContain("taskWorkflow.status.live");
@@ -188,7 +223,10 @@ describe("the taskWorkflow.status.live settings key", () => {
       { taskWorkflow: { status: { live: "loud" } } },
       { taskWorkflow: { status: { live: "phase" } } },
     );
-    const read = readStatusSettings(root, { globalSettingsPath: globalPath, projectSettingsPath: projectPath });
+    const read = readStatusSettings(root, {
+      globalSettingsPath: globalPath,
+      projectSettingsPath: projectPath,
+    });
     expect(read.live).toBe("phase");
     expect(read.diagnostics).toEqual([]);
   });
@@ -209,7 +247,9 @@ describe("the live line clearance", () => {
   test("a non-phase skill open shows nothing", () => {
     const root = fixtureRoot("live-non-phase");
     seedEffort(root);
-    expect(liveStateFor(root, skillEntry("setup-workflow")!.toolset)).toBeNull();
+    expect(
+      liveStateFor(root, skillEntry("setup-workflow")!.toolset),
+    ).toBeNull();
   });
 
   test("closing the phase clears the line", () => {
@@ -249,18 +289,23 @@ function contextOf(cwd: string): any {
   return { cwd, ui: { setStatus: () => {}, notify: () => {} } };
 }
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+const flush = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 5));
 
 describe("the live line refresh triggers", () => {
   test("refreshes on a workflow tool completing, a phase open, a phase close and a session start", async () => {
     const root = fixtureRoot("live-triggers");
     const reads: string[] = [];
     const pi = fakeExtensionApi();
-    const live = registerLiveLine(pi as unknown as ExtensionAPI, (readRoot): void => {
-      reads.push(readRoot);
-    });
+    const live = registerLiveLine(
+      pi as unknown as ExtensionAPI,
+      (readRoot): void => {
+        reads.push(readRoot);
+      },
+    );
     const fire = async (event: string, payload: unknown): Promise<void> => {
-      for (const handler of pi.handlers[event] ?? []) await handler(payload, contextOf(root));
+      for (const handler of pi.handlers[event] ?? [])
+        await handler(payload, contextOf(root));
       await flush();
     };
 
@@ -269,11 +314,20 @@ describe("the live line refresh triggers", () => {
     live.schedule(contextOf(root));
     await flush();
     expect(reads).toHaveLength(1);
-    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_mark_done" });
+    await fire("tool_execution_end", {
+      type: "tool_execution_end",
+      toolName: "tw_mark_done",
+    });
     expect(reads).toHaveLength(2);
-    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_open" });
+    await fire("tool_execution_end", {
+      type: "tool_execution_end",
+      toolName: "tw_open",
+    });
     expect(reads).toHaveLength(3);
-    await fire("tool_execution_end", { type: "tool_execution_end", toolName: "tw_close" });
+    await fire("tool_execution_end", {
+      type: "tool_execution_end",
+      toolName: "tw_close",
+    });
     expect(reads).toHaveLength(4);
   });
 
@@ -286,7 +340,10 @@ describe("the live line refresh triggers", () => {
     });
     for (const toolName of ["read", "bash", "subagent", "write"]) {
       for (const handler of pi.handlers["tool_execution_end"] ?? []) {
-        await handler({ type: "tool_execution_end", toolName }, contextOf(root));
+        await handler(
+          { type: "tool_execution_end", toolName },
+          contextOf(root),
+        );
       }
     }
     await flush();
@@ -301,7 +358,12 @@ describe("the live line refresh triggers", () => {
       reads++;
     });
     const handler = pi.handlers["tool_execution_end"]![0];
-    for (const toolName of ["tw_mark_done", "tw_add_ticket", "tw_write_changelog", "tw_get"]) {
+    for (const toolName of [
+      "tw_mark_done",
+      "tw_add_ticket",
+      "tw_write_changelog",
+      "tw_get",
+    ]) {
       await handler({ type: "tool_execution_end", toolName }, contextOf(root));
     }
     expect(reads).toBe(0);
@@ -343,7 +405,18 @@ describe("the live line position follows the artifacts", () => {
     expect(before?.position.total).toBe(2);
     expect(before?.position.inFlight?.slug).toBe("beta");
 
-    write(join(root, "docs", "tasks", "demo-effort", "tickets", "beta", "ticket.md"), TICKET("beta", "done"));
+    write(
+      join(
+        root,
+        "docs",
+        "tasks",
+        "demo-effort",
+        "tickets",
+        "beta",
+        "ticket.md",
+      ),
+      TICKET("beta", "done"),
+    );
 
     const after = liveStateFor(root, active);
     expect(after?.position.done).toBe(2);
@@ -361,7 +434,18 @@ describe("the live line position follows the artifacts", () => {
     const first = ui.calls.at(-1)![1]!;
     expect(first).toContain("ticket 2 of 2");
 
-    write(join(root, "docs", "tasks", "demo-effort", "tickets", "beta", "ticket.md"), TICKET("beta", "done"));
+    write(
+      join(
+        root,
+        "docs",
+        "tasks",
+        "demo-effort",
+        "tickets",
+        "beta",
+        "ticket.md",
+      ),
+      TICKET("beta", "done"),
+    );
 
     refreshLiveLine(root, active, ui);
     const second = ui.calls.at(-1)![1]!;
@@ -395,17 +479,26 @@ describe("the composition as a pure function", () => {
       note: "waiting on review",
     });
     expect(line.endsWith("waiting on review")).toBe(true);
-    expect(line.indexOf("2 children running")).toBeLessThan(line.indexOf("waiting on review"));
+    expect(line.indexOf("2 children running")).toBeLessThan(
+      line.indexOf("waiting on review"),
+    );
   });
 
   test("an empty child or note slot removes that segment", () => {
-    const line = composeLiveLine({ ...base, detail: "position", children: "", note: null });
+    const line = composeLiveLine({
+      ...base,
+      detail: "position",
+      children: "",
+      note: null,
+    });
     expect(line).toBe(composeLiveLine({ ...base, detail: "position" }));
   });
 
   test("the answer is the line itself: there is no second, structured out-port", () => {
     const drawn = composeLiveLine({ ...base, detail: "detail", note: "n" });
-    expect(drawn).toBe("implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining · n");
+    expect(drawn).toBe(
+      "implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining · n",
+    );
   });
 });
 
@@ -465,7 +558,10 @@ describe("the footer honours the settings level", () => {
   test("off clears the footer even with a phase open", () => {
     const root = fixtureRoot("live-off");
     seedEffort(root);
-    write(join(root, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "off" } } }));
+    write(
+      join(root, ".pi", "settings.json"),
+      JSON.stringify({ taskWorkflow: { status: { live: "off" } } }),
+    );
     const ui = surface();
     refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
     expect(ui.calls.at(-1)).toEqual([LIVE_STATUS_KEY, undefined]);
@@ -474,7 +570,10 @@ describe("the footer honours the settings level", () => {
   test("an unknown level draws the default and reports one diagnostic", () => {
     const root = fixtureRoot("live-unknown");
     seedEffort(root);
-    write(join(root, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "loud" } } }));
+    write(
+      join(root, ".pi", "settings.json"),
+      JSON.stringify({ taskWorkflow: { status: { live: "loud" } } }),
+    );
     const ui = surface();
     refreshLiveLine(root, skillEntry("implement-ticket")!.toolset, ui);
     expect(ui.calls.at(-1)![1]).toContain("implement-ticket");
@@ -491,7 +590,10 @@ describe("the unknown-value diagnostic", () => {
     const root = fixtureRoot("live-diag");
     seedEffort(root);
     const settings = join(root, ".pi", "settings.json");
-    write(settings, JSON.stringify({ taskWorkflow: { status: { live: value } } }));
+    write(
+      settings,
+      JSON.stringify({ taskWorkflow: { status: { live: value } } }),
+    );
     return { root, settings };
   }
 
@@ -514,7 +616,10 @@ describe("the unknown-value diagnostic", () => {
     const { root, settings } = unknownValueRepo("verbose");
     const ui = surface();
     refreshLiveLine(root, OPEN(), ui);
-    write(settings, JSON.stringify({ taskWorkflow: { status: { live: "chatty" } } }));
+    write(
+      settings,
+      JSON.stringify({ taskWorkflow: { status: { live: "chatty" } } }),
+    );
     refreshLiveLine(root, OPEN(), ui);
     expect(ui.notifies).toHaveLength(2);
     expect(ui.notifies[1]).toContain("chatty");
@@ -555,10 +660,14 @@ describe("the unknown-value diagnostic", () => {
       // The typo moves from the project file to the user file: the value is the
       // same, the scope is not, so the operator hears about it once more.
       rmSync(settings);
-      write(join(agentDir, "settings.json"), JSON.stringify({ taskWorkflow: { status: { live: "verbose" } } }));
+      write(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ taskWorkflow: { status: { live: "verbose" } } }),
+      );
       refreshLiveLine(root, OPEN(), ui);
     } finally {
-      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      if (previousAgentDir === undefined)
+        delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
     expect(ui.notifies).toHaveLength(2);
@@ -597,7 +706,9 @@ describe("the unknown-value diagnostic", () => {
     await settle();
     await start({ reason: "startup" }, ctx);
     await settle();
-    const statusNotifies = notifies.filter((message) => message.includes("taskWorkflow.status.live"));
+    const statusNotifies = notifies.filter((message) =>
+      message.includes("taskWorkflow.status.live"),
+    );
     expect(statusNotifies).toHaveLength(2);
   });
 });

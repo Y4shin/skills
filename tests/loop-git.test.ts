@@ -48,7 +48,10 @@ describe("tag creation is always unsigned", () => {
       tag: "loop/ticket-complete/one\nloop/ticket-started/one\n",
     });
     const tags = await git.listTags();
-    expect(tags).toEqual(["loop/ticket-complete/one", "loop/ticket-started/one"]);
+    expect(tags).toEqual([
+      "loop/ticket-complete/one",
+      "loop/ticket-started/one",
+    ]);
     expect(calls).toEqual([["tag", "--no-sign", "--list", "loop/ticket-*"]]);
   });
 
@@ -60,7 +63,10 @@ describe("tag creation is always unsigned", () => {
 
   test("deleteTags passes --no-sign and names every tag", async () => {
     const { calls, git } = fakeRunner();
-    await git.deleteTags(["loop/ticket-started/one", "loop/ticket-complete/one"]);
+    await git.deleteTags([
+      "loop/ticket-started/one",
+      "loop/ticket-complete/one",
+    ]);
     expect(calls).toEqual([
       [
         "tag",
@@ -87,7 +93,9 @@ describe("tag creation is always unsigned", () => {
     const tagCalls = calls.filter((args) => args[0] === "tag");
     expect(tagCalls).toHaveLength(4);
     for (const args of tagCalls) {
-      expect(args, `git ${args.join(" ")} must pass --no-sign`).toContain("--no-sign");
+      expect(args, `git ${args.join(" ")} must pass --no-sign`).toContain(
+        "--no-sign",
+      );
     }
   });
 });
@@ -153,7 +161,9 @@ describe("branch and push operations", () => {
     const broken = createLoopGit(async () => {
       throw new Error("fatal: not a git repository");
     });
-    await expect(broken.commit("docs(ticket): note one")).rejects.toThrow("not a git repository");
+    await expect(broken.commit("docs(ticket): note one")).rejects.toThrow(
+      "not a git repository",
+    );
   });
 
   test("diff reads the partial diff for diagnosis", async () => {

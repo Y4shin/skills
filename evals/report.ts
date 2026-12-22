@@ -10,7 +10,13 @@
  */
 
 import { join } from "node:path";
-import { OUT_DIR, flagString, median, parseArgs, readJsonl } from "./lib/config.ts";
+import {
+  OUT_DIR,
+  flagString,
+  median,
+  parseArgs,
+  readJsonl,
+} from "./lib/config.ts";
 import type { ScoreRow } from "./score.ts";
 
 const DIMENSIONS = [
@@ -28,7 +34,9 @@ function groupKey(row: ScoreRow, by: string): string {
     case "class":
       return row.cls;
     case "guide":
-      return row.hasAddendum ? `guide ${row.addendumChars ?? "?"} chars` : "no guide";
+      return row.hasAddendum
+        ? `guide ${row.addendumChars ?? "?"} chars`
+        : "no guide";
     case "project":
       return row.project || "(unknown)";
     case "model":
@@ -41,7 +49,8 @@ function groupKey(row: ScoreRow, by: string): string {
 function pstdev(values: number[]): number {
   if (values.length < 2) return 0;
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  const variance =
+    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
   return Math.sqrt(variance);
 }
 
@@ -65,12 +74,14 @@ function main(): void {
 
   console.log(`${rows.length} scored messages from ${inputPath}`);
   console.log(`grouped by ${by}\n`);
-  const header = ["group", "n", "mean", "sd", "follow-up", ...DIMENSIONS].map((value, index) =>
-    index === 0 ? value.padEnd(24) : value.padStart(11),
+  const header = ["group", "n", "mean", "sd", "follow-up", ...DIMENSIONS].map(
+    (value, index) => (index === 0 ? value.padEnd(24) : value.padStart(11)),
   );
   console.log(header.join(" "));
 
-  for (const [key, list] of [...groups.entries()].sort((a, b) => b[1].length - a[1].length)) {
+  for (const [key, list] of [...groups.entries()].sort(
+    (a, b) => b[1].length - a[1].length,
+  )) {
     const means = list.map((row) => row.mean);
     const followups = list.filter((row) => row.judgement.needs_followup).length;
     const cells = [
@@ -80,7 +91,9 @@ function main(): void {
       pstdev(means).toFixed(2).padStart(11),
       `${Math.round((100 * followups) / list.length)}%`.padStart(11),
       ...DIMENSIONS.map((dimension) =>
-        median(list.map((row) => row.judgement[dimension])).toFixed(1).padStart(11),
+        median(list.map((row) => row.judgement[dimension]))
+          .toFixed(1)
+          .padStart(11),
       ),
     ];
     console.log(cells.join(" "));
@@ -95,9 +108,13 @@ function main(): void {
       list.push(row.mean);
       byId.set(key, list);
     }
-    const spreads = [...byId.values()].filter((list) => list.length > 1).map(pstdev);
+    const spreads = [...byId.values()]
+      .filter((list) => list.length > 1)
+      .map(pstdev);
     if (spreads.length > 0) {
-      console.log(`\nsample noise: median within-case sd ${median(spreads).toFixed(2)}`);
+      console.log(
+        `\nsample noise: median within-case sd ${median(spreads).toFixed(2)}`,
+      );
       console.log("a variant effect smaller than that is not a result");
     }
   }

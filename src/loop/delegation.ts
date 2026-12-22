@@ -40,7 +40,9 @@ export const DEFAULT_DELEGATION_TIMEOUT_MS = 300_000;
 const nodeAttempts = new Map<string, Map<string, number>>();
 
 /** Start a fresh node-id sequence for one owner run (the loop's by default). */
-export function resetDelegationNodeIds(ownerRunId: string = DEFAULT_OWNER_RUN_ID): void {
+export function resetDelegationNodeIds(
+  ownerRunId: string = DEFAULT_OWNER_RUN_ID,
+): void {
   nodeAttempts.delete(ownerRunId);
 }
 
@@ -213,9 +215,14 @@ function matchesType(type: string, value: unknown): boolean {
  * minLength, maxLength, minimum, maximum, enum, const, anyOf, oneOf, allOf.
  * Returns the first failing field path and what was wrong, or null when valid.
  */
-function schemaError(schema: unknown, value: unknown, path: string): SchemaError | null {
+function schemaError(
+  schema: unknown,
+  value: unknown,
+  path: string,
+): SchemaError | null {
   if (schema === true) return null;
-  if (schema === false) return { field: fieldLabel(path), message: "is not allowed" };
+  if (schema === false)
+    return { field: fieldLabel(path), message: "is not allowed" };
   if (!isObject(schema)) return null;
 
   if (Array.isArray(schema.anyOf)) {
@@ -241,7 +248,10 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
       return deepest;
     }
     if (matches > 1) {
-      return { field: fieldLabel(path), message: "matches more than one allowed shape" };
+      return {
+        field: fieldLabel(path),
+        message: "matches more than one allowed shape",
+      };
     }
   }
   if (Array.isArray(schema.allOf)) {
@@ -252,23 +262,37 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
   }
 
   if ("const" in schema && !sameJson(schema.const, value)) {
-    return { field: fieldLabel(path), message: `must be ${JSON.stringify(schema.const)}` };
+    return {
+      field: fieldLabel(path),
+      message: `must be ${JSON.stringify(schema.const)}`,
+    };
   }
-  if (Array.isArray(schema.enum) && !schema.enum.some((allowed) => sameJson(allowed, value))) {
+  if (
+    Array.isArray(schema.enum) &&
+    !schema.enum.some((allowed) => sameJson(allowed, value))
+  ) {
     return {
       field: fieldLabel(path),
       message: `must be one of ${schema.enum.map((allowed) => JSON.stringify(allowed)).join(", ")}`,
     };
   }
   if (schema.type !== undefined) {
-    const types = (Array.isArray(schema.type) ? schema.type : [schema.type]).map(String);
+    const types = (
+      Array.isArray(schema.type) ? schema.type : [schema.type]
+    ).map(String);
     if (!types.some((type) => matchesType(type, value))) {
-      return { field: fieldLabel(path), message: `must be ${types.join(" or ")}` };
+      return {
+        field: fieldLabel(path),
+        message: `must be ${types.join(" or ")}`,
+      };
     }
   }
 
   if (typeof value === "string") {
-    if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+    if (
+      typeof schema.minLength === "number" &&
+      value.length < schema.minLength
+    ) {
       return {
         field: fieldLabel(path),
         message: `must be at least ${schema.minLength} character(s)${
@@ -276,16 +300,28 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
         }`,
       };
     }
-    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) {
-      return { field: fieldLabel(path), message: `must be at most ${schema.maxLength} character(s)` };
+    if (
+      typeof schema.maxLength === "number" &&
+      value.length > schema.maxLength
+    ) {
+      return {
+        field: fieldLabel(path),
+        message: `must be at most ${schema.maxLength} character(s)`,
+      };
     }
   }
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum) {
-      return { field: fieldLabel(path), message: `must be >= ${schema.minimum}` };
+      return {
+        field: fieldLabel(path),
+        message: `must be >= ${schema.minimum}`,
+      };
     }
     if (typeof schema.maximum === "number" && value > schema.maximum) {
-      return { field: fieldLabel(path), message: `must be <= ${schema.maximum}` };
+      return {
+        field: fieldLabel(path),
+        message: `must be <= ${schema.maximum}`,
+      };
     }
   }
   if (Array.isArray(value)) {
@@ -298,11 +334,18 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
       };
     }
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
-      return { field: fieldLabel(path), message: `must have at most ${schema.maxItems} item(s)` };
+      return {
+        field: fieldLabel(path),
+        message: `must have at most ${schema.maxItems} item(s)`,
+      };
     }
     if (schema.items !== undefined) {
       for (let index = 0; index < value.length; index++) {
-        const error = schemaError(schema.items, value[index], indexPath(path, index));
+        const error = schemaError(
+          schema.items,
+          value[index],
+          indexPath(path, index),
+        );
         if (error !== null) return error;
       }
     }
@@ -319,7 +362,11 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
     }
     for (const [key, propertySchema] of Object.entries(properties)) {
       if (!(key in value)) continue;
-      const error = schemaError(propertySchema, value[key], childPath(path, key));
+      const error = schemaError(
+        propertySchema,
+        value[key],
+        childPath(path, key),
+      );
       if (error !== null) return error;
     }
     if (schema.additionalProperties === false) {
@@ -331,7 +378,11 @@ function schemaError(schema: unknown, value: unknown, path: string): SchemaError
     } else if (isObject(schema.additionalProperties)) {
       for (const key of Object.keys(value)) {
         if (key in properties) continue;
-        const error = schemaError(schema.additionalProperties, value[key], childPath(path, key));
+        const error = schemaError(
+          schema.additionalProperties,
+          value[key],
+          childPath(path, key),
+        );
         if (error !== null) return error;
       }
     }
@@ -370,15 +421,32 @@ export function checkEnvelope<T = Record<string, unknown>>(
   fieldsSchema: JsonSchema,
 ): EnvelopeCheck<T> {
   if (!isObject(value)) {
-    return { ok: false, status: "failed", reason: "the envelope must be an object", field: null };
+    return {
+      ok: false,
+      status: "failed",
+      reason: "the envelope must be an object",
+      field: null,
+    };
   }
-  const extra = Object.keys(value).find((key) => key !== "status" && key !== "fields");
+  const extra = Object.keys(value).find(
+    (key) => key !== "status" && key !== "fields",
+  );
   if (extra !== undefined) {
-    return { ok: false, status: "failed", reason: `${extra} is not allowed in the envelope`, field: extra };
+    return {
+      ok: false,
+      status: "failed",
+      reason: `${extra} is not allowed in the envelope`,
+      field: extra,
+    };
   }
   const status = value.status;
   if (status === undefined) {
-    return { ok: false, status: "failed", reason: "status is required", field: "status" };
+    return {
+      ok: false,
+      status: "failed",
+      reason: "status is required",
+      field: "status",
+    };
   }
   if (status !== "ok" && status !== "blocked" && status !== "failed") {
     return {
@@ -390,13 +458,24 @@ export function checkEnvelope<T = Record<string, unknown>>(
   }
   const fields = value.fields;
   if (fields === undefined) {
-    return { ok: false, status: "failed", reason: "fields is required", field: "fields" };
+    return {
+      ok: false,
+      status: "failed",
+      reason: "fields is required",
+      field: "fields",
+    };
   }
   if (!isObject(fields)) {
-    return { ok: false, status: "failed", reason: "fields must be an object", field: "fields" };
+    return {
+      ok: false,
+      status: "failed",
+      reason: "fields must be an object",
+      field: "fields",
+    };
   }
   if (status === "blocked") {
-    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    const reason =
+      typeof fields.reason === "string" ? fields.reason.trim() : "";
     if (reason === "") {
       return {
         ok: false,
@@ -408,9 +487,15 @@ export function checkEnvelope<T = Record<string, unknown>>(
     return { ok: false, status: "blocked", reason, field: null };
   }
   if (status === "failed") {
-    const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
+    const reason =
+      typeof fields.reason === "string" ? fields.reason.trim() : "";
     return reason === ""
-      ? { ok: false, status: "failed", reason: "the step reported status 'failed'", field: null }
+      ? {
+          ok: false,
+          status: "failed",
+          reason: "the step reported status 'failed'",
+          field: null,
+        }
       : { ok: false, status: "failed", reason, field: "fields.reason" };
   }
   const error = schemaError(fieldsSchema, fields, "fields");
@@ -442,7 +527,10 @@ function metaFromResponse(
   base: DelegationMeta,
 ): DelegationMeta {
   const meta: DelegationMeta = { ...base };
-  if (typeof response.requestId === "string" && response.requestId.trim() !== "") {
+  if (
+    typeof response.requestId === "string" &&
+    response.requestId.trim() !== ""
+  ) {
     meta.requestId = response.requestId;
   }
   if (typeof response.runId === "string" && response.runId.trim() !== "") {
@@ -457,7 +545,12 @@ function metaFromResponse(
     const output = finiteNonNegative(usage.output);
     const cacheRead = finiteNonNegative(usage.cacheRead);
     const cacheWrite = finiteNonNegative(usage.cacheWrite);
-    if (input !== null || output !== null || cacheRead !== null || cacheWrite !== null) {
+    if (
+      input !== null ||
+      output !== null ||
+      cacheRead !== null ||
+      cacheWrite !== null
+    ) {
       const cost = finiteNonNegative(usage.cost);
       meta.usage = {
         input: input ?? 0,
@@ -480,15 +573,26 @@ function resultFromResponse<T>(
   const meta = metaFromResponse(response, baseMeta);
   const status = typeof response.status === "string" ? response.status : "";
   if (status === "timed_out") {
-    return failure<T>("timeout", nodeId, `delegation ${nodeId} timed out`, meta);
+    return failure<T>(
+      "timeout",
+      nodeId,
+      `delegation ${nodeId} timed out`,
+      meta,
+    );
   }
   if (status === "cancelled") {
-    return failure<T>("cancelled", nodeId, `delegation ${nodeId} was cancelled`, meta);
+    return failure<T>(
+      "cancelled",
+      nodeId,
+      `delegation ${nodeId} was cancelled`,
+      meta,
+    );
   }
   if (status !== "completed") {
-    const error = typeof response.error === "string" && response.error.trim() !== ""
-      ? response.error.trim()
-      : "";
+    const error =
+      typeof response.error === "string" && response.error.trim() !== ""
+        ? response.error.trim()
+        : "";
     return failure<T>(
       "error",
       nodeId,
@@ -500,10 +604,20 @@ function resultFromResponse<T>(
   }
   const result = response.result;
   if (!isObject(result) || result.kind !== "structured") {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured result`, meta);
+    return failure<T>(
+      "error",
+      nodeId,
+      `delegation ${nodeId} returned no structured result`,
+      meta,
+    );
   }
   if (!("value" in result)) {
-    return failure<T>("error", nodeId, `delegation ${nodeId} returned no structured value`, meta);
+    return failure<T>(
+      "error",
+      nodeId,
+      `delegation ${nodeId} returned no structured value`,
+      meta,
+    );
   }
   const error = validateValue(schema, result.value);
   if (error !== null) {
@@ -530,7 +644,8 @@ export function delegate<T = unknown>(
 ): Promise<DelegationResult<T>> {
   const ownerRunId = deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID;
   const requestId = randomUUID();
-  const timeoutMs = request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
+  const timeoutMs =
+    request.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_DELEGATION_TIMEOUT_MS;
   const signal = deps.signal;
   const baseMeta: DelegationMeta = {
     requestId,
@@ -540,7 +655,12 @@ export function delegate<T = unknown>(
   // An already-stopped run dispatches nothing: the next step boundary halts.
   if (signal?.aborted) {
     return Promise.resolve(
-      failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
+      failure<T>(
+        "cancelled",
+        request.nodeId,
+        `delegation ${request.nodeId} was cancelled`,
+        baseMeta,
+      ),
     );
   }
 
@@ -561,7 +681,14 @@ export function delegate<T = unknown>(
 
     const onResponse = (payload: unknown): void => {
       if (!isObject(payload) || payload.requestId !== requestId) return;
-      settle(resultFromResponse<T>(payload, request.nodeId, request.schema, baseMeta));
+      settle(
+        resultFromResponse<T>(
+          payload,
+          request.nodeId,
+          request.schema,
+          baseMeta,
+        ),
+      );
     };
 
     const onAbort = (): void => {
@@ -577,7 +704,12 @@ export function delegate<T = unknown>(
         // A cancel that cannot reach the bus still halts the loop.
       }
       settle(
-        failure<T>("cancelled", request.nodeId, `delegation ${request.nodeId} was cancelled`, baseMeta),
+        failure<T>(
+          "cancelled",
+          request.nodeId,
+          `delegation ${request.nodeId} was cancelled`,
+          baseMeta,
+        ),
       );
     };
 
@@ -707,9 +839,21 @@ function recordDispatchRow(
   composed: DispatchableRequest,
   nodeId: string,
   model: string | undefined,
-  meta: { requestId: string; runId?: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number } },
+  meta: {
+    requestId: string;
+    runId?: string;
+    model?: string;
+    usage?: {
+      input: number;
+      output: number;
+      cacheRead: number;
+      cacheWrite: number;
+      cost?: number;
+    };
+  },
 ): void {
-  const effort = typeof composed.effort === "string" ? composed.effort.trim() : "";
+  const effort =
+    typeof composed.effort === "string" ? composed.effort.trim() : "";
   if (effort === "") return;
   try {
     const root = findRoot(deps.cwd);
@@ -725,7 +869,9 @@ function recordDispatchRow(
       rung: composed.rung ?? null,
       runId: meta.runId ?? null,
       usage: meta.usage ?? null,
-      ...(deps.modelsStorePath !== undefined ? { modelsStorePath: deps.modelsStorePath } : {}),
+      ...(deps.modelsStorePath !== undefined
+        ? { modelsStorePath: deps.modelsStorePath }
+        : {}),
     });
     appendJournalRow(effort, row, root);
   } catch {
@@ -753,7 +899,8 @@ export async function dispatchStep<T>(
     deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID,
   );
   const model =
-    composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {});
+    composed.model ??
+    roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {});
   const delegated = await delegate(deps, {
     nodeId,
     agent: composed.agent,
@@ -799,7 +946,10 @@ export function envelopeSchema(fieldsSchema: JsonSchema): JsonSchema {
     required: ["reason"],
     properties: { reason: { type: "string", minLength: 1 } },
   };
-  const branch = (status: "ok" | "blocked" | "failed", fields: JsonSchema): JsonSchema => ({
+  const branch = (
+    status: "ok" | "blocked" | "failed",
+    fields: JsonSchema,
+  ): JsonSchema => ({
     type: "object",
     additionalProperties: false,
     required: ["status", "fields"],

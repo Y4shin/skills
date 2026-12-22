@@ -26,7 +26,13 @@
 
 import { basename } from "node:path";
 import { type Artifact } from "./art.js";
-import { effortGraphs, itemDone, itemFinalizable, type EffortGraph, type ScanIndexLike } from "./graph.js";
+import {
+  effortGraphs,
+  itemDone,
+  itemFinalizable,
+  type EffortGraph,
+  type ScanIndexLike,
+} from "./graph.js";
 
 /** The phases, in the order an effort walks them. */
 export const PHASES = [
@@ -135,7 +141,15 @@ function inside(dir: string, path: string): boolean {
 
 /** An effort view with no artifacts: a directory the scanner read nothing from. */
 function emptyGraph(slug: string): EffortGraph {
-  return { slug, map: null, spec: null, tasks: [], tickets: [], deprecated: [], anomalies: [] };
+  return {
+    slug,
+    map: null,
+    spec: null,
+    tasks: [],
+    tickets: [],
+    deprecated: [],
+    anomalies: [],
+  };
 }
 
 /**
@@ -146,11 +160,21 @@ function emptyGraph(slug: string): EffortGraph {
  * the graph tools report. An artifact outside the directory never leaks into
  * the effort's facts.
  */
-export function effortFacts(index: ScanIndexLike, dir: string, archived = false): EffortFacts {
+export function effortFacts(
+  index: ScanIndexLike,
+  dir: string,
+  archived = false,
+): EffortFacts {
   const slug = basename(dir);
   let graph: EffortGraph | null = null;
   for (const candidate of effortGraphs(index).values()) {
-    const arts = [candidate.map, candidate.spec, ...candidate.tasks, ...candidate.tickets, ...candidate.deprecated];
+    const arts = [
+      candidate.map,
+      candidate.spec,
+      ...candidate.tasks,
+      ...candidate.tickets,
+      ...candidate.deprecated,
+    ];
     if (arts.some((a) => a?.path !== undefined && inside(dir, a.path))) {
       graph = candidate;
       break;
@@ -159,9 +183,15 @@ export function effortFacts(index: ScanIndexLike, dir: string, archived = false)
   const local = index.hits.filter((hit) => inside(dir, hit.path));
   // The schema-5 name wins over the legacy one the migration renames, exactly
   // as the opener has always read it.
-  const archHits = local.filter((hit) => hit.art.type === "architecture" || hit.art.type === "arch spec");
-  const architecture = (archHits.find((hit) => hit.art.type === "architecture") ?? archHits[0])?.art ?? null;
-  const reviews = local.filter((hit) => hit.art.type === "review").map((hit) => hit.art);
+  const archHits = local.filter(
+    (hit) => hit.art.type === "architecture" || hit.art.type === "arch spec",
+  );
+  const architecture =
+    (archHits.find((hit) => hit.art.type === "architecture") ?? archHits[0])
+      ?.art ?? null;
+  const reviews = local
+    .filter((hit) => hit.art.type === "review")
+    .map((hit) => hit.art);
   return {
     slug: graph?.slug ?? slug,
     dir,
@@ -176,17 +206,26 @@ export function effortFacts(index: ScanIndexLike, dir: string, archived = false)
 
 /** Every ticket of the effort, deprecated ones included. */
 export function allTickets(facts: EffortFacts): Artifact[] {
-  return [...facts.graph.tickets, ...facts.graph.deprecated.filter((a) => a.type === "ticket")];
+  return [
+    ...facts.graph.tickets,
+    ...facts.graph.deprecated.filter((a) => a.type === "ticket"),
+  ];
 }
 
 /** Every planning task of the effort, deprecated ones included. */
 function allTasks(facts: EffortFacts): Artifact[] {
-  return [...facts.graph.tasks, ...facts.graph.deprecated.filter((a) => a.type === "task")];
+  return [
+    ...facts.graph.tasks,
+    ...facts.graph.deprecated.filter((a) => a.type === "task"),
+  ];
 }
 
 /** Bug-only efforts carry no architecture document by design. */
 export function bugOnly(facts: EffortFacts): boolean {
-  return facts.graph.tickets.length > 0 && facts.graph.tickets.every((t) => t.subtype === "bug");
+  return (
+    facts.graph.tickets.length > 0 &&
+    facts.graph.tickets.every((t) => t.subtype === "bug")
+  );
 }
 
 /** True when the artifact's document is published: an absent status means stable. */
@@ -201,7 +240,9 @@ export function isStable(art: Artifact): boolean {
  * effort's review settled" has one implementation.
  */
 export function gatingReviews(facts: EffortFacts): Artifact[] {
-  return facts.reviews.filter((r) => r.status !== "deprecated" && r.data.pass !== "end-of-effort");
+  return facts.reviews.filter(
+    (r) => r.status !== "deprecated" && r.data.pass !== "end-of-effort",
+  );
 }
 
 /**
@@ -238,18 +279,34 @@ export function phaseThrough(facts: EffortFacts, phase: PhaseKind): boolean {
 // ─── The position and the rows ────────────────────────────────────────────
 
 function rowOf(art: Artifact, done: boolean): ArtifactRow {
-  return { type: art.type, slug: art.slug, path: art.path ?? "", done, workflowState: art.workflow_state };
+  return {
+    type: art.type,
+    slug: art.slug,
+    path: art.path ?? "",
+    done,
+    workflowState: art.workflow_state,
+  };
 }
 
 /** The order a phase walks its tickets: the one in flight, then the ready ones. */
-const TICKET_ORDER: Record<string, number> = { "in-progress": 0, ready: 1, todo: 2, blocked: 3 };
+const TICKET_ORDER: Record<string, number> = {
+  "in-progress": 0,
+  ready: 1,
+  todo: 2,
+  blocked: 3,
+};
 
 function ticketRank(row: ArtifactRow): number {
-  return row.workflowState === null ? 4 : (TICKET_ORDER[row.workflowState] ?? 4);
+  return row.workflowState === null
+    ? 4
+    : (TICKET_ORDER[row.workflowState] ?? 4);
 }
 
 /** Rows in working order: the unfinished ones first, the done ones behind them. */
-function ordered(rows: ArtifactRow[], rank: (r: ArtifactRow) => number): ArtifactRow[] {
+function ordered(
+  rows: ArtifactRow[],
+  rank: (r: ArtifactRow) => number,
+): ArtifactRow[] {
   return [...rows].sort((a, b) => {
     if (a.done !== b.done) return a.done ? 1 : -1;
     return rank(a) - rank(b);
@@ -288,7 +345,11 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
     // ready_for_spec is the only thing this phase checks: the producer (the
     // Wayfinder reconcile) owns every other precondition.
     const holds: PhaseHold[] =
-      facts.graph.map === null ? ["no-map"] : facts.graph.map.ready_for_spec ? [] : ["map-not-ready"];
+      facts.graph.map === null
+        ? ["no-map"]
+        : facts.graph.map.ready_for_spec
+          ? []
+          : ["map-not-ready"];
     return {
       holds,
       rows: allTasks(facts).map((a) => rowOf(a, itemDone(a))),
@@ -297,7 +358,8 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
     };
   },
   "to-spec": (facts) => {
-    if (facts.graph.spec === null) return { holds: ["no-spec"], rows: [], missing: 1, met: 0 };
+    if (facts.graph.spec === null)
+      return { holds: ["no-spec"], rows: [], missing: 1, met: 0 };
     const stable = isStable(facts.graph.spec);
     return {
       holds: stable ? [] : ["spec-not-stable"],
@@ -312,17 +374,26 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
     // the step to-tickets exists to take. An effort with no spec at all is
     // diagnosed by the architecture document, which is what the opener has
     // always reported there.
-    if (facts.graph.spec !== null && allTickets(facts).length === 0) holds.push("no-tickets");
+    if (facts.graph.spec !== null && allTickets(facts).length === 0)
+      holds.push("no-tickets");
     if (!bugOnly(facts)) {
       if (facts.architecture === null) holds.push("no-architecture");
-      else if (!isStable(facts.architecture)) holds.push("architecture-unstable");
+      else if (!isStable(facts.architecture))
+        holds.push("architecture-unstable");
     }
     // Every ticket counts as produced once it exists; the architecture
     // document counts once it is published.
     const tickets = allTickets(facts).map((a) => rowOf(a, true));
     const rows =
-      facts.architecture === null ? tickets : [...tickets, rowOf(facts.architecture, isStable(facts.architecture))];
-    return { holds, rows, missing: facts.architecture === null ? 1 : 0, met: 0 };
+      facts.architecture === null
+        ? tickets
+        : [...tickets, rowOf(facts.architecture, isStable(facts.architecture))];
+    return {
+      holds,
+      rows,
+      missing: facts.architecture === null ? 1 : 0,
+      met: 0,
+    };
   },
   "implement-ticket": (facts) => {
     // Done-ness is the workflow's own rule: workflow_state done, deprecated
@@ -333,15 +404,26 @@ const PHASE_RULES: Record<PhaseKind, (facts: EffortFacts) => PhaseAnswer> = {
     const unfinished = tickets.length === 0 || !tickets.every(itemDone);
     return {
       holds: unfinished ? ["tickets-unfinished"] : [],
-      rows: ordered(tickets.map((a) => rowOf(a, itemDone(a))), ticketRank),
+      rows: ordered(
+        tickets.map((a) => rowOf(a, itemDone(a))),
+        ticketRank,
+      ),
       missing: 0,
       met: 0,
     };
   },
   "finalize-effort": (facts) => ({
-    holds: undispositionedReviews(facts).length > 0 ? ["findings-undispositioned"] : [],
+    holds:
+      undispositionedReviews(facts).length > 0
+        ? ["findings-undispositioned"]
+        : [],
     rows: facts.reviews.map((r) =>
-      rowOf(r, r.status === "deprecated" || r.data.pass === "end-of-effort" || r.data.dispositioned === true),
+      rowOf(
+        r,
+        r.status === "deprecated" ||
+          r.data.pass === "end-of-effort" ||
+          r.data.dispositioned === true,
+      ),
     ),
     missing: facts.reviews.length === 0 ? 1 : 0,
     met: 0,
@@ -357,7 +439,10 @@ function answerOf(facts: EffortFacts, phase: PhaseKind): PhaseAnswer {
   return PHASE_RULES[phase](facts);
 }
 
-function positionOf(facts: EffortFacts, phase: PhaseKind): PhasePosition & { artifacts: ArtifactRow[] } {
+function positionOf(
+  facts: EffortFacts,
+  phase: PhaseKind,
+): PhasePosition & { artifacts: ArtifactRow[] } {
   const { rows, missing, met } = answerOf(facts, phase);
   const done = rows.filter((r) => r.done).length + met;
   return {
@@ -381,7 +466,12 @@ export function phaseState(facts: EffortFacts): EffortPhaseState {
   const currentIndex = PHASES.findIndex((phase) => !phaseThrough(facts, phase));
   const phases: PhaseRow[] = PHASES.map((phase, index) => ({
     phase,
-    status: currentIndex === -1 || index < currentIndex ? "through" : index === currentIndex ? "current" : "not-started",
+    status:
+      currentIndex === -1 || index < currentIndex
+        ? "through"
+        : index === currentIndex
+          ? "current"
+          : "not-started",
     ...positionOf(facts, phase),
   }));
   return {

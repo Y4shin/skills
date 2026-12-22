@@ -50,7 +50,12 @@ import {
   type LoopRoot,
   type PreflightHold,
 } from "../core/loop-state.js";
-import { findRoot, loadState, scanMemo, uncertaintyPathOf } from "../tools/support.js";
+import {
+  findRoot,
+  loadState,
+  scanMemo,
+  uncertaintyPathOf,
+} from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import {
   dispatchStep,
@@ -112,7 +117,8 @@ export function ticketBudgetMs(
 ): number {
   const key = typeof size === "string" ? size.trim() : "";
   const minutes =
-    (settings.sizeMinutes as Record<string, number>)[key] ?? settings.sizeMinutes.m;
+    (settings.sizeMinutes as Record<string, number>)[key] ??
+    settings.sizeMinutes.m;
   return Math.round(minutes * 60 * 1000);
 }
 
@@ -306,8 +312,7 @@ interface SplitFields {
 type Attempt<T> = DispatchResult<T>;
 
 type StepOutcome<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; stop: ChainResult };
+  { ok: true; nodeId: string; fields: T } | { ok: false; stop: ChainResult };
 
 interface ClimbFailure {
   step: string;
@@ -325,11 +330,16 @@ type ChainAttemptResult =
 
 function contextList(extra: string | readonly string[] | undefined): string[] {
   if (extra === undefined) return [];
-  return (typeof extra === "string" ? [extra] : [...extra]).filter((item) => item.trim() !== "");
+  return (typeof extra === "string" ? [extra] : [...extra]).filter(
+    (item) => item.trim() !== "",
+  );
 }
 
 /** Merge the extra pointers onto a step's pointers without dropping existing context. */
-function withContext(pointers: StepPointers, extra: readonly string[]): StepPointers {
+function withContext(
+  pointers: StepPointers,
+  extra: readonly string[],
+): StepPointers {
   if (extra.length === 0) return pointers;
   const existing = pointers.context;
   const merged =
@@ -368,12 +378,16 @@ function scopeStopReason(
 ): string {
   const boundaries: string[] = [];
   if (fields.out_of_scope) boundaries.push("out-of-scope code");
-  if (fields.api_surface_changed) boundaries.push("an API surface the architecture did not name");
+  if (fields.api_surface_changed)
+    boundaries.push("an API surface the architecture did not name");
   const detail =
     fields.divergences.length === 0
       ? "the deviation reporter named no divergence"
       : fields.divergences.join("; ");
-  const where = branch === null ? `ticket ${ticket}` : `ticket ${ticket} on branch ${branch}`;
+  const where =
+    branch === null
+      ? `ticket ${ticket}`
+      : `ticket ${ticket} on branch ${branch}`;
   return `${where} changed ${boundaries.join(" and ")}: ${detail} (deviation report: ${reportPath})`;
 }
 
@@ -396,10 +410,16 @@ interface PreflightRequest {
 }
 
 /** Read the ticket and the tree fresh and compose the gate's preflight request. */
-function buildPreflightRequest(root: string, effort: string, ticket: string): PreflightRequest {
+function buildPreflightRequest(
+  root: string,
+  effort: string,
+  ticket: string,
+): PreflightRequest {
   const state = loadState(root);
   const schemaVersion =
-    typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
+    typeof state.rest.schema_version === "number"
+      ? state.rest.schema_version
+      : null;
   const index = scanMemo(root)();
   return { effort, ticket, root: loopRoot(index, schemaVersion) };
 }
@@ -457,7 +477,10 @@ export async function runTicketChain(
   const refs: ChainRefs = {};
   const brief = input.brief;
   const { effort, ticket, subtype } = input;
-  const ladderSettings: LadderSettings = readLoopSettings(root, deps.settingsDeps ?? {}).ladder;
+  const ladderSettings: LadderSettings = readLoopSettings(
+    root,
+    deps.settingsDeps ?? {},
+  ).ladder;
   const originalBudgetMs = input.budgetMs;
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
   const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
@@ -471,7 +494,9 @@ export async function runTicketChain(
   let gateDiagnostics: string[] = [];
   const config = readCommandConfig(root, deps.settingsDeps ?? {});
 
-  const attributionFor = (rung: number): { level?: number | null; rung?: number | null } => ({
+  const attributionFor = (
+    rung: number,
+  ): { level?: number | null; rung?: number | null } => ({
     ...(input.level !== undefined ? { level: input.level } : {}),
     rung,
   });
@@ -497,10 +522,14 @@ export async function runTicketChain(
     step,
     refs: { ...refs },
     reason,
-    ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
+    ...(resolutionPath !== undefined
+      ? { resolution_path: resolutionPath }
+      : {}),
     ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
     ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
-    ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
+    ...(gateDiagnostics.length > 0
+      ? { gate_diagnostics: [...gateDiagnostics] }
+      : {}),
     ...extra,
   });
 
@@ -512,7 +541,9 @@ export async function runTicketChain(
     gateDiagnostics = [...config.diagnostics];
     position("command-gate");
     return stop("command-config", "command-gate", absentCommandConfigReason(), {
-      recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
+      recommended_commands: recommendedCommands().map(
+        ({ name, command }) => `${name}: ${command}`,
+      ),
     });
   }
 
@@ -571,19 +602,28 @@ export async function runTicketChain(
       { directory: root },
     );
   } catch (error) {
-    return stop("failed", "state", `state pointer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "state",
+      `state pointer refused: ${messageOf(error)}`,
+    );
   }
   position("state");
 
   const basePointers: StepPointers = {
     ticket_doc: ticketDocRel,
-    ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
+    ...(existsSync(join(root, architectureRel))
+      ? { architecture: architectureRel }
+      : {}),
     ...(brief.ticketBranch !== null ? { branch: brief.ticketBranch } : {}),
   };
   const initialContext = contextList(input.extraContext);
   gateWarnings = [...config.warnings];
   gateDiagnostics = [...config.diagnostics];
-  const gateWarningsList = (): string[] => [...gateWarnings, ...gateDiagnostics];
+  const gateWarningsList = (): string[] => [
+    ...gateWarnings,
+    ...gateDiagnostics,
+  ];
 
   const planningStop = (detail: string): ChainResult => {
     position("planning-work");
@@ -591,8 +631,7 @@ export async function runTicketChain(
   };
 
   type UncertaintyAnswer =
-    | { ok: true; resolutionPath: string }
-    | { ok: false; stop: ChainResult };
+    { ok: true; resolutionPath: string } | { ok: false; stop: ChainResult };
 
   /**
    * One uncertainty stop: read the file the worker left, put its contents to the
@@ -610,7 +649,10 @@ export async function runTicketChain(
     };
     const decline = (why: string): UncertaintyAnswer => {
       position("uncertainty");
-      return { ok: false, stop: stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields) };
+      return {
+        ok: false,
+        stop: stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields),
+      };
     };
     if (!hasFile) {
       return decline(
@@ -624,7 +666,12 @@ export async function runTicketChain(
     }
     let answer: string | null | undefined;
     try {
-      answer = await deps.operatorResolution({ effort, ticket, path: uncertaintyRel, contents });
+      answer = await deps.operatorResolution({
+        effort,
+        ticket,
+        path: uncertaintyRel,
+        contents,
+      });
     } catch (error) {
       return decline(`asking the operator failed: ${messageOf(error)}`);
     }
@@ -645,14 +692,24 @@ export async function runTicketChain(
       position("uncertainty");
       return {
         ok: false,
-        stop: stop("failed", "uncertainty", `uncertainty resolution refused: ${messageOf(error)}`, fields),
+        stop: stop(
+          "failed",
+          "uncertainty",
+          `uncertainty resolution refused: ${messageOf(error)}`,
+          fields,
+        ),
       };
     }
     if (recorded === "") {
       position("uncertainty");
       return {
         ok: false,
-        stop: stop("failed", "uncertainty", "uncertainty resolution returned no path", fields),
+        stop: stop(
+          "failed",
+          "uncertainty",
+          "uncertainty resolution returned no path",
+          fields,
+        ),
       };
     }
     resolutionPath = recorded;
@@ -671,13 +728,16 @@ export async function runTicketChain(
     rung: number,
     attemptBudgetMs: number,
   ): Promise<ChainAttemptResult> => {
-    for (const key of Object.keys(refs) as Array<keyof ChainRefs>) delete refs[key];
+    for (const key of Object.keys(refs) as Array<keyof ChainRefs>)
+      delete refs[key];
     gateRecord = undefined;
     let remainingMs = Math.max(0, attemptBudgetMs);
     // A recorded uncertainty resolution stays in the worker's context on every
     // later attempt, including the attempts of a rung the ladder climbs to.
     let tddContext: string[] =
-      resolutionPath !== undefined ? [...initialContext, resolutionPath] : [...initialContext];
+      resolutionPath !== undefined
+        ? [...initialContext, resolutionPath]
+        : [...initialContext];
     let gateFailureBrief: string | undefined;
     const attribution = attributionFor(rung);
 
@@ -693,15 +753,26 @@ export async function runTicketChain(
       const carried = gate ?? gateRecord;
       return {
         kind: "climb",
-        failure: { step, reason, detail, ...(carried !== undefined ? { gate: carried } : {}) },
+        failure: {
+          step,
+          reason,
+          detail,
+          ...(carried !== undefined ? { gate: carried } : {}),
+        },
       };
     };
 
     const spendSince = (startedAt: number): void => {
-      remainingMs = Math.max(0, remainingMs - Math.max(0, Date.now() - startedAt));
+      remainingMs = Math.max(
+        0,
+        remainingMs - Math.max(0, Date.now() - startedAt),
+      );
     };
 
-    const refusedDispatch = (step: ChainStepName, first: Extract<Attempt<unknown>, { ok: false }>) =>
+    const refusedDispatch = (
+      step: ChainStepName,
+      first: Extract<Attempt<unknown>, { ok: false }>,
+    ) =>
       ({
         kind: "stop",
         result: stop("refused", step, first.detail),
@@ -709,7 +780,8 @@ export async function runTicketChain(
 
     const uncertaintyNow = (fields: TddFields | null): boolean =>
       existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
-    const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
+    const planningNow = (fields: TddFields | null): string =>
+      (fields?.planning_work ?? "").trim();
 
     let landed: ChainResult | null = null;
 
@@ -761,7 +833,10 @@ export async function runTicketChain(
         }
         if (!first.ok) {
           if (first.reason === "blocked" || first.reason === "cancelled") {
-            return { kind: "stop", result: stop("refused", "tdd", first.detail) };
+            return {
+              kind: "stop",
+              result: stop("refused", "tdd", first.detail),
+            };
           }
           const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
           return climb("tdd", detail, detail);
@@ -786,7 +861,8 @@ export async function runTicketChain(
       }
       if (remainingMs <= 0) {
         position("command-gate");
-        const detail = "the ticket's wall-clock budget was spent before the command gate ran";
+        const detail =
+          "the ticket's wall-clock budget was spent before the command gate ran";
         return climb("command-gate", detail, detail);
       }
       const gate = await runCommandGate({
@@ -812,7 +888,9 @@ export async function runTicketChain(
     // layer, so the agent knows the commands already ran and does not re-run
     // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
     const gatePointer =
-      gateRecord !== undefined ? gateBrief(gateRecord, gateWarningsList()) : undefined;
+      gateRecord !== undefined
+        ? gateBrief(gateRecord, gateWarningsList())
+        : undefined;
     const withGate = (pointers: StepPointers): StepPointers =>
       gatePointer === undefined ? pointers : { ...pointers, gate: gatePointer };
 
@@ -829,7 +907,8 @@ export async function runTicketChain(
     for (let attempt = 0; attempt < 2; attempt++) {
       if (remainingMs <= 0) {
         position("verify");
-        const detail = "the ticket's wall-clock budget was spent before the verify step ran";
+        const detail =
+          "the ticket's wall-clock budget was spent before the verify step ran";
         return climb("verify", detail, detail);
       }
       const verifyStarted = Date.now();
@@ -883,7 +962,8 @@ export async function runTicketChain(
     if (subtype === "feature") {
       if (remainingMs <= 0) {
         position("deviation");
-        const detail = "the ticket's wall-clock budget was spent before the deviation step ran";
+        const detail =
+          "the ticket's wall-clock budget was spent before the deviation step ran";
         return climb("deviation", detail, detail);
       }
       const deviationStarted = Date.now();
@@ -896,7 +976,9 @@ export async function runTicketChain(
           pointers: withContext(
             withGate({
               ...basePointers,
-              ...(brief.effortBranch !== null ? { base: brief.effortBranch } : {}),
+              ...(brief.effortBranch !== null
+                ? { base: brief.effortBranch }
+                : {}),
             }),
             initialContext,
           ),
@@ -906,7 +988,10 @@ export async function runTicketChain(
       );
       spendSince(deviationStarted);
       if (!deviationFirst.ok) {
-        if (deviationFirst.reason === "blocked" || deviationFirst.reason === "cancelled") {
+        if (
+          deviationFirst.reason === "blocked" ||
+          deviationFirst.reason === "cancelled"
+        ) {
           return refusedDispatch("deviation", deviationFirst);
         }
         return climb(
@@ -922,13 +1007,21 @@ export async function runTicketChain(
         api_surface_changed: deviationFirst.fields.api_surface_changed,
       };
       position("deviation");
-      if (deviationFirst.fields.out_of_scope || deviationFirst.fields.api_surface_changed) {
+      if (
+        deviationFirst.fields.out_of_scope ||
+        deviationFirst.fields.api_surface_changed
+      ) {
         return {
           kind: "stop",
           result: stop(
             "scope-stop",
             "deviation",
-            scopeStopReason(deviationFirst.fields, ticket, brief.ticketBranch, deviationReportRel),
+            scopeStopReason(
+              deviationFirst.fields,
+              ticket,
+              brief.ticketBranch,
+              deviationReportRel,
+            ),
             { deviation },
           ),
         };
@@ -938,7 +1031,8 @@ export async function runTicketChain(
     // ── The land step merges the ticket branch and deletes it ──────────────
     if (remainingMs <= 0) {
       position("land");
-      const detail = "the ticket's wall-clock budget was spent before the land step ran";
+      const detail =
+        "the ticket's wall-clock budget was spent before the land step ran";
       return climb("land", detail, detail);
     }
     const landStarted = Date.now();
@@ -951,8 +1045,12 @@ export async function runTicketChain(
         pointers: withContext(
           withGate({
             ...basePointers,
-            ...(brief.effortBranch !== null ? { effort_branch: brief.effortBranch } : {}),
-            ...(brief.mergeFlag !== null ? { merge_flag: brief.mergeFlag } : {}),
+            ...(brief.effortBranch !== null
+              ? { effort_branch: brief.effortBranch }
+              : {}),
+            ...(brief.mergeFlag !== null
+              ? { merge_flag: brief.mergeFlag }
+              : {}),
           }),
           initialContext,
         ),
@@ -971,10 +1069,14 @@ export async function runTicketChain(
         `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
       );
     }
-    const branchRequired = brief.ticketBranch !== null && brief.effortBranch !== null;
+    const branchRequired =
+      brief.ticketBranch !== null && brief.effortBranch !== null;
     if (
       branchRequired &&
-      !(landFirst.fields.merged === true && landFirst.fields.branch_deleted === true)
+      !(
+        landFirst.fields.merged === true &&
+        landFirst.fields.branch_deleted === true
+      )
     ) {
       const detail =
         `the land step did not land the ticket: merged=${String(landFirst.fields.merged)}, ` +
@@ -990,11 +1092,15 @@ export async function runTicketChain(
       step: "land",
       refs: { ...refs },
       reason: "",
-      ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
+      ...(resolutionPath !== undefined
+        ? { resolution_path: resolutionPath }
+        : {}),
       ...(deviation !== undefined ? { deviation } : {}),
       ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
       ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
-      ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
+      ...(gateDiagnostics.length > 0
+        ? { gate_diagnostics: [...gateDiagnostics] }
+        : {}),
       merged: landFirst.fields.merged === true,
       branch_deleted: landFirst.fields.branch_deleted === true,
     };
@@ -1009,10 +1115,7 @@ export async function runTicketChain(
   let lastGateRecord: GateRecord | undefined;
   let redeployBudget: number | undefined;
 
-  const escalate = (
-    step: string,
-    diagnosis: string,
-  ): ChainResult => {
+  const escalate = (step: string, diagnosis: string): ChainResult => {
     const question = escalationQuestion(ticket);
     const escalation = escalationSummary({
       effort,
@@ -1039,9 +1142,14 @@ export async function runTicketChain(
   // ticket's rung rows is what re-enables a fresh attempt.
   if (rung > DIAGNOSTIC_RUNG) {
     const lastDiagnostic = lastDiagnosticEndRow(effort, ticket, root);
-    const outcome = typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
-    if (typeof lastDiagnostic?.proposal === "string") proposal = lastDiagnostic.proposal;
-    if (rung === REDEPLOY_RUNG && (outcome === "redeploy" || outcome === "escalated")) {
+    const outcome =
+      typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
+    if (typeof lastDiagnostic?.proposal === "string")
+      proposal = lastDiagnostic.proposal;
+    if (
+      rung === REDEPLOY_RUNG &&
+      (outcome === "redeploy" || outcome === "escalated")
+    ) {
       const next = lastDiagnostic?.nextBudgetMs;
       redeployBudget =
         typeof next === "number" && Number.isFinite(next)
@@ -1057,7 +1165,9 @@ export async function runTicketChain(
 
   for (;;) {
     if (rung === DIAGNOSTIC_RUNG) {
-      writeRungStart(effort, ticket, rung, root, { budgetMs: originalBudgetMs });
+      writeRungStart(effort, ticket, rung, root, {
+        budgetMs: originalBudgetMs,
+      });
       position("diagnostic");
       const attempts = ladderAttempts(effort, ticket, root).filter(
         (attempt) => attempt.outcome !== "running",
@@ -1116,7 +1226,9 @@ export async function runTicketChain(
         return escalate(
           "diagnostic",
           `diagnostic proposal: ${diagnostic.fields.proposal}` +
-            (evidenceFailure === "" ? "" : `; last failure: ${evidenceFailure}`),
+            (evidenceFailure === ""
+              ? ""
+              : `; last failure: ${evidenceFailure}`),
         );
       }
       if (diagnostic.fields.outcome === "split") {
@@ -1164,8 +1276,13 @@ export async function runTicketChain(
             { selector: ticket, subtickets: splitSeedsOf(split.fields) },
             { directory: root },
           );
-          const details = typeof out === "string" ? {} : (out.details as Record<string, unknown>);
-          const created = Array.isArray(details.created) ? (details.created as string[]) : [];
+          const details =
+            typeof out === "string"
+              ? {}
+              : (out.details as Record<string, unknown>);
+          const created = Array.isArray(details.created)
+            ? (details.created as string[])
+            : [];
           const reason = `ticket ${ticket} split into ${created.join(", ")}`;
           writeRungEnd(effort, ticket, rung, root, {
             outcome: "split",
@@ -1176,7 +1293,10 @@ export async function runTicketChain(
             proposal,
           });
           position("split");
-          return stop("split", "split", reason, { created, diagnosis: proposal });
+          return stop("split", "split", reason, {
+            created,
+            diagnosis: proposal,
+          });
         } catch (error) {
           const detail = `ticket split refused: ${messageOf(error)}`;
           lastFailure = detail;
@@ -1211,7 +1331,8 @@ export async function runTicketChain(
 
     const attemptBudgetMs =
       rung === REDEPLOY_RUNG
-        ? redeployBudget ?? redeployBudgetMs(100, originalBudgetMs, ladderSettings)
+        ? (redeployBudget ??
+          redeployBudgetMs(100, originalBudgetMs, ladderSettings))
         : rungBudgetMs(originalBudgetMs, rung, ladderSettings);
     writeRungStart(effort, ticket, rung, root, { budgetMs: attemptBudgetMs });
     const attempt = await runAttempt(rung, attemptBudgetMs);
@@ -1229,7 +1350,10 @@ export async function runTicketChain(
       // gate with no runner seam) ends the rung as `stopped`, so the resume
       // rule restarts this same rung instead of climbing past it.
       writeRungEnd(effort, ticket, rung, root, {
-        outcome: attempt.result.outcome === "failed" ? "stopped" : attempt.result.outcome,
+        outcome:
+          attempt.result.outcome === "failed"
+            ? "stopped"
+            : attempt.result.outcome,
         step: attempt.result.step,
         reason: attempt.result.reason,
       });
@@ -1262,4 +1386,3 @@ export async function runTicketChain(
     rung += 1;
   }
 }
-

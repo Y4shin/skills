@@ -16,7 +16,11 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { skillEntry } from "../src/disclosure.js";
-import { LIVE_STATUS_KEY, refreshLiveLine, spendSegment } from "../src/live-line.js";
+import {
+  LIVE_STATUS_KEY,
+  refreshLiveLine,
+  spendSegment,
+} from "../src/live-line.js";
 import { composeLiveLine } from "../src/core/status-line.js";
 import {
   appendJournalRow,
@@ -48,15 +52,27 @@ const TICKET = (slug: string, workflowState: string) =>
 /** One effort with a map, a spec, and two tickets: alpha done, beta ready. */
 function seedEffort(root: string, effort = "demo"): void {
   const dir = join(root, "docs", "tasks", effort);
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
   write(join(dir, "tickets", "alpha", "ticket.md"), TICKET("alpha", "done"));
   write(join(dir, "tickets", "beta", "ticket.md"), TICKET("beta", "ready"));
-  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${effort}\ntask: null\n`);
+  write(
+    join(root, "docs", "tasks", "state.yaml"),
+    `schema_version: 5\nmap: ${effort}\ntask: null\n`,
+  );
 }
 
 function fixtureRoot(prefix: string): string {
-  const root = join(tmpdir(), `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const root = join(
+    tmpdir(),
+    `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(root, ".git"), { recursive: true });
   mkdirSync(join(root, "docs", "tasks"), { recursive: true });
   roots.push(root);
@@ -73,10 +89,21 @@ interface RecordingSurface {
 function surface(): RecordingSurface {
   const calls: Array<[string, string | undefined]> = [];
   const notifies: string[] = [];
-  return { calls, notifies, setStatus: (key, text) => calls.push([key, text]), notify: (message) => notifies.push(message) };
+  return {
+    calls,
+    notifies,
+    setStatus: (key, text) => calls.push([key, text]),
+    notify: (message) => notifies.push(message),
+  };
 }
 
-function addDispatch(root: string, effort: string, ticket: string | null, cost: number, step = "tdd"): void {
+function addDispatch(
+  root: string,
+  effort: string,
+  ticket: string | null,
+  cost: number,
+  step = "tdd",
+): void {
   appendJournalRow(
     effort,
     dispatchRow({
@@ -94,7 +121,11 @@ function addDispatch(root: string, effort: string, ticket: string | null, cost: 
   );
 }
 
-const POSITION = { done: 1, total: 4, inFlight: { slug: "beta", type: "ticket" } };
+const POSITION = {
+  done: 1,
+  total: 4,
+  inFlight: { slug: "beta", type: "ticket" },
+};
 
 beforeEach(() => {
   resetSpendTotals();
@@ -109,7 +140,11 @@ afterEach(() => {
 
 describe("the spend segment shows the effort total and the current ticket total", () => {
   test("the source renders both totals from the in-memory spend totals", () => {
-    const segment = spendSegment({ effortCost: 1.87, ticketCost: 0.42, currentTicket: "beta" });
+    const segment = spendSegment({
+      effortCost: 1.87,
+      ticketCost: 0.42,
+      currentTicket: "beta",
+    });
     expect(segment).not.toBeNull();
     expect(segment!.text).toBe("$1.87 effort · $0.42 ticket");
     expect(segment!.priority).toBeGreaterThan(0);
@@ -151,7 +186,9 @@ function stubBus(answer: Record<string, unknown>): DelegationEventBus {
     emit(event: string, data: unknown): void {
       if (event !== DELEGATION_REQUEST_EVENT) return;
       const request = data as Record<string, unknown>;
-      for (const handler of [...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? [])]) {
+      for (const handler of [
+        ...(handlers.get(DELEGATION_RESPONSE_EVENT) ?? []),
+      ]) {
         handler({
           requestId: request.requestId,
           ownerRunId: request.ownerRunId,
@@ -234,7 +271,9 @@ describe("the spend segment updates at the next redraw after a dispatch finishes
 
 describe("an effort with no spend yet shows no invented total", () => {
   test("the source answers null for empty spend totals", () => {
-    expect(spendSegment({ effortCost: 0, ticketCost: 0, currentTicket: null })).toBeNull();
+    expect(
+      spendSegment({ effortCost: 0, ticketCost: 0, currentTicket: null }),
+    ).toBeNull();
   });
 
   test("a refresh with no journal draws no spend segment", () => {
@@ -272,7 +311,11 @@ describe("the spend segment never displaces the derived facts", () => {
   test("the line starts with the unchanged derived facts at every level", () => {
     for (const detail of ["phase", "position", "detail"] as const) {
       const derived = composeLiveLine({ ...base, detail });
-      const withSpend = composeLiveLine({ ...base, detail, spend: "$1.87 effort · $0.42 ticket" });
+      const withSpend = composeLiveLine({
+        ...base,
+        detail,
+        spend: "$1.87 effort · $0.42 ticket",
+      });
       expect(withSpend.startsWith(derived)).toBe(true);
       expect(withSpend).toContain("$1.87 effort · $0.42 ticket");
     }
@@ -286,13 +329,25 @@ describe("the spend segment never displaces the derived facts", () => {
       children: "1 child: tdd-worker (implement alpha)",
       note: "waiting on review",
     });
-    expect(line.startsWith("implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining")).toBe(true);
-    expect(line.indexOf("$1.87 effort · $0.42 ticket")).toBeLessThan(line.indexOf("1 child:"));
+    expect(
+      line.startsWith(
+        "implement-ticket: beta (ticket 2 of 4) · workflow-visibility, 3 remaining",
+      ),
+    ).toBe(true);
+    expect(line.indexOf("$1.87 effort · $0.42 ticket")).toBeLessThan(
+      line.indexOf("1 child:"),
+    );
     expect(line.endsWith("waiting on review")).toBe(true);
   });
 
   test("the spend segment never draws a line at the off level", () => {
-    expect(composeLiveLine({ ...base, detail: "off", spend: "$1.87 effort · $0.42 ticket" })).toBe("");
+    expect(
+      composeLiveLine({
+        ...base,
+        detail: "off",
+        spend: "$1.87 effort · $0.42 ticket",
+      }),
+    ).toBe("");
   });
 
   test("a refreshed line keeps the phase, position and note beside the spend segment", () => {
@@ -304,7 +359,9 @@ describe("the spend segment never displaces the derived facts", () => {
       note: () => "waiting on review",
     });
     const line = ui.calls.at(-1)![1]!;
-    expect(line.startsWith("implement-ticket: beta (ticket 2 of 2)")).toBe(true);
+    expect(line.startsWith("implement-ticket: beta (ticket 2 of 2)")).toBe(
+      true,
+    );
     expect(line).toContain("$0.42 effort · $0.42 ticket");
     expect(line.endsWith("waiting on review")).toBe(true);
   });

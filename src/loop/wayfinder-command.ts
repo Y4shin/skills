@@ -99,7 +99,8 @@ const WAYFINDER_OWNER_RUN_ID = "wayfinder";
 const FOREGROUND_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
 
 /** The wayfinder instruction resources the command injects, by resource stem. */
-export type WayfinderResourceName = "research" | "prototype" | "grilling" | "manual" | "reconcile";
+export type WayfinderResourceName =
+  "research" | "prototype" | "grilling" | "manual" | "reconcile";
 
 const RESOURCES_DIR = fileURLToPath(
   new URL("../../skills/engineering/wayfinder/resources", import.meta.url),
@@ -111,7 +112,10 @@ export function wayfinderResourcePath(name: WayfinderResourceName): string {
 }
 
 /** One deps object's instruction resource path, overridable for tests. */
-function resourcePath(deps: WayfinderCommandDeps, name: WayfinderResourceName): string {
+function resourcePath(
+  deps: WayfinderCommandDeps,
+  name: WayfinderResourceName,
+): string {
   return deps.resourcesDir === undefined
     ? wayfinderResourcePath(name)
     : join(deps.resourcesDir, `${name}.md`);
@@ -161,7 +165,9 @@ export interface WayfinderChildInput {
  * layered prompt builder. The request carries no `effort` field, so the loop's
  * dispatch seam writes no journal row for a wayfinder child.
  */
-export function wayfinderChildRequest(input: WayfinderChildInput): DispatchableRequest {
+export function wayfinderChildRequest(
+  input: WayfinderChildInput,
+): DispatchableRequest {
   return {
     step: input.subtype,
     ticketSlug: input.slug,
@@ -285,14 +291,22 @@ export type WayfinderCommandApi = Pick<ExtensionAPI, "registerCommand"> &
   Partial<
     Pick<
       ExtensionAPI,
-      "events" | "exec" | "getActiveTools" | "setActiveTools" | "sendMessage" | "on"
+      | "events"
+      | "exec"
+      | "getActiveTools"
+      | "setActiveTools"
+      | "sendMessage"
+      | "on"
     >
   >;
 
 // ─── Argument parsing ─────────────────────────────────────────────────────────
 
 /** Split `/wayfinder`'s argument text into the effort slug and the optional argument. */
-export function parseWayfinderArgs(args: string): { effort: string; argument: string } {
+export function parseWayfinderArgs(args: string): {
+  effort: string;
+  argument: string;
+} {
   const trimmed = typeof args === "string" ? args.trim() : "";
   if (trimmed === "") return { effort: "", argument: "" };
   const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
@@ -371,10 +385,15 @@ async function applyChildResult(
   const tickets = ticketTools();
   const ctx = { directory: root };
   const mapDoc = parseArtifactFile(mapPath).doc;
-  const existing = readMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION) ?? [];
+  const existing =
+    readMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION) ?? [];
   const line = /^[-*]\s/.test(statement) ? statement : `- ${statement}`;
   const content = [...existing, line].join("\n");
-  const writtenBody = writeMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION, content);
+  const writtenBody = writeMapSection(
+    mapDoc.body,
+    WAYFINDER_DECISIONS_SECTION,
+    content,
+  );
   if (!referencesSlug(writtenBody, slug)) {
     throw new Error(
       `'${slug}' cannot be marked done: the child's map write-back statement does not reference ` +
@@ -386,7 +405,10 @@ async function applyChildResult(
   const priorTask = readFileSync(taskPath, "utf-8");
   const priorMap = readFileSync(mapPath, "utf-8");
   try {
-    await tickets.tw_write_task_note.execute({ selector: slug, note: fields.notes }, ctx);
+    await tickets.tw_write_task_note.execute(
+      { selector: slug, note: fields.notes },
+      ctx,
+    );
     await effort.tw_write_section.execute(
       { selector: mapPath, section: WAYFINDER_DECISIONS_SECTION, content },
       ctx,
@@ -431,7 +453,10 @@ function restoreWriteBack(
 // ─── The main-thread turn ─────────────────────────────────────────────────────
 
 /** Send one instruction to the main thread with a triggered turn, then wait for the turn. */
-async function sendMainThread(deps: WayfinderCommandDeps, content: string): Promise<void> {
+async function sendMainThread(
+  deps: WayfinderCommandDeps,
+  content: string,
+): Promise<void> {
   await deps.sendMessage!(
     { customType: WAYFINDER_MESSAGE, content, display: true },
     { triggerTurn: true },
@@ -485,7 +510,10 @@ function waitAtMost(promise: Promise<void>, ms: number): Promise<boolean> {
  * wait's time limit passes, so a foreground task nobody finishes cannot leave
  * the command unresolved.
  */
-async function waitForForeground(deps: WayfinderCommandDeps, taskPath: string): Promise<void> {
+async function waitForForeground(
+  deps: WayfinderCommandDeps,
+  taskPath: string,
+): Promise<void> {
   if (deps.live !== true || deps.nextAgentEnd === undefined) return;
   const limit = deps.foregroundTimeoutMs ?? FOREGROUND_WAIT_TIMEOUT_MS;
   const deadline = Date.now() + limit;
@@ -509,7 +537,10 @@ async function openWayfinderPhase(
   effort: string,
 ): Promise<{ ok: boolean; reason: string }> {
   if (deps.getActiveTools === undefined || deps.setActiveTools === undefined) {
-    return { ok: false, reason: "the session has no active tool set to open the wayfinder phase" };
+    return {
+      ok: false,
+      reason: "the session has no active tool set to open the wayfinder phase",
+    };
   }
   const ctx: ToolContext = {
     directory: deps.cwd,
@@ -525,10 +556,12 @@ async function openWayfinderPhase(
     if (typeof outcome === "string") return { ok: false, reason: outcome };
     const details = outcome.details as { opened?: unknown; reason?: unknown };
     if (details.opened === true) return { ok: true, reason: "" };
-    if (details.reason === duplicateReason(WAYFINDER_PHASE)) return { ok: true, reason: "" };
+    if (details.reason === duplicateReason(WAYFINDER_PHASE))
+      return { ok: true, reason: "" };
     return {
       ok: false,
-      reason: typeof details.reason === "string" ? details.reason : outcome.text,
+      reason:
+        typeof details.reason === "string" ? details.reason : outcome.text,
     };
   } catch (error) {
     return { ok: false, reason: messageOf(error) };
@@ -542,7 +575,9 @@ async function openWayfinderPhase(
  * and the registered command wraps it with the session's own seams. Every
  * invocation derives its state from the tree and nothing is carried over.
  */
-export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): WayfinderHandler {
+export function createWayfinderCommandHandler(
+  deps: WayfinderCommandDeps,
+): WayfinderHandler {
   // One builder per handler, which is one builder per session: its sent-block
   // set is the session's, and a fresh handler is a fresh session.
   const builder = deps.builder ?? createMainThreadPromptBuilder();
@@ -551,7 +586,11 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     resetDelegationNodeIds(WAYFINDER_OWNER_RUN_ID);
     const { effort: effortArg, argument } = parseWayfinderArgs(args);
     if (effortArg === "") {
-      return refuse(deps, null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
+      return refuse(
+        deps,
+        null,
+        `wayfinder: name an effort: ${WAYFINDER_USAGE}`,
+      );
     }
     const root = findRoot(deps.cwd);
     const resolution = resolveEffort(root, effortArg);
@@ -585,7 +624,10 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     );
     // At most one human-facing task runs on the main thread: a grilling when
     // one is ready, otherwise a manual task. The rest wait for the next pass.
-    const foreground = ready.find((a) => a.subtype === "grilling") ?? ready.find((a) => a.subtype === "manual") ?? null;
+    const foreground =
+      ready.find((a) => a.subtype === "grilling") ??
+      ready.find((a) => a.subtype === "manual") ??
+      null;
 
     // A map already ready for the specification with nothing open is done: no
     // argument is a no-op naming the argument form; any argument becomes the
@@ -635,32 +677,37 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
             events: deps.events,
             cwd: deps.cwd,
             ownerRunId: WAYFINDER_OWNER_RUN_ID,
-            ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
+            ...(deps.settingsDeps !== undefined
+              ? { settingsDeps: deps.settingsDeps }
+              : {}),
           };
-    const childRuns = delegated.map((task): Promise<DispatchResult<WayfinderChildFields>> => {
-      const composed = wayfinderChildRequest({
-        effort,
-        subtype: task.subtype,
-        slug: task.slug,
-        map: mapRel,
-        ticketDoc: task.path === undefined ? "" : relPosix(root, task.path),
-      });
-      if (delegateDeps === null) {
-        return Promise.resolve({
-          ok: false,
-          nodeId: `${composed.step}.${task.slug}`,
-          status: "failed" as const,
-          reason: "no event bus",
-          detail: "the session has no delegation event bus for background children",
+    const childRuns = delegated.map(
+      (task): Promise<DispatchResult<WayfinderChildFields>> => {
+        const composed = wayfinderChildRequest({
+          effort,
+          subtype: task.subtype,
+          slug: task.slug,
+          map: mapRel,
+          ticketDoc: task.path === undefined ? "" : relPosix(root, task.path),
         });
-      }
-      return dispatchStep<WayfinderChildFields>(
-        delegateDeps,
-        composed,
-        WAYFINDER_CHILD_FIELDS_SCHEMA,
-        deps.childTimeoutMs ?? WAYFINDER_CHILD_TIMEOUT_MS,
-      );
-    });
+        if (delegateDeps === null) {
+          return Promise.resolve({
+            ok: false,
+            nodeId: `${composed.step}.${task.slug}`,
+            status: "failed" as const,
+            reason: "no event bus",
+            detail:
+              "the session has no delegation event bus for background children",
+          });
+        }
+        return dispatchStep<WayfinderChildFields>(
+          delegateDeps,
+          composed,
+          WAYFINDER_CHILD_FIELDS_SCHEMA,
+          deps.childTimeoutMs ?? WAYFINDER_CHILD_TIMEOUT_MS,
+        );
+      },
+    );
 
     // The one human-facing task runs on the main thread alongside the children,
     // with its context and the matching resource instruction injected.
@@ -675,7 +722,9 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         ticket: foreground.slug,
         pointers: {
           map: mapRel,
-          ...(foreground.path !== undefined ? { context: [relPosix(root, foreground.path)] } : {}),
+          ...(foreground.path !== undefined
+            ? { context: [relPosix(root, foreground.path)] }
+            : {}),
           ...(argument !== "" ? { argument } : {}),
         },
       });
@@ -693,7 +742,10 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
       const task = delegated[i]!;
       const answer = settled[i]!;
       if (!answer.ok) {
-        result.failed.push({ slug: task.slug, reason: `${answer.status}: ${answer.detail}` });
+        result.failed.push({
+          slug: task.slug,
+          reason: `${answer.status}: ${answer.detail}`,
+        });
         continue;
       }
       try {
@@ -707,7 +759,9 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
     // The reconciliation pass always ends the invocation: it runs after the
     // foreground task and every child, whatever their outcomes.
     const settledForeground =
-      foreground !== null && foreground.path !== undefined && taskSettled(foreground.path);
+      foreground !== null &&
+      foreground.path !== undefined &&
+      taskSettled(foreground.path);
     const workedSlugs = [
       ...(settledForeground && foreground !== null ? [foreground.slug] : []),
       ...result.completed,
@@ -741,11 +795,16 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
 
     const parts: string[] = [];
     if (result.dispatched.length > 0) {
-      parts.push(`dispatched ${result.dispatched.length} background task(s): ${result.dispatched.join(", ")}`);
+      parts.push(
+        `dispatched ${result.dispatched.length} background task(s): ${result.dispatched.join(", ")}`,
+      );
     }
-    if (result.foreground !== null) parts.push(`ran ${result.foreground} on the main thread`);
-    if (result.completed.length > 0) parts.push(`wrote ${result.completed.length} task result(s)`);
-    if (result.failed.length > 0) parts.push(`failed: ${result.failed.map((f) => f.slug).join(", ")}`);
+    if (result.foreground !== null)
+      parts.push(`ran ${result.foreground} on the main thread`);
+    if (result.completed.length > 0)
+      parts.push(`wrote ${result.completed.length} task result(s)`);
+    if (result.failed.length > 0)
+      parts.push(`failed: ${result.failed.map((f) => f.slug).join(", ")}`);
     parts.push("reconciled the map");
     result.text = `wayfinder: ${effort} ${parts.join("; ")}`;
     // The pass summary is an info-level notification, like `/effort-loop`'s
@@ -785,7 +844,8 @@ export function registerWayfinderCommand(
                 const ran = await pi.exec!("git", gitArgs, { cwd: ctx.cwd });
                 if (ran.code !== 0) {
                   throw new Error(
-                    ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`,
+                    ran.stderr.trim() ||
+                      `git ${gitArgs.join(" ")} exited ${ran.code}`,
                   );
                 }
                 return ran.stdout;
@@ -794,11 +854,15 @@ export function registerWayfinderCommand(
           : {}),
         ...(typeof pi.sendMessage === "function"
           ? {
-              sendMessage: (message: WayfinderMessage, options?: WayfinderMessageOptions) =>
-                pi.sendMessage!(message, options),
+              sendMessage: (
+                message: WayfinderMessage,
+                options?: WayfinderMessageOptions,
+              ) => pi.sendMessage!(message, options),
             }
           : {}),
-        ...(typeof ctx.waitForIdle === "function" ? { waitForIdle: () => ctx.waitForIdle() } : {}),
+        ...(typeof ctx.waitForIdle === "function"
+          ? { waitForIdle: () => ctx.waitForIdle() }
+          : {}),
         ...(typeof pi.on === "function"
           ? {
               nextAgentEnd: (timeoutMs?: number) =>
@@ -812,7 +876,11 @@ export function registerWayfinderCommand(
                     if (typeof off === "function") off();
                     resolve();
                   });
-                  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+                  if (
+                    typeof timeoutMs === "number" &&
+                    Number.isFinite(timeoutMs) &&
+                    timeoutMs > 0
+                  ) {
                     timer = setTimeout(() => {
                       if (settled) return;
                       settled = true;

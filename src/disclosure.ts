@@ -173,7 +173,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "tw_get",
       "tw_feedback",
     ],
-    conflicts: ["setup-workflow", "wayfinder", "to-spec", "to-tickets", "implement-ticket", "finalize-effort"],
+    conflicts: [
+      "setup-workflow",
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "implement-ticket",
+      "finalize-effort",
+    ],
   },
   {
     name: "setup-workflow",
@@ -184,7 +191,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     // in-process executor over the found tree root). tw_context is its
     // signature tool.
     toolset: ["tw_context", "tw_migrate", "tw_get", "tw_list", "tw_feedback"],
-    conflicts: ["intake", "wayfinder", "to-spec", "to-tickets", "implement-ticket", "finalize-effort"],
+    conflicts: [
+      "intake",
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "implement-ticket",
+      "finalize-effort",
+    ],
   },
   {
     name: "wayfinder",
@@ -223,7 +237,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "tw_list",
       "tw_feedback",
     ],
-    conflicts: ["intake", "setup-workflow", "to-spec", "to-tickets", "implement-ticket", "finalize-effort"],
+    conflicts: [
+      "intake",
+      "setup-workflow",
+      "to-spec",
+      "to-tickets",
+      "implement-ticket",
+      "finalize-effort",
+    ],
   },
   {
     name: "to-spec",
@@ -236,7 +257,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     // and writes it through the spec writer. tw_write_spec is its signature
     // tool.
     toolset: ["tw_write_spec", "tw_get", "tw_list", "tw_feedback"],
-    conflicts: ["intake", "setup-workflow", "wayfinder", "to-tickets", "implement-ticket", "finalize-effort"],
+    conflicts: [
+      "intake",
+      "setup-workflow",
+      "wayfinder",
+      "to-tickets",
+      "implement-ticket",
+      "finalize-effort",
+    ],
   },
   {
     name: "to-tickets",
@@ -264,7 +292,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "tw_list",
       "tw_feedback",
     ],
-    conflicts: ["intake", "setup-workflow", "wayfinder", "to-spec", "implement-ticket", "finalize-effort"],
+    conflicts: [
+      "intake",
+      "setup-workflow",
+      "wayfinder",
+      "to-spec",
+      "implement-ticket",
+      "finalize-effort",
+    ],
   },
   {
     name: "implement-ticket",
@@ -308,7 +343,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "tw_write_review",
       "tw_feedback",
     ],
-    conflicts: ["intake", "setup-workflow", "wayfinder", "to-spec", "to-tickets", "finalize-effort"],
+    conflicts: [
+      "intake",
+      "setup-workflow",
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "finalize-effort",
+    ],
   },
   {
     name: "finalize-effort",
@@ -344,7 +386,14 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "tw_list",
       "tw_feedback",
     ],
-    conflicts: ["intake", "setup-workflow", "wayfinder", "to-spec", "to-tickets", "implement-ticket"],
+    conflicts: [
+      "intake",
+      "setup-workflow",
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "implement-ticket",
+    ],
   },
   {
     name: "skill-creator",
@@ -358,7 +407,13 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     // keys on is the first of its private tools, a script tool
     // (skill_validate): tw_show is a shared artifact read, disclosed to
     // wayfinder as well, so it is not this entry's private tool.
-    toolset: ["tw_show", "skill_validate", "skill_scaffold", "skill_discover", "tw_feedback"],
+    toolset: [
+      "tw_show",
+      "skill_validate",
+      "skill_scaffold",
+      "skill_discover",
+      "tw_feedback",
+    ],
     conflicts: [],
   },
 ];
@@ -373,9 +428,15 @@ export function skillEntry(name: string): SkillEntry | undefined {
  * declares is shared. Kept for the uniqueness claims a test makes about one
  * writer; the open-set derivation does not need it.
  */
-export function privateToolOf(entry: SkillEntry, tables: readonly SkillEntry[] = SKILL_REGISTRY): string | undefined {
+export function privateToolOf(
+  entry: SkillEntry,
+  tables: readonly SkillEntry[] = SKILL_REGISTRY,
+): string | undefined {
   return entry.toolset.find(
-    (tool) => !tables.some((other) => other.name !== entry.name && other.toolset.includes(tool)),
+    (tool) =>
+      !tables.some(
+        (other) => other.name !== entry.name && other.toolset.includes(tool),
+      ),
   );
 }
 
@@ -390,8 +451,13 @@ export function privateToolOf(entry: SkillEntry, tables: readonly SkillEntry[] =
  * empty). Either shape would make a closed skill look open, so this refuses
  * loudly rather than deriving a wrong open set.
  */
-export function assertDerivableOpenSets(tables: readonly SkillEntry[] = SKILL_REGISTRY): void {
-  const covers = (outer: Iterable<string>, inner: readonly string[]): boolean => {
+export function assertDerivableOpenSets(
+  tables: readonly SkillEntry[] = SKILL_REGISTRY,
+): void {
+  const covers = (
+    outer: Iterable<string>,
+    inner: readonly string[],
+  ): boolean => {
     const set = new Set(outer);
     return inner.every((tool) => set.has(tool));
   };
@@ -409,7 +475,8 @@ export function assertDerivableOpenSets(tables: readonly SkillEntry[] = SKILL_RE
         const a = tables[i];
         const b = tables[k];
         if (a.name === skill.name || b.name === skill.name) continue;
-        if (a.conflicts.includes(b.name) || b.conflicts.includes(a.name)) continue;
+        if (a.conflicts.includes(b.name) || b.conflicts.includes(a.name))
+          continue;
         if (covers([...a.toolset, ...b.toolset], skill.toolset)) {
           throw new Error(
             `disclosure registry: '${a.name}' and '${b.name}' can be open together, and together they declare ` +
@@ -490,10 +557,15 @@ export function buildOpenParameters(gated: boolean = false): TSchema {
   const entries = gated ? openableWhenGated() : SKILL_REGISTRY;
   const openable = entries.map((s) => s.name).join(", ");
   return Type.Object({
-    skill: Type.String({ description: `The workflow skill to open: one of ${openable}` }),
+    skill: Type.String({
+      description: `The workflow skill to open: one of ${openable}`,
+    }),
     effort: Type.String({ description: "The effort the skill works in" }),
     target: Type.Optional(
-      Type.String({ description: "The item the skill works on; required only by a ticket open" }),
+      Type.String({
+        description:
+          "The item the skill works on; required only by a ticket open",
+      }),
     ),
   }) as TSchema;
 }
@@ -505,8 +577,13 @@ export function buildOpenParameters(gated: boolean = false): TSchema {
  * the phase gate owns that refusal, because it names the phase's legal next
  * calls.
  */
-export function validateOpenArgs(args: { skill?: unknown; effort?: unknown; target?: unknown }): void {
-  const entry = typeof args.skill === "string" ? skillEntry(args.skill) : undefined;
+export function validateOpenArgs(args: {
+  skill?: unknown;
+  effort?: unknown;
+  target?: unknown;
+}): void {
+  const entry =
+    typeof args.skill === "string" ? skillEntry(args.skill) : undefined;
   if (!entry) {
     throw new Error(
       `unknown skill '${String(args.skill)}': openable skills are ${SKILL_REGISTRY.map((s) => s.name).join(", ")}`,
@@ -520,6 +597,8 @@ export function validateOpenArgs(args: { skill?: unknown; effort?: unknown; targ
   // thrown validation error; only the stray-target case is argument-shape
   // validation here.
   if (!entry.takesTarget && args.target !== undefined) {
-    throw new Error(`'${entry.name}' takes no target: an open there carries only the effort`);
+    throw new Error(
+      `'${entry.name}' takes no target: an open there carries only the effort`,
+    );
   }
 }

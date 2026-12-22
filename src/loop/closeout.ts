@@ -32,10 +32,7 @@ import {
   type CommandOutcome,
   type CommandRun,
 } from "./command-gate.js";
-import {
-  dispatchStep,
-  type DelegationEventBus,
-} from "./delegation.js";
+import { dispatchStep, type DelegationEventBus } from "./delegation.js";
 import { createLoopGit, type LoopGit } from "./git.js";
 import {
   CI_FIX_FIELDS_SCHEMA,
@@ -84,7 +81,8 @@ function packageScriptCommand(root: string): string | null {
   } catch {
     return null;
   }
-  const scripts = (parsed as { scripts?: Record<string, unknown> } | null)?.scripts;
+  const scripts = (parsed as { scripts?: Record<string, unknown> } | null)
+    ?.scripts;
   if (scripts === null || typeof scripts !== "object") return null;
   // A dedicated `ci` script wins over the test script; both are one command.
   for (const [name, command] of [
@@ -148,7 +146,9 @@ function testingGuideCommand(root: string): string | null {
     return null;
   }
   const lines = body.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^#{1,6}\s+test protocol\b/i.test(line.trim()));
+  const start = lines.findIndex((line) =>
+    /^#{1,6}\s+test protocol\b/i.test(line.trim()),
+  );
   if (start === -1) return null;
   let inAlways = false;
   for (const line of lines.slice(start + 1)) {
@@ -176,7 +176,8 @@ function testingGuideCommand(root: string): string | null {
  */
 export function detectCiCommand(root: string): CiDetection {
   const packageScript = packageScriptCommand(root);
-  if (packageScript !== null) return { command: packageScript, source: "package-scripts" };
+  if (packageScript !== null)
+    return { command: packageScript, source: "package-scripts" };
   const make = makefileCommand(root);
   if (make !== null) return { command: make, source: "makefile" };
   const config = ciConfigCommand(root);
@@ -428,7 +429,9 @@ export async function closeOutTicket(
         "no CI command could be detected from the package scripts, a Makefile, the CI workflow, or the docs/testing.md protocol",
       );
     }
-    commands = [{ name: "ci", line: detection.command, timeoutMs: defaultCommandTimeout }];
+    commands = [
+      { name: "ci", line: detection.command, timeoutMs: defaultCommandTimeout },
+    ];
   }
   const runGate = async (): Promise<GateAnswer> => {
     result.ciAttempts += 1;
@@ -455,7 +458,8 @@ export async function closeOutTicket(
 
   let gate = await runGate();
   if (!gate.ok) {
-    if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+    if ("error" in gate)
+      return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
     result.fixForward = true;
     const failure = gate.failure;
     const failureDetail = excerpt(failure.output);
@@ -469,9 +473,18 @@ export async function closeOutTicket(
         ...(failureDetail !== "" ? { context: failureDetail } : {}),
       },
     });
-    const fixed = await dispatchStep<CiFixFields>(deps, fixRequest, CI_FIX_FIELDS_SCHEMA, timeoutMs);
+    const fixed = await dispatchStep<CiFixFields>(
+      deps,
+      fixRequest,
+      CI_FIX_FIELDS_SCHEMA,
+      timeoutMs,
+    );
     if (!fixed.ok) {
-      return stop("failed", "ci", `the CI fix-forward step failed: ${fixed.detail}`);
+      return stop(
+        "failed",
+        "ci",
+        `the CI fix-forward step failed: ${fixed.detail}`,
+      );
     }
     if (fixed.fields.changed_paths.length > 0) {
       try {
@@ -482,12 +495,17 @@ export async function closeOutTicket(
         );
         if (commit !== null) result.commits.push(commit);
       } catch (error) {
-        return stop("failed", "ci", `the CI repair could not be committed: ${messageOf(error)}`);
+        return stop(
+          "failed",
+          "ci",
+          `the CI repair could not be committed: ${messageOf(error)}`,
+        );
       }
     }
     gate = await runGate();
     if (!gate.ok) {
-      if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+      if ("error" in gate)
+        return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
       const detail = excerpt(gate.failure.output);
       return stop(
         "ci-red",
@@ -506,7 +524,9 @@ export async function closeOutTicket(
       ticket,
       ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
-        ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
+        ...(existsSync(join(root, architectureRel))
+          ? { architecture: architectureRel }
+          : {}),
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
         ticket_doc: ticketDocRel,
       },
@@ -515,13 +535,21 @@ export async function closeOutTicket(
     timeoutMs,
   );
   if (!harvest.ok) {
-    return stop("failed", "harvest", `the knowledge harvest step failed: ${harvest.detail}`);
+    return stop(
+      "failed",
+      "harvest",
+      `the knowledge harvest step failed: ${harvest.detail}`,
+    );
   }
   const updates = [...harvest.fields.documentation_updates];
   result.documentationUpdates = updates;
   if (updates.length > 0) {
     try {
-      const commit = await commitPaths(git, updates, `docs(ticket): harvest knowledge for ${ticket}`);
+      const commit = await commitPaths(
+        git,
+        updates,
+        `docs(ticket): harvest knowledge for ${ticket}`,
+      );
       if (commit !== null) result.commits.push(commit);
     } catch (error) {
       return stop(
@@ -540,36 +568,72 @@ export async function closeOutTicket(
       { directory: root },
     );
   } catch (error) {
-    return stop("failed", "changelog", `the changelog writer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "changelog",
+      `the changelog writer refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 4. The done-marking, after the changelog references the slug ──────────
   try {
-    await tickets.tw_mark_done.execute({ selector: ticket }, { directory: root });
+    await tickets.tw_mark_done.execute(
+      { selector: ticket },
+      { directory: root },
+    );
   } catch (error) {
-    return stop("failed", "done", `the done writer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "done",
+      `the done writer refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 5. The finalizable check, with any anomaly surfaced ───────────────────
   try {
-    const checked = await artifacts.tw_finalizable.execute({ selector: ticket }, { directory: root });
+    const checked = await artifacts.tw_finalizable.execute(
+      { selector: ticket },
+      { directory: root },
+    );
     result.anomalies = anomaliesOf(typeof checked === "string" ? checked : "");
   } catch (error) {
-    return stop("failed", "finalizable", `the finalizable check refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "finalizable",
+      `the finalizable check refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 6. The cleared state pointer and the ticket note, in one commit ───────
   try {
-    await tickets.tw_state_set.execute({ field: "task", value: "null" }, { directory: root });
-    await tickets.tw_write_ticket_note.execute({ selector: ticket, note }, { directory: root });
+    await tickets.tw_state_set.execute(
+      { field: "task", value: "null" },
+      { directory: root },
+    );
+    await tickets.tw_write_ticket_note.execute(
+      { selector: ticket, note },
+      { directory: root },
+    );
   } catch (error) {
-    return stop("failed", "note", `the ticket note could not be written: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "note",
+      `the ticket note could not be written: ${messageOf(error)}`,
+    );
   }
   try {
-    const commit = await commitPaths(git, ["docs/tasks/"], `docs(ticket): note ${ticket}`);
+    const commit = await commitPaths(
+      git,
+      ["docs/tasks/"],
+      `docs(ticket): note ${ticket}`,
+    );
     if (commit !== null) result.commits.push(commit);
   } catch (error) {
-    return stop("failed", "note", `the note and pointer could not be committed: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "note",
+      `the note and pointer could not be committed: ${messageOf(error)}`,
+    );
   }
 
   // ── 7. The push step the profile's push policy renders ────────────────────
@@ -578,7 +642,11 @@ export async function closeOutTicket(
       await git.push(brief.effortBranch);
       result.pushed = true;
     } catch (error) {
-      return stop("failed", "push", `the push step failed: ${messageOf(error)}`);
+      return stop(
+        "failed",
+        "push",
+        `the push step failed: ${messageOf(error)}`,
+      );
     }
   }
 
@@ -586,7 +654,11 @@ export async function closeOutTicket(
   try {
     result.tag = await git.createTag("complete", ticket);
   } catch (error) {
-    return stop("failed", "tag", `the completion tag could not be created: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "tag",
+      `the completion tag could not be created: ${messageOf(error)}`,
+    );
   }
 
   result.step = "tag";
@@ -599,10 +671,22 @@ export async function closeOutTicket(
 // ─── The level-close reconcile ────────────────────────────────────────────────
 
 /** The deviation reports of the named tickets, as repo-relative paths. */
-export function deviationReportsOf(root: string, effort: string, tickets: readonly string[]): string[] {
+export function deviationReportsOf(
+  root: string,
+  effort: string,
+  tickets: readonly string[],
+): string[] {
   const found: string[] = [];
   for (const slug of tickets) {
-    const dir = join(root, "docs", "tasks", effort, "tickets", slug, "deviation-reports");
+    const dir = join(
+      root,
+      "docs",
+      "tasks",
+      effort,
+      "tickets",
+      slug,
+      "deviation-reports",
+    );
     if (!existsSync(dir)) continue;
     let names: string[] = [];
     try {
@@ -634,9 +718,13 @@ export async function writeReconciled(
   fields: ReconcileFields,
 ): Promise<{ sections: string[]; wholeBody: boolean }> {
   const architecture = effortTools().tw_write_architecture;
-  const wholeBody = typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
+  const wholeBody =
+    typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
   if (wholeBody !== "") {
-    await architecture.execute({ selector: effort, content: wholeBody }, { directory: root });
+    await architecture.execute(
+      { selector: effort, content: wholeBody },
+      { directory: root },
+    );
     return { sections: [], wholeBody: true };
   }
   const written: string[] = [];
@@ -679,7 +767,8 @@ export async function reconcileLevel(
   if (!input.tickets.some((t) => t.subtype === "feature")) {
     result.ok = true;
     result.outcome = "skipped";
-    result.reason = "the level holds no feature tickets, so there is no architecture to reconcile";
+    result.reason =
+      "the level holds no feature tickets, so there is no architecture to reconcile";
     return result;
   }
 
@@ -692,7 +781,9 @@ export async function reconcileLevel(
     phase: "implement-ticket",
     pointers: {
       architecture: architectureRel,
-      ...(input.brief.effortBranch !== null ? { base: input.brief.effortBranch } : {}),
+      ...(input.brief.effortBranch !== null
+        ? { base: input.brief.effortBranch }
+        : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
     },
   });
@@ -710,7 +801,10 @@ export async function reconcileLevel(
     if (!dispatched.ok) {
       // A cancelled delegation and a stated stop from the child are the
       // operator's answer, never a failure to retry.
-      if (dispatched.status === "cancelled" || dispatched.status === "blocked") {
+      if (
+        dispatched.status === "cancelled" ||
+        dispatched.status === "blocked"
+      ) {
         result.reason = dispatched.detail;
         return result;
       }
@@ -718,7 +812,11 @@ export async function reconcileLevel(
       continue;
     }
     try {
-      const written = await writeReconciled(root, input.effort, dispatched.fields);
+      const written = await writeReconciled(
+        root,
+        input.effort,
+        dispatched.fields,
+      );
       result.sections = written.sections;
       result.wholeBody = written.wholeBody;
     } catch (error) {

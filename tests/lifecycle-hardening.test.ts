@@ -26,14 +26,24 @@ function writeEffort(
   for (const [name, doc] of Object.entries(files)) {
     const path = join(repo, "docs", "tasks", slug, name);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, dump({ data: doc.data, body: doc.body ?? "\n" }), "utf-8");
+    writeFileSync(
+      path,
+      dump({ data: doc.data, body: doc.body ?? "\n" }),
+      "utf-8",
+    );
   }
 }
 
 beforeAll(() => {
-  repo = join(tmpdir(), `lifecycle-hardening-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  repo = join(
+    tmpdir(),
+    `lifecycle-hardening-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(repo, "docs", "tasks"), { recursive: true });
-  writeFileSync(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: null\ntask: null\n");
+  writeFileSync(
+    join(repo, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: null\ntask: null\n",
+  );
 
   // A finalized map with no spec yet: to-tickets must refuse.
   writeEffort("no-spec", {
@@ -41,22 +51,43 @@ beforeAll(() => {
   });
   // A draft spec: to-tickets must refuse to consume it.
   writeEffort("draft-spec", {
-    "map.md": { data: { type: "map", title: "Draft spec", ready_for_spec: true } },
+    "map.md": {
+      data: { type: "map", title: "Draft spec", ready_for_spec: true },
+    },
     "spec.md": { data: { type: "spec", title: "Draft spec", status: "draft" } },
   });
   // A published spec: to-tickets opens.
   writeEffort("published", {
-    "map.md": { data: { type: "map", title: "Published", ready_for_spec: true } },
-    "spec.md": { data: { type: "spec", title: "Published spec", status: "stable" } },
+    "map.md": {
+      data: { type: "map", title: "Published", ready_for_spec: true },
+    },
+    "spec.md": {
+      data: { type: "spec", title: "Published spec", status: "stable" },
+    },
   });
   // A ticket-ready effort: the missing-target refusal is what a targetless
   // ticket open must reach, not an earlier work-state or architecture check.
   writeEffort("ticketready", {
     "map.md": { data: { type: "map", title: "Ticket ready" } },
-    "spec.md": { data: { type: "spec", title: "Ticket ready spec", status: "stable" } },
-    "architecture.md": { data: { type: "architecture", title: "Ticket ready architecture", status: "stable" } },
+    "spec.md": {
+      data: { type: "spec", title: "Ticket ready spec", status: "stable" },
+    },
+    "architecture.md": {
+      data: {
+        type: "architecture",
+        title: "Ticket ready architecture",
+        status: "stable",
+      },
+    },
     "tickets/one/ticket.md": {
-      data: { type: "ticket", subtype: "feature", title: "One", status: "stable", workflow_state: "ready", blocked_by: [] },
+      data: {
+        type: "ticket",
+        subtype: "feature",
+        title: "One",
+        status: "stable",
+        workflow_state: "ready",
+        blocked_by: [],
+      },
     },
   });
   // A map whose reconcile would pass every old check but still carries fog.
@@ -73,22 +104,48 @@ beforeAll(() => {
   writeEffort("records", {
     "map.md": { data: { type: "map", title: "Records" } },
     "tasks/grill/task.md": {
-      data: { type: "task", subtype: "grilling", title: "Grill", status: "stable", workflow_state: "done", blocked_by: [] },
+      data: {
+        type: "task",
+        subtype: "grilling",
+        title: "Grill",
+        status: "stable",
+        workflow_state: "done",
+        blocked_by: [],
+      },
       body: "\n## Decision to settle\n\nSomething.\n",
     },
     "tickets/fix/ticket.md": {
-      data: { type: "ticket", subtype: "bug", title: "Fix", status: "stable", workflow_state: "ready", blocked_by: [] },
+      data: {
+        type: "ticket",
+        subtype: "bug",
+        title: "Fix",
+        status: "stable",
+        workflow_state: "ready",
+        blocked_by: [],
+      },
     },
   });
   // A finalizable effort with an archived-ready review.
   writeEffort("closing", {
     "map.md": { data: { type: "map", title: "Closing" } },
-    "spec.md": { data: { type: "spec", title: "Closing spec", status: "stable" } },
+    "spec.md": {
+      data: { type: "spec", title: "Closing spec", status: "stable" },
+    },
     "tickets/one/ticket.md": {
-      data: { type: "ticket", subtype: "feature", title: "One", status: "stable", workflow_state: "done", blocked_by: [] },
+      data: {
+        type: "ticket",
+        subtype: "feature",
+        title: "One",
+        status: "stable",
+        workflow_state: "done",
+        blocked_by: [],
+      },
     },
   });
-  writeFileSync(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: closing\ntask: null\n");
+  writeFileSync(
+    join(repo, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: closing\ntask: null\n",
+  );
 });
 
 afterAll(() => {
@@ -116,7 +173,10 @@ function tools() {
 
 describe("opener refusals reach the model", () => {
   test("the parameter schema is a plain object, not a union the provider rejects", () => {
-    const schema = buildOpenParameters() as { type?: string; anyOf?: unknown[] };
+    const schema = buildOpenParameters() as {
+      type?: string;
+      anyOf?: unknown[];
+    };
     expect(schema.type).toBe("object");
     expect(schema.anyOf).toBeUndefined();
   });
@@ -124,7 +184,10 @@ describe("opener refusals reach the model", () => {
   test("an unknown skill is refused with the openable set named", async () => {
     const t = tools();
     await expect(
-      t.tw_open.execute({ skill: "nonsense-skill", effort: "published" }, ctx([...ALWAYS_DECLARED])),
+      t.tw_open.execute(
+        { skill: "nonsense-skill", effort: "published" },
+        ctx([...ALWAYS_DECLARED]),
+      ),
     ).rejects.toThrow(/unknown skill 'nonsense-skill': openable skills are/);
   });
 
@@ -143,7 +206,10 @@ describe("opener refusals reach the model", () => {
 
   test("closing with nothing open names the legal next call instead of vanishing", async () => {
     const t = tools();
-    const result = (await t.tw_close.execute({ skill: "wayfinder" }, ctx([...ALWAYS_DECLARED]))) as ToolResult;
+    const result = (await t.tw_close.execute(
+      { skill: "wayfinder" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as ToolResult;
     expect(result.details.closed).toBe(false);
     expect(result.text).toContain("no workflow skill is open");
     expect(result.text).toContain("tw_open");
@@ -153,7 +219,10 @@ describe("opener refusals reach the model", () => {
 describe("to-tickets consumes a published spec", () => {
   test("refuses an effort with no spec and points at to-spec", async () => {
     const t = tools();
-    const result = (await t.tw_open.execute({ skill: "to-tickets", effort: "no-spec" }, ctx([...ALWAYS_DECLARED]))) as ToolResult;
+    const result = (await t.tw_open.execute(
+      { skill: "to-tickets", effort: "no-spec" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as ToolResult;
     expect(result.details.opened).toBe(false);
     expect(String(result.details.reason)).toContain("no spec");
     expect(result.details.legal_next).toContain("run to-spec");
@@ -161,14 +230,20 @@ describe("to-tickets consumes a published spec", () => {
 
   test("refuses a draft spec", async () => {
     const t = tools();
-    const result = (await t.tw_open.execute({ skill: "to-tickets", effort: "draft-spec" }, ctx([...ALWAYS_DECLARED]))) as ToolResult;
+    const result = (await t.tw_open.execute(
+      { skill: "to-tickets", effort: "draft-spec" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as ToolResult;
     expect(result.details.opened).toBe(false);
     expect(String(result.details.reason)).toContain("not stable");
   });
 
   test("opens on a published spec", async () => {
     const t = tools();
-    const result = (await t.tw_open.execute({ skill: "to-tickets", effort: "published" }, ctx([...ALWAYS_DECLARED]))) as ToolResult;
+    const result = (await t.tw_open.execute(
+      { skill: "to-tickets", effort: "published" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as ToolResult;
     expect(result.details.opened).toBe(true);
   });
 });
@@ -177,9 +252,15 @@ describe("tw_finalize_map refuses with fog still open", () => {
   test("names the fog line and does not set the flag", async () => {
     const t = tools();
     await expect(
-      t.tw_finalize_map.execute({ selector: "foggy" }, ctx([...ALWAYS_DECLARED])),
+      t.tw_finalize_map.execute(
+        { selector: "foggy" },
+        ctx([...ALWAYS_DECLARED]),
+      ),
     ).rejects.toThrow(/Fog' still holds 1 open question/);
-    const map = readFileSync(join(repo, "docs", "tasks", "foggy", "map.md"), "utf-8");
+    const map = readFileSync(
+      join(repo, "docs", "tasks", "foggy", "map.md"),
+      "utf-8",
+    );
     expect(map).not.toContain("ready_for_spec: true");
   });
 });
@@ -192,12 +273,18 @@ describe("the planning-task record writer", () => {
       ctx([...ALWAYS_DECLARED]),
     )) as string;
     expect(out).toContain("Notes");
-    const task = readFileSync(join(repo, "docs", "tasks", "records", "tasks", "grill", "task.md"), "utf-8");
+    const task = readFileSync(
+      join(repo, "docs", "tasks", "records", "tasks", "grill", "task.md"),
+      "utf-8",
+    );
     expect(task).toContain("## Notes");
     expect(task).toContain("markers are");
 
     await expect(
-      t.tw_write_task_note.execute({ selector: "fix", note: "nope" }, ctx([...ALWAYS_DECLARED])),
+      t.tw_write_task_note.execute(
+        { selector: "fix", note: "nope" },
+        ctx([...ALWAYS_DECLARED]),
+      ),
     ).rejects.toThrow(/not a planning task/);
   });
 });
@@ -214,8 +301,16 @@ describe("the advisory review has a home", () => {
       ctx([...ALWAYS_DECLARED]),
     )) as ToolResult;
     expect(result.details.pass).toBe("end-of-effort");
-    const path = join(repo, "docs", "tasks", "records", "end-of-effort-review.md");
-    expect(readFileSync(path, "utf-8")).toContain("One test landed green first");
+    const path = join(
+      repo,
+      "docs",
+      "tasks",
+      "records",
+      "end-of-effort-review.md",
+    );
+    expect(readFileSync(path, "utf-8")).toContain(
+      "One test landed green first",
+    );
     // The finalize triage dispositions the advisory findings in place, so the
     // record lands where the findings live; moving them stays refused.
     const disposed = (await t.tw_write_review.execute(
@@ -223,7 +318,12 @@ describe("the advisory review has a home", () => {
         selector: "records",
         pass: "end-of-effort",
         content: "## Findings\n\n- One test landed green first.",
-        findings: [{ finding: "One test landed green first.", disposition: "informational" }],
+        findings: [
+          {
+            finding: "One test landed green first.",
+            disposition: "informational",
+          },
+        ],
       },
       ctx([...ALWAYS_DECLARED]),
     )) as ToolResult;
@@ -246,9 +346,15 @@ describe("the advisory review has a home", () => {
 describe("the archive clears the state pointer", () => {
   test("archiving the pointed-at effort nulls the map pointer", async () => {
     const t = tools();
-    const out = (await t.tw_archive_effort.execute({ selector: "closing" }, ctx([...ALWAYS_DECLARED]))) as string;
+    const out = (await t.tw_archive_effort.execute(
+      { selector: "closing" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as string;
     expect(out).toContain("map pointer cleared");
-    const state = readFileSync(join(repo, "docs", "tasks", "state.yaml"), "utf-8");
+    const state = readFileSync(
+      join(repo, "docs", "tasks", "state.yaml"),
+      "utf-8",
+    );
     expect(state).toContain("map: null");
     expect(state).not.toContain("map: closing");
   });
@@ -259,7 +365,11 @@ describe("the advisory review does not block the archive", () => {
     const t = tools();
     // The advisory pass writes its own file and cannot set dispositions.
     await t.tw_write_review.execute(
-      { selector: "records", pass: "end-of-effort", content: "## Findings\n\n- A docs detail." },
+      {
+        selector: "records",
+        pass: "end-of-effort",
+        content: "## Findings\n\n- A docs detail.",
+      },
       ctx([...ALWAYS_DECLARED]),
     );
     // The finalize pass dispositions its own findings; the advisory file is
@@ -274,11 +384,22 @@ describe("the advisory review does not block the archive", () => {
       ctx([...ALWAYS_DECLARED]),
     );
     // Mark the map finalizable so the archive gate is the only thing tested.
-    const ticketPath = join(repo, "docs", "tasks", "records", "tickets", "fix", "ticket.md");
+    const ticketPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "records",
+      "tickets",
+      "fix",
+      "ticket.md",
+    );
     const ticket = parse(readFileSync(ticketPath, "utf-8"));
     ticket.data.workflow_state = "done";
     writeFileSync(ticketPath, dump(ticket), "utf-8");
-    const out = (await t.tw_archive_effort.execute({ selector: "records" }, ctx([...ALWAYS_DECLARED]))) as string;
+    const out = (await t.tw_archive_effort.execute(
+      { selector: "records" },
+      ctx([...ALWAYS_DECLARED]),
+    )) as string;
     expect(out).toContain("archived 'records'");
   });
 });
@@ -292,7 +413,9 @@ describe("advisory dispositions are validated like finalize ones", () => {
           selector: "ticketready",
           pass: "end-of-effort",
           content: "## Findings\n\n- x",
-          findings: [{ finding: "x", disposition: "ticket", target: "does-not-exist" }],
+          findings: [
+            { finding: "x", disposition: "ticket", target: "does-not-exist" },
+          ],
         },
         ctx([...ALWAYS_DECLARED]),
       ),
@@ -312,18 +435,33 @@ describe("the close reconcile is recorded and gated", () => {
       ctx([...ALWAYS_DECLARED]),
     );
     // Finalizable: the one ticket is ready, so mark it done for the gate.
-    const ticketPath = join(repo, "docs", "tasks", "ticketready", "tickets", "one", "ticket.md");
+    const ticketPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "ticketready",
+      "tickets",
+      "one",
+      "ticket.md",
+    );
     const ticket = parse(readFileSync(ticketPath, "utf-8"));
     ticket.data.workflow_state = "done";
     writeFileSync(ticketPath, dump(ticket), "utf-8");
     await expect(
-      t.tw_archive_effort.execute({ selector: "ticketready" }, ctx([...ALWAYS_DECLARED])),
+      t.tw_archive_effort.execute(
+        { selector: "ticketready" },
+        ctx([...ALWAYS_DECLARED]),
+      ),
     ).rejects.toThrow(/carries no reconcile record/);
   });
 
   test("each legal reconcile record is accepted, and an illegal one is refused", async () => {
     const t = tools();
-    for (const record of ["done: rewrote the ticket loop section", "none: no architecture change", "unavailable: schema-4 legacy leaf"]) {
+    for (const record of [
+      "done: rewrote the ticket loop section",
+      "none: no architecture change",
+      "unavailable: schema-4 legacy leaf",
+    ]) {
       const out = (await t.tw_write_review.execute(
         {
           selector: "published",
@@ -334,7 +472,10 @@ describe("the close reconcile is recorded and gated", () => {
         ctx([...ALWAYS_DECLARED]),
       )) as ToolResult;
       expect(out.text).toContain("wrote");
-      const written = readFileSync(join(repo, "docs", "tasks", "published", "review.md"), "utf-8");
+      const written = readFileSync(
+        join(repo, "docs", "tasks", "published", "review.md"),
+        "utf-8",
+      );
       expect(written).toContain(`reconcile: "${record}"`);
     }
     await expect(
@@ -368,8 +509,11 @@ describe("the close reconcile is recorded and gated", () => {
       },
       ctx([...ALWAYS_DECLARED]),
     );
-    const written = readFileSync(join(repo, "docs", "tasks", "published", "review.md"), "utf-8");
-    expect(written).toContain("reconcile: \"none: no architecture change\"");
+    const written = readFileSync(
+      join(repo, "docs", "tasks", "published", "review.md"),
+      "utf-8",
+    );
+    expect(written).toContain('reconcile: "none: no architecture change"');
   });
 });
 
@@ -380,13 +524,21 @@ describe("the architecture section writer", () => {
     writeFileSync(
       path,
       dump({
-        data: { type: "architecture", title: "Section fixture", status: "stable" },
+        data: {
+          type: "architecture",
+          title: "Section fixture",
+          status: "stable",
+        },
         body: "\n## Contracts\n\nOld contract text.\n\n## Seams\n\nSeam text stays.\n",
       }),
       "utf-8",
     );
     const out = (await t.tw_write_architecture.execute(
-      { selector: "ticketready", section: "Contracts", content: "New contract text." },
+      {
+        selector: "ticketready",
+        section: "Contracts",
+        content: "New contract text.",
+      },
       ctx([...ALWAYS_DECLARED]),
     )) as string;
     expect(out).toContain("wrote '## Contracts'");
@@ -403,7 +555,10 @@ describe("the architecture section writer", () => {
       { selector: "ticketready", section: "Known gaps", content: "One gap." },
       ctx([...ALWAYS_DECLARED]),
     );
-    const written = readFileSync(join(repo, "docs", "tasks", "ticketready", "architecture.md"), "utf-8");
+    const written = readFileSync(
+      join(repo, "docs", "tasks", "ticketready", "architecture.md"),
+      "utf-8",
+    );
     expect(written).toContain("## Known gaps");
     expect(written).toContain("One gap.");
     expect(written).toContain("Seam text stays.");
@@ -439,8 +594,13 @@ describe("the architecture section writer", () => {
 describe("the printed artifact schema names every schema-5 type", () => {
   test("tw_context names architecture and review, and marks arch spec legacy", async () => {
     const t = tools();
-    const schema = (await t.tw_context.execute({}, ctx([...ALWAYS_DECLARED]))) as string;
-    expect(schema).toContain("### Architecture (`docs/tasks/<effort>/architecture.md`)");
+    const schema = (await t.tw_context.execute(
+      {},
+      ctx([...ALWAYS_DECLARED]),
+    )) as string;
+    expect(schema).toContain(
+      "### Architecture (`docs/tasks/<effort>/architecture.md`)",
+    );
     expect(schema).toContain("type: architecture");
     expect(schema).toContain("### Review (");
     expect(schema).toContain("type: review");
@@ -458,12 +618,19 @@ describe("archived artifacts are history, and the writers say so", () => {
     mkdirSync(archived, { recursive: true });
     writeFileSync(
       join(archived, "architecture.md"),
-      dump({ data: { type: "architecture", title: "Closed", status: "deprecated" }, body: "\n## Seams\n\nOld.\n" }),
+      dump({
+        data: { type: "architecture", title: "Closed", status: "deprecated" },
+        body: "\n## Seams\n\nOld.\n",
+      }),
       "utf-8",
     );
     await expect(
       t.tw_write_architecture.execute(
-        { selector: "docs/tasks/archive/closed-effort/architecture.md", section: "Seams", content: "New." },
+        {
+          selector: "docs/tasks/archive/closed-effort/architecture.md",
+          section: "Seams",
+          content: "New.",
+        },
         ctx([...ALWAYS_DECLARED]),
       ),
     ).rejects.toThrow(/archived effort: the archive is the record/);
@@ -474,12 +641,19 @@ describe("archived artifacts are history, and the writers say so", () => {
     const archived = join(repo, "docs", "tasks", "archive", "closed-effort");
     writeFileSync(
       join(archived, "map.md"),
-      dump({ data: { type: "map", title: "Closed", status: "deprecated" }, body: "\n## Non-goals\n\n- x\n" }),
+      dump({
+        data: { type: "map", title: "Closed", status: "deprecated" },
+        body: "\n## Non-goals\n\n- x\n",
+      }),
       "utf-8",
     );
     await expect(
       t.tw_write_section.execute(
-        { selector: "docs/tasks/archive/closed-effort/map.md", section: "Non-goals", content: "- y" },
+        {
+          selector: "docs/tasks/archive/closed-effort/map.md",
+          section: "Non-goals",
+          content: "- y",
+        },
         ctx([...ALWAYS_DECLARED]),
       ),
     ).rejects.toThrow(/archived effort: the archive is the record/);

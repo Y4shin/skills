@@ -14,14 +14,32 @@
  * count carried between refreshes.
  */
 
-import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionUIContext,
+} from "@earendil-works/pi-coding-agent";
 import { openSkillsIn } from "./disclosure.js";
-import { effortFacts, PHASES, phaseState, type ArtifactRef, type PhaseKind } from "./core/phase-state.js";
-import { composeLiveLine, spendSegment, type LiveSegment } from "./core/status-line.js";
+import {
+  effortFacts,
+  PHASES,
+  phaseState,
+  type ArtifactRef,
+  type PhaseKind,
+} from "./core/phase-state.js";
+import {
+  composeLiveLine,
+  spendSegment,
+  type LiveSegment,
+} from "./core/status-line.js";
 import { spendTotals } from "./loop/journal.js";
 import { readStatusSettings, UNKNOWN_VALUE_MARKER } from "./core/repo-gate.js";
 import { currentStatusNote } from "./status-note.js";
-import { findRoot, loadState, resolveEffort, scanMemo } from "./tools/support.js";
+import {
+  findRoot,
+  loadState,
+  resolveEffort,
+  scanMemo,
+} from "./tools/support.js";
 
 /** The footer key the line is drawn under, and cleared under. */
 export const LIVE_STATUS_KEY = "task-workflow";
@@ -61,21 +79,42 @@ export function openPhase(activeTools: readonly string[]): PhaseKind | null {
  * names. One bounded read per call; nothing is cached across calls, so the
  * answer always reflects the tree as it is now.
  */
-export function liveStateFor(root: string, activeTools: readonly string[]): LiveState | null {
+export function liveStateFor(
+  root: string,
+  activeTools: readonly string[],
+): LiveState | null {
   const phase = openPhase(activeTools);
   if (phase === null) return null;
   const pointer = loadState(root).map;
   if (pointer === null) {
-    return { phase, effort: "", position: { done: 0, total: 0, inFlight: null } };
+    return {
+      phase,
+      effort: "",
+      position: { done: 0, total: 0, inFlight: null },
+    };
   }
   const resolution = resolveEffort(root, pointer);
   if (resolution.kind === "refused") {
-    return { phase, effort: pointer, position: { done: 0, total: 0, inFlight: null } };
+    return {
+      phase,
+      effort: pointer,
+      position: { done: 0, total: 0, inFlight: null },
+    };
   }
-  const facts = effortFacts(scanMemo(root)(), resolution.dir, resolution.archived);
-  const row = phaseState(facts).phases.find((candidate) => candidate.phase === phase);
+  const facts = effortFacts(
+    scanMemo(root)(),
+    resolution.dir,
+    resolution.archived,
+  );
+  const row = phaseState(facts).phases.find(
+    (candidate) => candidate.phase === phase,
+  );
   if (row === undefined) {
-    return { phase, effort: facts.slug, position: { done: 0, total: 0, inFlight: null } };
+    return {
+      phase,
+      effort: facts.slug,
+      position: { done: 0, total: 0, inFlight: null },
+    };
   }
   return {
     phase,
@@ -132,7 +171,10 @@ export function resetStatusDiagnosticMemory(): void {
 }
 
 /** One diagnostic's setting key and its value-and-scope tail, split for comparison. */
-function diagnosticSignature(diagnostic: string): { setting: string; value: string } {
+function diagnosticSignature(diagnostic: string): {
+  setting: string;
+  value: string;
+} {
   const at = diagnostic.indexOf(UNKNOWN_VALUE_MARKER);
   if (at === -1) return { setting: diagnostic, value: "" };
   return { setting: diagnostic.slice(0, at), value: diagnostic.slice(at) };
@@ -143,7 +185,10 @@ function diagnosticSignature(diagnostic: string): { setting: string; value: stri
  * value in the same scope stays silent, and a changed value or scope speaks
  * again. A diagnostic that names no value at all is reported once.
  */
-function reportDiagnostics(diagnostics: readonly string[], ui: LiveStatusSurface): void {
+function reportDiagnostics(
+  diagnostics: readonly string[],
+  ui: LiveStatusSurface,
+): void {
   for (const diagnostic of diagnostics) {
     const { setting, value } = diagnosticSignature(diagnostic);
     if (reportedDiagnostics.get(setting) === value) continue;
@@ -188,7 +233,8 @@ export function refreshLiveLine(
       : state.effort === ""
         ? null
         : readSegment(() => spendSegment(spendTotals(state.effort, root)));
-  const children = segments.children === undefined ? null : readSegment(segments.children);
+  const children =
+    segments.children === undefined ? null : readSegment(segments.children);
   const line = composeLiveLine({
     phase: state.phase,
     effort: state.effort,

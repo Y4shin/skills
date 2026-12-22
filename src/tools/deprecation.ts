@@ -87,12 +87,17 @@ export function deprecationFeedbackRow(
 const answers = new Map<string, DeprecationOutcome>();
 
 /** What this session already answered for a skill, or undefined when unasked. */
-export function deprecationAnswerFor(skill: string): DeprecationOutcome | undefined {
+export function deprecationAnswerFor(
+  skill: string,
+): DeprecationOutcome | undefined {
   return answers.get(skill);
 }
 
 /** Remember one skill's answer for the rest of the session. */
-export function rememberDeprecationAnswer(skill: string, outcome: DeprecationOutcome): void {
+export function rememberDeprecationAnswer(
+  skill: string,
+  outcome: DeprecationOutcome,
+): void {
   answers.set(skill, outcome);
 }
 

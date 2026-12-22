@@ -76,27 +76,37 @@ export function activateCloseTools(deps: HandBackDeps): string[] {
 }
 
 /** What the run reached, what ran, what it created, and what needs the operator's decision. */
-function handBackData(report: LoopReport): { entry: EffortLoopEntryData; text: string } {
-  const created = [...new Set(report.reviewLoops.flatMap((loop) => loop.ticketsCreated))];
+function handBackData(report: LoopReport): {
+  entry: EffortLoopEntryData;
+  text: string;
+} {
+  const created = [
+    ...new Set(report.reviewLoops.flatMap((loop) => loop.ticketsCreated)),
+  ];
   const ran: string[] = [];
   if (report.worked.length > 0) {
-    ran.push(`worked ${report.worked.length} ticket(s): ${report.worked.join(", ")}`);
+    ran.push(
+      `worked ${report.worked.length} ticket(s): ${report.worked.join(", ")}`,
+    );
   } else {
     ran.push("worked no ticket");
   }
-  if (report.closeouts.length > 0) ran.push(`closed out ${report.closeouts.length} ticket(s)`);
+  if (report.closeouts.length > 0)
+    ran.push(`closed out ${report.closeouts.length} ticket(s)`);
   if (report.reconciles.length > 0) {
     ran.push(`reconciled ${report.reconciles.length} dependency level(s)`);
   }
   if (report.effortPass !== null) {
-    ran.push(`end-of-effort pass ${report.effortPass.ok ? "passed" : report.effortPass.outcome}`);
+    ran.push(
+      `end-of-effort pass ${report.effortPass.ok ? "passed" : report.effortPass.outcome}`,
+    );
   }
   if (report.reviewLoops.length > 0) {
     ran.push(`${report.reviewLoops.length} effort review round(s)`);
   }
   const needsOperator = report.ok
     ? "your yes: write the changesets, archive the effort with tw_archive_effort, and land the effort branch (archival, changesets, and landing stay with your yes)"
-    : report.refusal ?? "review the report and decide the next step";
+    : (report.refusal ?? "review the report and decide the next step");
   const state = report.state;
   const entry: EffortLoopEntryData = {
     effort: report.effort ?? "",
@@ -155,7 +165,8 @@ export async function stopHandOff(
   live: boolean,
 ): Promise<string> {
   const lines = [report.text];
-  if (!report.text.includes(JOURNAL_RESUME_NOTE)) lines.push("", JOURNAL_RESUME_NOTE);
+  if (!report.text.includes(JOURNAL_RESUME_NOTE))
+    lines.push("", JOURNAL_RESUME_NOTE);
   lines.push("", STOP_HAND_OFF_INSTRUCTION);
   const text = lines.join("\n");
   if (live) {
@@ -169,7 +180,9 @@ export async function stopHandOff(
   await warn(
     {
       ...(deps.notify !== undefined ? { notify: deps.notify } : {}),
-      ...(deps.sendMessage !== undefined ? { sendMessage: deps.sendMessage } : {}),
+      ...(deps.sendMessage !== undefined
+        ? { sendMessage: deps.sendMessage }
+        : {}),
       live,
     },
     report.text,
