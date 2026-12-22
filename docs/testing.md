@@ -942,6 +942,48 @@ suite normally; do not exclude this file.
   rows. See `tests/loop-recovery.test.ts`, `tests/loop-deviations.test.ts`,
   `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
   `tests/loop-handback.test.ts`.
+- **The deviation ledger is one journal row kind with one category vocabulary.**
+  `src/loop/deviations.ts` owns the four category names as the `readonly`
+  `DEVIATION_CATEGORIES` tuple, and `DEVIATION_FIELDS_SCHEMA`'s `categories`
+  enum in `src/loop/steps.ts` spreads that tuple, so a new category is one
+  tuple entry and no second list. `DeviationRow.categories` types against
+  `DeviationCategory` through a type-only import from `deviations.ts` into
+  `journal.ts`, which keeps the runtime import chain (`steps.ts` to
+  `deviations.ts` to `journal.ts`) cycle-free. The chain writes exactly one row
+  per judgment before it acts: `recorded` for continue, `sent-back` with the
+  rendered guidance in `decision`, and `escalated` with the rendered detail in
+  `reason`. A ledger fixture builds rows with
+  `appendDeviationRow(effort, input, repo)` and reads them back through
+  `deviationRows(effort, repo)` or `readJournal(effort, repo)` filtered to
+  `kind === "deviation"`. `appendDeviationRow` swallows a journal write failure
+  like the rung writers, so a write-failure test asserts no throw (with a
+  directory where the journal file belongs) rather than asserting an error.
+  `deviationBrief` renders one line per row as `ticket <ticket>: <disposition>;
+  categories: <a, b>; report: <path|none>` joined by newlines and answers the
+  empty string for an empty ledger, so a pointer built from it drops out until
+  a deviation is recorded; `deviationSummaryLines(rows)` renders the operator
+  line with the categories in brackets, the divergences, the report path, and
+  any `decision:` or `reason:`. A row the verify path writes carries the fixed
+  category list `["spec"]` (the verifier schema has no `categories` field) and
+  can name a report path whose file does not exist, because the deviation step
+  may not have run in that attempt. See `tests/loop-deviations.test.ts`.
+- **A deviation report heading is added once, through its vocabulary and the
+  procedure tokens.** `DEVIATION_SECTIONS` in `src/core/deviation-report.ts` is
+  the one list of report headings: `DEVIATION_SECTION_HEADINGS` derives from it,
+  `deviationLines` in `src/loop/effort-pass.ts` lowercases that list to decide
+  which sections contribute divergence lines, and both deviation reporters get
+  the heading through the shared procedure. To add one, add the key to
+  `DEVIATION_SECTIONS`, map a `{{DEVIATION_SECTION_*}}` token to it in
+  `DEVIATION_PROCEDURE_TOKENS` (`src/agents/loop-agent-sources.ts`), use that
+  token in `src/agents/procedures/deviation-procedure.md`, then run
+  `npm run agents:sync`: the substitution renders the heading into both
+  `agents/deviation-reporter.md` and `agents/loop-deviation-reporter.md`, so no
+  report heading is typed into an agent file by hand. The non-loop
+  `deviation-reporter` renders the same shared block but its toolbelt has no
+  `structured_output`, so the feasibility judgment fields belong on the `loop-*`
+  agent only, and the heading is pinned in the vocabulary, in
+  `readSharedProcedure("deviation-procedure")`, and in both agent files. See
+  `tests/loop-deviations.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung
   rule applies to every selection.** `drive.ts`'s private
   `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
