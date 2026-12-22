@@ -27,3 +27,7 @@ Before verification and before landing, ensure the ticket branch is checked out,
 ## Blocked by
 
 - `recovery-and-verifier-feedback`
+
+## Implementation notes
+
+Deviation reconciliation before rerun: the architecture now names `LoopGit.mergeAbort()` (merge --abort with reset --merge fallback for a squash conflict), `rebaseOnto`'s `merge-base --is-ancestor` no-op and `git rebase --autostash <base>` (the chain leaves `docs/tasks/state.yaml` dirty), a no-path rebase failure climbing with its error, and the interim climb details `branch refresh conflict: <paths>` and `landing conflict: <paths>` with abort-failure notes. The shared land procedure squash-lands for both land workers; the implement-ticket bug and feature resources, `SKILL.md` chain-args comment, `ticket-chain.js` comments, and the land role label (`ticket lander`) were aligned, and the shared procedure now names `conflict_paths` only where the task schema carries it. `conflict_paths` stays on `StepPointers` for ticket 7's `repairRequest`. Keep `mergeAbort` and the autostash refresh as implemented; no further code change is needed on rerun.
