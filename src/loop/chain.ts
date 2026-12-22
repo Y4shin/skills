@@ -1270,6 +1270,7 @@ export async function runTicketChain(
 
     type RefreshOutcome =
       | { kind: "ok" }
+      | { kind: "rebased" }
       | { kind: "repaired"; changed: boolean }
       | { kind: "fail"; result: ChainAttemptResult };
 
@@ -1310,8 +1311,9 @@ export async function runTicketChain(
     // conflict is dispatched to the bounded repairer; the accepted paths are
     // committed, the rebase continues, and a further conflict on a later
     // commit goes back through the repair gateway while the allowance lasts.
-    // The caller re-runs the gate and verification when source changed. A
-    // failed repair aborts the rebase cleanly before the chain climbs.
+    // A clean stale rebase re-runs the gate and verification as well; a
+    // repaired conflict does so when source changed. A failed repair aborts the
+    // rebase cleanly before the chain climbs.
     const refreshTicketBranch = async (
       step: "verify" | "land",
     ): Promise<RefreshOutcome> => {
@@ -1334,6 +1336,7 @@ export async function runTicketChain(
           messageOf(error);
         return { kind: "fail", result: climb(step, detail, detail) };
       }
+      if (outcome.status === "rebased") return { kind: "rebased" };
       if (outcome.status !== "conflict") return { kind: "ok" };
       let paths = outcome.paths;
       let changed = false;
@@ -1429,7 +1432,10 @@ export async function runTicketChain(
         const refresh = await refreshTicketBranch("verify");
         if (refresh.kind === "fail")
           return { kind: "result", result: refresh.result };
-        if (refresh.kind === "repaired" && refresh.changed) {
+        if (
+          refresh.kind === "rebased" ||
+          (refresh.kind === "repaired" && refresh.changed)
+        ) {
           const gated = await runGateCycle();
           if (gated !== null) return { kind: "result", result: gated };
         }
@@ -1726,7 +1732,10 @@ export async function runTicketChain(
       // local effort branch again; a current branch is a no-op.
       const landRefresh = await refreshTicketBranch("land");
       if (landRefresh.kind === "fail") return landRefresh.result;
-      if (landRefresh.kind === "repaired" && landRefresh.changed) {
+      if (
+        landRefresh.kind === "rebased" ||
+        (landRefresh.kind === "repaired" && landRefresh.changed)
+      ) {
         const gated = await runGateCycle();
         if (gated !== null) return gated;
         const rechecked = await runVerifyPhase({ refresh: false });

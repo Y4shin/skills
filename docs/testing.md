@@ -969,7 +969,10 @@ suite normally; do not exclude this file.
   and refreshes it before verification and before landing
   by checking it out and calling `rebaseOnto` against the local effort branch
   only when `merge-base --is-ancestor` says it is stale; no `fetch` or `pull`
-  ever runs, and a chain test asserts that off the recorded git runner. The
+  ever runs, and a chain test asserts that off the recorded git runner. A clean
+  stale rebase (`rebased`) re-runs the command gate before verification and
+  before landing, while a current branch does not re-gate; the stale-branch
+  chain test counts the gate runs and records two at verification. The
   chain's own `tw_state_set task` call leaves `docs/tasks/state.yaml` modified
   through the chain, so `rebaseOnto` runs `git rebase --autostash <base>`:
   a plain rebase refuses with unstaged changes, and `rebase --abort` reapplies

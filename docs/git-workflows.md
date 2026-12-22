@@ -95,7 +95,9 @@ keeps the profile's merge mode and merge flag.
 The loop keeps ticket history linear without touching origin. Before
 verification and again before landing it checks the ticket branch out and
 rebases it onto the current local effort branch only when the branch is stale;
-a current branch is a no-op and no fetch ever runs. Every implementation cycle
+a current branch is a no-op and no fetch ever runs. A clean stale rebase
+re-runs the command gate before verification and before landing; a current
+branch does not re-run the gate. Every implementation cycle
 also checks the ticket branch out at its top, so a verifier refusal or a
 deviation send-back that re-enters the cycle after a failed landing or a
 landing-conflict repair dispatches the worker on the ticket branch. When the

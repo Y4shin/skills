@@ -626,7 +626,7 @@ describe("linear ticket landing and stale branch refresh", () => {
     ).toBe(false);
   });
 
-  test("a stale ticket branch is rebased onto the local effort branch before verification", async () => {
+  test("a stale ticket branch is rebased onto the local effort branch and re-gated before verification", async () => {
     const repo = makeRepo({ workflowState: "in-progress" });
     // The ticket branch was created off the effort branch and committed to.
     runGit(repo, ["branch", "ticket/one", "effort/demo"]);
@@ -645,6 +645,12 @@ describe("linear ticket landing and stale branch refresh", () => {
     const gitCalls: string[][] = [];
     let rebasedBeforeVerify = false;
     let blockerVisibleAtVerify = false;
+    let gateRuns = 0;
+    let gateRunsAtVerify = -1;
+    const runCommand: CommandRun = async () => {
+      gateRuns += 1;
+      return { code: 0, output: "", durationMs: 0 };
+    };
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         return structured({
@@ -657,13 +663,14 @@ describe("linear ticket landing and stale branch refresh", () => {
       if (request.agent === "loop-slice-verifier") {
         rebasedBeforeVerify = isAncestor(repo, "effort/demo", "HEAD");
         blockerVisibleAtVerify = existsSync(join(repo, "blocker.txt"));
+        gateRunsAtVerify = gateRuns;
         return structured({ verdict: "pass", findings: [] });
       }
       return happyResponder(repo)(request);
     });
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls) },
+      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), runCommand },
       INPUT,
     );
 
@@ -672,6 +679,9 @@ describe("linear ticket landing and stale branch refresh", () => {
     // The rebase ran before verification, so the verifier saw the blocker's code.
     expect(rebasedBeforeVerify).toBe(true);
     expect(blockerVisibleAtVerify).toBe(true);
+    // The clean stale rebase re-ran the command gate before verification.
+    expect(gateRunsAtVerify).toBe(2);
+    expect(gateRuns).toBe(2);
     // Exactly one rebase ran; the pre-land refresh found the branch current.
     expect(gitCalls.filter((args) => args[0] === "rebase")).toEqual([
       ["rebase", "--autostash", "effort/demo"],
