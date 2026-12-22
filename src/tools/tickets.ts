@@ -7,12 +7,52 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { Type } from "typebox";
-import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
+import {
+  parse,
+  dump,
+  type Document,
+  type FrontmatterData,
+} from "../core/frontmatter.js";
 import { referencesSlug, slugRejection } from "../core/slug.js";
-import { readMapSection, writeMapSection, effortDirOf, TICKET_SUBTYPES, type Artifact } from "../core/art.js";
+import {
+  readMapSection,
+  writeMapSection,
+  effortDirOf,
+  TICKET_SUBTYPES,
+  type Artifact,
+} from "../core/art.js";
 import { effortGraphs } from "../core/graph.js";
 import { isPointerName, POINTER_NAMES } from "../core/state.js";
-import { OptBool, OptStr, ScanHit, Str, Tool, clearReadyForSpec, def, defStructured, directoryLeaf, findRoot, graphForPath, isDir, isFile, isInitialized, isInside, liveEffortDir, loadState, normalizedBody, outcome, parseArtifactFile, readText, relPosix, requireV4Shape, resolveArt, saveState, scanMemo, taskRoot, uncertaintyPathOf } from "./support.js";
+import {
+  OptBool,
+  OptStr,
+  ScanHit,
+  Str,
+  Tool,
+  clearReadyForSpec,
+  def,
+  defStructured,
+  directoryLeaf,
+  findRoot,
+  graphForPath,
+  isDir,
+  isFile,
+  isInitialized,
+  isInside,
+  liveEffortDir,
+  loadState,
+  normalizedBody,
+  outcome,
+  parseArtifactFile,
+  readText,
+  relPosix,
+  requireV4Shape,
+  resolveArt,
+  saveState,
+  scanMemo,
+  taskRoot,
+  uncertaintyPathOf,
+} from "./support.js";
 
 /**
  * The ticket half of the done-marking: the changelog entry lands before the
@@ -21,7 +61,12 @@ import { OptBool, OptStr, ScanHit, Str, Tool, clearReadyForSpec, def, defStructu
  * the planning half enforces against the map. A ticket done-marking is not a
  * plan change: ready_for_spec stays untouched.
  */
-function markTicketDone(root: string, path: string, art: Artifact, doc: Document): string {
+function markTicketDone(
+  root: string,
+  path: string,
+  art: Artifact,
+  doc: Document,
+): string {
   const changelogPath = join(taskRoot(root), "CHANGELOG.md");
   if (!isFile(changelogPath)) {
     throw new Error(
@@ -80,7 +125,10 @@ function ticketDocument(seed: TicketSeed): Document {
   if (seed.size !== undefined) data.size = seed.size;
   if (seed.mode !== undefined) data.mode = seed.mode;
   if (seed.review_created === true) data.review_created = true;
-  return { data, body: seed.content !== undefined ? normalizedBody(seed.content) : "\n" };
+  return {
+    data,
+    body: seed.content !== undefined ? normalizedBody(seed.content) : "\n",
+  };
 }
 
 /**
@@ -97,13 +145,22 @@ function validateTicketSeed(seed: TicketSeed): void {
     throw new Error(`ticket '${seed.slug}' has no title`);
   }
   if (!(TICKET_SUBTYPES as readonly string[]).includes(seed.subtype)) {
-    throw new Error(`invalid subtype '${seed.subtype}': a ticket is '${TICKET_SUBTYPES.join("' or '")}'`);
+    throw new Error(
+      `invalid subtype '${seed.subtype}': a ticket is '${TICKET_SUBTYPES.join("' or '")}'`,
+    );
   }
-  if (seed.size !== undefined && !(TICKET_SIZES as readonly string[]).includes(seed.size)) {
-    throw new Error(`invalid size '${seed.size}': use ${TICKET_SIZES.join(" | ")} (absent means m)`);
+  if (
+    seed.size !== undefined &&
+    !(TICKET_SIZES as readonly string[]).includes(seed.size)
+  ) {
+    throw new Error(
+      `invalid size '${seed.size}': use ${TICKET_SIZES.join(" | ")} (absent means m)`,
+    );
   }
   if (seed.mode !== undefined && seed.mode !== "human") {
-    throw new Error(`invalid mode '${seed.mode}': the only mode value is 'human'; omit it otherwise`);
+    throw new Error(
+      `invalid mode '${seed.mode}': the only mode value is 'human'; omit it otherwise`,
+    );
   }
 }
 
@@ -125,10 +182,27 @@ export function ticketTools(): Record<string, Tool> {
         effort: Str("The effort slug the ticket lands in"),
         slug: Str("The ticket slug (lowercase letters, digits, hyphens)"),
         title: Str("The ticket title"),
-        subtype: { type: "string" as const, enum: [...TICKET_SUBTYPES], description: "feature or bug" },
-        size: { type: "string" as const, optional: true, enum: [...TICKET_SIZES], description: "s | m | l | xl; absent means m" },
-        mode: OptStr("'human' when the human must implement it; omit otherwise"),
-        blocked_by: { type: "array" as const, items: { type: "string" as const }, optional: true, description: "Ticket slugs in the same effort that must be done first" },
+        subtype: {
+          type: "string" as const,
+          enum: [...TICKET_SUBTYPES],
+          description: "feature or bug",
+        },
+        size: {
+          type: "string" as const,
+          optional: true,
+          enum: [...TICKET_SIZES],
+          description: "s | m | l | xl; absent means m",
+        },
+        mode: OptStr(
+          "'human' when the human must implement it; omit otherwise",
+        ),
+        blocked_by: {
+          type: "array" as const,
+          items: { type: "string" as const },
+          optional: true,
+          description:
+            "Ticket slugs in the same effort that must be done first",
+        },
         content: OptStr("The ticket body (what to build)"),
         review_created: {
           type: "boolean" as const,
@@ -145,7 +219,9 @@ export function ticketTools(): Record<string, Tool> {
           subtype: String(p.subtype ?? ""),
           size: typeof p.size === "string" ? p.size : undefined,
           mode: typeof p.mode === "string" ? p.mode : undefined,
-          blocked_by: Array.isArray(p.blocked_by) ? p.blocked_by.map(String) : [],
+          blocked_by: Array.isArray(p.blocked_by)
+            ? p.blocked_by.map(String)
+            : [],
           content: typeof p.content === "string" ? p.content : undefined,
           review_created: p.review_created === true,
         };
@@ -153,9 +229,12 @@ export function ticketTools(): Record<string, Tool> {
 
         const effortDir = liveEffortDir(root, p.effort);
         if (effortDir === null) {
-          throw new Error(`no live effort '${p.effort}': create the effort (a map at docs/tasks/<effort>/map.md) before adding tickets`);
+          throw new Error(
+            `no live effort '${p.effort}': create the effort (a map at docs/tasks/<effort>/map.md) before adding tickets`,
+          );
         }
-        const anchor = directoryLeaf(effortDir, "map") ?? directoryLeaf(effortDir, "spec");
+        const anchor =
+          directoryLeaf(effortDir, "map") ?? directoryLeaf(effortDir, "spec");
         if (anchor === null) {
           throw new Error(
             `effort '${p.effort}' has neither a map nor a spec: adding a ticket there would orphan it in the graph`,
@@ -165,12 +244,18 @@ export function ticketTools(): Record<string, Tool> {
 
         const index = scanMemo(root)();
         const inEffort = (path: string): boolean => isInside(effortDir, path);
-        const clash = index.hits.find((h) => h.art.slug === seed.slug && inEffort(h.path));
+        const clash = index.hits.find(
+          (h) => h.art.slug === seed.slug && inEffort(h.path),
+        );
         if (clash !== undefined) {
-          throw new Error(`'${seed.slug}' already exists in '${p.effort}' (${clash.art.type} at ${relPosix(root, clash.path)})`);
+          throw new Error(
+            `'${seed.slug}' already exists in '${p.effort}' (${clash.art.type} at ${relPosix(root, clash.path)})`,
+          );
         }
         if (isDir(join(effortDir, "tickets", seed.slug))) {
-          throw new Error(`'${seed.slug}' already exists in '${p.effort}' (its ticket directory is there)`);
+          throw new Error(
+            `'${seed.slug}' already exists in '${p.effort}' (its ticket directory is there)`,
+          );
         }
 
         for (const target of seed.blocked_by) {
@@ -178,7 +263,10 @@ export function ticketTools(): Record<string, Tool> {
             throw new Error(`ticket '${seed.slug}' cannot block on itself`);
           }
           const known = index.hits.find(
-            (h) => h.art.type === "ticket" && h.art.slug === target && inEffort(h.path),
+            (h) =>
+              h.art.type === "ticket" &&
+              h.art.slug === target &&
+              inEffort(h.path),
           );
           if (known === undefined) {
             throw new Error(
@@ -204,32 +292,51 @@ export function ticketTools(): Record<string, Tool> {
         "reads. Refuses an original that is already done or deprecated, duplicate or unsafe sub slugs, sub " +
         "edges that dangle or name the superseded original, and v3-shape artifacts.",
       Type.Object({
-        selector: Type.String({ description: "The original ticket slug or path" }),
+        selector: Type.String({
+          description: "The original ticket slug or path",
+        }),
         subtickets: Type.Array(
           Type.Object({
-            slug: Type.String({ description: "The sub-ticket slug (lowercase letters, digits, hyphens)" }),
+            slug: Type.String({
+              description:
+                "The sub-ticket slug (lowercase letters, digits, hyphens)",
+            }),
             title: Type.String({ description: "The sub-ticket title" }),
             size: Type.Optional(
-              Type.Union(TICKET_SIZES.map((s) => Type.Literal(s)), { description: "s | m | l | xl; absent means m" }),
+              Type.Union(
+                TICKET_SIZES.map((s) => Type.Literal(s)),
+                { description: "s | m | l | xl; absent means m" },
+              ),
             ),
             blocked_by: Type.Optional(
               Type.Array(
-                Type.String({ description: "Extra edges: sibling sub slugs (sequential work) or other tickets of the effort" }),
+                Type.String({
+                  description:
+                    "Extra edges: sibling sub slugs (sequential work) or other tickets of the effort",
+                }),
               ),
             ),
-            content: Type.Optional(Type.String({ description: "The sub-ticket body (what to build)" })),
+            content: Type.Optional(
+              Type.String({
+                description: "The sub-ticket body (what to build)",
+              }),
+            ),
           }),
           { description: "The sub-tickets that replace the original" },
         ),
       }),
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
-        const subs: TicketSeed[] = (Array.isArray(p.subtickets) ? p.subtickets : []).map((raw: any) => ({
+        const subs: TicketSeed[] = (
+          Array.isArray(p.subtickets) ? p.subtickets : []
+        ).map((raw: any) => ({
           slug: String(raw?.slug ?? ""),
           title: typeof raw?.title === "string" ? raw.title : "",
           subtype: "",
           size: typeof raw?.size === "string" ? raw.size : undefined,
-          blocked_by: Array.isArray(raw?.blocked_by) ? raw.blocked_by.map(String) : [],
+          blocked_by: Array.isArray(raw?.blocked_by)
+            ? raw.blocked_by.map(String)
+            : [],
           content: typeof raw?.content === "string" ? raw.content : undefined,
         }));
         if (subs.length === 0) {
@@ -239,16 +346,24 @@ export function ticketTools(): Record<string, Tool> {
         const original = resolveArt(root, p.selector, "ticket");
         requireV4Shape(original.art);
         if (original.art.status === "deprecated") {
-          throw new Error(`'${original.art.slug}' is deprecated; deprecated counts as done`);
+          throw new Error(
+            `'${original.art.slug}' is deprecated; deprecated counts as done`,
+          );
         }
         if (original.art.workflow_state === "done") {
-          throw new Error(`'${original.art.slug}' is already done; there is no work left to split`);
+          throw new Error(
+            `'${original.art.slug}' is already done; there is no work left to split`,
+          );
         }
         const effortKey = effortDirOf(original.path ?? "");
         if (effortKey === null || effortKey.split(/[\\/]/)[0] === "archive") {
-          throw new Error(`'${original.art.slug}' sits in no live effort; splits happen in a live effort`);
+          throw new Error(
+            `'${original.art.slug}' sits in no live effort; splits happen in a live effort`,
+          );
         }
-        const effortDir = dirname(dirname(dirname(resolvePath(original.path!))));
+        const effortDir = dirname(
+          dirname(dirname(resolvePath(original.path!))),
+        );
         const inheritedSubtype = original.art.subtype ?? "feature";
         for (const sub of subs) {
           validateTicketSeed({ ...sub, subtype: inheritedSubtype });
@@ -259,15 +374,23 @@ export function ticketTools(): Record<string, Tool> {
         const siblingSlugs = new Set<string>();
         for (const sub of subs) {
           if (siblingSlugs.has(sub.slug)) {
-            throw new Error(`duplicate sub-ticket slug '${sub.slug}' in the split`);
+            throw new Error(
+              `duplicate sub-ticket slug '${sub.slug}' in the split`,
+            );
           }
           siblingSlugs.add(sub.slug);
           if (sub.slug === original.art.slug) {
-            throw new Error(`'${sub.slug}' is the superseded original; a sub-ticket needs a new slug`);
+            throw new Error(
+              `'${sub.slug}' is the superseded original; a sub-ticket needs a new slug`,
+            );
           }
-          const clash = index.hits.find((h) => h.art.slug === sub.slug && inEffort(h.path));
+          const clash = index.hits.find(
+            (h) => h.art.slug === sub.slug && inEffort(h.path),
+          );
           if (clash !== undefined) {
-            throw new Error(`'${sub.slug}' already exists in the effort (${clash.art.type} at ${relPosix(root, clash.path)})`);
+            throw new Error(
+              `'${sub.slug}' already exists in the effort (${clash.art.type} at ${relPosix(root, clash.path)})`,
+            );
           }
         }
         for (const sub of subs) {
@@ -279,7 +402,10 @@ export function ticketTools(): Record<string, Tool> {
               );
             }
             const known = index.hits.find(
-              (h) => h.art.type === "ticket" && h.art.slug === target && inEffort(h.path),
+              (h) =>
+                h.art.type === "ticket" &&
+                h.art.slug === target &&
+                inEffort(h.path),
             );
             if (known === undefined) {
               throw new Error(
@@ -296,7 +422,9 @@ export function ticketTools(): Record<string, Tool> {
             subtype: inheritedSubtype,
             // The sub-tickets inherit the original's edges and chain between
             // themselves through the caller's per-sub blocked_by.
-            blocked_by: [...new Set([...original.art.blocked_by, ...sub.blocked_by])],
+            blocked_by: [
+              ...new Set([...original.art.blocked_by, ...sub.blocked_by]),
+            ],
           };
           const ticketDir = join(effortDir, "tickets", sub.slug);
           const ticketPath = join(ticketDir, "ticket.md");
@@ -312,7 +440,11 @@ export function ticketTools(): Record<string, Tool> {
 
         return outcome(
           `split '${original.art.slug}': created ${created.join(", ")}; original superseded (status: deprecated, workflow_state: done).`,
-          { original: original.art.slug, created, supersededBy: subs.map((s) => s.slug) },
+          {
+            original: original.art.slug,
+            created,
+            supersededBy: subs.map((s) => s.slug),
+          },
         );
       },
     ),
@@ -342,7 +474,9 @@ export function ticketTools(): Record<string, Tool> {
         const { path, art, doc } = hit;
         requireV4Shape(art);
         if (art.status === "deprecated") {
-          throw new Error(`'${art.slug}' is deprecated; deprecated counts as done`);
+          throw new Error(
+            `'${art.slug}' is deprecated; deprecated counts as done`,
+          );
         }
         if (art.workflow_state === "done") {
           throw new Error(`'${art.slug}' is already done`);
@@ -350,7 +484,8 @@ export function ticketTools(): Record<string, Tool> {
         if (art.type === "ticket") {
           return markTicketDone(root, path, art, doc);
         }
-        const mapArt = graphForPath(effortGraphs(scanMemo(root)()), path)?.map ?? null;
+        const mapArt =
+          graphForPath(effortGraphs(scanMemo(root)()), path)?.map ?? null;
         if (mapArt === null || !mapArt.path) {
           throw new Error(
             `'${art.slug}' sits in an effort with no map; there is no map its recorded results could have been written back to`,
@@ -384,21 +519,30 @@ export function ticketTools(): Record<string, Tool> {
         const root = findRoot(ctx.directory);
         const reason = typeof p.reason === "string" ? p.reason.trim() : "";
         if (reason === "") {
-          throw new Error("reason is empty: a blocked marking states what would unblock the task");
+          throw new Error(
+            "reason is empty: a blocked marking states what would unblock the task",
+          );
         }
         const { path, art, doc } = resolveArt(root, p.selector, "task");
         requireV4Shape(art);
         if (art.status === "deprecated") {
-          throw new Error(`'${art.slug}' is deprecated; deprecated counts as done`);
+          throw new Error(
+            `'${art.slug}' is deprecated; deprecated counts as done`,
+          );
         }
         if (art.workflow_state === "done") {
-          throw new Error(`'${art.slug}' is already done; a done task cannot be marked blocked`);
+          throw new Error(
+            `'${art.slug}' is already done; a done task cannot be marked blocked`,
+          );
         }
         doc.data.workflow_state = "blocked";
         // The reason is tool-owned: replace any previous Blocked line so a
         // re-blocking updates the record instead of accumulating lines.
-        const kept = doc.body.split("\n").filter((line) => !/^Blocked: /.test(line));
-        while (kept.length > 0 && kept[kept.length - 1].trim() === "") kept.pop();
+        const kept = doc.body
+          .split("\n")
+          .filter((line) => !/^Blocked: /.test(line));
+        while (kept.length > 0 && kept[kept.length - 1].trim() === "")
+          kept.pop();
         doc.body = `${kept.join("\n")}\n\nBlocked: ${reason}\n`;
         writeFileSync(path, dump(doc), "utf-8");
         return `marked '${art.slug}' blocked (workflow_state: blocked)`;
@@ -406,7 +550,10 @@ export function ticketTools(): Record<string, Tool> {
     ),
     tw_resolve_uncertainty: def(
       "Record a ticket's uncertainty resolution: writes the resolution next to the ticket's .work/uncertainty.md, deletes the uncertainty file, and returns the resolution path for the re-run pointer. Refuses when the ticket has no uncertainty file, so it can never serve as a generic writer.",
-      { selector: Str("Ticket slug or path"), resolution: Str("The resolution text to record") },
+      {
+        selector: Str("Ticket slug or path"),
+        resolution: Str("The resolution text to record"),
+      },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         if (!p.resolution.trim()) throw new Error("resolution text is empty");
@@ -414,7 +561,9 @@ export function ticketTools(): Record<string, Tool> {
         const uncertaintyRel = uncertaintyPathOf(root, path);
         const uncertaintyPath = join(root, uncertaintyRel);
         if (!isFile(uncertaintyPath)) {
-          throw new Error(`no uncertainty to resolve for ticket '${art.slug}': ${uncertaintyRel} does not exist`);
+          throw new Error(
+            `no uncertainty to resolve for ticket '${art.slug}': ${uncertaintyRel} does not exist`,
+          );
         }
         const resolutionPath = join(dirname(uncertaintyPath), "resolution.md");
         writeFileSync(resolutionPath, `${p.resolution.trim()}\n`, "utf-8");
@@ -432,7 +581,9 @@ export function ticketTools(): Record<string, Tool> {
       {
         slug: Str("The ticket slug the entry records"),
         title: Str("The entry title (usually the ticket title)"),
-        content: Str("The entry body: the key changes and decisions, and the outcome"),
+        content: Str(
+          "The entry body: the key changes and decisions, and the outcome",
+        ),
         date: OptStr("The entry date (YYYY-MM-DD); today when absent"),
       },
       async (p, ctx) => {
@@ -443,11 +594,17 @@ export function ticketTools(): Record<string, Tool> {
           throw new Error(`invalid slug '${slug}': ${rejection}`);
         }
         const title = typeof p.title === "string" ? p.title.trim() : "";
-        if (title === "") throw new Error("title is empty: an entry names what landed");
+        if (title === "")
+          throw new Error("title is empty: an entry names what landed");
         const content = typeof p.content === "string" ? p.content.trim() : "";
-        if (content === "") throw new Error("content is empty: an entry states the changes and the outcome");
+        if (content === "")
+          throw new Error(
+            "content is empty: an entry states the changes and the outcome",
+          );
         const date =
-          typeof p.date === "string" && p.date.trim() !== "" ? p.date.trim() : new Date().toISOString().slice(0, 10);
+          typeof p.date === "string" && p.date.trim() !== ""
+            ? p.date.trim()
+            : new Date().toISOString().slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
           throw new Error(`invalid date '${date}': use YYYY-MM-DD`);
         }
@@ -457,17 +614,25 @@ export function ticketTools(): Record<string, Tool> {
         const changelogPath = join(taskRoot(root), "CHANGELOG.md");
         const doc: Document = isFile(changelogPath)
           ? parse(readText(changelogPath))
-          : { data: { type: "changelog", title: "Task Changelog" }, body: "\n# Task Changelog\n" };
+          : {
+              data: { type: "changelog", title: "Task Changelog" },
+              body: "\n# Task Changelog\n",
+            };
 
         const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         if (new RegExp(`^## .*\\(${escaped}\\)\\s*$`, "m").test(doc.body)) {
-          throw new Error(`the changelog already has an entry for '${slug}': one entry per landed ticket`);
+          throw new Error(
+            `the changelog already has an entry for '${slug}': one entry per landed ticket`,
+          );
         }
 
         const lines = doc.body.split("\n");
-        const firstDated = lines.findIndex((line) => /^## \d{4}-\d{2}-\d{2},/.test(line));
+        const firstDated = lines.findIndex((line) =>
+          /^## \d{4}-\d{2}-\d{2},/.test(line),
+        );
         if (firstDated === -1) {
-          while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+          while (lines.length > 0 && lines[lines.length - 1].trim() === "")
+            lines.pop();
           doc.body = [...lines, "", ...entryLines, ""].join("\n");
         } else {
           lines.splice(firstDated, 0, "", ...entryLines, "");
@@ -485,13 +650,18 @@ export function ticketTools(): Record<string, Tool> {
         "empty note, a selector that is not a planning task, and a task in an archived effort.",
       {
         selector: Str("Task slug or path"),
-        note: Str("The note text: the settled record the task leaves behind (markdown)"),
+        note: Str(
+          "The note text: the settled record the task leaves behind (markdown)",
+        ),
         replace: OptBool,
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const note = typeof p.note === "string" ? p.note.trim() : "";
-        if (note === "") throw new Error("note is empty: a task note states the record it leaves behind");
+        if (note === "")
+          throw new Error(
+            "note is empty: a task note states the record it leaves behind",
+          );
         const { path, art, doc } = resolveArt(root, p.selector);
         if (art.type !== "task") {
           throw new Error(
@@ -505,8 +675,14 @@ export function ticketTools(): Record<string, Tool> {
             `'${p.selector}' is an archived task: a planning record belongs to a live effort`,
           );
         }
-        const existing = p.replace === true ? [] : readMapSection(doc.body, PLANNING_NOTES_SECTION) ?? [];
-        const content = existing.length > 0 ? [...existing, "", ...note.split("\n")].join("\n") : note;
+        const existing =
+          p.replace === true
+            ? []
+            : (readMapSection(doc.body, PLANNING_NOTES_SECTION) ?? []);
+        const content =
+          existing.length > 0
+            ? [...existing, "", ...note.split("\n")].join("\n")
+            : note;
         doc.body = writeMapSection(doc.body, PLANNING_NOTES_SECTION, content);
         writeFileSync(path, dump(doc), "utf-8");
         return `wrote '## ${PLANNING_NOTES_SECTION}' in ${relPosix(root, path)}`;
@@ -520,13 +696,18 @@ export function ticketTools(): Record<string, Tool> {
         "effort: the note is part of a live effort's record.",
       {
         selector: Str("Ticket slug or path"),
-        note: Str("The note text: the implementation lesson the landing leaves behind"),
+        note: Str(
+          "The note text: the implementation lesson the landing leaves behind",
+        ),
         replace: OptBool,
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const note = typeof p.note === "string" ? p.note.trim() : "";
-        if (note === "") throw new Error("note is empty: a ticket note states the lesson it records");
+        if (note === "")
+          throw new Error(
+            "note is empty: a ticket note states the lesson it records",
+          );
         const { path, art, doc } = resolveArt(root, p.selector);
         if (art.type !== "ticket") {
           throw new Error(
@@ -540,9 +721,19 @@ export function ticketTools(): Record<string, Tool> {
             `'${p.selector}' is an archived ticket: implementation notes belong to a live effort's record`,
           );
         }
-        const existing = p.replace === true ? [] : readMapSection(doc.body, IMPLEMENTATION_NOTES_SECTION) ?? [];
-        const content = existing.length > 0 ? [...existing, "", ...note.split("\n")].join("\n") : note;
-        doc.body = writeMapSection(doc.body, IMPLEMENTATION_NOTES_SECTION, content);
+        const existing =
+          p.replace === true
+            ? []
+            : (readMapSection(doc.body, IMPLEMENTATION_NOTES_SECTION) ?? []);
+        const content =
+          existing.length > 0
+            ? [...existing, "", ...note.split("\n")].join("\n")
+            : note;
+        doc.body = writeMapSection(
+          doc.body,
+          IMPLEMENTATION_NOTES_SECTION,
+          content,
+        );
         writeFileSync(path, dump(doc), "utf-8");
         return `wrote '## ${IMPLEMENTATION_NOTES_SECTION}' in ${relPosix(root, path)}`;
       },
@@ -568,16 +759,25 @@ export function ticketTools(): Record<string, Tool> {
           throw new Error(`invalid slug '${slug}': ${rejection}`);
         }
         const title = typeof p.title === "string" ? p.title.trim() : "";
-        if (title === "") throw new Error("title is empty: a note names the request");
+        if (title === "")
+          throw new Error("title is empty: a note names the request");
         const request = typeof p.request === "string" ? p.request.trim() : "";
-        if (request === "") throw new Error("request is empty: a note states the request it records");
+        if (request === "")
+          throw new Error(
+            "request is empty: a note states the request it records",
+          );
         const reason = typeof p.reason === "string" ? p.reason.trim() : "";
-        if (reason === "") throw new Error("reason is empty: a rejection without a reason is not a record");
+        if (reason === "")
+          throw new Error(
+            "reason is empty: a rejection without a reason is not a record",
+          );
 
         const kbDir = join(taskRoot(root), "out-of-scope");
         const notePath = join(kbDir, `${slug}.md`);
         if (isFile(notePath)) {
-          throw new Error(`'${slug}' is already recorded in the out-of-scope KB: the same no is not recorded twice`);
+          throw new Error(
+            `'${slug}' is already recorded in the out-of-scope KB: the same no is not recorded twice`,
+          );
         }
         const note: Document = {
           data: { type: "out-of-scope note", title, status: "stable" },
@@ -589,12 +789,26 @@ export function ticketTools(): Record<string, Tool> {
         const indexPath = join(kbDir, "index.md");
         const indexDoc: Document = isFile(indexPath)
           ? parse(readText(indexPath))
-          : { data: { type: "out-of-scope note", title: "out-of-scope", status: "stable" }, body: "\n# out-of-scope\n" };
-        const existing = (readMapSection(indexDoc.body, "Notes") ?? []).filter((l) => l.trim() !== "");
+          : {
+              data: {
+                type: "out-of-scope note",
+                title: "out-of-scope",
+                status: "stable",
+              },
+              body: "\n# out-of-scope\n",
+            };
+        const existing = (readMapSection(indexDoc.body, "Notes") ?? []).filter(
+          (l) => l.trim() !== "",
+        );
         const bullets = [...existing, `- [${title}](${slug}.md)`];
-        const slugOf = (line: string): string => /\]\((.+)\.md\)\s*$/.exec(line)?.[1] ?? line;
+        const slugOf = (line: string): string =>
+          /\]\((.+)\.md\)\s*$/.exec(line)?.[1] ?? line;
         bullets.sort((a, b) => slugOf(a).localeCompare(slugOf(b)));
-        indexDoc.body = writeMapSection(indexDoc.body, "Notes", bullets.join("\n"));
+        indexDoc.body = writeMapSection(
+          indexDoc.body,
+          "Notes",
+          bullets.join("\n"),
+        );
         writeFileSync(indexPath, dump(indexDoc), "utf-8");
         return `recorded ${relPosix(root, notePath)} and updated ${relPosix(root, indexPath)}`;
       },
@@ -613,7 +827,10 @@ export function ticketTools(): Record<string, Tool> {
     ),
     tw_state_set: def(
       `Set a workflow state field (${POINTER_NAMES.join(" or ")}). Use 'null' to clear.`,
-      { field: Str(`Field: ${POINTER_NAMES.map((n) => `'${n}'`).join(" or ")}`), value: Str("New value (or 'null')") },
+      {
+        field: Str(`Field: ${POINTER_NAMES.map((n) => `'${n}'`).join(" or ")}`),
+        value: Str("New value (or 'null')"),
+      },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const allowed = POINTER_NAMES.map((n) => `'${n}'`).join(" or ");
@@ -621,9 +838,12 @@ export function ticketTools(): Record<string, Tool> {
           throw new Error(`unknown field '${p.field}': use ${allowed}`);
         }
         if (p.value === "None") {
-          throw new Error(`invalid pointer value 'None': use 'null' to clear '${p.field}'`);
+          throw new Error(
+            `invalid pointer value 'None': use 'null' to clear '${p.field}'`,
+          );
         }
-        if (!isInitialized(root)) mkdirSync(taskRoot(root), { recursive: true });
+        if (!isInitialized(root))
+          mkdirSync(taskRoot(root), { recursive: true });
         const s = loadState(root);
         const v = p.value === "null" ? null : p.value;
         if (p.field === "map") s.map = v;

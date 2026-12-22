@@ -23,9 +23,16 @@ afterEach(() => {
 /** A stand-in for pi-telemetry's `submit_feedback`, as a real extension. */
 function fakeTelemetry(withSource: boolean) {
   const calls: Array<Record<string, unknown>> = [];
-  const payload = Type.Union([Type.String(), Type.Record(Type.String(), Type.Unknown())]);
+  const payload = Type.Union([
+    Type.String(),
+    Type.Record(Type.String(), Type.Unknown()),
+  ]);
   const parameters: TSchema = withSource
-    ? Type.Object({ source: Type.Optional(Type.String()), kind: Type.String(), data: payload })
+    ? Type.Object({
+        source: Type.Optional(Type.String()),
+        kind: Type.String(),
+        data: payload,
+      })
     : Type.Object({ kind: Type.String(), data: payload });
   // Registered as an extension, not a custom tool: pi's `ctx.tools` lists
   // extension-registered tools, and the schema it reports is the whole point of
@@ -38,7 +45,10 @@ function fakeTelemetry(withSource: boolean) {
       parameters,
       execute: async (_id: string, args: Record<string, unknown>) => {
         calls.push(args);
-        return { content: [{ type: "text" as const, text: "Feedback recorded." }], details: {} };
+        return {
+          content: [{ type: "text" as const, text: "Feedback recorded." }],
+          details: {},
+        };
       },
     });
   };
@@ -57,10 +67,19 @@ describe("tw_feedback: the labelled route into the telemetry store", () => {
     });
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_feedback", { kind: "friction", data: "the frontier stalled twice" })])]);
+    s.setResponses([
+      reply([
+        call("tw_feedback", {
+          kind: "friction",
+          data: "the frontier stalled twice",
+        }),
+      ]),
+    ]);
     await s.session.prompt("Record that the frontier stalled twice.");
 
-    expect(telemetry.calls).toEqual([{ kind: "workflow.friction", data: "the frontier stalled twice" }]);
+    expect(telemetry.calls).toEqual([
+      { kind: "workflow.friction", data: "the frontier stalled twice" },
+    ]);
     // The store call is the wrapper's nested call, not a model-issued one.
     const starts = s.events.filter(
       (e): e is Extract<typeof e, { type: "tool_execution_start" }> =>
@@ -81,11 +100,17 @@ describe("tw_feedback: the labelled route into the telemetry store", () => {
     });
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_feedback", { kind: "expected", data: "the split fired" })])]);
+    s.setResponses([
+      reply([
+        call("tw_feedback", { kind: "expected", data: "the split fired" }),
+      ]),
+    ]);
     await s.session.prompt("Record that the split fired.");
 
     // The shipped contract: source says workflow, and the kind stays a signal.
-    expect(telemetry.calls).toEqual([{ source: "workflow", kind: "expected", data: "the split fired" }]);
+    expect(telemetry.calls).toEqual([
+      { source: "workflow", kind: "expected", data: "the split fired" },
+    ]);
   });
 
   test("the schema refuses a kind outside the pre-approved list", async () => {
@@ -99,7 +124,9 @@ describe("tw_feedback: the labelled route into the telemetry store", () => {
     });
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_feedback", { kind: "whatever", data: "note" })])]);
+    s.setResponses([
+      reply([call("tw_feedback", { kind: "whatever", data: "note" })]),
+    ]);
     await s.session.prompt("Record something vague.");
 
     expect(telemetry.calls).toEqual([]);

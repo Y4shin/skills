@@ -12,7 +12,13 @@
  * doc), performs the work the child would have done.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -23,7 +29,12 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
-import { closeOutTicket, detectCiCommand, reconcileLevel, type CommandRun } from "../src/loop/closeout.js";
+import {
+  closeOutTicket,
+  detectCiCommand,
+  reconcileLevel,
+  type CommandRun,
+} from "../src/loop/closeout.js";
 import {
   cleanupTempDirs,
   gitRunner,
@@ -48,8 +59,15 @@ function write(path: string, content: string): void {
 }
 
 /** A scratch git repository with a bare origin, holding one schema-5 effort. */
-function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): { repo: string; origin: string } {
-  const { repo, origin } = makeLoopRepo({ prefix: "loop-closeout", ...options, origin: true });
+function makeRepo(options: Omit<LoopRepoOptions, "origin"> = {}): {
+  repo: string;
+  origin: string;
+} {
+  const { repo, origin } = makeLoopRepo({
+    prefix: "loop-closeout",
+    ...options,
+    origin: true,
+  });
   return { repo, origin: origin! };
 }
 
@@ -105,7 +123,9 @@ function commits(repo: string): Commit[] {
 
 /** One ticket's workflow_state, as its doc carries it now. */
 function workflowStateOf(repo: string, slug: string): string {
-  const doc = read(join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"));
+  const doc = read(
+    join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"),
+  );
   return /^workflow_state: (.+)$/m.exec(doc)?.[1]?.trim() ?? "";
 }
 
@@ -139,7 +159,9 @@ interface StubBus extends DelegationEventBus {
   requests: DelegationRequest[];
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const deliver = (event: string, data: unknown): void => {
@@ -171,7 +193,11 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise
         const response =
           "transport" in answer
             ? { ...base, ...answer.transport }
-            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+            : {
+                ...base,
+                status: "completed",
+                result: { kind: "structured", value: answer.value },
+              };
         queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
       });
     },
@@ -184,7 +210,13 @@ function ticketOf(request: DelegationRequest): string {
 }
 
 /** A command runner that records every command and answers from a script. */
-function commandStub(answer: (command: string) => { code: number; stdout?: string; stderr?: string } = () => ({ code: 0 })) {
+function commandStub(
+  answer: (command: string) => {
+    code: number;
+    stdout?: string;
+    stderr?: string;
+  } = () => ({ code: 0 }),
+) {
   const calls: string[] = [];
   const run: CommandRun = async (command) => {
     calls.push(command);
@@ -204,7 +236,10 @@ function commandStub(answer: (command: string) => { code: number; stdout?: strin
 
 interface ResponderOptions {
   /** What the harvest worker reports and writes; empty documentation when omitted. */
-  harvest?: (ticket: string) => { documentation_updates: string[]; ticket_note: string };
+  harvest?: (ticket: string) => {
+    documentation_updates: string[];
+    ticket_note: string;
+  };
 }
 
 /** The happy-path answers; the land responder performs the real merge in the repo. */
@@ -228,13 +263,23 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
       case "loop-slice-verifier":
         return structured({ verdict: "pass", findings: [] });
       case "loop-deviation-reporter":
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
       case "loop-land-worker": {
         const branch = `ticket/${ticket}`;
         const exists = branches(repo).includes(branch);
         if (exists) {
           runGit(repo, ["checkout", "-q", "effort/demo"]);
-          runGit(repo, ["merge", "--no-ff", branch, "-m", `ticket(${ticket}): landed`]);
+          runGit(repo, [
+            "merge",
+            "--no-ff",
+            branch,
+            "-m",
+            `ticket(${ticket}): landed`,
+          ]);
           runGit(repo, ["branch", "-d", branch]);
         }
         return structured({ merged: exists, branch_deleted: exists });
@@ -259,12 +304,20 @@ function happyResponder(repo: string, options: ResponderOptions = {}) {
       case "loop-effort-reviewer":
         return structured({
           findings: [],
-          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          effort_claim: {
+            verdict: "holds",
+            evidence: "The map and the code agree.",
+          },
         });
       case "loop-triage":
         return structured({ ticket_proposals: [], dispositions: [] });
       default:
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
     }
   };
 }
@@ -305,27 +358,39 @@ describe("the inlined close-out", () => {
     // Both tickets are done through the done writer, with a changelog entry each.
     const changelog = read(join(repo, "docs", "tasks", "CHANGELOG.md"));
     for (const slug of ["one", "two"]) {
-      const doc = read(join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"));
+      const doc = read(
+        join(repo, "docs", "tasks", "demo", "tickets", slug, "ticket.md"),
+      );
       expect(doc).toContain("workflow_state: done");
       expect(changelog).toContain(`(${slug})`);
-      expect(doc).toContain(`The close-out for ${slug} landed through the loop's own writers.`);
+      expect(doc).toContain(
+        `The close-out for ${slug} landed through the loop's own writers.`,
+      );
     }
 
     // The state pointer is cleared, and it was cleared before the note's commit.
-    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain("task: null");
+    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain(
+      "task: null",
+    );
     const noteCommit = commitsTitled(repo, "docs(ticket): note one")[0];
     expect(noteCommit).toBeDefined();
     expect(noteCommit!.files).toContain("docs/tasks/state.yaml");
-    expect(noteCommit!.files).toContain("docs/tasks/demo/tickets/one/ticket.md");
+    expect(noteCommit!.files).toContain(
+      "docs/tasks/demo/tickets/one/ticket.md",
+    );
     expect(noteCommit!.files).toContain("docs/tasks/CHANGELOG.md");
     // The pointer the commit carries is the cleared one, never the next ticket's.
-    const pointerInCommit = runGit(repo, ["show", `${noteCommit!.sha}:docs/tasks/state.yaml`]);
+    const pointerInCommit = runGit(repo, [
+      "show",
+      `${noteCommit!.sha}:docs/tasks/state.yaml`,
+    ]);
     expect(pointerInCommit).toContain("task: null");
 
     // One start tag and one completion tag per ticket were created unsigned,
     // then deleted when the review loop accepted the effort for archival.
     const tagCreates = gitCalls.filter(
-      (args) => args.length === 3 && args[0] === "tag" && args[1] === "--no-sign",
+      (args) =>
+        args.length === 3 && args[0] === "tag" && args[1] === "--no-sign",
     );
     expect(tagCreates.map((args) => args[2]).sort()).toEqual([
       "loop/ticket-complete/one",
@@ -334,7 +399,9 @@ describe("the inlined close-out", () => {
       "loop/ticket-started/two",
     ]);
     expect(localTags(repo)).toEqual([]);
-    expect(commitsTitled(repo, "docs(review): accept demo for archival")).toHaveLength(1);
+    expect(
+      commitsTitled(repo, "docs(review): accept demo for archival"),
+    ).toHaveLength(1);
 
     // The push named the effort branch only, and the remote carries none of the loop tags.
     const pushCalls = gitCalls.filter((args) => args[0] === "push");
@@ -345,9 +412,17 @@ describe("the inlined close-out", () => {
     expect(remoteTags(origin)).toEqual([]);
     // The pushed branch is the one carrying both landings; the end-of-effort
     // pass then commits its own records locally after that last push.
-    const remoteHead = runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0];
-    expect(runGit(repo, ["merge-base", "--is-ancestor", remoteHead, "HEAD"])).toBe("");
-    expect(runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`])).toContain("(two)");
+    const remoteHead = runGit(repo, [
+      "ls-remote",
+      "origin",
+      "refs/heads/effort/demo",
+    ]).split(/\s+/)[0];
+    expect(
+      runGit(repo, ["merge-base", "--is-ancestor", remoteHead, "HEAD"]),
+    ).toBe("");
+    expect(
+      runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`]),
+    ).toContain("(two)");
 
     // No ticket branch survives the landings.
     expect(branches(repo)).toEqual(["effort/demo"]);
@@ -383,7 +458,9 @@ describe("the changelog lands before the done-marking", () => {
     expect(result.reason).toContain("already has an entry for 'one'");
     // The done writer never ran: the ticket is not done, nothing is tagged or
     // pushed, and the pointer was left alone.
-    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    const doc = read(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+    );
     expect(doc).toContain("workflow_state: ready");
     expect(doc).not.toContain("## Implementation notes");
     expect(localTags(repo)).toEqual([]);
@@ -394,12 +471,19 @@ describe("the changelog lands before the done-marking", () => {
   test("the done writer's own refusal stops the close-out at the done step", async () => {
     // A ticket already done with no changelog entry: the changelog writer
     // accepts the write, and the done writer refuses it as already done.
-    const { repo } = makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+    });
     const bus = stubBus(happyResponder(repo));
     const gitCalls: string[][] = [];
 
     const result = await closeOutTicket(
-      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo, gitCalls),
+        run: commandStub(),
+      },
       { effort: "demo", ticket: "one", title: "Ticket one", brief: BRIEF },
     );
 
@@ -408,13 +492,17 @@ describe("the changelog lands before the done-marking", () => {
     expect(result.reason).toContain("already done");
     // The changelog entry landed before the refusal, which is the order the
     // done writer's check demands.
-    expect(read(join(repo, "docs", "tasks", "CHANGELOG.md"))).toContain("(one)");
+    expect(read(join(repo, "docs", "tasks", "CHANGELOG.md"))).toContain(
+      "(one)",
+    );
     // Nothing after the done step ran: no note, no commit, no push, no tag.
     expect(result.commits).toEqual([]);
     expect(result.pushed).toBe(false);
     expect(result.tag).toBeNull();
     expect(localTags(repo)).toEqual([]);
-    expect(gitCalls.some((args) => args[0] === "push" || args[0] === "commit")).toBe(false);
+    expect(
+      gitCalls.some((args) => args[0] === "push" || args[0] === "commit"),
+    ).toBe(false);
   });
 });
 
@@ -428,7 +516,9 @@ describe("a red CI gate", () => {
     const branchAtFixer: string[] = [];
     const bus = stubBus((request) => {
       if (request.agent === "loop-ci-fixer") {
-        branchAtFixer.push(runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim());
+        branchAtFixer.push(
+          runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        );
         // The repair the child would make, left in the working tree for the
         // loop's code to commit.
         write(join(repo, "ci-fix.txt"), "repaired\n");
@@ -485,7 +575,11 @@ describe("a red CI gate", () => {
       }
       return happyResponder(repo)(request);
     });
-    const run = commandStub(() => ({ code: 1, stderr: "still failing", stdout: "" }));
+    const run = commandStub(() => ({
+      code: 1,
+      stderr: "still failing",
+      stdout: "",
+    }));
 
     const result = await closeOutTicket(
       { cwd: repo, events: bus, git: gitRunner(repo), run },
@@ -501,7 +595,9 @@ describe("a red CI gate", () => {
     expect(result.ciAttempts).toBe(2);
     expect(run.calls).toEqual(["npm test", "npm test"]);
     // The loop handed the effort back: nothing closed out after the gate.
-    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    const doc = read(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+    );
     expect(doc).toContain("workflow_state: ready");
     expect(existsSync(join(repo, "docs", "tasks", "CHANGELOG.md"))).toBe(false);
     expect(localTags(repo)).toEqual([]);
@@ -514,7 +610,8 @@ describe("a red CI gate", () => {
 
 describe("the knowledge harvest step", () => {
   const BRIEF = { effortBranch: "effort/demo", pushPolicy: "always" };
-  const NOTE = "The close-out lesson: the harvest worker edits docs, the loop's code commits them.";
+  const NOTE =
+    "The close-out lesson: the harvest worker edits docs, the loop's code commits them.";
 
   test("commits the documentation updates and hands its note to the ticket note writer", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
@@ -523,8 +620,14 @@ describe("the knowledge harvest step", () => {
         harvest: () => {
           // The child folds its durable knowledge into the project docs and
           // reports the paths; the loop's code commits them.
-          write(join(repo, "docs", "testing.md"), "# Testing\n\n## Test protocol\n\nRun these always:\n\n- `npm test`\n\nHarvested pattern.\n");
-          return { documentation_updates: ["docs/testing.md"], ticket_note: NOTE };
+          write(
+            join(repo, "docs", "testing.md"),
+            "# Testing\n\n## Test protocol\n\nRun these always:\n\n- `npm test`\n\nHarvested pattern.\n",
+          );
+          return {
+            documentation_updates: ["docs/testing.md"],
+            ticket_note: NOTE,
+          };
         },
       }),
     );
@@ -538,27 +641,38 @@ describe("the knowledge harvest step", () => {
     expect(result.documentationUpdates).toEqual(["docs/testing.md"]);
 
     // The harvest dispatch carried identity and pointers only.
-    const harvest = bus.requests.filter((r) => r.agent === "loop-harvest-worker");
+    const harvest = bus.requests.filter(
+      (r) => r.agent === "loop-harvest-worker",
+    );
     expect(harvest).toHaveLength(1);
     expect(harvest[0]!.nodeId).toBe("harvest.one");
-    expect(harvest[0]!.task).toContain("ticket_doc: docs/tasks/demo/tickets/one/ticket.md");
-    expect(harvest[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(harvest[0]!.task).toContain(
+      "ticket_doc: docs/tasks/demo/tickets/one/ticket.md",
+    );
+    expect(harvest[0]!.task).toContain(
+      "architecture: docs/tasks/demo/architecture.md",
+    );
     expect(harvest[0]!.task).toContain("branch: effort/demo");
 
     // The documentation updates were committed on the effort branch, before
     // the changelog and note commit.
-    const harvestCommit = commitsTitled(repo, "docs(ticket): harvest knowledge for one");
+    const harvestCommit = commitsTitled(
+      repo,
+      "docs(ticket): harvest knowledge for one",
+    );
     expect(harvestCommit).toHaveLength(1);
     expect(harvestCommit[0]!.files).toEqual(["docs/testing.md"]);
-    expect(runGit(repo, ["show", `${harvestCommit[0]!.sha}:docs/testing.md`])).toContain(
-      "Harvested pattern.",
-    );
+    expect(
+      runGit(repo, ["show", `${harvestCommit[0]!.sha}:docs/testing.md`]),
+    ).toContain("Harvested pattern.");
     expect(commits(repo).indexOf(harvestCommit[0]!)).toBeLessThan(
       commits(repo).findIndex((c) => c.subject === "docs(ticket): note one"),
     );
 
     // The note reached the ticket note writer and the changelog entry.
-    const doc = read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"));
+    const doc = read(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+    );
     expect(doc).toContain("## Implementation notes");
     expect(doc).toContain(NOTE);
     expect(read(join(repo, "docs", "tasks", "CHANGELOG.md"))).toContain(NOTE);
@@ -577,7 +691,9 @@ describe("the knowledge harvest step", () => {
 
     expect(result.ok).toBe(true);
     expect(result.documentationUpdates).toEqual([]);
-    expect(commitsTitled(repo, "docs(ticket): harvest knowledge for one")).toEqual([]);
+    expect(
+      commitsTitled(repo, "docs(ticket): harvest knowledge for one"),
+    ).toEqual([]);
   });
 });
 
@@ -590,32 +706,63 @@ describe("the push step", () => {
     const bus = stubBus(happyResponder(repo));
 
     const result = await closeOutTicket(
-      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo, gitCalls),
+        run: commandStub(),
+      },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: "effort/demo", pushPolicy: "always" },
+      },
     );
 
     expect(result.ok).toBe(true);
     expect(result.pushed).toBe(true);
     // The push names the effort branch alone: no tag refspec, no --tags.
-    expect(gitCalls.filter((args) => args[0] === "push")).toEqual([["push", "origin", "effort/demo"]]);
+    expect(gitCalls.filter((args) => args[0] === "push")).toEqual([
+      ["push", "origin", "effort/demo"],
+    ]);
     // The remote holds the closed-out branch and none of the loop's tags.
-    const remoteHead = runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0];
+    const remoteHead = runGit(repo, [
+      "ls-remote",
+      "origin",
+      "refs/heads/effort/demo",
+    ]).split(/\s+/)[0];
     expect(remoteHead).toBe(runGit(repo, ["rev-parse", "HEAD"]).trim());
-    expect(runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`])).toContain("(one)");
+    expect(
+      runGit(repo, ["show", `${remoteHead}:docs/tasks/CHANGELOG.md`]),
+    ).toContain("(one)");
     expect(remoteTags(origin)).toEqual([]);
     // The loop's tags stayed local.
     expect(localTags(repo)).toEqual(["loop/ticket-complete/one"]);
   });
 
   test("a profile whose push policy renders no step pushes nothing and leaves the remote at the last push", async () => {
-    const { repo, origin } = makeRepo({ profile: "flat", tickets: [{ slug: "one" }] });
+    const { repo, origin } = makeRepo({
+      profile: "flat",
+      tickets: [{ slug: "one" }],
+    });
     const before = runGit(repo, ["rev-parse", "HEAD"]).trim();
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
 
     const result = await closeOutTicket(
-      { cwd: repo, events: bus, git: gitRunner(repo, gitCalls), run: commandStub() },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: null, pushPolicy: null } },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo, gitCalls),
+        run: commandStub(),
+      },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: null, pushPolicy: null },
+      },
     );
 
     expect(result.ok).toBe(true);
@@ -623,7 +770,11 @@ describe("the push step", () => {
     expect(gitCalls.some((args) => args[0] === "push")).toBe(false);
     // The close-out committed locally, and the remote still holds the old tip.
     expect(runGit(repo, ["rev-parse", "HEAD"]).trim()).not.toBe(before);
-    expect(runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(/\s+/)[0]).toBe(before);
+    expect(
+      runGit(repo, ["ls-remote", "origin", "refs/heads/effort/demo"]).split(
+        /\s+/,
+      )[0],
+    ).toBe(before);
     expect(remoteTags(origin)).toEqual([]);
     // The completion tag is local either way.
     expect(localTags(repo)).toEqual(["loop/ticket-complete/one"]);
@@ -633,7 +784,13 @@ describe("the push step", () => {
     const { repo, origin } = makeRepo({
       profile: "flat",
       tickets: [{ slug: "one" }],
-      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
     });
     const gitCalls: string[][] = [];
     const bus = stubBus(happyResponder(repo));
@@ -667,13 +824,22 @@ describe("the level barrier", () => {
         // `a` is done, and only the level barrier can hold it back for `b`.
         { slug: "c", blocked_by: ["a"] },
       ],
-      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
     });
     const stateAtTdd = new Map<string, string>();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         const slug = ticketOf(request);
-        stateAtTdd.set(slug, ["a", "b"].map((s) => workflowStateOf(repo, s)).join(","));
+        stateAtTdd.set(
+          slug,
+          ["a", "b"].map((s) => workflowStateOf(repo, s)).join(","),
+        );
       }
       return happyResponder(repo)(request);
     });
@@ -690,11 +856,11 @@ describe("the level barrier", () => {
     expect(report.ok).toBe(true);
     expect(report.worked).toEqual(["a", "b", "c"]);
     // The chains ran in level order.
-    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker").map((r) => r.nodeId)).toEqual([
-      "tdd.a",
-      "tdd.b",
-      "tdd.c",
-    ]);
+    expect(
+      bus.requests
+        .filter((r) => r.agent === "loop-tdd-worker")
+        .map((r) => r.nodeId),
+    ).toEqual(["tdd.a", "tdd.b", "tdd.c"]);
     // `c` started only once both level-0 tickets were done, and `b`, the other
     // level-0 ticket, ran before it even though `c`'s own blocker was done.
     expect(stateAtTdd.get("a")).toBe("ready,ready");
@@ -708,9 +874,15 @@ describe("the level barrier", () => {
       ["c"],
     ]);
     const requests = bus.requests.map((r) => `${r.agent}:${r.nodeId}`);
-    const firstReconcile = requests.findIndex((entry) => entry.startsWith("loop-architecture-reconciler"));
-    expect(firstReconcile).toBeGreaterThan(requests.indexOf("loop-harvest-worker:harvest.b"));
-    expect(firstReconcile).toBeLessThan(requests.indexOf("loop-tdd-worker:tdd.c"));
+    const firstReconcile = requests.findIndex((entry) =>
+      entry.startsWith("loop-architecture-reconciler"),
+    );
+    expect(firstReconcile).toBeGreaterThan(
+      requests.indexOf("loop-harvest-worker:harvest.b"),
+    );
+    expect(firstReconcile).toBeLessThan(
+      requests.indexOf("loop-tdd-worker:tdd.c"),
+    );
   });
 });
 
@@ -718,7 +890,12 @@ describe("the level barrier", () => {
 
 describe("the level-close reconcile", () => {
   const BRIEF = { effortBranch: "effort/demo" };
-  const LEVEL = { effort: "demo", level: 0, tickets: [{ slug: "one", subtype: "feature" }], brief: BRIEF };
+  const LEVEL = {
+    effort: "demo",
+    level: 0,
+    tickets: [{ slug: "one", subtype: "feature" }],
+    brief: BRIEF,
+  };
 
   test("writes the corrected sections through the architecture writer, leaving the rest of the document alone", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
@@ -726,8 +903,14 @@ describe("the level-close reconcile", () => {
       request.agent === "loop-architecture-reconciler"
         ? structured({
             sections: [
-              { section: "Layout", body: "The corrected shape.\n\nOne more line." },
-              { section: "Decisions", body: "A new section the reconcile adds." },
+              {
+                section: "Layout",
+                body: "The corrected shape.\n\nOne more line.",
+              },
+              {
+                section: "Decisions",
+                body: "A new section the reconcile adds.",
+              },
             ],
           })
         : happyResponder(repo)(request),
@@ -755,20 +938,29 @@ describe("the level-close reconcile", () => {
     expect(doc).toContain("## Decisions\n\nA new section the reconcile adds.");
     // The write was committed on the effort branch, with the spec's archival
     // note the architecture writer leaves behind.
-    const commit = commitsTitled(repo, "docs(architecture): reconcile level 0 of demo");
+    const commit = commitsTitled(
+      repo,
+      "docs(architecture): reconcile level 0 of demo",
+    );
     expect(commit).toHaveLength(1);
     expect(commit[0]!.files).toEqual([
       "docs/tasks/demo/architecture.md",
       "docs/tasks/demo/spec.md",
     ]);
-    expect(result.commits).toEqual(["docs(architecture): reconcile level 0 of demo"]);
+    expect(result.commits).toEqual([
+      "docs(architecture): reconcile level 0 of demo",
+    ]);
 
     // The reconcile dispatch is effort-level: no ticket slug, and the pointers
     // name the architecture, the base branch, and the level's deviation reports.
-    const reconcile = bus.requests.filter((r) => r.agent === "loop-architecture-reconciler");
+    const reconcile = bus.requests.filter(
+      (r) => r.agent === "loop-architecture-reconciler",
+    );
     expect(reconcile).toHaveLength(1);
     expect(reconcile[0]!.nodeId).toBe("reconcile");
-    expect(reconcile[0]!.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(reconcile[0]!.task).toContain(
+      "architecture: docs/tasks/demo/architecture.md",
+    );
     expect(reconcile[0]!.task).toContain("base: effort/demo");
     expect(reconcile[0]!.task).toContain("phase: implement-ticket");
     expect(reconcile[0]!.task).not.toContain("ticket:");
@@ -780,12 +972,16 @@ describe("the level-close reconcile", () => {
       request.agent === "loop-architecture-reconciler"
         ? structured({
             sections: [],
-            whole_body: "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
+            whole_body:
+              "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
           })
         : happyResponder(repo)(request),
     );
 
-    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
 
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("reconciled");
@@ -794,30 +990,38 @@ describe("the level-close reconcile", () => {
     const doc = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
     expect(doc).toContain("The design changed throughout.");
     expect(doc).not.toContain("Untouched contract.");
-    expect(commitsTitled(repo, "docs(architecture): reconcile level 0 of demo")).toHaveLength(1);
+    expect(
+      commitsTitled(repo, "docs(architecture): reconcile level 0 of demo"),
+    ).toHaveLength(1);
   });
 
   test("a failed reconcile retries once and then succeeds", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
     let attempts = 0;
     const bus = stubBus((request) => {
-      if (request.agent !== "loop-architecture-reconciler") return happyResponder(repo)(request);
+      if (request.agent !== "loop-architecture-reconciler")
+        return happyResponder(repo)(request);
       attempts += 1;
       return attempts === 1
         ? { transport: { status: "failed", error: "reconciler crashed" } }
-        : structured({ sections: [{ section: "Layout", body: "Corrected on the retry." }] });
+        : structured({
+            sections: [{ section: "Layout", body: "Corrected on the retry." }],
+          });
     });
 
-    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
 
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("reconciled");
     expect(result.attempts).toBe(2);
     // The retry gets its own node id, so the peer never refuses a duplicate.
     expect(result.nodeIds).toEqual(["reconcile", "reconcile-2"]);
-    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toContain(
-      "Corrected on the retry.",
-    );
+    expect(
+      read(join(repo, "docs", "tasks", "demo", "architecture.md")),
+    ).toContain("Corrected on the retry.");
   });
 
   test("a reconcile that fails twice stops to the operator and writes nothing", async () => {
@@ -829,16 +1033,25 @@ describe("the level-close reconcile", () => {
         : happyResponder(repo)(request),
     );
 
-    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("failed");
     expect(result.attempts).toBe(2);
     expect(result.reason).toContain("failed twice");
     expect(result.reason).toContain("reconciler crashed");
-    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(2);
-    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(before);
-    expect(commitsTitled(repo, "docs(architecture): reconcile level 0 of demo")).toEqual([]);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(2);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(
+      before,
+    );
+    expect(
+      commitsTitled(repo, "docs(architecture): reconcile level 0 of demo"),
+    ).toEqual([]);
   });
 
   test("a blocked reconcile is not retried", async () => {
@@ -846,16 +1059,26 @@ describe("the level-close reconcile", () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
     const bus = stubBus((request) =>
       request.agent === "loop-architecture-reconciler"
-        ? { value: { status: "blocked", fields: { reason: "the architecture has no settled design" } } }
+        ? {
+            value: {
+              status: "blocked",
+              fields: { reason: "the architecture has no settled design" },
+            },
+          }
         : happyResponder(repo)(request),
     );
 
-    const result = await reconcileLevel({ cwd: repo, events: bus, git: gitRunner(repo) }, LEVEL);
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("failed");
     expect(result.reason).toContain("settled design");
-    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(1);
   });
 
   test("a level holding no feature tickets has nothing to reconcile", async () => {
@@ -864,7 +1087,12 @@ describe("the level-close reconcile", () => {
 
     const result = await reconcileLevel(
       { cwd: repo, events: bus, git: gitRunner(repo) },
-      { effort: "demo", level: 0, tickets: [{ slug: "one", subtype: "bug" }], brief: BRIEF },
+      {
+        effort: "demo",
+        level: 0,
+        tickets: [{ slug: "one", subtype: "bug" }],
+        brief: BRIEF,
+      },
     );
 
     expect(result.ok).toBe(true);
@@ -876,7 +1104,13 @@ describe("the level-close reconcile", () => {
   test("a level-close reconcile failure stops the command's loop", async () => {
     const { repo } = makeRepo({
       tickets: [{ slug: "one" }, { slug: "two" }],
-      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
     });
     const bus = stubBus((request) => {
       if (request.agent === "loop-architecture-reconciler") {
@@ -903,7 +1137,9 @@ describe("the level-close reconcile", () => {
     expect(report.refusal).toContain("failed twice");
     expect(report.text).toContain("reconcile: level 0 failed");
     // No ticket was created after the stop: the tree still has its two tickets.
-    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain("task: null");
+    expect(read(join(repo, "docs", "tasks", "state.yaml"))).toContain(
+      "task: null",
+    );
   });
 });
 
@@ -924,14 +1160,21 @@ describe("the close-out order", () => {
     const git = async (args: string[]): Promise<string> => {
       const target = args.at(-1) ?? "";
       if (["push", "tag", "commit"].includes(args[0] ?? "")) {
-        timeline.push(`git:${args[0]}:${args[0] === "commit" ? args[args.length - 1] : target}`);
+        timeline.push(
+          `git:${args[0]}:${args[0] === "commit" ? args[args.length - 1] : target}`,
+        );
       }
       return runGit(repo, args);
     };
 
     const result = await closeOutTicket(
       { cwd: repo, events: bus, git, run },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: "effort/demo", pushPolicy: "always" },
+      },
     );
 
     expect(result.ok).toBe(true);
@@ -959,7 +1202,13 @@ describe("the close-out order", () => {
     // A blocked_by edge that dangles is a graph anomaly the check reports.
     const { repo } = makeRepo({
       tickets: [{ slug: "one", blocked_by: ["ghost"] }],
-      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
     });
     const bus = stubBus(happyResponder(repo));
     const handler = createLoopCommandHandler({
@@ -985,25 +1234,35 @@ describe("the close-out order", () => {
 describe("the CI command detection", () => {
   function fixture(files: Record<string, string>): string {
     const root = tempDir("loop-ci-detect");
-    for (const [rel, body] of Object.entries(files)) write(join(root, rel), body);
+    for (const [rel, body] of Object.entries(files))
+      write(join(root, rel), body);
     return root;
   }
 
   test("reads a package script first, preferring the dedicated ci script", () => {
     expect(
       detectCiCommand(
-        fixture({ "package.json": JSON.stringify({ scripts: { test: "vitest run" } }), Makefile: "test:\n\techo hi\n" }),
+        fixture({
+          "package.json": JSON.stringify({ scripts: { test: "vitest run" } }),
+          Makefile: "test:\n\techo hi\n",
+        }),
       ),
     ).toEqual({ command: "npm test", source: "package-scripts" });
     expect(
       detectCiCommand(
-        fixture({ "package.json": JSON.stringify({ scripts: { ci: "make all", test: "vitest run" } }) }),
+        fixture({
+          "package.json": JSON.stringify({
+            scripts: { ci: "make all", test: "vitest run" },
+          }),
+        }),
       ),
     ).toEqual({ command: "npm run ci", source: "package-scripts" });
   });
 
   test("falls back to a Makefile target", () => {
-    expect(detectCiCommand(fixture({ Makefile: "test:\n\tgo test ./...\n" }))).toEqual({
+    expect(
+      detectCiCommand(fixture({ Makefile: "test:\n\tgo test ./...\n" })),
+    ).toEqual({
       command: "make test",
       source: "makefile",
     });
@@ -1018,7 +1277,10 @@ describe("the CI command detection", () => {
       ".github/workflows/ci.yml":
         "jobs:\n  test:\n    steps:\n      - run: npm ci\n      - run: npm run typecheck:tests\n      - run: npm test\n",
     });
-    expect(detectCiCommand(root)).toEqual({ command: "npm test", source: "ci-config" });
+    expect(detectCiCommand(root)).toEqual({
+      command: "npm test",
+      source: "ci-config",
+    });
   });
 
   test("falls back to the testing guide's run-these-always protocol", () => {
@@ -1026,7 +1288,10 @@ describe("the CI command detection", () => {
       "docs/testing.md":
         "# Testing\n\n## Test protocol\n\nRun these always:\n\n- `npm test` -- the full test suite\n- `npm run typecheck` -- types\n",
     });
-    expect(detectCiCommand(root)).toEqual({ command: "npm test", source: "testing-guide" });
+    expect(detectCiCommand(root)).toEqual({
+      command: "npm test",
+      source: "testing-guide",
+    });
   });
 
   test("names no command when no tooling declares one", () => {
@@ -1045,7 +1310,12 @@ describe("the CI command detection", () => {
 
     const result = await closeOutTicket(
       { cwd: repo, events: bus, git: gitRunner(repo), run: commandStub() },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: "effort/demo", pushPolicy: "always" },
+      },
     );
 
     expect(result.ok).toBe(false);
@@ -1054,9 +1324,9 @@ describe("the CI command detection", () => {
     expect(result.reason).toContain("no CI command could be detected");
     expect(result.ciCommand).toBeNull();
     expect(bus.requests).toEqual([]);
-    expect(read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"))).toContain(
-      "workflow_state: ready",
-    );
+    expect(
+      read(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md")),
+    ).toContain("workflow_state: ready");
   });
 });
 
@@ -1066,7 +1336,13 @@ describe("the per-role model map through the drive", () => {
   test("a configured role's model reaches the chain's and the level-close reconcile's dispatch requests", async () => {
     const { repo } = makeRepo({
       tickets: [{ slug: "one" }],
-      commands: { typecheck: null, lint: null, test: null, format: null, check: "npm run check" },
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
     });
     const settingsDir = tempDir("loop-closeout-settings");
     const globalSettingsPath = join(settingsDir, "settings.json");
@@ -1095,13 +1371,17 @@ describe("the per-role model map through the drive", () => {
 
     expect(report.ok).toBe(true);
     expect(report.reconciles.map((r) => r.level)).toEqual([0]);
-    const tdd = bus.requests.find((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.find(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     const reconcile = bus.requests.find(
       (request) => request.agent === "loop-architecture-reconciler",
     );
     expect(tdd?.model).toBe("requesty/sonnet@eu");
     expect(reconcile?.model).toBe("requesty/opus@eu");
-    const verify = bus.requests.find((request) => request.agent === "loop-slice-verifier");
+    const verify = bus.requests.find(
+      (request) => request.agent === "loop-slice-verifier",
+    );
     expect("model" in verify!).toBe(false);
   });
 });

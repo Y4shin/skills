@@ -29,7 +29,11 @@ export function parse(text: string): Document {
       const raw = lines.slice(1, i).join("\n");
       const body = lines.slice(i + 1).join("\n");
       const parsed = YAML.parse(raw) ?? {};
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (
+        parsed === null ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed)
+      ) {
         throw new FrontmatterError("frontmatter is not a mapping");
       }
       return { data: parsed as FrontmatterData, body };

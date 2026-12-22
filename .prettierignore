@@ -1,0 +1,18 @@
+# Markdown prose stays outside the formatting scope.
+*.md
+
+# Generated, vendored, and local artifacts.
+node_modules/
+dist/
+coverage/
+package-lock.json
+devenv.lock
+.playwright-mcp/
+.devenv/
+.pi-subagents/
+prototypes/
+evals/out/
+evals/fixtures/
+docs/tasks/
+skills/**/vendor/
+**/.work/

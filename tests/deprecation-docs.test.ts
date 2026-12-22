@@ -24,12 +24,16 @@ function readFile(relativePath: string): string {
 function descriptionLine(content: string): string {
   const match = content.match(/^---\n([\s\S]*?)\n---/);
   if (!match) return "";
-  return match[1].split("\n").find((line) => line.startsWith("description:")) ?? "";
+  return (
+    match[1].split("\n").find((line) => line.startsWith("description:")) ?? ""
+  );
 }
 
 /** The first paragraph after the H1 title, frontmatter stripped. */
 function firstBodyParagraph(content: string): string {
-  const body = content.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*# .*\n+/, "");
+  const body = content
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/^\s*# .*\n+/, "");
   const match = body.match(/^\s*([\s\S]*?)(?:\n\s*\n|$)/);
   return match ? match[1].trim() : "";
 }
@@ -157,7 +161,10 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
 
   test("documents the /effort-loop command: what it does and when to run it", () => {
     const section = readmeLoopSection(readme);
-    expect(section, "README is missing the '## The effort loop' section").not.toBe("");
+    expect(
+      section,
+      "README is missing the '## The effort loop' section",
+    ).not.toBe("");
     expect(section).toContain("/effort-loop");
     // What it does: works the tickets, runs the review and triage, loops back.
     expect(section).toMatch(/implementation ticket/i);
@@ -172,7 +179,8 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
 
   test("the stop list names the worker's out-of-scope or API-surface change beside the coherence refactor", () => {
     const flat = readmeLoopSection(readme).replace(/\s+/g, " ");
-    const stopList = /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
+    const stopList =
+      /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
     expect(stopList, "README is missing the loop's stop list").not.toBe("");
     expect(stopList).toMatch(/out-of-scope/i);
     expect(stopList).toMatch(/API surface/i);
@@ -181,7 +189,8 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
 
   test("the stop list names planning work discovered mid-implementation and points at Wayfinder", () => {
     const flat = readmeLoopSection(readme).replace(/\s+/g, " ");
-    const stopList = /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
+    const stopList =
+      /The loop stops and hands the effort back[^.]*\./.exec(flat)?.[0] ?? "";
     expect(stopList, "README is missing the loop's stop list").not.toBe("");
     expect(stopList).toMatch(/planning work/i);
     expect(stopList).toContain("`/wayfinder`");
@@ -212,8 +221,13 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
     (skill) => {
       const entry = readme
         .split("\n")
-        .find((line) => line.includes(`[${skill}](./skills/engineering/${skill}/SKILL.md)`));
-      expect(entry, `${skill} is missing from the README skill list`).toBeDefined();
+        .find((line) =>
+          line.includes(`[${skill}](./skills/engineering/${skill}/SKILL.md)`),
+        );
+      expect(
+        entry,
+        `${skill} is missing from the README skill list`,
+      ).toBeDefined();
       expect(entry).toMatch(/deprecat/i);
       expect(entry).toMatch(/fallback/i);
       expect(entry).toContain("/effort-loop");
@@ -224,26 +238,34 @@ describe("criterion 3: the README documents /effort-loop and marks the two skill
 // ─── Criterion 4: the overview router points at the loop first ─────────────
 
 describe("criterion 4: the overview router points at /effort-loop first and the two skills as fallback", () => {
-  const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const overview = readFile(
+    "skills/engineering/task-workflow-overview/SKILL.md",
+  );
   const flat = overview.replace(/\s+/g, " ");
 
   test("names /effort-loop as the preferred implementation and close path", () => {
     expect(overview).toContain("/effort-loop");
-    expect(flat).toMatch(/\/effort-loop`? is the preferred implementation and close path/i);
+    expect(flat).toMatch(
+      /\/effort-loop`? is the preferred implementation and close path/i,
+    );
   });
 
   test("routes to the two old skills only as the deprecated fallback, after the loop", () => {
     expect(flat).toMatch(
       /\/skill:implement-ticket`? and `\/skill:finalize-effort`? stay reachable as the deprecated fallback/i,
     );
-    expect(overview.indexOf("/effort-loop")).toBeLessThan(overview.indexOf("deprecated fallback"));
+    expect(overview.indexOf("/effort-loop")).toBeLessThan(
+      overview.indexOf("deprecated fallback"),
+    );
   });
 
   test.each(DEPRECATED_SKILLS)(
     "$skill is named in the overview only after /effort-loop",
     ({ skill }) => {
       const mention = overview.indexOf(`/skill:${skill}`);
-      expect(mention, `overview is missing /skill:${skill}`).toBeGreaterThan(-1);
+      expect(mention, `overview is missing /skill:${skill}`).toBeGreaterThan(
+        -1,
+      );
       expect(overview.indexOf("/effort-loop")).toBeLessThan(mention);
     },
   );
@@ -278,11 +300,23 @@ describe("criterion 5: the prose checks pass", () => {
   const RETIRED_PATTERNS: Array<[string, RegExp]> = [
     ["the retired slices/ directory", /(^|[^-\w])slices\//],
     ["per-slice", /per-slice/i],
-    ["a slice in the artifact sense", /\bslice (doc|field|directory|substrate)s?\b/i],
+    [
+      "a slice in the artifact sense",
+      /\bslice (doc|field|directory|substrate)s?\b/i,
+    ],
     ["mode: hitl/afk", /mode:\s*(hitl|afk)\b/i],
-    ["the retired triage skill", /\/skill:triage\b|skills\/engineering\/triage\b/],
-    ["the retired implement-task skill", /\/skill:implement-task\b|skills\/engineering\/implement-task\b/],
-    ["the retired finalize-task skill", /\/skill:finalize-task\b|skills\/engineering\/finalize-task\b/],
+    [
+      "the retired triage skill",
+      /\/skill:triage\b|skills\/engineering\/triage\b/,
+    ],
+    [
+      "the retired implement-task skill",
+      /\/skill:implement-task\b|skills\/engineering\/implement-task\b/,
+    ],
+    [
+      "the retired finalize-task skill",
+      /\/skill:finalize-task\b|skills\/engineering\/finalize-task\b/,
+    ],
     ["the retired docs/tasks/maps/ tree", /docs\/tasks\/maps\//],
   ];
 
@@ -296,7 +330,9 @@ describe("criterion 5: the prose checks pass", () => {
 
   test("no touched prose file or this test file carries an em-dash", () => {
     for (const rel of [...TOUCHED_PROSE, "tests/deprecation-docs.test.ts"]) {
-      expect(readFile(rel), `${rel} carries an em-dash`).not.toContain("\u2014");
+      expect(readFile(rel), `${rel} carries an em-dash`).not.toContain(
+        "\u2014",
+      );
     }
   });
 
@@ -317,7 +353,9 @@ describe("criterion 5: the prose checks pass", () => {
     expect(flatLoop).toMatch(/review artifact/i);
     expect(flatLoop).toMatch(/archive/i);
     for (const [label, pattern] of AVOID_WORDS) {
-      expect(flatLoop, `README loop section says ${label}`).not.toMatch(pattern);
+      expect(flatLoop, `README loop section says ${label}`).not.toMatch(
+        pattern,
+      );
     }
     expect(flatLoop).not.toMatch(/\bissues?\b/i);
 
@@ -326,11 +364,15 @@ describe("criterion 5: the prose checks pass", () => {
         readFile(page),
       )}`;
       for (const [label, pattern] of AVOID_WORDS) {
-        expect(note, `${skill} deprecation note says ${label}`).not.toMatch(pattern);
+        expect(note, `${skill} deprecation note says ${label}`).not.toMatch(
+          pattern,
+        );
       }
     }
 
-    const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+    const overview = readFile(
+      "skills/engineering/task-workflow-overview/SKILL.md",
+    );
     for (const [label, pattern] of AVOID_WORDS) {
       expect(overview, `overview router says ${label}`).not.toMatch(pattern);
     }
@@ -345,15 +387,17 @@ describe("criterion 5: the prose checks pass", () => {
 
 describe("loop-prose-names-effort-loop-as-the-path: the route prose points at /effort-loop", () => {
   const readme = readFile("README.md");
-  const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const overview = readFile(
+    "skills/engineering/task-workflow-overview/SKILL.md",
+  );
   const page = readFile("docs/engineering/task-workflow-overview.md");
 
   /** The README's numbered steps under `## How a request moves`, flattened. */
   function readmeSteps(): string[] {
     const at = readme.indexOf("## How a request moves");
     const section = readme.slice(at, readme.indexOf("## The effort loop", at));
-    return [...section.matchAll(/^\d+\.\s+([\s\S]*?)(?=\n\d+\.\s|\n\n)/gm)].map((match) =>
-      match[1].replace(/\s+/g, " ").trim(),
+    return [...section.matchAll(/^\d+\.\s+([\s\S]*?)(?=\n\d+\.\s|\n\n)/gm)].map(
+      (match) => match[1].replace(/\s+/g, " ").trim(),
     );
   }
 
@@ -382,13 +426,17 @@ describe("loop-prose-names-effort-loop-as-the-path: the route prose points at /e
   });
 
   test("the README's context-hygiene sentence names /effort-loop, not the deprecated skill", () => {
-    const sentence = /Keep the planning phases[\s\S]*?new context\./.exec(readmeRouteSection())?.[0] ?? "";
+    const sentence =
+      /Keep the planning phases[\s\S]*?new context\./.exec(
+        readmeRouteSection(),
+      )?.[0] ?? "";
     expect(sentence).not.toBe("");
     expect(sentence).toContain("/effort-loop");
     expect(sentence).not.toContain("/skill:implement-ticket");
   });
   test("the overview's context-hygiene paragraph names /effort-loop", () => {
-    const paragraph = /### Context hygiene([\s\S]*?)(?=\n## )/.exec(overview)?.[1] ?? "";
+    const paragraph =
+      /### Context hygiene([\s\S]*?)(?=\n## )/.exec(overview)?.[1] ?? "";
     expect(paragraph).not.toBe("");
     expect(paragraph).toContain("/effort-loop");
     expect(paragraph).not.toContain("/skill:implement-ticket");
@@ -399,14 +447,20 @@ describe("loop-prose-names-effort-loop-as-the-path: the route prose points at /e
     const table = overview.slice(at, overview.indexOf("## Actions", at));
     const rows = table
       .split("\n")
-      .filter((line) => line.startsWith("|") && /\/skill:(implement-ticket|finalize-effort)/.test(line));
+      .filter(
+        (line) =>
+          line.startsWith("|") &&
+          /\/skill:(implement-ticket|finalize-effort)/.test(line),
+      );
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row).toMatch(/deprecated/i);
   });
 
   test("the docs page's context-hygiene answer names /effort-loop", () => {
     const answer =
-      /\*\*Do I keep one context window[\s\S]*?(?=\n\*\*|\n## )/.exec(page)?.[0] ?? "";
+      /\*\*Do I keep one context window[\s\S]*?(?=\n\*\*|\n## )/.exec(
+        page,
+      )?.[0] ?? "";
     expect(answer).not.toBe("");
     expect(answer).toContain("/effort-loop");
     expect(answer).not.toContain("/skill:implement-ticket");

@@ -8,7 +8,12 @@
 
 import { describe, expect, test } from "vitest";
 
-import { emptyReport, preflightLine, refuseReport, renderReport } from "../src/loop/report.js";
+import {
+  emptyReport,
+  preflightLine,
+  refuseReport,
+  renderReport,
+} from "../src/loop/report.js";
 
 // ─── The report literal ──────────────────────────────────────────────────────
 
@@ -16,7 +21,9 @@ describe("the loop report literal", () => {
   test("builds every field with its default, carrying the derivation's budget and diagnostics", () => {
     const report = emptyReport({
       ticketBudget: 5,
-      budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
+      budgetDiagnostics: [
+        "taskWorkflow.loop.ticketBudget is not an integer; using 5",
+      ],
     });
     expect(report).toEqual({
       ok: false,
@@ -27,7 +34,9 @@ describe("the loop report literal", () => {
       eligible: null,
       resume: null,
       ticketBudget: 5,
-      budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
+      budgetDiagnostics: [
+        "taskWorkflow.loop.ticketBudget is not an integer; using 5",
+      ],
       refusal: null,
       chain: null,
       worked: [],
@@ -116,13 +125,17 @@ describe("the loop report text", () => {
       emptyReport({ ticketBudget: 5, budgetDiagnostics: [] }),
       "no effort named 'nope'",
     );
-    expect(report.text).toBe("effort-loop: refused: no effort named 'nope'\n  budget: 5");
+    expect(report.text).toBe(
+      "effort-loop: refused: no effort named 'nope'\n  budget: 5",
+    );
   });
 
   test("carries the budget diagnostics and the hand-back summary after the budget", () => {
     const report = emptyReport({
       ticketBudget: 5,
-      budgetDiagnostics: ["taskWorkflow.loop.ticketBudget is not an integer; using 5"],
+      budgetDiagnostics: [
+        "taskWorkflow.loop.ticketBudget is not an integer; using 5",
+      ],
     });
     report.effort = "demo";
     report.state = "accepted-for-archival";
@@ -200,7 +213,13 @@ describe("the scope stops in the report", () => {
       reviewReason: "",
       reviewPath: null,
       findings: [],
-      reconcile: { outcome: "skipped", sections: [], wholeBody: false, attempts: 0, reason: "" },
+      reconcile: {
+        outcome: "skipped",
+        sections: [],
+        wholeBody: false,
+        attempts: 0,
+        reason: "",
+      },
       coherence: {
         outcome: "scope-stop",
         attempts: 1,
@@ -213,7 +232,9 @@ describe("the scope stops in the report", () => {
     };
     const passLine = renderReport(passReport)
       .split("\n")
-      .find((line) => line.trimStart().startsWith("effort-pass: coherence-stopped"));
+      .find((line) =>
+        line.trimStart().startsWith("effort-pass: coherence-stopped"),
+      );
     expect(passLine).toBe(
       "  effort-pass: coherence-stopped (coherence): the fix would change the public API",
     );
@@ -273,7 +294,9 @@ describe("the planning-work stop in the report", () => {
 
     const line = renderReport(report)
       .split("\n")
-      .find((rendered) => rendered.trimStart().startsWith("chain: planning work"));
+      .find((rendered) =>
+        rendered.trimStart().startsWith("chain: planning work"),
+      );
     expect(line).toBe(`  chain: planning work one: ${reason}`);
     expect(line).toContain("/wayfinder");
   });
@@ -306,7 +329,9 @@ describe("the uncertainty stop in the report", () => {
       "  chain: uncertainty stop one: docs/tasks/demo/tickets/one/.work/uncertainty.md; " +
         "the operator declined to resolve it, so no resolution was recorded and the chain stopped without resuming",
     );
-    expect(text).toContain("  uncertainty contents (docs/tasks/demo/tickets/one/.work/uncertainty.md):");
+    expect(text).toContain(
+      "  uncertainty contents (docs/tasks/demo/tickets/one/.work/uncertainty.md):",
+    );
     expect(text).toContain("    # Uncertain");
     expect(text).toContain("    Two options.");
     // Not the bare file path line the old stop reported.
@@ -323,7 +348,12 @@ describe("the uncertainty stop in the report", () => {
       outcome: "landed",
       ticket: "one",
       step: "land",
-      refs: { tdd: "tdd-2.one", verify: "verify.one", deviation: "deviation.one", land: "land.one" },
+      refs: {
+        tdd: "tdd-2.one",
+        verify: "verify.one",
+        deviation: "deviation.one",
+        land: "land.one",
+      },
       reason: "",
       resolution_path: "docs/tasks/demo/tickets/one/.work/resolution.md",
     };
@@ -352,7 +382,10 @@ describe("a verification refusal in the report", () => {
       step: "verify",
       refs: {},
       reason: "verification refused",
-      findings: ["tests/one.test.ts failed", "the README does not document the flag"],
+      findings: [
+        "tests/one.test.ts failed",
+        "the README does not document the flag",
+      ],
     };
 
     const text = renderReport(report);
@@ -395,9 +428,15 @@ describe("the preflight refusal prose", () => {
     expect(preflightLine("no-architecture")).toBe(
       "the architecture document (architecture.md) is missing",
     );
-    expect(preflightLine("architecture-unstable")).toBe("the architecture document is not stable");
+    expect(preflightLine("architecture-unstable")).toBe(
+      "the architecture document is not stable",
+    );
     expect(preflightLine("ticket-blocked")).toBe("the named ticket is blocked");
-    expect(preflightLine("ticket-human-owned")).toBe("the named ticket is human-owned (mode: human)");
-    expect(preflightLine("subtype-mismatch")).toBe("the named ticket's subtype is not feature or bug");
+    expect(preflightLine("ticket-human-owned")).toBe(
+      "the named ticket is human-owned (mode: human)",
+    );
+    expect(preflightLine("subtype-mismatch")).toBe(
+      "the named ticket's subtype is not feature or bug",
+    );
   });
 });

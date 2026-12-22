@@ -20,7 +20,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { getPackages, type Package, type Packages } from "@manypkg/get-packages";
+import {
+  getPackages,
+  type Package,
+  type Packages,
+} from "@manypkg/get-packages";
 import { applyReleasePlan } from "@changesets/apply-release-plan";
 import { assembleReleasePlan } from "@changesets/assemble-release-plan";
 import changelogGit from "@changesets/changelog-git";
@@ -122,21 +126,30 @@ interface ResolvedProposal extends Proposal {
  * the dedupe against what is already staged, in that order, so a refusal
  * leaves the proposal empty.
  */
-async function resolveProposal(cwd: string, changes: ChangesetEntry[]): Promise<ResolvedProposal> {
+async function resolveProposal(
+  cwd: string,
+  changes: ChangesetEntry[],
+): Promise<ResolvedProposal> {
   const read = await readWorkspace(cwd);
-  if (read.refusal !== null || read.workspace === null) return refusedProposal(read.refusal!, read.diagnostics);
+  if (read.refusal !== null || read.workspace === null)
+    return refusedProposal(read.refusal!, read.diagnostics);
   const workspace = read.workspace;
   const config = await readChangesetConfig(workspace);
-  if (config.refusal !== null) return refusedProposal(config.refusal, config.diagnostics);
+  if (config.refusal !== null)
+    return refusedProposal(config.refusal, config.diagnostics);
   const requested = resolveEntries(changes, workspace);
-  if (requested.refusal !== null) return refusedProposal(requested.refusal, config.diagnostics);
+  if (requested.refusal !== null)
+    return refusedProposal(requested.refusal, config.diagnostics);
 
   const staged = await readStagedEntries(workspace);
   // A staged set that cannot be read is a refusal, not an empty set: the dedupe
   // is the only thing standing between the operator and a duplicate entry, and
   // a blind dedupe writes the second copy of exactly what it could not see.
   if (staged.refusal !== null) {
-    return refusedProposal(staged.refusal, [...config.diagnostics, ...staged.diagnostics]);
+    return refusedProposal(staged.refusal, [
+      ...config.diagnostics,
+      ...staged.diagnostics,
+    ]);
   }
   const entries: ChangesetEntry[] = [];
   const skipped: ChangesetEntry[] = [];
@@ -144,7 +157,8 @@ async function resolveProposal(cwd: string, changes: ChangesetEntry[]): Promise<
     // Dedupe against what is staged and against what this call already
     // accepted: one change is one entry, however often it is named.
     const duplicate =
-      staged.entries.some((other) => identical(other, entry)) || entries.some((other) => identical(other, entry));
+      staged.entries.some((other) => identical(other, entry)) ||
+      entries.some((other) => identical(other, entry));
     if (duplicate) skipped.push(entry);
     else entries.push(entry);
   }
@@ -175,7 +189,10 @@ export interface EntryResolution {
  * explicit one. It used to be built after validation and so was the one entry
  * exempt from the workspace check; building it first makes the check total.
  */
-export function resolveEntries(changes: ChangesetEntry[], workspace: Workspace): EntryResolution {
+export function resolveEntries(
+  changes: ChangesetEntry[],
+  workspace: Workspace,
+): EntryResolution {
   if (changes.length > 0) {
     const invalid = validateEntries(changes, workspace);
     return invalid === null
@@ -192,7 +209,11 @@ export function resolveEntries(changes: ChangesetEntry[], workspace: Workspace):
       generic: true,
     };
   }
-  const generic: ChangesetEntry = { package: workspace.root, level: "patch", summary: GENERIC_SUMMARY };
+  const generic: ChangesetEntry = {
+    package: workspace.root,
+    level: "patch",
+    summary: GENERIC_SUMMARY,
+  };
   const invalid = validateEntries([generic], workspace);
   return invalid === null
     ? { refusal: null, entries: [generic], generic: true }
@@ -200,13 +221,28 @@ export function resolveEntries(changes: ChangesetEntry[], workspace: Workspace):
 }
 
 /** A proposal that writes nothing, carrying the refusal and what the reads noted. */
-function refusedProposal(refusal: ChangesetsRefusal, diagnostics: string[]): ResolvedProposal {
-  return { kind: "proposal", refusal, workspace: null, entries: [], skipped: [], generic: false, diagnostics };
+function refusedProposal(
+  refusal: ChangesetsRefusal,
+  diagnostics: string[],
+): ResolvedProposal {
+  return {
+    kind: "proposal",
+    refusal,
+    workspace: null,
+    entries: [],
+    skipped: [],
+    generic: false,
+    diagnostics,
+  };
 }
 
 /** True when two entries would write the same changeset. */
 function identical(a: ChangesetEntry, b: ChangesetEntry): boolean {
-  return a.package === b.package && a.level === b.level && a.summary.trim() === b.summary.trim();
+  return (
+    a.package === b.package &&
+    a.level === b.level &&
+    a.summary.trim() === b.summary.trim()
+  );
 }
 
 /** What is already staged in `.changeset/`, plus what reading it had to report. */
@@ -230,16 +266,23 @@ export interface StagedRead {
  * costs the whole set, and a dedupe that read that as "nothing staged" would
  * write a second copy of an entry the tree already carries.
  */
-export async function readStagedEntries(workspace: Workspace): Promise<StagedRead> {
+export async function readStagedEntries(
+  workspace: Workspace,
+): Promise<StagedRead> {
   const read = await readPending(workspace);
-  if (read.refusal !== null) return { entries: [], refusal: read.refusal, diagnostics: [] };
+  if (read.refusal !== null)
+    return { entries: [], refusal: read.refusal, diagnostics: [] };
   const entries: ChangesetEntry[] = [];
   for (const changeset of read.changesets) {
     for (const release of changeset.releases) {
       // A release type outside the three levels cannot match what an effort
       // proposes, so it is not part of the dedupe set.
       if (!CHANGE_LEVELS.includes(release.type as ChangeLevel)) continue;
-      entries.push({ package: release.name, level: release.type as ChangeLevel, summary: changeset.summary });
+      entries.push({
+        package: release.name,
+        level: release.type as ChangeLevel,
+        summary: changeset.summary,
+      });
     }
   }
   return { entries, refusal: null, diagnostics: [] };
@@ -261,7 +304,10 @@ export interface PendingRead {
  */
 export async function readPending(workspace: Workspace): Promise<PendingRead> {
   try {
-    return { changesets: await readChangesets(workspace.rootDir), refusal: null };
+    return {
+      changesets: await readChangesets(workspace.rootDir),
+      refusal: null,
+    };
   } catch (e) {
     // The library's message quotes the offending content but never names the
     // file, so the refusal names the directory and the changeset files in it:
@@ -289,7 +335,9 @@ function stagedFiles(dir: string): string {
     const files = readdirSync(dir)
       .filter((file) => file.endsWith(".md"))
       .sort();
-    return files.length > 0 ? ` (the changeset files there are ${files.join(", ")})` : "";
+    return files.length > 0
+      ? ` (the changeset files there are ${files.join(", ")})`
+      : "";
   } catch {
     return "";
   }
@@ -365,7 +413,9 @@ export async function writeEntries(
       summary: entry.summary,
       releases: [{ name: entry.package, type: entry.level }],
     };
-    const id = await writeChangeset(changeset, workspace.rootDir, { format: false });
+    const id = await writeChangeset(changeset, workspace.rootDir, {
+      format: false,
+    });
     written.push(join(workspace.rootDir, ".changeset", `${id}.md`));
   }
   return {
@@ -411,7 +461,10 @@ export async function readWorkspace(cwd: string): Promise<WorkspaceRead> {
     packages = await getPackages(cwd);
   } catch (e) {
     return {
-      refusal: { code: "no-workspace", reason: `no workspace could be read from ${cwd}: ${errorDetail(e)}` },
+      refusal: {
+        code: "no-workspace",
+        reason: `no workspace could be read from ${cwd}: ${errorDetail(e)}`,
+      },
       workspace: null,
       diagnostics: [],
     };
@@ -449,7 +502,9 @@ export interface ConfigRead {
  * changesets setup at all, and its changelog specifier points at the command
  * line tool this package deliberately does not depend on.
  */
-export async function readChangesetConfig(workspace: Workspace): Promise<ConfigRead> {
+export async function readChangesetConfig(
+  workspace: Workspace,
+): Promise<ConfigRead> {
   const path = join(workspace.rootDir, ".changeset", "config.json");
   if (!existsSync(path)) {
     return {
@@ -466,7 +521,10 @@ export async function readChangesetConfig(workspace: Workspace): Promise<ConfigR
     raw = JSON.parse(readFileSync(path, "utf-8"));
   } catch (e) {
     return {
-      refusal: { code: "invalid-config", reason: `${path} is not readable JSON: ${errorDetail(e)}` },
+      refusal: {
+        code: "invalid-config",
+        reason: `${path} is not readable JSON: ${errorDetail(e)}`,
+      },
       config: null,
       diagnostics: [],
     };
@@ -489,7 +547,10 @@ export async function readChangesetConfig(workspace: Workspace): Promise<ConfigR
  * The first reason one of the entries cannot be written, or null when every
  * entry names a workspace package and a real level.
  */
-function validateEntries(entries: ChangesetEntry[], workspace: Workspace): ChangesetsRefusal | null {
+function validateEntries(
+  entries: ChangesetEntry[],
+  workspace: Workspace,
+): ChangesetsRefusal | null {
   for (const entry of entries) {
     if (!CHANGE_LEVELS.includes(entry.level)) {
       return {
@@ -651,7 +712,10 @@ interface ResolvedRelease extends ReleaseRead {
 }
 
 /** A release call that writes nothing, carrying the refusal and the notes. */
-function refusedRelease(refusal: ReleaseRefusal, diagnostics: string[]): ResolvedRelease {
+function refusedRelease(
+  refusal: ReleaseRefusal,
+  diagnostics: string[],
+): ResolvedRelease {
   return {
     refusal,
     workspace: null,
@@ -688,7 +752,10 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
 
   const configRead = await readChangesetConfig(workspace);
   if (configRead.config === null || configRead.refusal !== null) {
-    return refusedRelease(asReleaseRefusal(configRead.refusal!), configRead.diagnostics);
+    return refusedRelease(
+      asReleaseRefusal(configRead.refusal!),
+      configRead.diagnostics,
+    );
   }
   // The two forced behaviours live in one place, so the plan and the apply
   // cannot render through different configs.
@@ -696,7 +763,8 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
   const diagnostics = [...configRead.diagnostics];
 
   const pending = await readPending(workspace);
-  if (pending.refusal !== null) return refusedRelease(asReleaseRefusal(pending.refusal), diagnostics);
+  if (pending.refusal !== null)
+    return refusedRelease(asReleaseRefusal(pending.refusal), diagnostics);
   if (pending.changesets.length === 0) {
     return refusedRelease(
       {
@@ -711,7 +779,13 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
 
   let releasePlan: ReleasePlan;
   try {
-    releasePlan = assembleReleasePlan(pending.changesets, workspace.reader, config, undefined, undefined);
+    releasePlan = assembleReleasePlan(
+      pending.changesets,
+      workspace.reader,
+      config,
+      undefined,
+      undefined,
+    );
   } catch (e) {
     return refusedRelease(
       {
@@ -722,7 +796,10 @@ async function resolveRelease(cwd: string): Promise<ResolvedRelease> {
     );
   }
   if (releasePlan.releases.length === 0) {
-    return refusedRelease(emptyPlanRefusal(releasePlan, workspace, config), diagnostics);
+    return refusedRelease(
+      emptyPlanRefusal(releasePlan, workspace, config),
+      diagnostics,
+    );
   }
 
   return {
@@ -742,7 +819,10 @@ function pendingEntry(changeset: NewChangeset): PendingEntry {
   return {
     id: changeset.id,
     summary: changeset.summary,
-    releases: changeset.releases.map((release) => ({ package: release.name, level: release.type })),
+    releases: changeset.releases.map((release) => ({
+      package: release.name,
+      level: release.type,
+    })),
   };
 }
 
@@ -774,7 +854,10 @@ function packageVersion(release: ComprehensiveRelease): PackageVersion {
 function releaseConfig(config: Config): Config {
   return {
     ...config,
-    changelog: [changelogGitSpecifier(), config.changelog === false ? null : (config.changelog[1] ?? null)],
+    changelog: [
+      changelogGitSpecifier(),
+      config.changelog === false ? null : (config.changelog[1] ?? null),
+    ],
     format: false,
   };
 }
@@ -784,7 +867,9 @@ let changelogGitUrl: string | undefined;
 function changelogGitSpecifier(): string {
   // Resolved from this module, so it answers wherever the package is
   // installed, and memoized because the resolution is a filesystem walk.
-  changelogGitUrl ??= pathToFileURL(createRequire(import.meta.url).resolve("@changesets/changelog-git")).href;
+  changelogGitUrl ??= pathToFileURL(
+    createRequire(import.meta.url).resolve("@changesets/changelog-git"),
+  ).href;
   return changelogGitUrl;
 }
 
@@ -815,28 +900,45 @@ async function changelogSections(
   const byName = packagesByName(workspace.reader);
   const released = releasePlan.releases.flatMap((release) => {
     const pkg = byName.get(release.name);
-    return pkg === undefined ? [] : [{ ...release, packageJson: pkg.packageJson, dir: pkg.dir }];
+    return pkg === undefined
+      ? []
+      : [{ ...release, packageJson: pkg.packageJson, dir: pkg.dir }];
   });
   const commits = await getCommitsThatAddFiles(
     releasePlan.changesets.map((changeset) => `.changeset/${changeset.id}.md`),
     { cwd: workspace.rootDir },
   );
-  const changesets: NewChangesetWithCommit[] = releasePlan.changesets.map((changeset, index) => ({
-    ...changeset,
-    commit: commits[index],
-  }));
-  const opts = config.changelog === false ? null : (config.changelog[1] ?? null);
+  const changesets: NewChangesetWithCommit[] = releasePlan.changesets.map(
+    (changeset, index) => ({
+      ...changeset,
+      commit: commits[index],
+    }),
+  );
+  const opts =
+    config.changelog === false ? null : (config.changelog[1] ?? null);
 
   const sections: ChangelogSection[] = [];
   for (const release of released) {
-    const text = await changelogEntry(release, released, changesets, opts, config);
-    if (text !== null) sections.push({ package: release.name, file: join(release.dir, "CHANGELOG.md"), text });
+    const text = await changelogEntry(
+      release,
+      released,
+      changesets,
+      opts,
+      config,
+    );
+    if (text !== null)
+      sections.push({
+        package: release.name,
+        file: join(release.dir, "CHANGELOG.md"),
+        text,
+      });
   }
   return sections;
 }
 
 /** A release plus the package it versions: what the changelog lines take. */
-type ReleasedPackage = ComprehensiveRelease & Pick<Package, "packageJson" | "dir">;
+type ReleasedPackage = ComprehensiveRelease &
+  Pick<Package, "packageJson" | "dir">;
 
 /**
  * One package's changelog section, rendered as the library renders it: the
@@ -851,17 +953,27 @@ async function changelogEntry(
   config: Config,
 ): Promise<string | null> {
   if (release.type === "none") return null;
-  const lines: Record<"major" | "minor" | "patch", string[]> = { major: [], minor: [], patch: [] };
+  const lines: Record<"major" | "minor" | "patch", string[]> = {
+    major: [],
+    minor: [],
+    patch: [],
+  };
   for (const changeset of changesets) {
-    const named = changeset.releases.find((other) => other.name === release.name);
+    const named = changeset.releases.find(
+      (other) => other.name === release.name,
+    );
     // A changeset that names the package at one level contributes one line to
     // that level's heading, whatever else the same entry releases.
     if (named !== undefined && named.type !== "none") {
-      lines[named.type].push(await changelogGit.getReleaseLine(changeset, named.type, opts));
+      lines[named.type].push(
+        await changelogGit.getReleaseLine(changeset, named.type, opts),
+      );
     }
   }
   const dependents = dependentReleases(release, releases, config);
-  const relevant = new Set(dependents.flatMap((dependent) => dependent.changesets));
+  const relevant = new Set(
+    dependents.flatMap((dependent) => dependent.changesets),
+  );
   lines.patch.push(
     await changelogGit.getDependencyReleaseLine(
       changesets.filter((changeset) => relevant.has(changeset.id)),
@@ -881,7 +993,10 @@ async function changelogEntry(
 }
 
 /** One level's heading and bullets, or undefined when the level is empty. */
-function versionSection(level: "major" | "minor" | "patch", lines: string[]): string | undefined {
+function versionSection(
+  level: "major" | "minor" | "patch",
+  lines: string[],
+): string | undefined {
   const releaseLines = lines.filter((line) => line);
   if (releaseLines.length === 0) return undefined;
   let content = `### ${level[0].toUpperCase()}${level.slice(1)} Changes`;
@@ -912,10 +1027,16 @@ function dependentReleases(
   config: Config,
 ): ReleasedPackage[] {
   return releases.filter((other) => {
-    if (other.name === release.name || other.newVersion === undefined) return false;
-    const range = release.packageJson.dependencies?.[other.name] ?? release.packageJson.peerDependencies?.[other.name];
+    if (other.name === release.name || other.newVersion === undefined)
+      return false;
+    const range =
+      release.packageJson.dependencies?.[other.name] ??
+      release.packageJson.peerDependencies?.[other.name];
     if (range === undefined) return false;
-    return BUMP_LEVELS.indexOf(other.type) >= BUMP_LEVELS.indexOf(config.updateInternalDependencies);
+    return (
+      BUMP_LEVELS.indexOf(other.type) >=
+      BUMP_LEVELS.indexOf(config.updateInternalDependencies)
+    );
   });
 }
 
@@ -930,8 +1051,13 @@ function dependentReleases(
  * is how a generic entry authored against a private root ends up, so its
  * reason names the packages the release does cover.
  */
-function unknownPackageRefusal(changesets: NewChangeset[], workspace: Workspace): ReleaseRefusal | null {
-  const releasable = workspace.reader.packages.map((pkg) => pkg.packageJson.name);
+function unknownPackageRefusal(
+  changesets: NewChangeset[],
+  workspace: Workspace,
+): ReleaseRefusal | null {
+  const releasable = workspace.reader.packages.map(
+    (pkg) => pkg.packageJson.name,
+  );
   for (const changeset of changesets) {
     for (const release of changeset.releases) {
       if (releasable.includes(release.name)) continue;
@@ -956,11 +1082,20 @@ function unknownPackageRefusal(changesets: NewChangeset[], workspace: Workspace)
  * operator's next move differs, and a bare "empty plan" would hide a manifest
  * that cannot be versioned at all.
  */
-function emptyPlanRefusal(releasePlan: ReleasePlan, workspace: Workspace, config: Config): ReleaseRefusal {
+function emptyPlanRefusal(
+  releasePlan: ReleasePlan,
+  workspace: Workspace,
+  config: Config,
+): ReleaseRefusal {
   const byName = packagesByName(workspace.reader);
-  const named = [...new Set(releasePlan.changesets.flatMap((cs) => cs.releases.map((r) => r.name)))];
+  const named = [
+    ...new Set(
+      releasePlan.changesets.flatMap((cs) => cs.releases.map((r) => r.name)),
+    ),
+  ];
   const versionless = named.filter((name) => {
-    const manifest = byName.get(name)?.packageJson as { version?: string } | undefined;
+    const manifest = byName.get(name)?.packageJson as
+      { version?: string } | undefined;
     return typeof manifest?.version !== "string" || manifest.version === "";
   });
   if (versionless.length > 0) {
@@ -973,12 +1108,17 @@ function emptyPlanRefusal(releasePlan: ReleasePlan, workspace: Workspace, config
     };
   }
   const skipped = named.map((name) => {
-    const manifest = byName.get(name)?.packageJson as { private?: boolean } | undefined;
+    const manifest = byName.get(name)?.packageJson as
+      { private?: boolean } | undefined;
     if (manifest?.private === true && !config.privatePackages.version) {
       return `${name} is private and this config does not version private packages`;
     }
-    if (config.ignore.includes(name)) return `${name} is in the config's ignore list`;
+    if (config.ignore.includes(name))
+      return `${name} is in the config's ignore list`;
     return `${name} needs no release at this level`;
   });
-  return { code: "empty-plan", reason: `the release plan is empty: ${skipped.join("; ")}` };
+  return {
+    code: "empty-plan",
+    reason: `the release plan is empty: ${skipped.join("; ")}`,
+  };
 }

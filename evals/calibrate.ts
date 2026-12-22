@@ -76,22 +76,33 @@ function checkCase(testCase: CalibrationCase, sample: Judgement): string[] {
   const expected = testCase.expect;
 
   if (expected.class !== undefined) {
-    const allowed = Array.isArray(expected.class) ? expected.class : [expected.class];
+    const allowed = Array.isArray(expected.class)
+      ? expected.class
+      : [expected.class];
     if (!allowed.includes(sample.class)) {
       failures.push(`class ${sample.class}, expected ${allowed.join(" or ")}`);
     }
   }
-  if (expected.needs_followup !== undefined && sample.needs_followup !== expected.needs_followup) {
-    failures.push(`needs_followup ${sample.needs_followup}, expected ${expected.needs_followup}`);
+  if (
+    expected.needs_followup !== undefined &&
+    sample.needs_followup !== expected.needs_followup
+  ) {
+    failures.push(
+      `needs_followup ${sample.needs_followup}, expected ${expected.needs_followup}`,
+    );
   }
   for (const dimension of DIMENSIONS) {
     const bound = expected[dimension];
     if (!bound) continue;
     if (bound.min !== undefined && sample[dimension] < bound.min) {
-      failures.push(`${dimension} ${sample[dimension]}, expected at least ${bound.min}`);
+      failures.push(
+        `${dimension} ${sample[dimension]}, expected at least ${bound.min}`,
+      );
     }
     if (bound.max !== undefined && sample[dimension] > bound.max) {
-      failures.push(`${dimension} ${sample[dimension]}, expected at most ${bound.max}`);
+      failures.push(
+        `${dimension} ${sample[dimension]}, expected at most ${bound.max}`,
+      );
     }
   }
   return failures;
@@ -105,7 +116,8 @@ function majority(samples: Judgement[]): Judgement {
   };
   const followups = samples.filter((sample) => sample.needs_followup).length;
   const classes = new Map<MessageClass, number>();
-  for (const sample of samples) classes.set(sample.class, (classes.get(sample.class) ?? 0) + 1);
+  for (const sample of samples)
+    classes.set(sample.class, (classes.get(sample.class) ?? 0) + 1);
   const topClass = [...classes.entries()].sort((a, b) => b[1] - a[1])[0];
   return {
     class: topClass[0],
@@ -121,8 +133,11 @@ function majority(samples: Judgement[]): Judgement {
 
 async function main(): Promise<void> {
   const { flags } = parseArgs(process.argv.slice(2));
-  const inputPath = flagString(flags, "input") ?? join(import.meta.dirname, "fixtures", "calibration.jsonl");
-  const outPath = flagString(flags, "out") ?? join(OUT_DIR, "calibration.jsonl");
+  const inputPath =
+    flagString(flags, "input") ??
+    join(import.meta.dirname, "fixtures", "calibration.jsonl");
+  const outPath =
+    flagString(flags, "out") ?? join(OUT_DIR, "calibration.jsonl");
   const samples = flagNumber(flags, "samples", 2);
   const concurrency = flagNumber(flags, "concurrency", 2);
   const verbose = flagBool(flags, "verbose");
@@ -144,29 +159,44 @@ async function main(): Promise<void> {
   });
 
   console.log(`judge: ${describeJudge(judge)}`);
-  console.log(`${cases.length} cases from ${inputPath}, ${samples} samples each\n`);
+  console.log(
+    `${cases.length} cases from ${inputPath}, ${samples} samples each\n`,
+  );
 
   const jobs = cases.flatMap((testCase) =>
     Array.from({ length: samples }, (_, sample) => ({ testCase, sample })),
   );
 
-  const judgements = await mapLimit(jobs, concurrency, async ({ testCase, sample }) => {
-    try {
-      const result = await chat(
-        judge,
-        [
-          { role: "system", content: system },
-          { role: "user", content: judgeUserPrompt(testCase.text, testCase.window) },
-        ],
-        { temperature, maxTokens: flagNumber(flags, "max-tokens", 3000), json: true },
-        (usage) => ledger.record(usage, testCase.id),
-      );
-      return { testCase, sample, judgement: parseJudgement(result.content) };
-    } catch (error) {
-      console.error(`  failed ${testCase.id}#${sample}: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
-    }
-  });
+  const judgements = await mapLimit(
+    jobs,
+    concurrency,
+    async ({ testCase, sample }) => {
+      try {
+        const result = await chat(
+          judge,
+          [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: judgeUserPrompt(testCase.text, testCase.window),
+            },
+          ],
+          {
+            temperature,
+            maxTokens: flagNumber(flags, "max-tokens", 3000),
+            json: true,
+          },
+          (usage) => ledger.record(usage, testCase.id),
+        );
+        return { testCase, sample, judgement: parseJudgement(result.content) };
+      } catch (error) {
+        console.error(
+          `  failed ${testCase.id}#${sample}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      }
+    },
+  );
 
   const byCase = new Map<string, Judgement[]>();
   for (const row of judgements) {
@@ -180,7 +210,13 @@ async function main(): Promise<void> {
   for (const testCase of cases) {
     const got = byCase.get(testCase.id) ?? [];
     if (got.length === 0) {
-      results.push({ id: testCase.id, note: testCase.note, samples: [], failures: ["no judgement returned"], passed: false });
+      results.push({
+        id: testCase.id,
+        note: testCase.note,
+        samples: [],
+        failures: ["no judgement returned"],
+        passed: false,
+      });
       continue;
     }
     const aggregate = majority(got);
@@ -195,9 +231,18 @@ async function main(): Promise<void> {
   }
 
   const passed = results.filter((result) => result.passed).length;
-  console.log(["case".padEnd(26), "result".padEnd(7), "mean", "follow", ...DIMENSIONS.map((d) => d.slice(0, 6))].join(" "));
+  console.log(
+    [
+      "case".padEnd(26),
+      "result".padEnd(7),
+      "mean",
+      "follow",
+      ...DIMENSIONS.map((d) => d.slice(0, 6)),
+    ].join(" "),
+  );
   for (const result of results) {
-    const aggregate = result.samples.length > 0 ? majority(result.samples) : null;
+    const aggregate =
+      result.samples.length > 0 ? majority(result.samples) : null;
     const cells = [
       result.id.padEnd(26),
       (result.passed ? "pass" : "FAIL").padEnd(7),
@@ -216,13 +261,21 @@ async function main(): Promise<void> {
     for (const result of failing) {
       console.log(`  ${result.id}`);
       for (const failure of result.failures) console.log(`    ${failure}`);
-      if (verbose && result.samples[0]?.reason) console.log(`    reason given: ${result.samples[0].reason}`);
+      if (verbose && result.samples[0]?.reason)
+        console.log(`    reason given: ${result.samples[0].reason}`);
     }
   }
 
   const spreadInconsistencies = results.filter((result) => {
     if (result.samples.length < 2) return false;
-    const reasons = new Set(result.samples.map((sample) => checkCase(cases.find((c) => c.id === result.id)!, sample).join("|")));
+    const reasons = new Set(
+      result.samples.map((sample) =>
+        checkCase(
+          cases.find((c) => c.id === result.id)!,
+          sample,
+        ).join("|"),
+      ),
+    );
     return reasons.size > 1;
   });
 
@@ -232,7 +285,12 @@ async function main(): Promise<void> {
     results
       .flatMap((result) =>
         result.samples.map((sample, index) =>
-          JSON.stringify({ id: result.id, note: result.note, sample: index, judgement: sample }),
+          JSON.stringify({
+            id: result.id,
+            note: result.note,
+            sample: index,
+            judgement: sample,
+          }),
         ),
       )
       .join("\n") + "\n",
@@ -240,14 +298,18 @@ async function main(): Promise<void> {
 
   console.log(`\n${passed}/${results.length} cases passed`);
   if (spreadInconsistencies.length > 0) {
-    console.log(`${spreadInconsistencies.length} cases disagreed with themselves across samples:`);
+    console.log(
+      `${spreadInconsistencies.length} cases disagreed with themselves across samples:`,
+    );
     for (const result of spreadInconsistencies) console.log(`  ${result.id}`);
   }
   console.log(`  ${ledger.summary()}`);
   console.log(`  detail written to ${outPath}`);
 
   if (passed < results.length) {
-    console.log("\nthe scorer is not calibrated yet: fix the rubric or the anchors before scoring real messages");
+    console.log(
+      "\nthe scorer is not calibrated yet: fix the rubric or the anchors before scoring real messages",
+    );
     process.exit(1);
   }
 }

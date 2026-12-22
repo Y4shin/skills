@@ -119,7 +119,9 @@ function basenameOf(p: string): string {
 }
 
 function segments(p: string): string[] {
-  return posix(p).split("/").filter((s) => s !== "");
+  return posix(p)
+    .split("/")
+    .filter((s) => s !== "");
 }
 
 /** True when `p` is under `prefix` (or is `prefix` itself). */
@@ -158,7 +160,11 @@ function stringifyYaml(data: unknown): string {
  * object but dumps back as a list) is caught here, before the write is
  * staged, so a rewrite that cannot round-trip never reaches the port.
  */
-function dumpVerified(path: string, data: FrontmatterData, body: string): string {
+function dumpVerified(
+  path: string,
+  data: FrontmatterData,
+  body: string,
+): string {
   const content = dump({ data, body });
   const reparsed = parse(content).data;
   if (JSON.stringify(reparsed) !== JSON.stringify(data)) {
@@ -305,7 +311,10 @@ function effectiveType(data: FrontmatterData): string | null {
  * convention the v4 seed tree already uses: an archived effort's map is
  * deprecated and its done ticket is deprecated with workflow_state done.
  */
-function okfStatusOf(v3Status: string | null, workflowState: string | null): string {
+function okfStatusOf(
+  v3Status: string | null,
+  workflowState: string | null,
+): string {
   if (v3Status === "draft") return "draft";
   if (v3Status === "done" || workflowState === "done") return "deprecated";
   return "stable";
@@ -360,7 +369,8 @@ function shapeFrontmatter(
   let normalizedState: string | null;
   if (alreadyV4) {
     status = typeof data.status === "string" ? data.status : "stable";
-    normalizedState = typeof data.workflow_state === "string" ? data.workflow_state : null;
+    normalizedState =
+      typeof data.workflow_state === "string" ? data.workflow_state : null;
   } else {
     normalizedState = hasWorkflow ? workflowStateOf(v3Status) : null;
     status = okfStatusOf(v3Status, normalizedState);
@@ -375,7 +385,11 @@ function shapeFrontmatter(
       ? workflowStateOf(v3Status)
       : null;
 
-  if (status === "draft" && normalizedState !== null && normalizedState !== "todo") {
+  if (
+    status === "draft" &&
+    normalizedState !== null &&
+    normalizedState !== "todo"
+  ) {
     normalizedState = "todo";
   }
   if (
@@ -472,9 +486,7 @@ function readDoc(
 }
 
 /** True when readDoc found a frontmatter fence the YAML parser rejects. */
-function isBroken(
-  doc: ReturnType<typeof readDoc>,
-): doc is { broken: true } {
+function isBroken(doc: ReturnType<typeof readDoc>): doc is { broken: true } {
   return doc !== null && "broken" in doc;
 }
 
@@ -535,7 +547,11 @@ function reshapeMapBody(body: string): string {
   // Append the placeholder: one blank line, then the bare heading.
   let end = out.length;
   while (end > 0 && out[end - 1].trim() === "") end--;
-  return [...out.slice(0, end), "", `## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}`].join("\n") + "\n";
+  return (
+    [...out.slice(0, end), "", `## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}`].join(
+      "\n",
+    ) + "\n"
+  );
 }
 
 // ─── Layout classification ────────────────────────────────────────────────────
@@ -555,12 +571,19 @@ const TASK_CATEGORIES = new Set<string>(TASK_SUBTYPES);
  * therefore picked up automatically instead of drifting.
  */
 const PRIMARY_TYPES = new Set<string>([
-  "task", "ticket", "map", "spec",
+  "task",
+  "ticket",
+  "map",
+  "spec",
   // The effort-root documents: the schema-5 architecture and review types,
   // plus the legacy arch spec the v5 reshape renames to architecture.
-  "arch spec", "architecture", "review",
+  "arch spec",
+  "architecture",
+  "review",
 ]);
-const AUX_TYPES = new Set<string>(KNOWN_TYPES.filter((t) => !PRIMARY_TYPES.has(t)));
+const AUX_TYPES = new Set<string>(
+  KNOWN_TYPES.filter((t) => !PRIMARY_TYPES.has(t)),
+);
 
 /**
  * The effort directory a v3 path belongs to, and whether it is archived.
@@ -568,9 +591,11 @@ const AUX_TYPES = new Set<string>(KNOWN_TYPES.filter((t) => !PRIMARY_TYPES.has(t
  * Handles the flat `docs/tasks/<task>/` sprawl, the `docs/tasks/maps/<map>/`
  * subtree, and the `docs/tasks/archive/...` tree.
  */
-function vintageLocation(
-  path: string,
-): { archived: boolean; effort: string | null; slug: string | null } {
+function vintageLocation(path: string): {
+  archived: boolean;
+  effort: string | null;
+  slug: string | null;
+} {
   const parts = segments(path);
   const i = parts.indexOf("tasks", parts.indexOf("docs") === 0 ? 1 : 0);
   if (i === -1) return { archived: false, effort: null, slug: null };
@@ -581,7 +606,10 @@ function vintageLocation(
   // is the directory after the container, mirroring the archive branch
   // below.
   if (rest[0] === "maps" && rest[1] === "archive") {
-    if ((rest[3] === "tickets" || rest[3] === "tasks") && rest[4] !== undefined) {
+    if (
+      (rest[3] === "tickets" || rest[3] === "tasks") &&
+      rest[4] !== undefined
+    ) {
       return { archived: true, effort: rest[2] ?? null, slug: rest[4] };
     }
     return { archived: true, effort: rest[2] ?? null, slug: null };
@@ -592,7 +620,10 @@ function vintageLocation(
   // the subtree collapsed onto one `tickets/null/` destination and only the
   // last write survived.
   if (rest[0] === "maps") {
-    if ((rest[2] === "tickets" || rest[2] === "tasks") && rest[3] !== undefined) {
+    if (
+      (rest[2] === "tickets" || rest[2] === "tasks") &&
+      rest[3] !== undefined
+    ) {
       return { archived: false, effort: rest[1] ?? null, slug: rest[3] };
     }
     return { archived: false, effort: rest[1] ?? null, slug: null };
@@ -601,7 +632,10 @@ function vintageLocation(
   // for a task it is the slug and the effort comes from its `map:` field.
   if (rest[0] === "archive") {
     // Already-v4 archive: `archive/<effort>/<tasks|tickets>/<slug>/...`.
-    if ((rest[2] === "tickets" || rest[2] === "tasks") && rest[3] !== undefined) {
+    if (
+      (rest[2] === "tickets" || rest[2] === "tasks") &&
+      rest[3] !== undefined
+    ) {
       return { archived: true, effort: rest[1] ?? null, slug: rest[3] };
     }
     return { archived: true, effort: null, slug: rest[1] ?? null };
@@ -650,7 +684,10 @@ interface Plan {
  * state and skips. The progress marker is an optimization, not the
  * correctness mechanism.
  */
-export function migrate(tree: TreePort, opts: MigrateOptions = {}): MigrateReport {
+export function migrate(
+  tree: TreePort,
+  opts: MigrateOptions = {},
+): MigrateReport {
   const from = detectVintage(tree);
   const progressPath = opts.progressPath ?? DEFAULT_PROGRESS_PATH;
   const allPaths = tree.list().map(posix);
@@ -674,12 +711,17 @@ export function migrate(tree: TreePort, opts: MigrateOptions = {}): MigrateRepor
   // source that the vendored move also stages, and one of the two would
   // silently no-op), and `reportRest` relocates them.
   const vendoredRoots = findVendoredRoots(tree, allPaths);
-  const isVendored = (p: string): boolean => vendoredRoots.some((r) => under(p, r) || p === r);
+  const isVendored = (p: string): boolean =>
+    vendoredRoots.some((r) => under(p, r) || p === r);
 
   // Step 1: reorganize the layout, unify frontmatter, backfill aux files,
   // reshape the archive. One pass over every markdown file in the tree.
   if (!doneSteps.has(1)) {
-    reorganize(tree, allPaths.filter((p) => !isVendored(p)), plan);
+    reorganize(
+      tree,
+      allPaths.filter((p) => !isVendored(p)),
+      plan,
+    );
   }
 
   // Step 2: rebuild state.yaml.
@@ -796,20 +838,21 @@ function writeProgress(tree: TreePort, progressPath: string): void {
  * Idempotence: a file already in its v4 home with v4 frontmatter stages
  * nothing.
  */
-function reorganize(
-  tree: TreePort,
-  paths: string[],
-  plan: Plan,
-): void {
+function reorganize(tree: TreePort, paths: string[], plan: Plan): void {
   // The migration owns the docs/tasks bundle. Markdown elsewhere in the
   // repo (docs/ideas, docs/adr, the root README) is out of scope: never
   // moved, rewritten, or reported.
-  const markdown = sorted(paths.filter((p) => isMarkdown(p) && under(p, TASK_ROOT)));
+  const markdown = sorted(
+    paths.filter((p) => isMarkdown(p) && under(p, TASK_ROOT)),
+  );
   const legacySliceDirs = new Set<string>();
 
   // First pass: classify every primary artifact, so an aux file can be
   // placed beside the artifact it belongs to.
-  const placement = new Map<string, { effort: string; container: string; archived: boolean }>();
+  const placement = new Map<
+    string,
+    { effort: string; container: string; archived: boolean }
+  >();
   const archDocCount = new Map<string, number>();
   // Effort roots that a map or spec anchors, for map-level aux files.
   const effortRoots = new Map<string, { effort: string; archived: boolean }>();
@@ -822,12 +865,15 @@ function reorganize(
       // A map or spec anchors its effort root, so an aux file beside it has
       // a home even when no task or ticket shares the directory.
       if (type === "map" || type === "spec") {
-        const effort = loc.effort ?? effortFromFrontmatter(doc.data) ?? loc.slug ?? "";
-        if (effort !== "") effortRoots.set(placeKey(loc), { effort, archived: loc.archived });
+        const effort =
+          loc.effort ?? effortFromFrontmatter(doc.data) ?? loc.slug ?? "";
+        if (effort !== "")
+          effortRoots.set(placeKey(loc), { effort, archived: loc.archived });
       }
       continue;
     }
-    const effort = loc.effort ?? effortFromFrontmatter(doc.data) ?? loc.slug ?? "";
+    const effort =
+      loc.effort ?? effortFromFrontmatter(doc.data) ?? loc.slug ?? "";
     if (effort === "") continue;
     const container = type === "task" ? "tasks" : "tickets";
     placement.set(placeKey(loc), {
@@ -882,7 +928,8 @@ function reorganize(
         // comparison note, a limitations list) still belongs to that effort:
         // move it with the anchor and give it conformant frontmatter, so the
         // maps/ subtree empties and the bundle stays OKF-conformant.
-        const anchor = effortRoots.get(placeKey(loc)) ?? placement.get(placeKey(loc));
+        const anchor =
+          effortRoots.get(placeKey(loc)) ?? placement.get(placeKey(loc));
         if (anchor !== undefined) {
           const base = anchor.archived ? ARCHIVE : TASK_ROOT;
           const inContainer = "container" in anchor;
@@ -893,12 +940,17 @@ function reorganize(
             stageMoveIfNeeded(path, dest, plan);
             plan.writes.set(
               dest,
-              dumpVerified(dest, {
-                type: "out-of-scope note",
-                title:
-                  titleFromBody(doc0(tree, path).body) ?? basenameOf(path).replace(/\.md$/, ""),
-                status: "stable",
-              }, doc0(tree, path).body),
+              dumpVerified(
+                dest,
+                {
+                  type: "out-of-scope note",
+                  title:
+                    titleFromBody(doc0(tree, path).body) ??
+                    basenameOf(path).replace(/\.md$/, ""),
+                  status: "stable",
+                },
+                doc0(tree, path).body,
+              ),
             );
             plan.changes.push({
               action: "move",
@@ -913,7 +965,9 @@ function reorganize(
       const dest = auxHome(path, loc, placement, archDocCount);
       const data: FrontmatterData = {
         type,
-        title: titleFromBody(doc0(tree, path).body) ?? basenameOf(path).replace(/\.md$/, ""),
+        title:
+          titleFromBody(doc0(tree, path).body) ??
+          basenameOf(path).replace(/\.md$/, ""),
         status: "stable",
       };
       if (claimDest(plan, dest, path)) {
@@ -934,7 +988,15 @@ function reorganize(
     const type = effectiveType(doc.data);
     if (type === null) continue;
 
-    const dest = v4Home(path, type, doc.data, loc, placement, archDocCount, plan.needsHuman);
+    const dest = v4Home(
+      path,
+      type,
+      doc.data,
+      loc,
+      placement,
+      archDocCount,
+      plan.needsHuman,
+    );
     if (dest === null) continue;
     if (!claimDest(plan, dest, path)) continue;
 
@@ -965,7 +1027,10 @@ function reorganize(
   }
 }
 
-function doc0(tree: TreePort, path: string): { data: FrontmatterData; body: string } {
+function doc0(
+  tree: TreePort,
+  path: string,
+): { data: FrontmatterData; body: string } {
   try {
     return parse(tree.read(path));
   } catch {
@@ -1028,7 +1093,10 @@ function auxDest(
 function auxHome(
   path: string,
   loc: { archived: boolean; effort: string | null; slug: string | null },
-  placement: Map<string, { effort: string; container: string; archived: boolean }>,
+  placement: Map<
+    string,
+    { effort: string; container: string; archived: boolean }
+  >,
   archDocCount: Map<string, number>,
 ): string {
   const place = placement.get(placeKey(loc));
@@ -1076,7 +1144,10 @@ function v4Home(
   type: string,
   data: FrontmatterData,
   loc: { archived: boolean; effort: string | null; slug: string | null },
-  placement: Map<string, { effort: string; container: string; archived: boolean }>,
+  placement: Map<
+    string,
+    { effort: string; container: string; archived: boolean }
+  >,
   archDocCount: Map<string, number>,
   needsHuman: HumanItem[],
 ): string | null {
@@ -1084,17 +1155,17 @@ function v4Home(
   const slug = loc.slug;
 
   if (type === "map") {
-    const effort = loc.effort ?? effortFromFrontmatter(data) ?? (slug ?? "");
+    const effort = loc.effort ?? effortFromFrontmatter(data) ?? slug ?? "";
     if (effort === "") return null;
     return `${base}/${effort}/map.md`;
   }
   if (type === "spec") {
-    const effort = loc.effort ?? effortFromFrontmatter(data) ?? (slug ?? "");
+    const effort = loc.effort ?? effortFromFrontmatter(data) ?? slug ?? "";
     if (effort === "") return null;
     return `${base}/${effort}/spec.md`;
   }
   if (type === "architecture" || type === "review") {
-    const effort = loc.effort ?? effortFromFrontmatter(data) ?? (slug ?? "");
+    const effort = loc.effort ?? effortFromFrontmatter(data) ?? slug ?? "";
     if (effort === "") return null;
     // Schema-5 effort-root primaries (architecture.md succeeds the legacy
     // arch-spec.md). An architecture document is shared by the effort's whole
@@ -1108,7 +1179,7 @@ function v4Home(
     return `${base}/${effort}/${file}`;
   }
   if (type === "task" || type === "ticket") {
-    const effort = loc.effort ?? effortFromFrontmatter(data) ?? (slug ?? "");
+    const effort = loc.effort ?? effortFromFrontmatter(data) ?? slug ?? "";
     if (effort === "") return null;
     if (slug === null) {
       // Never interpolate: a null slug in the template below becomes the
@@ -1170,7 +1241,12 @@ function claimDest(plan: Plan, dest: string, source: string): boolean {
  * block), and the legacy `slice` key is dropped. Unknown keys the state module
  * does not model are dropped too: the current schema owns the shape.
  */
-function rebuildState(tree: TreePort, paths: string[], plan: Plan, from: number): void {
+function rebuildState(
+  tree: TreePort,
+  paths: string[],
+  plan: Plan,
+  from: number,
+): void {
   const state = freshState();
   if (paths.includes(STATE_PATH)) {
     try {
@@ -1184,7 +1260,10 @@ function rebuildState(tree: TreePort, paths: string[], plan: Plan, from: number)
   // The state module owns the shape: `toObject` puts the modeled pointers in
   // place, and the migration is the only writer of the stamp. The stamp is
   // always the current target: schema 5.
-  const obj: Record<string, unknown> = { schema_version: 5, ...toObject(state) };
+  const obj: Record<string, unknown> = {
+    schema_version: 5,
+    ...toObject(state),
+  };
   const content = stringifyYaml(obj);
   if (safeRead(tree, STATE_PATH) !== content) {
     if (claimDest(plan, STATE_PATH, STATE_PATH)) {
@@ -1218,7 +1297,13 @@ function rebuildState(tree: TreePort, paths: string[], plan: Plan, from: number)
  * - Effort roots and recognized artifact containers (`tasks/`, `tickets/`,
  *   `slices/`, `deviation-reports/`, `archive/`) are never vendored.
  */
-const ARTIFACT_CONTAINERS = new Set(["tasks", "tickets", "slices", "deviation-reports", "archive"]);
+const ARTIFACT_CONTAINERS = new Set([
+  "tasks",
+  "tickets",
+  "slices",
+  "deviation-reports",
+  "archive",
+]);
 
 /** Non-OKF markdown files that make a flat directory a real corpus. */
 const VENDORED_FILE_THRESHOLD = 5;
@@ -1285,7 +1370,9 @@ function findVendoredRoots(tree: TreePort, paths: string[]): string[] {
   // corpus), and no ancestor of it is already vendored (keep the shallowest
   // root).
   const roots: string[] = [];
-  for (const [dir, count] of [...nonOkf.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [dir, count] of [...nonOkf.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
     if (count < 2) continue;
     if (!hasNestedDir.has(dir) && count < VENDORED_FILE_THRESHOLD) continue;
     if (hasArtifact.has(dir)) continue;
@@ -1305,12 +1392,20 @@ function vendoredDest(root: string): string {
   // `docs/tasks/<effort>/...` (effort at index 2) or
   // `docs/tasks/{archive,maps}/<effort>/...` (effort at index 3).
   const afterBundle = parts[2] ?? "";
-  const effort = afterBundle === "archive" || afterBundle === "maps" ? parts[3] : parts[2];
+  const effort =
+    afterBundle === "archive" || afterBundle === "maps" ? parts[3] : parts[2];
   const name = basenameOf(root);
-  return effort === undefined || effort === name ? `docs/vendored/${name}` : `docs/vendored/${effort}/${name}`;
+  return effort === undefined || effort === name
+    ? `docs/vendored/${name}`
+    : `docs/vendored/${effort}/${name}`;
 }
 
-function reportRest(tree: TreePort, paths: string[], plan: Plan, vendoredRoots: string[]): void {
+function reportRest(
+  tree: TreePort,
+  paths: string[],
+  plan: Plan,
+  vendoredRoots: string[],
+): void {
   // Vendored trees: a non-OKF subtree inside the bundle. It moves outside the
   // bundle with a pointer left behind.
   const vendored = new Set<string>(vendoredRoots);
@@ -1491,10 +1586,17 @@ function writeIndex(tree: TreePort, plan: Plan, paths: string[]): void {
 // ─── Step 5: bundle files ─────────────────────────────────────────────────────
 
 /** Backfill CHANGELOG.md and out-of-scope/README.md (which becomes index.md). */
-function backfillBundleFiles(tree: TreePort, paths: string[], plan: Plan): void {
+function backfillBundleFiles(
+  tree: TreePort,
+  paths: string[],
+  plan: Plan,
+): void {
   if (paths.includes(CHANGELOG_PATH)) {
     const body = bodyOf(tree, CHANGELOG_PATH) || "\n# Task Changelog\n";
-    const data: FrontmatterData = { type: "changelog", title: "Task Changelog" };
+    const data: FrontmatterData = {
+      type: "changelog",
+      title: "Task Changelog",
+    };
     const content = dumpVerified(CHANGELOG_PATH, data, body);
     if (safeRead(tree, CHANGELOG_PATH) !== content) {
       if (claimDest(plan, CHANGELOG_PATH, CHANGELOG_PATH)) {
@@ -1507,9 +1609,15 @@ function backfillBundleFiles(tree: TreePort, paths: string[], plan: Plan): void 
       }
     }
   } else {
-    const data: FrontmatterData = { type: "changelog", title: "Task Changelog" };
+    const data: FrontmatterData = {
+      type: "changelog",
+      title: "Task Changelog",
+    };
     if (claimDest(plan, CHANGELOG_PATH, CHANGELOG_PATH)) {
-      plan.writes.set(CHANGELOG_PATH, dumpVerified(CHANGELOG_PATH, data, "\n# Task Changelog\n"));
+      plan.writes.set(
+        CHANGELOG_PATH,
+        dumpVerified(CHANGELOG_PATH, data, "\n# Task Changelog\n"),
+      );
       plan.changes.push({
         action: "add",
         path: CHANGELOG_PATH,

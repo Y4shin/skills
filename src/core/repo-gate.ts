@@ -7,7 +7,11 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { DEFAULT_LIVE_DETAIL, isLiveDetail, type LiveDetail } from "./status-line.js";
+import {
+  DEFAULT_LIVE_DETAIL,
+  isLiveDetail,
+  type LiveDetail,
+} from "./status-line.js";
 import { isObject } from "./shape.js";
 import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
@@ -26,7 +30,10 @@ export interface WalkDeps {
 export interface ReadOriginDeps extends WalkDeps {
   isDir?: (p: string) => boolean;
   readFileSync?: (p: string, encoding: "utf-8") => string;
-  execSync?: (command: string, options?: { cwd?: string; encoding?: "utf-8" }) => string;
+  execSync?: (
+    command: string,
+    options?: { cwd?: string; encoding?: "utf-8" },
+  ) => string;
 }
 
 export interface GateConfig {
@@ -144,14 +151,15 @@ export function normalizeRemote(origin: string): string {
   // Strip port if present (host:port/...). A port is digits only.
   const firstSlash = rest.indexOf("/");
   const portColon = rest.indexOf(":");
-  if (
-    portColon !== -1 &&
-    (firstSlash === -1 || portColon < firstSlash)
-  ) {
+  if (portColon !== -1 && (firstSlash === -1 || portColon < firstSlash)) {
     const afterColon =
-      firstSlash === -1 ? rest.slice(portColon + 1) : rest.slice(portColon + 1, firstSlash);
+      firstSlash === -1
+        ? rest.slice(portColon + 1)
+        : rest.slice(portColon + 1, firstSlash);
     if (/^\d+$/.test(afterColon)) {
-      rest = rest.slice(0, portColon) + (firstSlash === -1 ? "" : rest.slice(firstSlash));
+      rest =
+        rest.slice(0, portColon) +
+        (firstSlash === -1 ? "" : rest.slice(firstSlash));
     }
   }
 
@@ -227,7 +235,10 @@ export function readOriginRemote(
 
 function readOriginFromGitCli(
   root: string,
-  execSyncImpl: (command: string, options?: { cwd?: string; encoding?: "utf-8" }) => string,
+  execSyncImpl: (
+    command: string,
+    options?: { cwd?: string; encoding?: "utf-8" },
+  ) => string,
 ): string | null {
   try {
     const out = execSyncImpl("git remote get-url origin", {
@@ -288,9 +299,11 @@ function settingsPaths(
   deps: ReadGateConfigDeps,
   exists: (p: string) => boolean,
 ): { globalPath: string; projectPath: string } {
-  const globalPath = deps.globalSettingsPath ?? join(codingAgentDir(), "settings.json");
+  const globalPath =
+    deps.globalSettingsPath ?? join(codingAgentDir(), "settings.json");
   const root = walkToGitRoot(cwd, { existsSync: exists });
-  const projectPath = deps.projectSettingsPath ?? join(root ?? cwd, ".pi", "settings.json");
+  const projectPath =
+    deps.projectSettingsPath ?? join(root ?? cwd, ".pi", "settings.json");
   return { globalPath, projectPath };
 }
 
@@ -369,8 +382,16 @@ export function readGitSettings(
   const exists = deps.existsSync ?? existsSync;
   const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
 
-  const globalGit = gitBlockOf(readSettingsJson(globalPath, readFile, diagnostics), "global", diagnostics);
-  const projectGit = gitBlockOf(readSettingsJson(projectPath, readFile, diagnostics), "project", diagnostics);
+  const globalGit = gitBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    "global",
+    diagnostics,
+  );
+  const projectGit = gitBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    "project",
+    diagnostics,
+  );
 
   const profile = pickSetting({
     key: "profile",
@@ -378,7 +399,8 @@ export function readGitSettings(
     project: projectGit,
     global: globalGit,
     fallback: GIT_SETTINGS_DEFAULTS.profile,
-    valid: (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null),
+    valid: (value) =>
+      typeof value === "string" && value.trim() !== "" ? value.trim() : null,
     diagnostics,
   });
 
@@ -389,7 +411,8 @@ export function readGitSettings(
     global: globalGit,
     fallback: GIT_SETTINGS_DEFAULTS.trunkMerge,
     valid: (value) =>
-      typeof value === "string" && (TRUNK_MERGE_MODES as readonly string[]).includes(value)
+      typeof value === "string" &&
+      (TRUNK_MERGE_MODES as readonly string[]).includes(value)
         ? (value as TrunkMergeMode)
         : null,
     diagnostics,
@@ -407,7 +430,11 @@ export function readGitSettings(
       // `false` means no develop branch; a non-empty string is that branch's
       // name. `true`, an empty string, or any other type is a diagnostic.
       valid: (value) =>
-        value === false ? false : typeof value === "string" && value.trim() !== "" ? value.trim() : null,
+        value === false
+          ? false
+          : typeof value === "string" && value.trim() !== ""
+            ? value.trim()
+            : null,
       diagnostics,
     }),
     main: pickSetting({
@@ -416,7 +443,8 @@ export function readGitSettings(
       project: projectTrunk,
       global: globalTrunk,
       fallback: GIT_SETTINGS_DEFAULTS.trunk.main,
-      valid: (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null),
+      valid: (value) =>
+        typeof value === "string" && value.trim() !== "" ? value.trim() : null,
       diagnostics,
     }),
   };
@@ -436,8 +464,11 @@ function gitBlockOf(
   const taskWorkflow = getTaskWorkflow(settings);
   if (!taskWorkflow || !("git" in taskWorkflow)) return {};
   const git = taskWorkflow.git;
-  if (git && typeof git === "object" && !Array.isArray(git)) return git as Record<string, unknown>;
-  diagnostics.push(`taskWorkflow.git is not an object in ${scope} settings, using defaults`);
+  if (git && typeof git === "object" && !Array.isArray(git))
+    return git as Record<string, unknown>;
+  diagnostics.push(
+    `taskWorkflow.git is not an object in ${scope} settings, using defaults`,
+  );
   return {};
 }
 
@@ -448,8 +479,11 @@ function trunkBlockOf(
   diagnostics: string[],
 ): Record<string, unknown> {
   if (raw === undefined) return {};
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  diagnostics.push(`taskWorkflow.git.trunk is not an object in ${scope} settings, using defaults`);
+  if (raw && typeof raw === "object" && !Array.isArray(raw))
+    return raw as Record<string, unknown>;
+  diagnostics.push(
+    `taskWorkflow.git.trunk is not an object in ${scope} settings, using defaults`,
+  );
   return {};
 }
 
@@ -508,8 +542,11 @@ function statusBlockOf(
   const taskWorkflow = getTaskWorkflow(settings);
   if (!taskWorkflow || !("status" in taskWorkflow)) return {};
   const status = taskWorkflow.status;
-  if (status && typeof status === "object" && !Array.isArray(status)) return status as Record<string, unknown>;
-  diagnostics.push(`taskWorkflow.status is not an object in ${scope} settings, using defaults`);
+  if (status && typeof status === "object" && !Array.isArray(status))
+    return status as Record<string, unknown>;
+  diagnostics.push(
+    `taskWorkflow.status is not an object in ${scope} settings, using defaults`,
+  );
   return {};
 }
 
@@ -533,8 +570,16 @@ export function readStatusSettings(
   const readFile = deps.readFileSync ?? readFileSync;
   const exists = deps.existsSync ?? existsSync;
   const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
-  const globalStatus = statusBlockOf(readSettingsJson(globalPath, readFile, diagnostics), "global", diagnostics);
-  const projectStatus = statusBlockOf(readSettingsJson(projectPath, readFile, diagnostics), "project", diagnostics);
+  const globalStatus = statusBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    "global",
+    diagnostics,
+  );
+  const projectStatus = statusBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    "project",
+    diagnostics,
+  );
   const live = pickSetting({
     key: "live",
     path: "live",
@@ -593,8 +638,11 @@ function loopBlockOf(
   const taskWorkflow = getTaskWorkflow(settings);
   if (!taskWorkflow || !("loop" in taskWorkflow)) return {};
   const loop = taskWorkflow.loop;
-  if (loop && typeof loop === "object" && !Array.isArray(loop)) return loop as Record<string, unknown>;
-  diagnostics.push(`taskWorkflow.loop is not an object in ${scope} settings, using defaults`);
+  if (loop && typeof loop === "object" && !Array.isArray(loop))
+    return loop as Record<string, unknown>;
+  diagnostics.push(
+    `taskWorkflow.loop is not an object in ${scope} settings, using defaults`,
+  );
   return {};
 }
 
@@ -612,8 +660,16 @@ export function readLoopSettings(
   const readFile = deps.readFileSync ?? readFileSync;
   const exists = deps.existsSync ?? existsSync;
   const { globalPath, projectPath } = settingsPaths(cwd, deps, exists);
-  const globalLoop = loopBlockOf(readSettingsJson(globalPath, readFile, diagnostics), "global", diagnostics);
-  const projectLoop = loopBlockOf(readSettingsJson(projectPath, readFile, diagnostics), "project", diagnostics);
+  const globalLoop = loopBlockOf(
+    readSettingsJson(globalPath, readFile, diagnostics),
+    "global",
+    diagnostics,
+  );
+  const projectLoop = loopBlockOf(
+    readSettingsJson(projectPath, readFile, diagnostics),
+    "project",
+    diagnostics,
+  );
   const ticketBudget = pickSetting({
     key: "ticketBudget",
     path: "ticketBudget",
@@ -622,7 +678,9 @@ export function readLoopSettings(
     global: globalLoop,
     fallback: LOOP_SETTINGS_DEFAULTS.ticketBudget,
     valid: (value) =>
-      typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null,
+      typeof value === "number" && Number.isInteger(value) && value >= 0
+        ? value
+        : null,
     diagnostics,
   });
   const ladder = readLadderBlock(projectLoop, globalLoop, diagnostics);
@@ -638,7 +696,9 @@ function ladderBlockOf(
   if (!("ladder" in loop)) return {};
   const ladder = loop.ladder;
   if (isObject(ladder)) return ladder;
-  diagnostics.push(`taskWorkflow.loop.ladder is not an object in ${scope} settings, using defaults`);
+  diagnostics.push(
+    `taskWorkflow.loop.ladder is not an object in ${scope} settings, using defaults`,
+  );
   return {};
 }
 
@@ -666,7 +726,9 @@ function readLadderBlock(
   const projectLadder = ladderBlockOf(projectLoop, "project", diagnostics);
   const globalLadder = ladderBlockOf(globalLoop, "global", diagnostics);
   const positive = (value: unknown): number | null =>
-    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+    typeof value === "number" && Number.isFinite(value) && value > 0
+      ? value
+      : null;
   const rungTwoMultiplier = pickSetting({
     key: "rungTwoMultiplier",
     path: "rungTwoMultiplier",
@@ -705,7 +767,11 @@ function readLadderBlock(
     redeployMinPercent = LADDER_SETTINGS_DEFAULTS.redeployMinPercent;
     redeployMaxPercent = LADDER_SETTINGS_DEFAULTS.redeployMaxPercent;
   }
-  const projectSizes = sizeMinutesBlockOf(projectLadder, "project", diagnostics);
+  const projectSizes = sizeMinutesBlockOf(
+    projectLadder,
+    "project",
+    diagnostics,
+  );
   const globalSizes = sizeMinutesBlockOf(globalLadder, "global", diagnostics);
   const sizeMinutes = { ...LADDER_SETTINGS_DEFAULTS.sizeMinutes };
   for (const size of ["s", "m", "l", "xl"] as const) {
@@ -720,7 +786,12 @@ function readLadderBlock(
       label: `taskWorkflow.loop.ladder.sizeMinutes.${size}`,
     });
   }
-  return { rungTwoMultiplier, redeployMinPercent, redeployMaxPercent, sizeMinutes };
+  return {
+    rungTwoMultiplier,
+    redeployMinPercent,
+    redeployMaxPercent,
+    sizeMinutes,
+  };
 }
 
 /**
@@ -792,7 +863,9 @@ function settingsMapBlockOf(
   if (!taskWorkflow || !(key in taskWorkflow)) return {};
   const block = taskWorkflow[key];
   if (isObject(block)) return block;
-  diagnostics.push(`taskWorkflow.${key} is not an object in ${scope} settings, ignoring`);
+  diagnostics.push(
+    `taskWorkflow.${key} is not an object in ${scope} settings, ignoring`,
+  );
   return {};
 }
 
@@ -872,7 +945,9 @@ function readSettingsJson(
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code !== "ENOENT") {
-      diagnostics.push(`failed to read settings ${path}: ${(e as Error).message}`);
+      diagnostics.push(
+        `failed to read settings ${path}: ${(e as Error).message}`,
+      );
     }
     return null;
   }
@@ -883,7 +958,11 @@ function getTaskWorkflow(
 ): Record<string, unknown> | null {
   if (!settings) return null;
   const taskWorkflow = settings.taskWorkflow;
-  if (taskWorkflow && typeof taskWorkflow === "object" && !Array.isArray(taskWorkflow)) {
+  if (
+    taskWorkflow &&
+    typeof taskWorkflow === "object" &&
+    !Array.isArray(taskWorkflow)
+  ) {
     return taskWorkflow as Record<string, unknown>;
   }
   return null;
@@ -896,7 +975,9 @@ function validateRegexArray(
   const valid: string[] = [];
   for (const pattern of patterns) {
     if (typeof pattern !== "string") {
-      diagnostics.push(`non-string disableOnRepo entry skipped: ${JSON.stringify(pattern)}`);
+      diagnostics.push(
+        `non-string disableOnRepo entry skipped: ${JSON.stringify(pattern)}`,
+      );
       continue;
     }
     try {
@@ -965,7 +1046,10 @@ export function isWorkRepo(
     return { active: false, reason: "forced on locally (project.enable=true)" };
   }
   if (enable === false) {
-    return { active: true, reason: "forced off locally (project.enable=false)" };
+    return {
+      active: true,
+      reason: "forced off locally (project.enable=false)",
+    };
   }
 
   if (patterns.length === 0) {

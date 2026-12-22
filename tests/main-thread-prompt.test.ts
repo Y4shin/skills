@@ -33,7 +33,9 @@ const PROJECT = process.cwd();
 
 const INSTRUCTION = "The grilling instruction for this task.";
 
-function inputOf(overrides: Partial<MainThreadPromptInput> = {}): MainThreadPromptInput {
+function inputOf(
+  overrides: Partial<MainThreadPromptInput> = {},
+): MainThreadPromptInput {
   return {
     effort: "effort-one",
     phase: "wayfinder",
@@ -64,26 +66,42 @@ describe("the first injection in a session", () => {
 
     const expected = composePrompt([
       effortBlock("effort-one"),
-      phaseRoleBlock({ phase: "wayfinder", role: "grilling", instruction: INSTRUCTION }),
+      phaseRoleBlock({
+        phase: "wayfinder",
+        role: "grilling",
+        instruction: INSTRUCTION,
+      }),
       taskBlock([
         { key: "effort", value: "effort-one" },
         { key: "map", value: "docs/tasks/effort-one/map.md" },
         { key: "ticket", value: "task-one" },
         { key: "argument", value: "add a grilling task" },
-        { key: "context", value: "docs/tasks/effort-one/tasks/task-one/task.md" },
+        {
+          key: "context",
+          value: "docs/tasks/effort-one/tasks/task-one/task.md",
+        },
       ]),
     ]);
 
     expect(text).toBe(expected);
     expect(text.startsWith(effortBlock("effort-one").text)).toBe(true);
-    expect(text).toContain(phaseRoleBlock({ phase: "wayfinder", role: "grilling", instruction: INSTRUCTION }).text);
+    expect(text).toContain(
+      phaseRoleBlock({
+        phase: "wayfinder",
+        role: "grilling",
+        instruction: INSTRUCTION,
+      }).text,
+    );
     expect(taskLayerOf(text).startsWith("effort: effort-one")).toBe(true);
   });
 
   test("records the two stable layer blocks as sent", () => {
     const builder = createMainThreadPromptBuilder();
     builder.compose(inputOf());
-    expect(builder.sentBlocks()).toEqual(["effort:effort-one", "phase:wayfinder:grilling"]);
+    expect(builder.sentBlocks()).toEqual([
+      "effort:effort-one",
+      "phase:wayfinder:grilling",
+    ]);
   });
 
   test("orders the task layer effort: first, then the effort-stable pointers, then ticket:, then the volatile ones", () => {
@@ -128,7 +146,12 @@ describe("a later injection in the same session", () => {
     builder.compose(inputOf());
 
     const later = builder.compose(
-      inputOf({ pointers: { map: "docs/tasks/effort-one/map.md", argument: "a second input" } }),
+      inputOf({
+        pointers: {
+          map: "docs/tasks/effort-one/map.md",
+          argument: "a second input",
+        },
+      }),
     );
 
     expect(later).not.toContain(effortBlock("effort-one").text);
@@ -160,13 +183,14 @@ describe("a later injection in the same session", () => {
 
     expect(reconcile).not.toContain(effortBlock("effort-one").text);
     expect(reconcile).toContain(
-      phaseRoleBlock({ phase: "wayfinder", role: "reconcile", instruction: reconcileInstruction }).text,
+      phaseRoleBlock({
+        phase: "wayfinder",
+        role: "reconcile",
+        instruction: reconcileInstruction,
+      }).text,
     );
     expect(taskLayerOf(reconcile)).toBe(
-      [
-        "effort: effort-one",
-        "map: docs/tasks/effort-one/map.md",
-      ].join("\n"),
+      ["effort: effort-one", "map: docs/tasks/effort-one/map.md"].join("\n"),
     );
     expect(builder.sentBlocks()).toEqual([
       "effort:effort-one",
@@ -191,7 +215,10 @@ describe("a fresh session", () => {
     expect(fresh).toContain(effortBlock("effort-one").text);
     expect(fresh).toContain("## Phase and role");
     expect(fresh).toContain("effort: effort-one");
-    expect(freshSession.sentBlocks()).toEqual(["effort:effort-one", "phase:wayfinder:grilling"]);
+    expect(freshSession.sentBlocks()).toEqual([
+      "effort:effort-one",
+      "phase:wayfinder:grilling",
+    ]);
   });
 
   test("a reset builder sends the stable layers again", () => {
@@ -215,7 +242,10 @@ describe("the effort injection into loaded instruction files", () => {
       "The question is <question>; mark it done with `tw_mark_done <task-path>`.",
     ].join("\n");
 
-    const injected = injectEffort(template, { effort: "effort-one", task: "task-one" });
+    const injected = injectEffort(template, {
+      effort: "effort-one",
+      task: "task-one",
+    });
 
     expect(injected).toContain("docs/tasks/effort-one/tasks/task-one/task.md");
     expect(injected).toContain("/skill:wayfinder effort-one");
@@ -228,9 +258,12 @@ describe("the effort injection into loaded instruction files", () => {
   });
 
   test("leaves the task token alone when no task is named", () => {
-    const injected = injectEffort("docs/tasks/<effort>/tasks/<task-slug>/task.md", {
-      effort: "effort-one",
-    });
+    const injected = injectEffort(
+      "docs/tasks/<effort>/tasks/<task-slug>/task.md",
+      {
+        effort: "effort-one",
+      },
+    );
     expect(injected).toBe("docs/tasks/effort-one/tasks/<task-slug>/task.md");
   });
 
@@ -243,7 +276,9 @@ describe("the effort injection into loaded instruction files", () => {
         "# Resource\n\nCreate `docs/tasks/<effort>/tasks/<task-slug>/task.md`.\n",
         "utf-8",
       );
-      expect(loadInstructionFile(file, { effort: "effort-one", task: "task-one" })).toBe(
+      expect(
+        loadInstructionFile(file, { effort: "effort-one", task: "task-one" }),
+      ).toBe(
         "# Resource\n\nCreate `docs/tasks/effort-one/tasks/task-one/task.md`.\n",
       );
     } finally {
@@ -252,8 +287,14 @@ describe("the effort injection into loaded instruction files", () => {
   });
 
   test("the wayfinder grilling resource loads with the effort's concrete values", () => {
-    const file = join(PROJECT, "skills/engineering/wayfinder/resources/grilling.md");
-    const loaded = loadInstructionFile(file, { effort: "effort-loop-followup", task: "command-shape" });
+    const file = join(
+      PROJECT,
+      "skills/engineering/wayfinder/resources/grilling.md",
+    );
+    const loaded = loadInstructionFile(file, {
+      effort: "effort-loop-followup",
+      task: "command-shape",
+    });
     expect(loaded).toContain(
       "docs/tasks/effort-loop-followup/tasks/command-shape/task.md",
     );
@@ -267,7 +308,10 @@ describe("the effort injection into loaded instruction files", () => {
       effort: "effort-loop-followup",
       phase: "wayfinder",
       role: "grilling",
-      instructionFile: join(PROJECT, "skills/engineering/wayfinder/resources/grilling.md"),
+      instructionFile: join(
+        PROJECT,
+        "skills/engineering/wayfinder/resources/grilling.md",
+      ),
       ticket: "command-shape",
       pointers: { map: "docs/tasks/effort-loop-followup/map.md" },
     });
@@ -298,7 +342,11 @@ describe("the shared block library", () => {
     expect(text).toBe(
       composePrompt([
         effortBlock("effort-one"),
-        phaseRoleBlock({ phase: "wayfinder", role: "grilling", instruction: INSTRUCTION }),
+        phaseRoleBlock({
+          phase: "wayfinder",
+          role: "grilling",
+          instruction: INSTRUCTION,
+        }),
         taskBlock(pointers),
       ]),
     );
@@ -316,7 +364,10 @@ describe("the shared block library", () => {
   });
 
   test("no layer block text is copied into the builder module", () => {
-    const source = readFileSync(join(PROJECT, "src/loop/main-thread-prompt.ts"), "utf-8");
+    const source = readFileSync(
+      join(PROJECT, "src/loop/main-thread-prompt.ts"),
+      "utf-8",
+    );
     for (const phrase of [
       "## Effort",
       "## Phase and role",

@@ -75,6 +75,34 @@ and do not re-run them. The close-out CI gate reads the same
 config when it exists, and falls back to its single-command heuristic when it
 does not.
 
+### Repository commands and personal loop settings
+
+The committed project file `.pi/settings.json` carries this repository's
+command configuration and nothing else: `typecheck`, `typecheck:tests`, `test`
+with a 600 second timeout, `lint: null`, and `format` running the non-mutating
+`npm run format:check`. Because the file is committed, every clone and every CI
+run uses the same commands.
+
+Personal loop settings belong in the global file `~/.pi/agent/settings.json`
+instead, for example a different `taskWorkflow.loop.ticketBudget` from the
+default 5:
+
+```json
+{
+  "taskWorkflow": {
+    "loop": {
+      "ticketBudget": 8
+    }
+  }
+}
+```
+
+Committed project commands and global personal loop settings coexist: the
+reader reads both files, project keys win key by key, and a key only the global
+file sets, such as a personal `ticketBudget`, still applies. There is no third
+local project settings path, so a personal override placed in the project file
+would be committed and shared with everyone.
+
 ## The per-role model map (`taskWorkflow.models`)
 
 One map from a role name to a model id string, in the same shape and read

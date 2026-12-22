@@ -92,9 +92,22 @@ status: stable
 no
 `;
 
-function writeDeviationReport(repo: string, slug = "one", body = DEVIATION_REPORT): void {
+function writeDeviationReport(
+  repo: string,
+  slug = "one",
+  body = DEVIATION_REPORT,
+): void {
   write(
-    join(repo, "docs", "tasks", "demo", "tickets", slug, "deviation-reports", `${slug}.md`),
+    join(
+      repo,
+      "docs",
+      "tasks",
+      "demo",
+      "tickets",
+      slug,
+      "deviation-reports",
+      `${slug}.md`,
+    ),
     body,
   );
   runGit(repo, ["add", "-A"]);
@@ -127,7 +140,9 @@ interface StubBus extends DelegationEventBus {
   requests: DelegationRequest[];
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const deliver = (event: string, data: unknown): void => {
@@ -159,7 +174,11 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise
         const response =
           "transport" in answer
             ? { ...base, ...answer.transport }
-            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+            : {
+                ...base,
+                status: "completed",
+                result: { kind: "structured", value: answer.value },
+              };
         queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
       });
     },
@@ -186,21 +205,37 @@ function passResponder(answers: PassAnswers = {}) {
           answers.advisory?.() ??
           structured({
             findings: [
-              { finding: "Two tickets carry a duplicated helper", severity: "minor", evidence: "src/a.ts:3" },
+              {
+                finding: "Two tickets carry a duplicated helper",
+                severity: "minor",
+                evidence: "src/a.ts:3",
+              },
             ],
           })
         );
       case "loop-architecture-reconciler":
         return (
           answers.reconcile?.(attempt) ??
-          structured({ sections: [{ section: "Layout", body: "The reconciled shape." }] })
+          structured({
+            sections: [{ section: "Layout", body: "The reconciled shape." }],
+          })
         );
       case "loop-coherence-refactorer":
-        return answers.coherence?.(attempt, request) ?? structured({ verdict: "refactored" });
+        return (
+          answers.coherence?.(attempt, request) ??
+          structured({ verdict: "refactored" })
+        );
       case "loop-test-runner":
-        return answers.suite?.(attempt, request) ?? structured({ verdict: "green" });
+        return (
+          answers.suite?.(attempt, request) ?? structured({ verdict: "green" })
+        );
       default:
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
     }
   };
 }
@@ -242,16 +277,26 @@ describe("the end-of-effort pass", () => {
     expect(report.text).toContain("effort-pass: passed");
 
     // The advisory review landed in the advisory artifact, never review.md.
-    const advisoryPath = join(repo, "docs", "tasks", "demo", "end-of-effort-review.md");
+    const advisoryPath = join(
+      repo,
+      "docs",
+      "tasks",
+      "demo",
+      "end-of-effort-review.md",
+    );
     expect(existsSync(advisoryPath)).toBe(true);
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(
+      false,
+    );
     const advisory = read(advisoryPath);
     expect(advisory).toContain("pass: end-of-effort");
     expect(advisory).toContain("Two tickets carry a duplicated helper");
     expect(advisory).toContain("severity: minor");
 
     // The reconciled sections were written through the architecture writer.
-    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const architecture = read(
+      join(repo, "docs", "tasks", "demo", "architecture.md"),
+    );
     expect(architecture).toContain("The reconciled shape.");
     expect(architecture).not.toContain("The first shape.");
     expect(architecture).toContain("## Contracts\n\nUntouched contract.");
@@ -263,19 +308,25 @@ describe("the end-of-effort pass", () => {
     const advisoryRequest = bus.requests[0]!;
     expect(advisoryRequest.task).toContain("phase: finalize-effort");
     expect(advisoryRequest.task).toContain("effort: demo");
-    expect(advisoryRequest.task).toContain("architecture: docs/tasks/demo/architecture.md");
+    expect(advisoryRequest.task).toContain(
+      "architecture: docs/tasks/demo/architecture.md",
+    );
     expect(advisoryRequest.task).toContain("base: main");
     expect(advisoryRequest.task).toContain("map: docs/tasks/demo/map.md");
     expect(advisoryRequest.task).toContain("spec: docs/tasks/demo/spec.md");
     const coherenceRequest = bus.requests[2]!;
     expect(coherenceRequest.task).toContain("private copy of the helper");
-    expect(coherenceRequest.task).toContain("Two tickets carry a duplicated helper");
+    expect(coherenceRequest.task).toContain(
+      "Two tickets carry a duplicated helper",
+    );
     const suiteRequest = bus.requests[3]!;
     expect(suiteRequest.task).toContain("testing_guide: docs/testing.md");
   });
 
   test("runs after the loop finishes the last open ticket and the review loop accepts the effort", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     writeDeviationReport(repo);
     const origin = tempDir("loop-effort-pass-origin");
     runGit(origin, ["init", "--bare", "-q"]);
@@ -294,26 +345,41 @@ describe("the end-of-effort pass", () => {
           planning_work: "",
         });
       }
-      if (request.agent === "loop-slice-verifier") return structured({ verdict: "pass", findings: [] });
+      if (request.agent === "loop-slice-verifier")
+        return structured({ verdict: "pass", findings: [] });
       if (request.agent === "loop-deviation-reporter") {
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
       }
       if (request.agent === "loop-land-worker") {
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): landed"]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          "ticket/one",
+          "-m",
+          "ticket(one): landed",
+        ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
         return structured({ merged: true, branch_deleted: true });
       }
       if (request.agent === "loop-harvest-worker") {
         return structured({
           documentation_updates: [],
-          ticket_note: "The close-out for one landed through the loop's own writers.",
+          ticket_note:
+            "The close-out for one landed through the loop's own writers.",
         });
       }
       if (request.agent === "loop-effort-reviewer") {
         return structured({
           findings: [],
-          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          effort_claim: {
+            verdict: "holds",
+            evidence: "The map and the code agree.",
+          },
         });
       }
       if (request.agent === "loop-triage") {
@@ -323,7 +389,11 @@ describe("the end-of-effort pass", () => {
         reconcile: (attempt) =>
           attempt === 1
             ? structured({ sections: [] })
-            : structured({ sections: [{ section: "Layout", body: "The reconciled shape." }] }),
+            : structured({
+                sections: [
+                  { section: "Layout", body: "The reconciled shape." },
+                ],
+              }),
       })(request);
     });
     const handler = createLoopCommandHandler({
@@ -331,7 +401,11 @@ describe("the end-of-effort pass", () => {
       settingsDeps: isolatedSettings(repo),
       events: bus,
       git: gitRunner(repo),
-      run: async () => ({ code: 0, output: "short gate output", durationMs: 0 }),
+      run: async () => ({
+        code: 0,
+        output: "short gate output",
+        durationMs: 0,
+      }),
     });
 
     const report = await handler("demo", {});
@@ -341,7 +415,9 @@ describe("the end-of-effort pass", () => {
     expect(report.state).toBe("accepted-for-archival");
     expect(report.effortPass).not.toBeNull();
     expect(report.effortPass!.outcome).toBe("passed");
-    expect(report.reviewLoops.map((loop) => loop.outcome)).toEqual(["accepted"]);
+    expect(report.reviewLoops.map((loop) => loop.outcome)).toEqual([
+      "accepted",
+    ]);
     // The chain, the close-out, the level reconcile, and then the four pass steps.
     const passAgents = bus.requests
       .map((r) => r.agent)
@@ -358,13 +434,21 @@ describe("the end-of-effort pass", () => {
       "loop-test-runner",
     ]);
     // Both effort reviewers get the last ticket chain's gate brief in their task layer.
-    const advisory = bus.requests.find((r) => r.agent === "loop-advisory-reviewer")!;
-    const effortReview = bus.requests.find((r) => r.agent === "loop-effort-reviewer")!;
+    const advisory = bus.requests.find(
+      (r) => r.agent === "loop-advisory-reviewer",
+    )!;
+    const effortReview = bus.requests.find(
+      (r) => r.agent === "loop-effort-reviewer",
+    )!;
     expect(advisory.task).toContain("commands ran: check ok");
     expect(advisory.task).toContain("check: ok; output: short gate output");
     expect(effortReview.task).toContain("commands ran: check ok");
     expect(effortReview.task).toContain("check: ok; output: short gate output");
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
+    expect(
+      existsSync(
+        join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"),
+      ),
+    ).toBe(true);
     expect(read(join(repo, "docs", "tasks", "demo", "review.md"))).toContain(
       "accepted_for_archival: true",
     );
@@ -389,7 +473,9 @@ describe("the advisory review", () => {
 
     expect(report.ok).toBe(true);
     expect(report.state).toBe("ready-for-review");
-    const advisory = read(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"));
+    const advisory = read(
+      join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"),
+    );
     // Every finding is carried with its severity, untriaged: the advisory
     // review never dispositions its own findings.
     expect(advisory).toContain("Two tickets carry a duplicated helper");
@@ -400,9 +486,13 @@ describe("the advisory review", () => {
     expect(advisory).not.toContain(": informational");
     expect(advisory).not.toContain("accepted_for_archival");
     // The artifact is the advisory review artifact; the finalize review.md is untouched.
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(
+      false,
+    );
     expect(report.effortPass!.reviewOk).toBe(true);
-    expect(report.effortPass!.reviewPath).toBe("docs/tasks/demo/end-of-effort-review.md");
+    expect(report.effortPass!.reviewPath).toBe(
+      "docs/tasks/demo/end-of-effort-review.md",
+    );
   });
 
   test("a failed advisory review does not gate the pass: the remaining steps still run", async () => {
@@ -410,7 +500,9 @@ describe("the advisory review", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        advisory: () => ({ transport: { status: "failed", error: "reviewer crashed" } }),
+        advisory: () => ({
+          transport: { status: "failed", error: "reviewer crashed" },
+        }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -428,7 +520,11 @@ describe("the advisory review", () => {
     expect(report.effortPass!.reviewOk).toBe(false);
     expect(report.effortPass!.reviewReason).toContain("reviewer crashed");
     expect(report.effortPass!.reviewPath).toBeNull();
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(false);
+    expect(
+      existsSync(
+        join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"),
+      ),
+    ).toBe(false);
     // The reconcile, coherence, and suite steps still ran in order after the failure.
     expect(bus.requests.map((r) => r.agent)).toEqual([
       "loop-advisory-reviewer",
@@ -494,10 +590,16 @@ describe("a red suite gate", () => {
     expect(relaunch.agent).toBe("loop-coherence-refactorer");
     expect(relaunch.task).toContain("tests/a.test.ts");
     expect(relaunch.task).toContain("private copy of the helper");
-    expect(report.effortPass!.coherence.inconsistencies).toContain("tests/a.test.ts");
+    expect(report.effortPass!.coherence.inconsistencies).toContain(
+      "tests/a.test.ts",
+    );
     // The reviews were not re-dispatched: counts stay at one each.
-    expect(bus.requests.filter((r) => r.agent === "loop-advisory-reviewer")).toHaveLength(1);
-    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-advisory-reviewer"),
+    ).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(1);
   });
 
   test("a second red suite goes to the operator", async () => {
@@ -505,7 +607,8 @@ describe("a red suite gate", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        suite: () => structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
+        suite: () =>
+          structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -525,8 +628,12 @@ describe("a red suite gate", () => {
     expect(report.effortPass!.reason).toContain("still red");
     expect(report.effortPass!.reason).toContain("tests/a.test.ts");
     // No third suite or coherence dispatch.
-    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(2);
-    expect(bus.requests.filter((r) => r.agent === "loop-coherence-refactorer")).toHaveLength(2);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-test-runner"),
+    ).toHaveLength(2);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-coherence-refactorer"),
+    ).toHaveLength(2);
   });
 
   test("a large suite failure goes to the operator without a relaunch", async () => {
@@ -541,7 +648,9 @@ describe("a red suite gate", () => {
       "tests/f.test.ts",
     ];
     const bus = stubBus(
-      passResponder({ suite: () => structured({ verdict: "red", failing_tests: failing }) }),
+      passResponder({
+        suite: () => structured({ verdict: "red", failing_tests: failing }),
+      }),
     );
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -557,8 +666,12 @@ describe("a red suite gate", () => {
     expect(report.effortPass!.reason).toContain("large");
     expect(report.effortPass!.suite.attempts).toBe(1);
     expect(report.effortPass!.coherence.attempts).toBe(1);
-    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
-    expect(bus.requests.filter((r) => r.agent === "loop-coherence-refactorer")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-test-runner"),
+    ).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-coherence-refactorer"),
+    ).toHaveLength(1);
   });
 
   test("an ambiguous suite failure goes to the operator without a relaunch", async () => {
@@ -566,7 +679,8 @@ describe("a red suite gate", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        suite: () => structured({ verdict: "red", failing_tests: ["npm test exited 1"] }),
+        suite: () =>
+          structured({ verdict: "red", failing_tests: ["npm test exited 1"] }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -582,7 +696,9 @@ describe("a red suite gate", () => {
     expect(report.effortPass!.outcome).toBe("suite-stopped");
     expect(report.effortPass!.reason).toContain("ambiguous");
     expect(report.effortPass!.suite.attempts).toBe(1);
-    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-test-runner"),
+    ).toHaveLength(1);
   });
 
   test("an API-surface suite failure goes to the operator without a relaunch", async () => {
@@ -591,7 +707,10 @@ describe("a red suite gate", () => {
     const bus = stubBus(
       passResponder({
         suite: () =>
-          structured({ verdict: "red", failing_tests: ["src/loop/steps.ts(3,5): error TS2322"] }),
+          structured({
+            verdict: "red",
+            failing_tests: ["src/loop/steps.ts(3,5): error TS2322"],
+          }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -607,17 +726,32 @@ describe("a red suite gate", () => {
     expect(report.effortPass!.outcome).toBe("suite-stopped");
     expect(report.effortPass!.reason).toContain("API-surface");
     expect(report.effortPass!.suite.attempts).toBe(1);
-    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-test-runner"),
+    ).toHaveLength(1);
   });
 
   test("the failure classifier separates relaunchable failures from operator stops", () => {
     expect(suiteFailureVerdict(["tests/a.test.ts"]).relaunch).toBe(true);
-    expect(suiteFailureVerdict(["tests/a.test.ts > suite > case"]).relaunch).toBe(true);
+    expect(
+      suiteFailureVerdict(["tests/a.test.ts > suite > case"]).relaunch,
+    ).toBe(true);
     expect(suiteFailureVerdict([])).toMatchObject({ relaunch: false });
     expect(suiteFailureVerdict([]).reason).toContain("ambiguous");
     expect(suiteFailureVerdict(["npm test exited 1"]).relaunch).toBe(false);
-    expect(suiteFailureVerdict(["tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts", "tests/d.test.ts", "tests/e.test.ts", "tests/f.test.ts"]).relaunch).toBe(false);
-    expect(suiteFailureVerdict(["src/a.ts(1,1): error TS2322"]).relaunch).toBe(false);
+    expect(
+      suiteFailureVerdict([
+        "tests/a.test.ts",
+        "tests/b.test.ts",
+        "tests/c.test.ts",
+        "tests/d.test.ts",
+        "tests/e.test.ts",
+        "tests/f.test.ts",
+      ]).relaunch,
+    ).toBe(false);
+    expect(suiteFailureVerdict(["src/a.ts(1,1): error TS2322"]).relaunch).toBe(
+      false,
+    );
   });
 });
 
@@ -630,7 +764,10 @@ describe("a coherence scope stop", () => {
     const bus = stubBus(
       passResponder({
         coherence: () =>
-          structured({ verdict: "scope-stop", reason: "the fix would change the public API" }),
+          structured({
+            verdict: "scope-stop",
+            reason: "the fix would change the public API",
+          }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -646,7 +783,9 @@ describe("a coherence scope stop", () => {
     expect(report.effortPass!.ok).toBe(false);
     expect(report.effortPass!.outcome).toBe("coherence-stopped");
     expect(report.effortPass!.step).toBe("coherence");
-    expect(report.effortPass!.reason).toContain("the fix would change the public API");
+    expect(report.effortPass!.reason).toContain(
+      "the fix would change the public API",
+    );
     expect(report.effortPass!.coherence.outcome).toBe("scope-stop");
     expect(report.effortPass!.coherence.attempts).toBe(1);
     expect(report.effortPass!.suite.attempts).toBe(0);
@@ -664,11 +803,15 @@ describe("a coherence scope stop", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        suite: () => structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
+        suite: () =>
+          structured({ verdict: "red", failing_tests: ["tests/a.test.ts"] }),
         coherence: (attempt) =>
           attempt === 1
             ? structured({ verdict: "refactored" })
-            : structured({ verdict: "scope-stop", reason: "the fix crosses the API surface" }),
+            : structured({
+                verdict: "scope-stop",
+                reason: "the fix crosses the API surface",
+              }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -706,7 +849,11 @@ describe("a reconcile failure", () => {
         reconcile: (attempt) =>
           attempt === 1
             ? { transport: { status: "failed", error: "reconciler crashed" } }
-            : structured({ sections: [{ section: "Layout", body: "Corrected on the retry." }] }),
+            : structured({
+                sections: [
+                  { section: "Layout", body: "Corrected on the retry." },
+                ],
+              }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -729,7 +876,9 @@ describe("a reconcile failure", () => {
       "reconcile",
       "reconcile-2",
     ]);
-    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const architecture = read(
+      join(repo, "docs", "tasks", "demo", "architecture.md"),
+    );
     expect(architecture).toContain("Corrected on the retry.");
     expect(architecture).not.toContain("The first shape.");
     // The pass then continued through coherence and the suite gate.
@@ -750,7 +899,9 @@ describe("a reconcile failure", () => {
     const before = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
     const bus = stubBus(
       passResponder({
-        reconcile: () => ({ transport: { status: "failed", error: "reconciler crashed" } }),
+        reconcile: () => ({
+          transport: { status: "failed", error: "reconciler crashed" },
+        }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -777,7 +928,9 @@ describe("a reconcile failure", () => {
       "loop-architecture-reconciler",
       "loop-architecture-reconciler",
     ]);
-    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(before);
+    expect(read(join(repo, "docs", "tasks", "demo", "architecture.md"))).toBe(
+      before,
+    );
     expect(report.text).toContain("effort-pass: reconcile-failed (reconcile)");
   });
 
@@ -787,7 +940,10 @@ describe("a reconcile failure", () => {
     const bus = stubBus(
       passResponder({
         reconcile: () => ({
-          value: { status: "blocked", fields: { reason: "the architecture has no settled design" } },
+          value: {
+            status: "blocked",
+            fields: { reason: "the architecture has no settled design" },
+          },
         }),
       }),
     );
@@ -804,7 +960,9 @@ describe("a reconcile failure", () => {
     expect(report.effortPass!.outcome).toBe("reconcile-failed");
     expect(report.effortPass!.reconcile.attempts).toBe(1);
     expect(report.effortPass!.reason).toContain("no settled design");
-    expect(bus.requests.filter((r) => r.agent === "loop-architecture-reconciler")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(1);
   });
 });
 
@@ -819,7 +977,8 @@ describe("the pass's remaining recorded shapes and stops", () => {
         reconcile: () =>
           structured({
             sections: [],
-            whole_body: "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
+            whole_body:
+              "# Architecture\n\n## Layout\n\nThe design changed throughout.\n",
           }),
       }),
     );
@@ -836,7 +995,9 @@ describe("the pass's remaining recorded shapes and stops", () => {
     expect(report.effortPass!.reconcile.outcome).toBe("reconciled");
     expect(report.effortPass!.reconcile.wholeBody).toBe(true);
     expect(report.effortPass!.reconcile.sections).toEqual([]);
-    const architecture = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    const architecture = read(
+      join(repo, "docs", "tasks", "demo", "architecture.md"),
+    );
     expect(architecture).toContain("The design changed throughout.");
     expect(architecture).not.toContain("Untouched contract.");
     expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
@@ -847,7 +1008,9 @@ describe("the pass's remaining recorded shapes and stops", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        coherence: () => ({ transport: { status: "failed", error: "refactorer crashed" } }),
+        coherence: () => ({
+          transport: { status: "failed", error: "refactorer crashed" },
+        }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -864,7 +1027,9 @@ describe("the pass's remaining recorded shapes and stops", () => {
     expect(report.effortPass!.coherence.outcome).toBe("failed");
     expect(report.effortPass!.reason).toContain("refactorer crashed");
     expect(report.effortPass!.suite.attempts).toBe(0);
-    expect(bus.requests.filter((r) => r.agent === "loop-test-runner")).toHaveLength(0);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-test-runner"),
+    ).toHaveLength(0);
   });
 
   test("a suite gate delegation failure stops to the operator", async () => {
@@ -872,7 +1037,9 @@ describe("the pass's remaining recorded shapes and stops", () => {
     writeDeviationReport(repo);
     const bus = stubBus(
       passResponder({
-        suite: () => ({ transport: { status: "failed", error: "test runner crashed" } }),
+        suite: () => ({
+          transport: { status: "failed", error: "test runner crashed" },
+        }),
       }),
     );
     const handler = createLoopCommandHandler({
@@ -910,14 +1077,22 @@ describe("the pass's remaining recorded shapes and stops", () => {
     expect(report.ok).toBe(true);
     expect(report.effortPass!.reconcile.outcome).toBe("skipped");
     expect(report.effortPass!.reconcile.attempts).toBe(0);
-    expect(report.effortPass!.steps).toEqual(["advisory-review", "coherence", "suite-gate"]);
+    expect(report.effortPass!.steps).toEqual([
+      "advisory-review",
+      "coherence",
+      "suite-gate",
+    ]);
     expect(bus.requests.map((r) => r.agent)).toEqual([
       "loop-advisory-reviewer",
       "loop-coherence-refactorer",
       "loop-test-runner",
     ]);
     expect(bus.requests[0]!.task).not.toContain("architecture:");
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"))).toBe(true);
+    expect(
+      existsSync(
+        join(repo, "docs", "tasks", "demo", "end-of-effort-review.md"),
+      ),
+    ).toBe(true);
   });
 
   test("an effort already accepted for archival is left alone by a re-invocation", async () => {
@@ -925,7 +1100,7 @@ describe("the pass's remaining recorded shapes and stops", () => {
     writeDeviationReport(repo);
     write(
       join(repo, "docs", "tasks", "demo", "review.md"),
-      "---\ntype: review\ntitle: Review of demo\ndispositioned: true\nreconcile: \"none: nothing to reconcile\"\naccepted_for_archival: true\n---\n\n## Dispositions\n\n(no findings)\n",
+      '---\ntype: review\ntitle: Review of demo\ndispositioned: true\nreconcile: "none: nothing to reconcile"\naccepted_for_archival: true\n---\n\n## Dispositions\n\n(no findings)\n',
     );
     runGit(repo, ["add", "-A"]);
     runGit(repo, ["commit", "-q", "-m", "fixture: accepted review"]);
@@ -978,8 +1153,12 @@ describe("the per-role model map in the end-of-effort pass", () => {
 
     expect(report.ok).toBe(true);
     expect(report.effortPass!.ok).toBe(true);
-    const byAgent = new Map(bus.requests.map((request) => [request.agent, request]));
-    expect(byAgent.get("loop-advisory-reviewer")?.model).toBe("requesty/opus@eu");
+    const byAgent = new Map(
+      bus.requests.map((request) => [request.agent, request]),
+    );
+    expect(byAgent.get("loop-advisory-reviewer")?.model).toBe(
+      "requesty/opus@eu",
+    );
     expect(byAgent.get("loop-test-runner")?.model).toBe("requesty/haiku@eu");
     expect("model" in byAgent.get("loop-architecture-reconciler")!).toBe(false);
   });

@@ -11,7 +11,12 @@ import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { loopFacts, nextTicket } from "../src/core/loop-state.js";
-import { chainBriefFor, currentChainPosition, driveEffort, ensureEffortBranch } from "../src/loop/drive.js";
+import {
+  chainBriefFor,
+  currentChainPosition,
+  driveEffort,
+  ensureEffortBranch,
+} from "../src/loop/drive.js";
 import { emptyReport } from "../src/loop/report.js";
 import {
   DELEGATION_REQUEST_EVENT,
@@ -45,14 +50,33 @@ function write(path: string, content: string): void {
 }
 
 /** A scratch repository holding one schema-5 effort, one ready ticket, and the named git profile. */
-function makeRepo(options: { profile?: "default" | "flat"; accepted?: boolean } = {}): string {
+function makeRepo(
+  options: { profile?: "default" | "flat"; accepted?: boolean } = {},
+): string {
   const repo = tempDir("loop-drive-repo");
-  write(join(repo, ".pi", "settings.json"), JSON.stringify({ taskWorkflow: { git: { profile: options.profile ?? "default" } } }));
-  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  write(
+    join(repo, ".pi", "settings.json"),
+    JSON.stringify({
+      taskWorkflow: { git: { profile: options.profile ?? "default" } },
+    }),
+  );
+  write(
+    join(repo, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: demo\ntask: null\n",
+  );
   const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
-  write(join(dir, "architecture.md"), "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "architecture.md"),
+    "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n",
+  );
   write(
     join(dir, "tickets", "one", "ticket.md"),
     `---\ntype: ticket\nsubtype: feature\ntitle: One\nstatus: stable\nworkflow_state: ${
@@ -73,7 +97,9 @@ function silentBus(): DelegationEventBus {
   return {
     on: () => () => {},
     emit: () => {
-      throw new Error("driveEffort dispatched a step that nothing should have dispatched");
+      throw new Error(
+        "driveEffort dispatched a step that nothing should have dispatched",
+      );
     },
   };
 }
@@ -126,14 +152,21 @@ describe("driving an effort", () => {
     controller.abort();
 
     await driveEffort(
-      { cwd: repo, events: silentBus(), git: silentGit(), stop: controller.signal },
+      {
+        cwd: repo,
+        events: silentBus(),
+        git: silentGit(),
+        stop: controller.signal,
+      },
       report,
     );
 
     expect(report.stopped).toBe(true);
     expect(report.ok).toBe(false);
     expect(report.refusal).toBe("operator stop: the run was cancelled");
-    expect(report.text).toContain("refusal: operator stop: the run was cancelled");
+    expect(report.text).toContain(
+      "refusal: operator stop: the run was cancelled",
+    );
     expect(report.worked).toEqual([]);
   });
 
@@ -224,7 +257,9 @@ function currentBranch(repo: string): string {
 }
 
 /** A structured delegation bus answering each request with one structured value. */
-function delegationBus(responder: (request: { agent: string; task: string }) => unknown): DelegationEventBus {
+function delegationBus(
+  responder: (request: { agent: string; task: string }) => unknown,
+): DelegationEventBus {
   const handlers = new Map<string, Set<(data: unknown) => void>>();
   const deliver = (event: string, data: unknown): void => {
     for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
@@ -257,7 +292,10 @@ function delegationBus(responder: (request: { agent: string; task: string }) => 
           ownerRunId: request.ownerRunId,
           nodeId: request.nodeId,
           status: "completed",
-          result: { kind: "structured", value: { status: "ok", fields: value } },
+          result: {
+            kind: "structured",
+            value: { status: "ok", fields: value },
+          },
         }),
       );
     },
@@ -281,10 +319,20 @@ function chainResponder(repo: string) {
       case "loop-slice-verifier":
         return { verdict: "pass", findings: [] };
       case "loop-deviation-reporter":
-        return { divergences: [], out_of_scope: false, api_surface_changed: false };
+        return {
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        };
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          "ticket/one",
+          "-m",
+          "ticket(one): One",
+        ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
         return { merged: true, branch_deleted: true };
       default:
@@ -335,14 +383,20 @@ describe("ensuring the effort branch exists", () => {
     expect(report.ok).toBe(true);
     expect(report.chain?.outcome).toBe("landed");
     const effortBranchAt = calls.findIndex(
-      (args) => args[0] === "branch" && args[1] === "effort/demo" && args[2] === "main",
+      (args) =>
+        args[0] === "branch" && args[1] === "effort/demo" && args[2] === "main",
     );
     const ticketBranchAt = calls.findIndex(
-      (args) => args[0] === "branch" && args[1] === "ticket/one" && args[2] === "effort/demo",
+      (args) =>
+        args[0] === "branch" &&
+        args[1] === "ticket/one" &&
+        args[2] === "effort/demo",
     );
     expect(effortBranchAt).toBeGreaterThanOrEqual(0);
     expect(ticketBranchAt).toBeGreaterThan(effortBranchAt);
-    expect(calls.some((args) => args[0] === "checkout" && args[1] === "effort/demo")).toBe(false);
+    expect(
+      calls.some((args) => args[0] === "checkout" && args[1] === "effort/demo"),
+    ).toBe(false);
     expect(branchNames(repo)).toContain("effort/demo");
   });
 
@@ -373,7 +427,11 @@ describe("ensuring the effort branch exists", () => {
   });
 
   test("a profile that names no branch creates nothing and runs no git command", async () => {
-    const { repo } = makeLoopRepo({ prefix: "loop-drive", profile: "flat", packageJson: false });
+    const { repo } = makeLoopRepo({
+      prefix: "loop-drive",
+      profile: "flat",
+      packageJson: false,
+    });
 
     const result = await ensureEffortBranch(
       repo,
@@ -382,7 +440,13 @@ describe("ensuring the effort branch exists", () => {
       silentGit(),
     );
 
-    expect(result).toEqual({ ok: true, created: false, branch: null, base: null, reason: "" });
+    expect(result).toEqual({
+      ok: true,
+      created: false,
+      branch: null,
+      base: null,
+      reason: "",
+    });
   });
 
   test("a failed creation stops the run with a reason naming the branch and its base, not raw git stderr", async () => {
@@ -396,7 +460,12 @@ describe("ensuring the effort branch exists", () => {
     };
 
     await driveEffort(
-      { cwd: repo, settingsDeps: isolatedSettings(repo), events: silentBus(), git },
+      {
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: silentBus(),
+        git,
+      },
       report,
     );
 
@@ -425,8 +494,16 @@ describe("ensuring the effort branch exists", () => {
     );
     const deps = { ...isolatedSettings(repo), profilesDir };
 
-    expect(chainBriefFor(repo, "demo", "one", deps).effortBranch).toBe("effort/demo");
-    const result = await ensureEffortBranch(repo, "demo", deps, gitRunner(repo), "one");
+    expect(chainBriefFor(repo, "demo", "one", deps).effortBranch).toBe(
+      "effort/demo",
+    );
+    const result = await ensureEffortBranch(
+      repo,
+      "demo",
+      deps,
+      gitRunner(repo),
+      "one",
+    );
 
     expect(result.ok).toBe(true);
     expect(result.branch).toBe("effort/demo");
@@ -485,7 +562,10 @@ function recordingBus(responder: (request: RecordedRequest) => unknown): {
             ownerRunId: request.ownerRunId,
             nodeId: request.nodeId,
             status: "completed",
-            result: { kind: "structured", value: { status: "ok", fields: value } },
+            result: {
+              kind: "structured",
+              value: { status: "ok", fields: value },
+            },
           }),
         );
       },
@@ -510,10 +590,20 @@ function responderForSlug(repo: string, slug: string) {
       case "loop-slice-verifier":
         return { verdict: "pass", findings: [] };
       case "loop-deviation-reporter":
-        return { divergences: [], out_of_scope: false, api_surface_changed: false };
+        return {
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        };
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", `ticket/${slug}`, "-m", `ticket(${slug}): ${slug}`]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          `ticket/${slug}`,
+          "-m",
+          `ticket(${slug}): ${slug}`,
+        ]);
         runGit(repo, ["branch", "-d", `ticket/${slug}`]);
         return { merged: true, branch_deleted: true };
       default:
@@ -543,11 +633,15 @@ function seedRung(
 }
 
 function rungRows(repo: string): RungRow[] {
-  return readJournal("demo", repo).filter((row): row is RungRow => row.kind === "rung");
+  return readJournal("demo", repo).filter(
+    (row): row is RungRow => row.kind === "rung",
+  );
 }
 
 function dispatchRows(repo: string): DispatchRow[] {
-  return readJournal("demo", repo).filter((row): row is DispatchRow => row.kind === "dispatch");
+  return readJournal("demo", repo).filter(
+    (row): row is DispatchRow => row.kind === "dispatch",
+  );
 }
 
 describe("journal-driven resume", () => {
@@ -562,7 +656,11 @@ describe("journal-driven resume", () => {
       ],
     });
     // The tree alone would pick the in-progress ticket.
-    const facts = loopFacts(scanMemo(repo)(), join(repo, "docs", "tasks", "demo"), false);
+    const facts = loopFacts(
+      scanMemo(repo)(),
+      join(repo, "docs", "tasks", "demo"),
+      false,
+    );
     expect(nextTicket(facts)?.slug).toBe("one");
 
     seedRung(repo, "two", 1, "start");
@@ -611,7 +709,9 @@ describe("journal-driven resume", () => {
     );
 
     expect(report.chain?.outcome).toBe("landed");
-    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(1);
     expect(tdd[0]!.timeoutMs).toBe(M_RUNG_TWO_MS);
     const rows = rungRows(repo);
@@ -646,7 +746,9 @@ describe("journal-driven resume", () => {
     );
 
     expect(report.chain?.outcome).toBe("landed");
-    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
     expect(rungRows(repo).every((row) => row.rung === 1)).toBe(true);
   });
@@ -674,7 +776,9 @@ describe("journal-driven resume", () => {
     );
 
     expect(report.chain?.outcome).toBe("landed");
-    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(1);
     expect(tdd[0]!.timeoutMs).toBe(M_RUNG_TWO_MS);
     expect(rungRows(repo).map((row) => `${row.event}:${row.rung}`)).toEqual([
@@ -712,7 +816,9 @@ describe("journal-driven resume", () => {
 
     expect(report.chain?.ticket).toBe("one");
     expect(report.worked).toEqual(["one"]);
-    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
     expect(dispatchRows(repo).every((row) => row.rung === 1)).toBe(true);
     expect(report.resume).toBeNull();
@@ -772,7 +878,9 @@ describe("journal-driven resume", () => {
     expect(report.chain?.ticket).toBe("two");
     expect(report.worked).toEqual(["two"]);
     expect(report.resume).toBeNull();
-    const tdd = requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd[0]!.timeoutMs).toBe(M_BUDGET_MS);
   });
 });

@@ -56,7 +56,11 @@ function positionText(row: PhaseRow): string {
  * which artifact is in flight; the mark reads that answer rather than a second
  * rule, and the one after it is the next the phase will work.
  */
-function artifactLine(art: ArtifactRow, inFlight: ArtifactRow | null, next: ArtifactRow | null): string {
+function artifactLine(
+  art: ArtifactRow,
+  inFlight: ArtifactRow | null,
+  next: ArtifactRow | null,
+): string {
   if (art.done) return `      [x] ${art.slug} (done)`;
   if (art === inFlight) return `      [~] ${art.slug} (in progress)`;
   if (art === next) return `      [>] ${art.slug} (next)`;
@@ -72,9 +76,12 @@ function artifactLine(art: ArtifactRow, inFlight: ArtifactRow | null, next: Arti
 export function renderEffortLine(state: EffortPhaseState): string {
   const where = state.archived ? " (archived)" : "";
   const current = state.phases.find((row) => row.status === "current") ?? null;
-  if (current === null) return `effort ${state.effort}${where}: every phase through`;
-  const position = current.total > 0 ? `${current.done}/${current.total}` : "no artifacts yet";
-  const inFlight = current.inFlight === null ? "" : `, ${current.inFlight.slug} in progress`;
+  if (current === null)
+    return `effort ${state.effort}${where}: every phase through`;
+  const position =
+    current.total > 0 ? `${current.done}/${current.total}` : "no artifacts yet";
+  const inFlight =
+    current.inFlight === null ? "" : `, ${current.inFlight.slug} in progress`;
   return `effort ${state.effort}${where}: ${current.phase}, ${position}${inFlight}`;
 }
 
@@ -91,10 +98,17 @@ export function renderEffortLine(state: EffortPhaseState): string {
  * line to the host's own status surface, so the host wraps it and the
  * composition invents no width of its own.
  */
-export function renderEffortBlock(state: EffortPhaseState, width?: number): string[] {
-  const lines = [`effort ${state.effort} (${state.archived ? "archived" : "live"})`];
+export function renderEffortBlock(
+  state: EffortPhaseState,
+  width?: number,
+): string[] {
+  const lines = [
+    `effort ${state.effort} (${state.archived ? "archived" : "live"})`,
+  ];
   for (const row of state.phases) {
-    lines.push(`  ${phaseMark(row.status)} ${row.phase.padEnd(PHASE_WIDTH)} ${positionText(row)}`);
+    lines.push(
+      `  ${phaseMark(row.status)} ${row.phase.padEnd(PHASE_WIDTH)} ${positionText(row)}`,
+    );
     if (row.status !== "current") continue;
     // The position names the artifact in flight (or the first unfinished one);
     // "next" is the unfinished artifact after it, so a phase that has something
@@ -103,7 +117,8 @@ export function renderEffortBlock(state: EffortPhaseState, width?: number): stri
     // halves of one answer cannot contradict each other.
     const inFlight = row.inFlight;
     const next = row.artifacts.find((a) => !a.done && a !== inFlight) ?? null;
-    for (const art of row.artifacts) lines.push(artifactLine(art, inFlight, next));
+    for (const art of row.artifacts)
+      lines.push(artifactLine(art, inFlight, next));
   }
   return width === undefined ? lines : lines.map((line) => fit(line, width));
 }

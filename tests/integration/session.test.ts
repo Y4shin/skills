@@ -28,16 +28,23 @@ import { Type } from "typebox";
 const ALL_EXTENSIONS = [taskWorkflow];
 
 const sessions: TaskSession[] = [];
-afterEach(() => { while (sessions.length) sessions.pop()?.dispose(); });
+afterEach(() => {
+  while (sessions.length) sessions.pop()?.dispose();
+});
 
-async function session(extra?: Parameters<typeof createTaskSession>[0]): Promise<TaskSession> {
+async function session(
+  extra?: Parameters<typeof createTaskSession>[0],
+): Promise<TaskSession> {
   // Register a subagent tool so the check-subagents warning doesn't fire
   const fakeSubagent = {
     name: "subagent",
     label: "Subagent",
     description: "Fake subagent tool for testing.",
     parameters: Type.Object({}),
-    execute: async () => ({ content: [{ type: "text" as const, text: "ok" }], details: {} }),
+    execute: async () => ({
+      content: [{ type: "text" as const, text: "ok" }],
+      details: {},
+    }),
   };
   const s = await createTaskSession({
     extensions: ALL_EXTENSIONS,
@@ -67,7 +74,8 @@ describe("tool dispatch and filesystem round-trip", () => {
     await openSkill(s, "wayfinder");
     s.setResponses([
       reply([call("tw_list", {})]),
-      (ctx: Context) => reply(`Tasks: ${latestToolResultText(ctx, "tw_list") ?? "(none)"}`),
+      (ctx: Context) =>
+        reply(`Tasks: ${latestToolResultText(ctx, "tw_list") ?? "(none)"}`),
     ]);
     await s.session.prompt("List tasks.");
     expect(toolCallNames(s.events)).toContain("tw_list");
@@ -80,7 +88,10 @@ describe("tool dispatch and filesystem round-trip", () => {
     await openSkill(s, "skill-creator");
     s.setResponses([
       reply([call("tw_show", { selector: "login" })]),
-      (ctx: Context) => reply(`kind is ${(/kind: (\w+)/.exec(latestToolResultText(ctx, "tw_show") ?? "")?.[1]) ?? "?"}`),
+      (ctx: Context) =>
+        reply(
+          `kind is ${/kind: (\w+)/.exec(latestToolResultText(ctx, "tw_show") ?? "")?.[1] ?? "?"}`,
+        ),
     ]);
     await s.session.prompt("Show login.");
     expect(toolResultTexts(s.session, "tw_show")[0]).toContain("kind: task");
@@ -93,11 +104,17 @@ describe("tool dispatch and filesystem round-trip", () => {
     s.setResponses([
       reply([call("tw_state_set", { field: "task", value: "login" })]),
       reply([call("tw_state", {})]),
-      (ctx: Context) => reply(`state now: ${latestToolResultText(ctx, "tw_state") ?? "?"}`),
+      (ctx: Context) =>
+        reply(`state now: ${latestToolResultText(ctx, "tw_state") ?? "?"}`),
     ]);
-    await s.session.prompt("Point the task pointer at login, then read the state back.");
+    await s.session.prompt(
+      "Point the task pointer at login, then read the state back.",
+    );
     // The open (and its nested telemetry call) precede the two workflow calls.
-    expect(toolCallNames(s.events).slice(-2)).toEqual(["tw_state_set", "tw_state"]);
+    expect(toolCallNames(s.events).slice(-2)).toEqual([
+      "tw_state_set",
+      "tw_state",
+    ]);
     expect(lastAssistantText(s.session)).toContain("task: login");
     const onDisk = readFileSync(join(s.cwd, "docs/tasks/state.yaml"), "utf-8");
     expect(onDisk).toContain("task: login");
@@ -123,7 +140,8 @@ describe("tool dispatch and filesystem round-trip", () => {
     await openSkill(s, "to-tickets");
     s.setResponses([
       reply([call("tw_dependency_levels", { selector: "auth" })]),
-      (ctx: Context) => reply(latestToolResultText(ctx, "tw_dependency_levels") ?? "?"),
+      (ctx: Context) =>
+        reply(latestToolResultText(ctx, "tw_dependency_levels") ?? "?"),
     ]);
     await s.session.prompt("Get dependency levels for auth.");
     const result = toolResultTexts(s.session, "tw_dependency_levels")[0];
@@ -154,7 +172,8 @@ describe("multi-turn state mutations", () => {
     s.setResponses([
       reply([call("tw_state_set", { field: "task", value: "login" })]),
       reply([call("tw_state", {})]),
-      (ctx: Context) => reply(`active: ${latestToolResultText(ctx, "tw_state") ?? "?"}`),
+      (ctx: Context) =>
+        reply(`active: ${latestToolResultText(ctx, "tw_state") ?? "?"}`),
     ]);
     await s.session.prompt("Set state and read it.");
     expect(lastAssistantText(s.session)).toContain("login");
@@ -165,7 +184,10 @@ describe("multi-turn state mutations", () => {
 
 describe("edge cases", () => {
   test("tw_list on tree without docs/tasks is graceful", async () => {
-    const s = await createTaskSession({ extensions: ALL_EXTENSIONS, projectFiles: {} });
+    const s = await createTaskSession({
+      extensions: ALL_EXTENSIONS,
+      projectFiles: {},
+    });
     sessions.push(s);
     // The opener gates the phase skills on a live effort, so on a tree with
     // no docs/tasks the disclosure vehicle is setup-workflow: it carries
@@ -180,7 +202,10 @@ describe("edge cases", () => {
   });
 
   test("tw_state works on fresh tree", async () => {
-    const s = await createTaskSession({ extensions: ALL_EXTENSIONS, projectFiles: {} });
+    const s = await createTaskSession({
+      extensions: ALL_EXTENSIONS,
+      projectFiles: {},
+    });
     sessions.push(s);
     await openSkill(s, "intake");
     s.setResponses([
@@ -199,7 +224,12 @@ describe("the intake flow: one run, one effort", () => {
     const s = await session();
     await openSkill(s, "intake");
     s.setResponses([
-      reply([call("tw_create_effort", { effort: "fresh-request", title: "Fresh request" })]),
+      reply([
+        call("tw_create_effort", {
+          effort: "fresh-request",
+          title: "Fresh request",
+        }),
+      ]),
       reply([
         call("tw_add_task", {
           effort: "fresh-request",
@@ -209,27 +239,38 @@ describe("the intake flow: one run, one effort", () => {
         }),
       ]),
       reply([call("tw_state_set", { field: "map", value: "fresh-request" })]),
-      (ctx: Context) => reply(`Done: ${latestToolResultText(ctx, "tw_state_set") ?? "?"}`),
+      (ctx: Context) =>
+        reply(`Done: ${latestToolResultText(ctx, "tw_state_set") ?? "?"}`),
     ]);
     await s.session.prompt("Intake a new feature request.");
-    const map = readFileSync(join(s.cwd, "docs/tasks/fresh-request/map.md"), "utf-8");
+    const map = readFileSync(
+      join(s.cwd, "docs/tasks/fresh-request/map.md"),
+      "utf-8",
+    );
     expect(map).toContain("type: map");
     expect(map).toContain("## Non-goals");
     expect(map).toContain("## Non-negotiable facts");
     const tasks = readFileSync(
-      join(s.cwd, "docs/tasks/fresh-request/tasks/grill-non-negotiables/task.md"),
+      join(
+        s.cwd,
+        "docs/tasks/fresh-request/tasks/grill-non-negotiables/task.md",
+      ),
       "utf-8",
     );
     expect(tasks).toContain("subtype: grilling");
     // Exactly one grilling task: no other task directory exists.
-    expect(readFileSync(join(s.cwd, "docs/tasks/state.yaml"), "utf-8")).toContain("map: fresh-request");
+    expect(
+      readFileSync(join(s.cwd, "docs/tasks/state.yaml"), "utf-8"),
+    ).toContain("map: fresh-request");
   });
 
   test("a bug report adds the subtype: bug implementation ticket inside the effort", async () => {
     const s = await session();
     await openSkill(s, "intake");
     s.setResponses([
-      reply([call("tw_create_effort", { effort: "bug-report", title: "Bug report" })]),
+      reply([
+        call("tw_create_effort", { effort: "bug-report", title: "Bug report" }),
+      ]),
       reply([
         call("tw_add_task", {
           effort: "bug-report",
@@ -246,7 +287,10 @@ describe("the intake flow: one run, one effort", () => {
           subtype: "bug",
         }),
       ]),
-      (ctx: Context) => reply(`Bug ticket: ${latestToolResultText(ctx, "tw_add_ticket") ?? "?"}`),
+      (ctx: Context) =>
+        reply(
+          `Bug ticket: ${latestToolResultText(ctx, "tw_add_ticket") ?? "?"}`,
+        ),
     ]);
     await s.session.prompt("Intake a bug report.");
     const ticket = readFileSync(

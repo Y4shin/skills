@@ -16,7 +16,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler, registerLoopCommand, runLoopCommand } from "../src/loop/command.js";
+import {
+  createLoopCommandHandler,
+  registerLoopCommand,
+  runLoopCommand,
+} from "../src/loop/command.js";
 import {
   DELEGATION_CANCEL_EVENT,
   DELEGATION_REQUEST_EVENT,
@@ -97,7 +101,9 @@ function ticketOf(request: DelegationRequest): string {
   return /^ticket: (.+)$/m.exec(request.task)?.[1]?.trim() ?? "";
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const cancels: Array<Record<string, unknown>> = [];
@@ -136,7 +142,11 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise
         const response =
           "transport" in answer
             ? { ...base, ...answer.transport }
-            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+            : {
+                ...base,
+                status: "completed",
+                result: { kind: "structured", value: answer.value },
+              };
         queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
       });
     },
@@ -157,12 +167,20 @@ function acceptedResponder(request: DelegationRequest): FakeAnswer {
     case "loop-effort-reviewer":
       return structured({
         findings: [],
-        effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+        effort_claim: {
+          verdict: "holds",
+          evidence: "The map and the code agree.",
+        },
       });
     case "loop-triage":
       return structured({ ticket_proposals: [], dispositions: [] });
     default:
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
   }
 }
 
@@ -186,12 +204,22 @@ function workedTicketResponder(repo: string) {
       case "loop-slice-verifier":
         return structured({ verdict: "pass", findings: [] });
       case "loop-deviation-reporter":
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
       case "loop-land-worker": {
         const ticket = ticketOf(request);
         const branch = `ticket/${ticket}`;
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", branch, "-m", `ticket(${ticket}): landed`]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          branch,
+          "-m",
+          `ticket(${ticket}): landed`,
+        ]);
         runGit(repo, ["branch", "-d", branch]);
         return structured({ merged: true, branch_deleted: true });
       }
@@ -252,7 +280,8 @@ describe("the hand-back close tools", () => {
     );
     expect(new Set(active).size).toBe(active.length);
     // What was already active is still there.
-    for (const tool of ["read", "bash", "tw_open"]) expect(active).toContain(tool);
+    for (const tool of ["read", "bash", "tw_open"])
+      expect(active).toContain(tool);
   });
 });
 
@@ -260,9 +289,14 @@ describe("the hand-back close tools", () => {
 
 describe("the live-session hand-back", () => {
   test("appends a timeline entry and sends a triggered summary naming state, what ran, what was created, and what needs the operator", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const bus = stubBus(workedTicketResponder(repo));
-    const entries: Array<{ customType: string; data: Record<string, unknown> }> = [];
+    const entries: Array<{
+      customType: string;
+      data: Record<string, unknown>;
+    }> = [];
     const messages: Array<{
       message: { customType?: string; content?: string; display?: boolean };
       options?: { triggerTurn?: boolean };
@@ -307,7 +341,9 @@ describe("the live-session hand-back", () => {
 
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options?.triggerTurn).toBe(true);
-    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-summary");
+    expect(messages[0]!.message.customType).toBe(
+      "task-workflow.effort-loop-summary",
+    );
     expect(messages[0]!.message.display).toBe(true);
     const summary = messages[0]!.message.content ?? "";
     expect(summary).toContain("accepted-for-archival");
@@ -369,12 +405,19 @@ describe("the print-mode hand-back", () => {
 
 describe("the operator stop", () => {
   test("cancels the in-flight delegation at the next step boundary, reports the stop, and leaves the tree re-derivable", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const controller = new AbortController();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         controller.abort();
-        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false, planning_work: "" });
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
       }
       return acceptedResponder(request);
     });
@@ -394,18 +437,25 @@ describe("the operator stop", () => {
     expect(report.stopped).toBe(true);
     expect(report.refusal ?? "").toContain("stop");
     // Only the in-flight step was dispatched; no later step started after the stop.
-    expect(bus.requests.map((request) => request.agent)).toEqual(["loop-tdd-worker"]);
+    expect(bus.requests.map((request) => request.agent)).toEqual([
+      "loop-tdd-worker",
+    ]);
     expect(bus.cancels).toHaveLength(1);
     expect(bus.cancels[0]).toMatchObject({ nodeId: "tdd.one" });
     expect(typeof bus.cancels[0]!.requestId).toBe("string");
 
     // The tree stays derivable: the ticket is still open and eligible, and no
     // partial review artifact was written.
-    const derived = runLoopCommand({ cwd: repo, settingsDeps: isolatedSettings(repo) }, "demo");
+    const derived = runLoopCommand(
+      { cwd: repo, settingsDeps: isolatedSettings(repo) },
+      "demo",
+    );
     expect(derived.state).toBe("open-tickets");
     expect(derived.eligible).toBe("one");
     expect(derived.preflightHolds).toEqual([]);
-    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(false);
+    expect(existsSync(join(repo, "docs", "tasks", "demo", "review.md"))).toBe(
+      false,
+    );
   });
 });
 
@@ -436,7 +486,9 @@ describe("the stop hand-off", () => {
     expect(report.ok).toBe(false);
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options?.triggerTurn).toBe(true);
-    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    expect(messages[0]!.message.customType).toBe(
+      "task-workflow.effort-loop-stop",
+    );
     expect(messages[0]!.message.display).toBe(true);
     const content = messages[0]!.message.content ?? "";
     expect(content).toContain(report.text);
@@ -448,7 +500,10 @@ describe("the stop hand-off", () => {
   });
 
   test("a preflight hold sends the stop hand-off", async () => {
-    const repo = makeRepo({ architecture: false, tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      architecture: false,
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const messages: SentMessage[] = [];
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -464,14 +519,18 @@ describe("the stop hand-off", () => {
     expect(report.ok).toBe(false);
     expect(report.preflightHolds).toContain("no-architecture");
     expect(messages).toHaveLength(1);
-    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    expect(messages[0]!.message.customType).toBe(
+      "task-workflow.effort-loop-stop",
+    );
     const content = messages[0]!.message.content ?? "";
     expect(content).toContain("architecture");
     expect(content).toContain("explicit permission");
   });
 
   test("a chain failure sends the stop hand-off with the verifier's findings", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         write(join(repo, "ticket-one.txt"), "one\n");
@@ -485,7 +544,10 @@ describe("the stop hand-off", () => {
         });
       }
       if (request.agent === "loop-slice-verifier") {
-        return structured({ verdict: "refuse", findings: ["tests/one.test.ts failed"] });
+        return structured({
+          verdict: "refuse",
+          findings: ["tests/one.test.ts failed"],
+        });
       }
       return acceptedResponder(request);
     });
@@ -516,12 +578,19 @@ describe("the stop hand-off", () => {
   });
 
   test("an operator stop sends no model message", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const controller = new AbortController();
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
         controller.abort();
-        return structured({ changed_paths: [], test_files: [], uncertainty_stop: false, planning_work: "" });
+        return structured({
+          changed_paths: [],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
       }
       return acceptedResponder(request);
     });
@@ -548,7 +617,9 @@ describe("the stop hand-off", () => {
   });
 
   test("a non-accepted end state sends the stop hand-off", async () => {
-    const repo = makeRepo({ tickets: [{ slug: "one", workflow_state: "ready" }] });
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
     const messages: SentMessage[] = [];
     const handler = createLoopCommandHandler({
       cwd: repo,
@@ -565,7 +636,9 @@ describe("the stop hand-off", () => {
     expect(report.state).toBe("open-tickets");
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options?.triggerTurn).toBe(true);
-    expect(messages[0]!.message.customType).toBe("task-workflow.effort-loop-stop");
+    expect(messages[0]!.message.customType).toBe(
+      "task-workflow.effort-loop-stop",
+    );
     expect(messages[0]!.message.content ?? "").toContain("open-tickets");
     expect(messages[0]!.message.content ?? "").toContain("explicit permission");
   });
@@ -616,11 +689,17 @@ describe("the hand-back after a review loopback", () => {
         return reviewRound === 1
           ? structured({
               findings: [major, nitpick],
-              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+              effort_claim: {
+                verdict: "holds",
+                evidence: "The map and the code agree.",
+              },
             })
           : structured({
               findings: [],
-              effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+              effort_claim: {
+                verdict: "holds",
+                evidence: "The map and the code agree.",
+              },
             });
       }
       if (request.agent === "loop-triage") {
@@ -656,7 +735,8 @@ describe("the hand-back after a review loopback", () => {
       hasUI: true,
       getActiveTools: () => ["read"],
       setActiveTools: () => {},
-      appendEntry: (_customType, data) => entries.push(data as Record<string, unknown>),
+      appendEntry: (_customType, data) =>
+        entries.push(data as Record<string, unknown>),
       sendMessage: (message) => {
         messages.push(message);
       },
@@ -671,7 +751,9 @@ describe("the hand-back after a review loopback", () => {
     expect(entries[0]!.created).toEqual(["close-the-gate-hole"]);
     expect(entries[0]!.worked).toContain("close-the-gate-hole");
     expect(messages).toHaveLength(1);
-    expect(messages[0]!.content ?? "").toContain("created: close-the-gate-hole");
+    expect(messages[0]!.content ?? "").toContain(
+      "created: close-the-gate-hole",
+    );
     expect(messages[0]!.content ?? "").toContain("close-the-gate-hole");
   });
 });
@@ -693,9 +775,11 @@ describe("the registered command's hand-back wiring", () => {
     const entries: unknown[] = [];
     const messages: unknown[] = [];
     registerLoopCommand({
-      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      registerCommand: (name: string, options: CommandOptions) =>
+        commands.set(name, options),
       getActiveTools: () => [...active],
-      setActiveTools: (names: string[]) => active.splice(0, active.length, ...names),
+      setActiveTools: (names: string[]) =>
+        active.splice(0, active.length, ...names),
       appendEntry: (_customType: string, data?: unknown) => entries.push(data),
       sendMessage: (message: unknown) => {
         messages.push(message);

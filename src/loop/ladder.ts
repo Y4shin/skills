@@ -71,7 +71,9 @@ export function redeployBudgetMs(
   originalBudgetMs: number,
   settings: LadderSettings = LADDER_SETTINGS_DEFAULTS,
 ): number {
-  return Math.round((originalBudgetMs * clampRedeployPercent(percent, settings)) / 100);
+  return Math.round(
+    (originalBudgetMs * clampRedeployPercent(percent, settings)) / 100,
+  );
 }
 
 // ─── Journal rung rows ───────────────────────────────────────────────────────
@@ -148,7 +150,9 @@ export function writeRungEnd(
         ...(input.detail !== undefined ? { detail: input.detail } : {}),
         ...(input.created !== undefined ? { created: [...input.created] } : {}),
         ...(input.proposal !== undefined ? { proposal: input.proposal } : {}),
-        ...(input.nextBudgetMs !== undefined ? { nextBudgetMs: input.nextBudgetMs } : {}),
+        ...(input.nextBudgetMs !== undefined
+          ? { nextBudgetMs: input.nextBudgetMs }
+          : {}),
       },
       root,
     );
@@ -162,7 +166,11 @@ function stringOrUndefined(value: unknown): string | undefined {
 }
 
 /** The journal's rung rows for one ticket, in append order. */
-export function ticketRungRows(effort: string, ticket: string, root: string): RungRow[] {
+export function ticketRungRows(
+  effort: string,
+  ticket: string,
+  root: string,
+): RungRow[] {
   return readJournal(effort, root).filter(
     (row): row is RungRow => row.kind === "rung" && row.ticket === ticket,
   );
@@ -181,7 +189,8 @@ export function ladderAttempts(
   const attempts: LadderAttempt[] = [];
   const open = new Map<number, LadderAttempt>();
   for (const row of ticketRungRows(effort, ticket, root)) {
-    const rung = typeof row.rung === "number" && Number.isFinite(row.rung) ? row.rung : 1;
+    const rung =
+      typeof row.rung === "number" && Number.isFinite(row.rung) ? row.rung : 1;
     if (row.event === "start") {
       const attempt: LadderAttempt = {
         rung,
@@ -201,7 +210,8 @@ export function ladderAttempts(
     const step = stringOrUndefined((row as Record<string, unknown>).step);
     if (step !== undefined) attempt.step = step;
     const detail =
-      stringOrUndefined((row as Record<string, unknown>).detail) ?? stringOrUndefined(row.reason);
+      stringOrUndefined((row as Record<string, unknown>).detail) ??
+      stringOrUndefined(row.reason);
     if (detail !== undefined) attempt.detail = detail;
     open.delete(rung);
   }
@@ -283,7 +293,10 @@ export function escalationSummary(input: {
   proposal: string;
 }): EscalationSummary {
   const attempts = ladderAttempts(input.effort, input.ticket, input.root);
-  const lastFailure = input.lastFailure.trim() !== "" ? input.lastFailure : lastFailureOf(attempts);
+  const lastFailure =
+    input.lastFailure.trim() !== ""
+      ? input.lastFailure
+      : lastFailureOf(attempts);
   return {
     attempts,
     last_failure: lastFailure,

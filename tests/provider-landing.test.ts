@@ -5,7 +5,13 @@
  * leaves local mode untouched, and never merges or deletes the effort branch.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -55,7 +61,10 @@ function landingRepo(options: RepoOptions = {}): string {
   );
   if (options.origin !== null) {
     const origin = options.origin ?? "https://github.com/acme/demo.git";
-    writeText(join(repo, ".git", "config"), `[remote "origin"]\n\turl = ${origin}\n`);
+    writeText(
+      join(repo, ".git", "config"),
+      `[remote "origin"]\n\turl = ${origin}\n`,
+    );
   }
   const base =
     options.archived === false
@@ -107,17 +116,30 @@ function fakeExec(
 /** The gh responses of a healthy GitHub CLI opening one pull request. */
 function ghOpens(url = "https://github.com/acme/demo/pull/7") {
   return (command: string, args: string[]): ExecAnswer | "throw" => {
-    if (command !== "gh") return { code: 127, stdout: "", stderr: `unexpected command: ${command}` };
+    if (command !== "gh")
+      return {
+        code: 127,
+        stdout: "",
+        stderr: `unexpected command: ${command}`,
+      };
     if (args[0] === "--version") {
       return { code: 0, stdout: "gh version 2.106.1\n", stderr: "" };
     }
     if (args[0] === "auth" && args[1] === "status") {
-      return { code: 0, stdout: "", stderr: "Logged in to github.com as acme\n" };
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "Logged in to github.com as acme\n",
+      };
     }
     if (args[0] === "pr" && args[1] === "create") {
       return { code: 0, stdout: `${url}\n`, stderr: "" };
     }
-    return { code: 1, stdout: "", stderr: `unexpected gh call: ${args.join(" ")}` };
+    return {
+      code: 1,
+      stdout: "",
+      stderr: `unexpected gh call: ${args.join(" ")}`,
+    };
   };
 }
 
@@ -154,7 +176,10 @@ async function land(
   args: Record<string, unknown>,
   ctx: Record<string, unknown>,
 ): Promise<{ text: string; details: Record<string, any> }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
   return (await tools.tw_land_effort.execute(args, ctx)) as {
     text: string;
     details: Record<string, any>;
@@ -172,7 +197,8 @@ beforeAll(() => {
 afterAll(() => {
   if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 // ─── Criterion 1: the GitHub handoff opens a pull request ────────────────────
@@ -205,15 +231,36 @@ describe("handoff on GitHub opens a pull request", () => {
     // trunk, the archived map's title, and a body naming the landed ticket.
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
     // One landing runs the gh readiness check once, not once per layer.
-    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "--version")).toHaveLength(1);
-    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "auth")).toHaveLength(1);
-    const prCall = exec.calls.find((call) => call.command === "gh" && call.args[0] === "pr");
+    expect(
+      exec.calls.filter(
+        (call) => call.command === "gh" && call.args[0] === "--version",
+      ),
+    ).toHaveLength(1);
+    expect(
+      exec.calls.filter(
+        (call) => call.command === "gh" && call.args[0] === "auth",
+      ),
+    ).toHaveLength(1);
+    const prCall = exec.calls.find(
+      (call) => call.command === "gh" && call.args[0] === "pr",
+    );
     expect(prCall).toBeDefined();
     expect(prCall!.args).toEqual(
-      expect.arrayContaining(["pr", "create", "--base", "main", "--head", "effort/demo"]),
+      expect.arrayContaining([
+        "pr",
+        "create",
+        "--base",
+        "main",
+        "--head",
+        "effort/demo",
+      ]),
     );
-    expect(prCall!.args[prCall!.args.indexOf("--title") + 1]).toBe("Demo effort");
-    expect(prCall!.args[prCall!.args.indexOf("--body") + 1]).toContain("First ticket");
+    expect(prCall!.args[prCall!.args.indexOf("--title") + 1]).toBe(
+      "Demo effort",
+    );
+    expect(prCall!.args[prCall!.args.indexOf("--body") + 1]).toContain(
+      "First ticket",
+    );
   });
 
   test("handoff never merges or deletes the effort branch", async () => {
@@ -231,7 +278,9 @@ describe("handoff on GitHub opens a pull request", () => {
     for (const call of gitRun.calls) {
       expect(call[0]).not.toBe("merge");
       expect(call[0]).not.toBe("checkout");
-      expect(call[0] === "branch" && (call[1] === "-d" || call[1] === "-D")).toBe(false);
+      expect(
+        call[0] === "branch" && (call[1] === "-d" || call[1] === "-D"),
+      ).toBe(false);
     }
     // The only git operation is the push: approval and merge stay the
     // operator's acts.
@@ -245,14 +294,20 @@ describe("provider detection and the push-policy gate", () => {
   test("the host comes from the normalised origin and only exactly github.com is recognised", () => {
     expect(remoteHost("https://github.com/acme/demo.git")).toBe("github.com");
     expect(remoteHost("git@github.com:acme/demo.git")).toBe("github.com");
-    expect(remoteHost("ssh://git@GitHub.com:22/acme/demo.git")).toBe("github.com");
+    expect(remoteHost("ssh://git@GitHub.com:22/acme/demo.git")).toBe(
+      "github.com",
+    );
     expect(detectProvider("https://github.com/acme/demo.git")).toBe("github");
     expect(detectProvider("git@github.com:acme/demo.git")).toBe("github");
     // Another host, a self-hosted instance, and a look-alike host are all
     // unrecognised: the host must be exactly github.com.
     expect(detectProvider("https://codeberg.org/acme/demo.git")).toBeNull();
-    expect(detectProvider("ssh://git@github.example.com:22/acme/demo.git")).toBeNull();
-    expect(detectProvider("https://github.com.example.com/acme/demo.git")).toBeNull();
+    expect(
+      detectProvider("ssh://git@github.example.com:22/acme/demo.git"),
+    ).toBeNull();
+    expect(
+      detectProvider("https://github.com.example.com/acme/demo.git"),
+    ).toBeNull();
     expect(detectProvider(null)).toBeNull();
     expect(remoteHost(null)).toBeNull();
   });
@@ -287,7 +342,13 @@ describe("every fallback ends at the printed instruction", () => {
     );
 
     expect(result.text).toContain(INSTRUCTION);
-    expect(result.details).toMatchObject({ opened: false, url: null, provider: null, merged: false, deleted: false });
+    expect(result.details).toMatchObject({
+      opened: false,
+      url: null,
+      provider: null,
+      merged: false,
+      deleted: false,
+    });
     expect(result.details.reason).toContain("codeberg.org");
     expect(exec.calls).toEqual([]);
     // Today's handoff still pushes when the push policy names a command.
@@ -310,8 +371,14 @@ describe("every fallback ends at the printed instruction", () => {
     expect(result.text).toContain(INSTRUCTION);
     expect(result.details.opened).toBe(false);
     expect(result.details.reason).toContain("not installed");
-    expect(exec.calls.filter((call) => call.command === "gh" && call.args[0] === "--version")).toHaveLength(1);
-    expect(exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr")).toBe(false);
+    expect(
+      exec.calls.filter(
+        (call) => call.command === "gh" && call.args[0] === "--version",
+      ),
+    ).toHaveLength(1);
+    expect(
+      exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr"),
+    ).toBe(false);
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
   });
 
@@ -322,7 +389,11 @@ describe("every fallback ends at the printed instruction", () => {
         return { code: 0, stdout: "gh version 2.106.1\n", stderr: "" };
       }
       if (command === "gh" && args[0] === "auth") {
-        return { code: 1, stdout: "", stderr: "You are not logged into any GitHub hosts.\n" };
+        return {
+          code: 1,
+          stdout: "",
+          stderr: "You are not logged into any GitHub hosts.\n",
+        };
       }
       return ghOpens()(command, args);
     });
@@ -336,7 +407,9 @@ describe("every fallback ends at the printed instruction", () => {
     expect(result.text).toContain(INSTRUCTION);
     expect(result.details.opened).toBe(false);
     expect(result.details.reason).toContain("not authenticated");
-    expect(exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr")).toBe(false);
+    expect(
+      exec.calls.some((call) => call.command === "gh" && call.args[0] === "pr"),
+    ).toBe(false);
     expect(gitRun.calls).toEqual([["push", "origin", "effort/demo"]]);
   });
 
@@ -344,7 +417,11 @@ describe("every fallback ends at the printed instruction", () => {
     const repo = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
     const exec = fakeExec((command, args) => {
       if (command === "gh" && args[0] === "pr") {
-        return { code: 1, stdout: "", stderr: "GraphQL: Resource not accessible by integration\n" };
+        return {
+          code: 1,
+          stdout: "",
+          stderr: "GraphQL: Resource not accessible by integration\n",
+        };
       }
       return ghOpens()(command, args);
     });
@@ -433,7 +510,9 @@ describe("local mode behaves exactly as today", () => {
 
 describe("the finalize-effort phase discloses the landing tool and calls it", () => {
   test("tw_land_effort is disclosed by finalize-effort and sits behind the opener", () => {
-    const entry = SKILL_REGISTRY.find((skill) => skill.name === "finalize-effort")!;
+    const entry = SKILL_REGISTRY.find(
+      (skill) => skill.name === "finalize-effort",
+    )!;
     expect(entry.toolset).toContain("tw_land_effort");
     const tools = createTools() as unknown as Record<
       string,
@@ -447,7 +526,13 @@ describe("the finalize-effort phase discloses the landing tool and calls it", ()
 
   test("the skill's landing step calls tw_land_effort", () => {
     const skill = readFileSync(
-      join(process.cwd(), "skills", "engineering", "finalize-effort", "SKILL.md"),
+      join(
+        process.cwd(),
+        "skills",
+        "engineering",
+        "finalize-effort",
+        "SKILL.md",
+      ),
       "utf-8",
     );
     expect(skill).toContain("tw_land_effort");
@@ -463,7 +548,9 @@ describe("the finalize-effort phase discloses the landing tool and calls it", ()
 
 describe("approval and merge remain the operator's acts", () => {
   test("the landing tool reports no merge and no deletion in every mode", async () => {
-    const handoff = landingRepo({ settings: { git: { trunkMerge: "handoff" } } });
+    const handoff = landingRepo({
+      settings: { git: { trunkMerge: "handoff" } },
+    });
     const opened = await land(
       { effort: "demo" },
       {
@@ -488,7 +575,9 @@ describe("approval and merge remain the operator's acts", () => {
     );
     expect(fallback.details).toMatchObject({ merged: false, deleted: false });
 
-    const localRepo = landingRepo({ settings: { git: { trunkMerge: "local" } } });
+    const localRepo = landingRepo({
+      settings: { git: { trunkMerge: "local" } },
+    });
     const local = await land(
       { effort: "demo" },
       {
@@ -502,7 +591,13 @@ describe("approval and merge remain the operator's acts", () => {
 
   test("the skill states that approval and merge stay the operator's in handoff", () => {
     const skill = readFileSync(
-      join(process.cwd(), "skills", "engineering", "finalize-effort", "SKILL.md"),
+      join(
+        process.cwd(),
+        "skills",
+        "engineering",
+        "finalize-effort",
+        "SKILL.md",
+      ),
       "utf-8",
     );
     const landing = skill.slice(skill.indexOf("## Land the effort branch"));

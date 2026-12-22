@@ -5,7 +5,12 @@
 
 import { Type } from "typebox";
 import { FEEDBACK_KINDS, WORKFLOW_SOURCE } from "../core/feedback.js";
-import { Tool, defStructured, outcome, sendWorkflowFeedback } from "./support.js";
+import {
+  Tool,
+  defStructured,
+  outcome,
+  sendWorkflowFeedback,
+} from "./support.js";
 
 // ── workflow feedback: the labelled route into the telemetry store ──
 
@@ -19,7 +24,10 @@ export function feedbackTools(): Record<string, Tool> {
         "tool takes a source, else as a 'workflow.' kind prefix. Requires the pi-telemetry extension.",
       Type.Object({
         kind: Type.Union(FEEDBACK_KINDS.map((kind) => Type.Literal(kind))),
-        data: Type.Union([Type.String(), Type.Record(Type.String(), Type.Unknown())]),
+        data: Type.Union([
+          Type.String(),
+          Type.Record(Type.String(), Type.Unknown()),
+        ]),
       }),
       async (p, ctx) => {
         const call = await sendWorkflowFeedback(ctx, p.kind, p.data);

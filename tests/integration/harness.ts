@@ -38,18 +38,31 @@ import { InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
 
 export type { AssistantMessage, Context, FauxContentBlock };
 
-export type FauxReply = string | FauxContentBlock | FauxContentBlock[] | AssistantMessage;
+export type FauxReply =
+  string | FauxContentBlock | FauxContentBlock[] | AssistantMessage;
 
 export type FauxStep = FauxResponder | FauxReply;
 
-export type FauxResponder = (context: Context, state: { callCount: number }) => FauxReply | Promise<FauxReply>;
+export type FauxResponder = (
+  context: Context,
+  state: { callCount: number },
+) => FauxReply | Promise<FauxReply>;
 
 export function reply(content: FauxReply): AssistantMessage {
-  if (typeof content === "object" && content !== null && "role" in content) return content;
+  if (typeof content === "object" && content !== null && "role" in content)
+    return content;
   const blocks: FauxContentBlock[] =
-    typeof content === "string" ? [fauxText(content)] : Array.isArray(content) ? content : [content];
-  const hasToolCall = blocks.some((b) => (b as { type?: string }).type === "toolCall");
-  return fauxAssistantMessage(blocks, { stopReason: hasToolCall ? "toolUse" : "stop" });
+    typeof content === "string"
+      ? [fauxText(content)]
+      : Array.isArray(content)
+        ? content
+        : [content];
+  const hasToolCall = blocks.some(
+    (b) => (b as { type?: string }).type === "toolCall",
+  );
+  return fauxAssistantMessage(blocks, {
+    stopReason: hasToolCall ? "toolUse" : "stop",
+  });
 }
 
 function toStep(step: FauxStep): FauxResponseStep {
@@ -60,24 +73,40 @@ function toStep(step: FauxStep): FauxResponseStep {
   return reply(step);
 }
 
-export const call = (name: string, args: Record<string, unknown> = {}, id?: string) =>
+export const call = (
+  name: string,
+  args: Record<string, unknown> = {},
+  id?: string,
+) =>
   // The faux provider types tool arguments as JSON; the fixtures pass plain
   // literal values, so the widened record casts at this one boundary.
   fauxToolCall(name, args as never, id ? { id } : undefined);
 
-export interface NotifyRecord { message: string; type?: string }
+export interface NotifyRecord {
+  message: string;
+  type?: string;
+}
 
-export interface RecordingUi { ui: ExtensionUIContext; notifies: NotifyRecord[] }
+export interface RecordingUi {
+  ui: ExtensionUIContext;
+  notifies: NotifyRecord[];
+}
 
 export function createRecordingUi(): RecordingUi {
   const notifies: NotifyRecord[] = [];
-  const ui = new Proxy({}, {
-    get(_t, prop) {
-      if (prop === "notify") return (message: string, type?: string) => { notifies.push({ message, type }); };
-      if (prop === "theme") return {};
-      return () => {};
+  const ui = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === "notify")
+          return (message: string, type?: string) => {
+            notifies.push({ message, type });
+          };
+        if (prop === "theme") return {};
+        return () => {};
+      },
     },
-  }) as unknown as ExtensionUIContext;
+  ) as unknown as ExtensionUIContext;
   return { ui, notifies };
 }
 
@@ -85,7 +114,9 @@ export interface TaskSessionOptions {
   extensions?: ExtensionFactory[];
   systemPrompt?: string;
   customTools?: Parameters<typeof createAgentSession>[0] extends infer O
-    ? O extends { customTools?: infer C } ? C : never
+    ? O extends { customTools?: infer C }
+      ? C
+      : never
     : never;
   projectFiles?: Record<string, string>;
   /** Use a file-backed session instead of the default in-memory one. */
@@ -117,11 +148,18 @@ export interface TaskSession {
   setResponses: (steps: FauxStep[]) => void;
 }
 
-export async function createTaskSession(options: TaskSessionOptions = {}): Promise<TaskSession> {
-  const cwd = join(tmpdir(), `pi-int-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+export async function createTaskSession(
+  options: TaskSessionOptions = {},
+): Promise<TaskSession> {
+  const cwd = join(
+    tmpdir(),
+    `pi-int-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
   mkdirSync(cwd, { recursive: true });
 
-  for (const [relativePath, content] of Object.entries(options.projectFiles ?? {})) {
+  for (const [relativePath, content] of Object.entries(
+    options.projectFiles ?? {},
+  )) {
     const target = join(cwd, relativePath);
     mkdirSync(join(target, ".."), { recursive: true });
     writeFileSync(target, content, "utf-8");
@@ -134,7 +172,10 @@ export async function createTaskSession(options: TaskSessionOptions = {}): Promi
   faux.setResponses([]);
   const model = faux.getModel() as Model<string>;
 
-  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+  const settingsManager = SettingsManager.inMemory({
+    compaction: { enabled: false },
+    retry: { enabled: false },
+  });
 
   const recording = createRecordingUi();
   const loader = new DefaultResourceLoader({
@@ -146,7 +187,9 @@ export async function createTaskSession(options: TaskSessionOptions = {}): Promi
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    systemPrompt: options.systemPrompt ?? "You are a test assistant. Use the available tools.",
+    systemPrompt:
+      options.systemPrompt ??
+      "You are a test assistant. Use the available tools.",
   });
   await loader.reload();
 
@@ -164,19 +207,24 @@ export async function createTaskSession(options: TaskSessionOptions = {}): Promi
     baseUrl: "http://faux.local",
     api: "faux" as any,
     apiKey: "faux-key",
-    models: [{
-      id: "test-model",
-      name: "Test Model",
-      contextWindow: 200_000,
-      reasoning: false,
-      input: ["text"],
-      maxTokens: 4096,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    }],
+    models: [
+      {
+        id: "test-model",
+        name: "Test Model",
+        contextWindow: 200_000,
+        reasoning: false,
+        input: ["text"],
+        maxTokens: 4096,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+    ],
   });
 
-  const sessionManager = options.sessionManager
-    ?? (options.persisted ? SessionManager.create(cwd, join(cwd, "sessions")) : SessionManager.inMemory(cwd));
+  const sessionManager =
+    options.sessionManager ??
+    (options.persisted
+      ? SessionManager.create(cwd, join(cwd, "sessions"))
+      : SessionManager.inMemory(cwd));
 
   const { session } = await createAgentSession({
     cwd,
@@ -187,27 +235,45 @@ export async function createTaskSession(options: TaskSessionOptions = {}): Promi
     sessionManager,
     settingsManager,
     customTools: options.customTools,
-    ...(options.tools ? { tools: options.tools } : { noTools: "builtin" as const }),
+    ...(options.tools
+      ? { tools: options.tools }
+      : { noTools: "builtin" as const }),
     ...(options.sessionStartReason
-      ? { sessionStartEvent: { type: "session_start", reason: options.sessionStartReason } as const }
+      ? {
+          sessionStartEvent: {
+            type: "session_start",
+            reason: options.sessionStartReason,
+          } as const,
+        }
       : {}),
   });
 
   const events: AgentSessionEvent[] = [];
-  session.subscribe((event) => { events.push(event); });
+  session.subscribe((event) => {
+    events.push(event);
+  });
   await session.bindExtensions({ uiContext: recording.ui });
 
   return {
-    session, sessionManager, cwd, faux, model, events, notifies: recording.notifies,
+    session,
+    sessionManager,
+    cwd,
+    faux,
+    model,
+    events,
+    notifies: recording.notifies,
     dispose: () => {
-      try { session.dispose(); } catch { /* ignore */ }
+      try {
+        session.dispose();
+      } catch {
+        /* ignore */
+      }
       faux.unregister();
       rmSync(cwd, { recursive: true, force: true });
     },
     setResponses: (steps) => faux.setResponses(steps.map(toStep)),
   };
 }
-
 
 export function seedTaskTree(cwd: string): void {
   // A v4 effort the opener's gate resolves: the phase opens carry this slug.
@@ -247,7 +313,10 @@ export function seedTaskTree(cwd: string): void {
 
 export function toolCallNames(events: readonly AgentSessionEvent[]): string[] {
   return events
-    .filter((e): e is Extract<AgentSessionEvent, { type: "tool_execution_start" }> => e.type === "tool_execution_start")
+    .filter(
+      (e): e is Extract<AgentSessionEvent, { type: "tool_execution_start" }> =>
+        e.type === "tool_execution_start",
+    )
     .map((e) => e.toolName);
 }
 
@@ -257,7 +326,11 @@ export function assistantTexts(session: AgentSession): string[] {
     .map((m) => {
       const c = (m as { content?: unknown }).content;
       if (typeof c === "string") return c;
-      if (Array.isArray(c)) return c.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("");
+      if (Array.isArray(c))
+        return c
+          .filter((p: any) => p?.type === "text")
+          .map((p: any) => p.text)
+          .join("");
       return "";
     });
 }
@@ -267,16 +340,26 @@ export function lastAssistantText(session: AgentSession): string {
   return texts.length ? texts[texts.length - 1]! : "";
 }
 
-export function toolResultTexts(session: AgentSession, toolName?: string): string[] {
+export function toolResultTexts(
+  session: AgentSession,
+  toolName?: string,
+): string[] {
   return session.messages
     .filter((m) => {
       const mm = m as { role?: string; toolName?: string };
-      return mm.role === "toolResult" && (toolName === undefined || mm.toolName === toolName);
+      return (
+        mm.role === "toolResult" &&
+        (toolName === undefined || mm.toolName === toolName)
+      );
     })
     .map((m) => {
       const c = (m as { content?: unknown }).content;
       if (typeof c === "string") return c;
-      if (Array.isArray(c)) return c.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("");
+      if (Array.isArray(c))
+        return c
+          .filter((p: any) => p?.type === "text")
+          .map((p: any) => p.text)
+          .join("");
       return "";
     });
 }
@@ -286,11 +369,19 @@ export function latestToolResultText(
   toolName: string,
 ): string | undefined {
   for (let i = context.messages.length - 1; i >= 0; i--) {
-    const m = context.messages[i]! as { role?: string; toolName?: string; content?: unknown };
+    const m = context.messages[i]! as {
+      role?: string;
+      toolName?: string;
+      content?: unknown;
+    };
     if (m.role === "toolResult" && m.toolName === toolName) {
       const c = m.content;
       if (typeof c === "string") return c;
-      if (Array.isArray(c)) return c.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("");
+      if (Array.isArray(c))
+        return c
+          .filter((p: any) => p?.type === "text")
+          .map((p: any) => p.text)
+          .join("");
       return "";
     }
   }

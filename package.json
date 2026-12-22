@@ -35,6 +35,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.test.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "agents:sync": "node scripts/sync-loop-agents.mjs",
     "changeset": "changeset",
     "evals:corpus": "node evals/corpus.ts",
@@ -70,6 +72,7 @@
     "@earendil-works/pi-coding-agent": "^1.4.0",
     "@types/node": "^24.19.2",
     "pi-subagents": "^0.84.0",
+    "prettier": "^3.10.3",
     "typebox": "^1.4.3",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"

@@ -17,7 +17,7 @@
 // opens with ---, has a name in hyphen-case ≤64 == folder name, and a
 // description ≤1024 with no angle brackets. Check that every key is one of
 // name, description, license, compatibility, allowed-tools, metadata,
-  //     disable-model-invocation, argument-hint.
+//     disable-model-invocation, argument-hint.
 
 import { readFileSync, existsSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
@@ -66,15 +66,15 @@ function main() {
   }
 
   // Find the closing ---
-  const closingIdx = content.indexOf("\n---", content.startsWith("---\n") ? 4 : 3);
+  const closingIdx = content.indexOf(
+    "\n---",
+    content.startsWith("---\n") ? 4 : 3,
+  );
   if (closingIdx === -1) {
     fail(`Error: SKILL.md frontmatter missing closing ---`);
   }
 
-  const fmRaw = content.slice(
-    content.startsWith("---\n") ? 4 : 3,
-    closingIdx,
-  );
+  const fmRaw = content.slice(content.startsWith("---\n") ? 4 : 3, closingIdx);
   // Handle \r\n line endings
   const fmContent = fmRaw.replace(/\r\n/g, "\n").trim();
 
@@ -94,7 +94,9 @@ function main() {
   // Check: no unknown keys
   for (const key of Object.keys(fm)) {
     if (!ALLOWED_KEYS.has(key)) {
-      fail(`Error: unknown frontmatter key "${key}". Allowed keys: name, description, license, compatibility, allowed-tools, metadata, disable-model-invocation, argument-hint`);
+      fail(
+        `Error: unknown frontmatter key "${key}". Allowed keys: name, description, license, compatibility, allowed-tools, metadata, disable-model-invocation, argument-hint`,
+      );
     }
   }
 
@@ -107,7 +109,9 @@ function main() {
     fail(`Error: name must be a string`);
   }
   if (!NAME_REGEX.test(name)) {
-    fail(`Error: name "${name}" must match ^[a-z0-9]+(-[a-z0-9]+)*$ (lowercase a-z, 0-9, hyphens; no leading/trailing/consecutive hyphens)`);
+    fail(
+      `Error: name "${name}" must match ^[a-z0-9]+(-[a-z0-9]+)*$ (lowercase a-z, 0-9, hyphens; no leading/trailing/consecutive hyphens)`,
+    );
   }
   if (name.length > 64) {
     fail(`Error: name "${name}" exceeds 64 characters (got ${name.length})`);
@@ -128,7 +132,9 @@ function main() {
     fail(`Error: description must not be empty`);
   }
   if (description.length > 1024) {
-    fail(`Error: description exceeds 1024 characters (got ${description.length})`);
+    fail(
+      `Error: description exceeds 1024 characters (got ${description.length})`,
+    );
   }
   if (description.includes("<") || description.includes(">")) {
     fail(`Error: description must not contain angle brackets (< or >)`);

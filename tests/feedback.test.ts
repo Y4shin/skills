@@ -9,7 +9,13 @@
 
 import { describe, expect, test } from "vitest";
 
-import { FEEDBACK_KINDS, WORKFLOW_SOURCE, declaresSource, feedbackCall, isFeedbackKind } from "../src/core/feedback.js";
+import {
+  FEEDBACK_KINDS,
+  WORKFLOW_SOURCE,
+  declaresSource,
+  feedbackCall,
+  isFeedbackKind,
+} from "../src/core/feedback.js";
 import { SKILL_REGISTRY } from "../src/disclosure.js";
 import { createTools } from "../src/pi.js";
 
@@ -61,13 +67,24 @@ describe("isFeedbackKind", () => {
 describe("feedbackCall", () => {
   test("uses the source parameter when the installed tool declares one", () => {
     const call = feedbackCall("bad", "the frontier stalled twice", WITH_SOURCE);
-    expect(call.args).toEqual({ source: "workflow", kind: "bad", data: "the frontier stalled twice" });
+    expect(call.args).toEqual({
+      source: "workflow",
+      kind: "bad",
+      data: "the frontier stalled twice",
+    });
     expect(call.namespaced).toBe(false);
   });
 
   test("falls back to the kind prefix when the tool has no source parameter", () => {
-    const call = feedbackCall("bad", "the frontier stalled twice", WITHOUT_SOURCE);
-    expect(call.args).toEqual({ kind: "workflow.bad", data: "the frontier stalled twice" });
+    const call = feedbackCall(
+      "bad",
+      "the frontier stalled twice",
+      WITHOUT_SOURCE,
+    );
+    expect(call.args).toEqual({
+      kind: "workflow.bad",
+      data: "the frontier stalled twice",
+    });
     expect(call.namespaced).toBe(true);
   });
 
@@ -80,20 +97,29 @@ describe("feedbackCall", () => {
   });
 
   test("passes an object payload through untouched", () => {
-    const data = { signal: "bad", note: "landing conflicted on an independent ticket" };
+    const data = {
+      signal: "bad",
+      note: "landing conflicted on an independent ticket",
+    };
     expect(feedbackCall("bad", data, WITHOUT_SOURCE).args.data).toBe(data);
     expect(feedbackCall("bad", data, WITH_SOURCE).args.data).toBe(data);
   });
 
   test("names every approved kind in the refusal for an unknown one", () => {
-    expect(() => feedbackCall("meh", "note", WITHOUT_SOURCE)).toThrow(/good, bad, friction, architecture, expected/);
+    expect(() => feedbackCall("meh", "note", WITHOUT_SOURCE)).toThrow(
+      /good, bad, friction, architecture, expected/,
+    );
   });
 
   test("refuses empty and unusable payloads", () => {
     expect(() => feedbackCall("bad", "", WITHOUT_SOURCE)).toThrow(/empty/);
     expect(() => feedbackCall("bad", "   ", WITHOUT_SOURCE)).toThrow(/empty/);
-    expect(() => feedbackCall("bad", undefined, WITHOUT_SOURCE)).toThrow(/string or an object/);
-    expect(() => feedbackCall("bad", 7, WITHOUT_SOURCE)).toThrow(/string or an object/);
+    expect(() => feedbackCall("bad", undefined, WITHOUT_SOURCE)).toThrow(
+      /string or an object/,
+    );
+    expect(() => feedbackCall("bad", 7, WITHOUT_SOURCE)).toThrow(
+      /string or an object/,
+    );
   });
 });
 
@@ -106,11 +132,19 @@ interface NestedCall {
 
 interface ToolResult {
   text: string;
-  details: { recorded?: boolean; kind?: string; namespaced?: boolean; args?: Record<string, unknown> };
+  details: {
+    recorded?: boolean;
+    kind?: string;
+    namespaced?: boolean;
+    args?: Record<string, unknown>;
+  };
 }
 
 function tools() {
-  return createTools() as unknown as Record<string, { execute: Function; parameters?: unknown }>;
+  return createTools() as unknown as Record<
+    string,
+    { execute: Function; parameters?: unknown }
+  >;
 }
 
 /** A tool context whose nested call is recorded instead of executed. */
@@ -130,9 +164,15 @@ function stubCtx(
           executeTool: async (name: string, args: Record<string, unknown>) => {
             calls.push({ name, args });
             if (options.nestedError !== undefined) {
-              return { isError: true, content: [{ type: "text", text: options.nestedError }] };
+              return {
+                isError: true,
+                content: [{ type: "text", text: options.nestedError }],
+              };
             }
-            return { isError: false, content: [{ type: "text", text: "Feedback recorded." }] };
+            return {
+              isError: false,
+              content: [{ type: "text", text: "Feedback recorded." }],
+            };
           },
         }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -146,31 +186,58 @@ describe("tw_feedback", () => {
     expect(schema.type).toBe("object");
     expect(Object.keys(schema.properties).sort()).toEqual(["data", "kind"]);
     const kindSchema = JSON.stringify(schema.properties.kind);
-    for (const kind of FEEDBACK_KINDS) expect(kindSchema).toContain(`"${kind}"`);
+    for (const kind of FEEDBACK_KINDS)
+      expect(kindSchema).toContain(`"${kind}"`);
     expect(schema.required?.sort() ?? []).toEqual(["data", "kind"]);
   });
 
   test("routes a bare kind with the workflow source when the sibling declares source", async () => {
     const t = tools();
-    const { ctx, calls } = stubCtx({ tools: [{ name: "submit_feedback", parameters: WITH_SOURCE }] });
-    const result = (await t.tw_feedback.execute({ kind: "bad", data: "frontier stalled" }, ctx)) as ToolResult;
-    expect(calls).toEqual([{ name: "submit_feedback", args: { source: "workflow", kind: "bad", data: "frontier stalled" } }]);
-    expect(result.details).toMatchObject({ recorded: true, kind: "bad", namespaced: false });
+    const { ctx, calls } = stubCtx({
+      tools: [{ name: "submit_feedback", parameters: WITH_SOURCE }],
+    });
+    const result = (await t.tw_feedback.execute(
+      { kind: "bad", data: "frontier stalled" },
+      ctx,
+    )) as ToolResult;
+    expect(calls).toEqual([
+      {
+        name: "submit_feedback",
+        args: { source: "workflow", kind: "bad", data: "frontier stalled" },
+      },
+    ]);
+    expect(result.details).toMatchObject({
+      recorded: true,
+      kind: "bad",
+      namespaced: false,
+    });
     expect(result.text).toContain(WORKFLOW_SOURCE);
   });
 
   test("prefixes the kind when the sibling has no source parameter", async () => {
     const t = tools();
-    const { ctx, calls } = stubCtx({ tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }] });
-    const result = (await t.tw_feedback.execute({ kind: "friction", data: "note" }, ctx)) as ToolResult;
-    expect(calls).toEqual([{ name: "submit_feedback", args: { kind: "workflow.friction", data: "note" } }]);
+    const { ctx, calls } = stubCtx({
+      tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }],
+    });
+    const result = (await t.tw_feedback.execute(
+      { kind: "friction", data: "note" },
+      ctx,
+    )) as ToolResult;
+    expect(calls).toEqual([
+      {
+        name: "submit_feedback",
+        args: { kind: "workflow.friction", data: "note" },
+      },
+    ]);
     expect(result.details).toMatchObject({ recorded: true, namespaced: true });
     expect(result.text).toContain("workflow.friction");
   });
 
   test("prefers the source shape over the prefix once the sibling declares source", async () => {
     const t = tools();
-    const { ctx, calls } = stubCtx({ tools: [{ name: "submit_feedback", parameters: WITH_SOURCE }] });
+    const { ctx, calls } = stubCtx({
+      tools: [{ name: "submit_feedback", parameters: WITH_SOURCE }],
+    });
     await t.tw_feedback.execute({ kind: "expected", data: "split fired" }, ctx);
     expect(calls[0].args).not.toHaveProperty("kind", "workflow.expected");
     expect(calls[0].args.kind).toBe("expected");
@@ -182,7 +249,9 @@ describe("tw_feedback", () => {
       tools: [{ name: "read" }, { name: "bash" }],
       nestedError: "Tool submit_feedback not found",
     });
-    await expect(t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx)).rejects.toThrow(
+    await expect(
+      t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx),
+    ).rejects.toThrow(
       /Tool submit_feedback not found[\s\S]*pi install npm:@y4shin\/pi-telemetry/,
     );
   });
@@ -193,15 +262,22 @@ describe("tw_feedback", () => {
       tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }],
       nestedError: "no active session",
     });
-    await expect(t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx)).rejects.toThrow(
+    await expect(
+      t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx),
+    ).rejects.toThrow(
       /^the workflow feedback was not recorded: no active session$/,
     );
   });
 
   test("refuses without a tool executor", async () => {
     const t = tools();
-    const { ctx } = stubCtx({ noExecutor: true, tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }] });
-    await expect(t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx)).rejects.toThrow(/session-bound tool executor/);
+    const { ctx } = stubCtx({
+      noExecutor: true,
+      tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }],
+    });
+    await expect(
+      t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx),
+    ).rejects.toThrow(/session-bound tool executor/);
   });
 
   test("surfaces a refused nested call with its reason", async () => {
@@ -210,15 +286,21 @@ describe("tw_feedback", () => {
       tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }],
       nestedError: "payload too large",
     });
-    await expect(t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx)).rejects.toThrow(/payload too large/);
+    await expect(
+      t.tw_feedback.execute({ kind: "bad", data: "note" }, ctx),
+    ).rejects.toThrow(/payload too large/);
   });
 
   test("validates the kind on the direct path too", async () => {
     // A direct execute() bypasses pi's schema validation, so the tool checks
     // the enum itself rather than trusting the caller.
     const t = tools();
-    const { ctx, calls } = stubCtx({ tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }] });
-    await expect(t.tw_feedback.execute({ kind: "whatever", data: "note" }, ctx)).rejects.toThrow(/not a workflow feedback kind/);
+    const { ctx, calls } = stubCtx({
+      tools: [{ name: "submit_feedback", parameters: WITHOUT_SOURCE }],
+    });
+    await expect(
+      t.tw_feedback.execute({ kind: "whatever", data: "note" }, ctx),
+    ).rejects.toThrow(/not a workflow feedback kind/);
     expect(calls).toEqual([]);
   });
 
@@ -226,7 +308,9 @@ describe("tw_feedback", () => {
     // The registration policy test in gate-factory pins defaultActive false for
     // every gated tool; this pins the disclosure side of the same rule.
     for (const entry of SKILL_REGISTRY) {
-      expect(entry.toolset, `${entry.name} cannot report friction`).toContain("tw_feedback");
+      expect(entry.toolset, `${entry.name} cannot report friction`).toContain(
+        "tw_feedback",
+      );
     }
   });
 });

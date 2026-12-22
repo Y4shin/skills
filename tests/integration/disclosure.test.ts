@@ -16,7 +16,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { Type } from "typebox";
 
-import { SessionManager, createToolSearchExtension } from "@earendil-works/pi-coding-agent";
+import {
+  SessionManager,
+  createToolSearchExtension,
+} from "@earendil-works/pi-coding-agent";
 
 import taskWorkflow from "../../src/pi.js";
 import {
@@ -30,7 +33,9 @@ import {
 } from "./harness.js";
 
 const sessions: TaskSession[] = [];
-afterEach(() => { while (sessions.length) sessions.pop()?.dispose(); });
+afterEach(() => {
+  while (sessions.length) sessions.pop()?.dispose();
+});
 
 /** The workflow tools that stay closed until an opener activates them. */
 const GATED_WORKFLOW_TOOLS = [
@@ -64,9 +69,21 @@ function fixtureFiles(): Record<string, string> {
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
       .join("\n")}\n---\n`;
   return {
-    "docs/tasks/some-effort/map.md": fm({ type: "map", title: "Some effort", ready_for_spec: true }),
-    "docs/tasks/some-effort/spec.md": fm({ type: "spec", title: "Some effort spec", status: "stable" }),
-    "docs/tasks/some-effort/arch-spec.md": fm({ type: "arch spec", title: "Some effort architecture", status: "stable" }),
+    "docs/tasks/some-effort/map.md": fm({
+      type: "map",
+      title: "Some effort",
+      ready_for_spec: true,
+    }),
+    "docs/tasks/some-effort/spec.md": fm({
+      type: "spec",
+      title: "Some effort spec",
+      status: "stable",
+    }),
+    "docs/tasks/some-effort/arch-spec.md": fm({
+      type: "arch spec",
+      title: "Some effort architecture",
+      status: "stable",
+    }),
     "docs/tasks/some-effort/tickets/a-ticket/ticket.md": fm({
       type: "ticket",
       subtype: "feature",
@@ -87,7 +104,10 @@ function fixtureFiles(): Record<string, string> {
 }
 
 function disclosureSession(): Promise<TaskSession> {
-  return createTaskSession({ extensions: [taskWorkflow, createToolSearchExtension()], projectFiles: fixtureFiles() });
+  return createTaskSession({
+    extensions: [taskWorkflow, createToolSearchExtension()],
+    projectFiles: fixtureFiles(),
+  });
 }
 
 describe("disclosure core: the three-way flip", () => {
@@ -100,15 +120,25 @@ describe("disclosure core: the three-way flip", () => {
       expect(active, `${name} is declared idle`).toContain(name);
     }
     for (const name of GATED_WORKFLOW_TOOLS) {
-      expect(active, `${name} must be inactive before open`).not.toContain(name);
-      expect(s.session.systemPrompt, `${name} must not be declared before open`).not.toContain(name);
+      expect(active, `${name} must be inactive before open`).not.toContain(
+        name,
+      );
+      expect(
+        s.session.systemPrompt,
+        `${name} must not be declared before open`,
+      ).not.toContain(name);
     }
 
     // Unsearchable before open: tool_search cannot reach a direct gated tool
     // that has never been activated, so the search bypass finds nothing.
-    s.setResponses([reply([call("tool_search", { query: "show artifact frontmatter selector" })])]);
+    s.setResponses([
+      reply([
+        call("tool_search", { query: "show artifact frontmatter selector" }),
+      ]),
+    ]);
     await s.session.prompt("Search for the show tool before opening anything.");
-    const searchBeforeOpen = latestToolResultText(s.session, "tool_search") ?? "";
+    const searchBeforeOpen =
+      latestToolResultText(s.session, "tool_search") ?? "";
     expect(searchBeforeOpen).not.toContain("tw_show");
     expect(s.session.getActiveToolNames()).not.toContain("tw_show");
   });
@@ -117,19 +147,36 @@ describe("disclosure core: the three-way flip", () => {
     const s = await disclosureSession();
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
 
     const opened = s.session.getActiveToolNames();
-    for (const name of ["tw_close", "tw_frontier", "tw_list", "tw_write_section", "tw_get"]) {
-      expect(opened, `${name} must be declared once wayfinder is open`).toContain(name);
+    for (const name of [
+      "tw_close",
+      "tw_frontier",
+      "tw_list",
+      "tw_write_section",
+      "tw_get",
+    ]) {
+      expect(
+        opened,
+        `${name} must be declared once wayfinder is open`,
+      ).toContain(name);
     }
-    for (const name of ["tw_context", "tw_write_spec", "tw_write_architecture"]) {
+    for (const name of [
+      "tw_context",
+      "tw_write_spec",
+      "tw_write_architecture",
+    ]) {
       expect(opened, `${name} belongs to no open skill`).not.toContain(name);
     }
 
     // Callable: a gated tool really executes once it is declared.
-    s.setResponses([reply([call("tw_frontier", { selector: "whatever-effort" })])]);
+    s.setResponses([
+      reply([call("tw_frontier", { selector: "whatever-effort" })]),
+    ]);
     await s.session.prompt("Show the frontier.");
     expect(toolCallNames(s.events)).toContain("tw_frontier");
     expect(toolResultTexts(s.session, "tw_frontier").length).toBeGreaterThan(0);
@@ -137,7 +184,9 @@ describe("disclosure core: the three-way flip", () => {
     // Unsearchable while closed: tool_search cannot reach a direct gated
     // tool, before open and after close alike. tw_write_spec belongs to a
     // phase that is not open here.
-    s.setResponses([reply([call("tool_search", { query: "write the specification body" })])]);
+    s.setResponses([
+      reply([call("tool_search", { query: "write the specification body" })]),
+    ]);
     await s.session.prompt("Search for the spec writer.");
     const searchResult = latestToolResultText(s.session, "tool_search") ?? "";
     expect(searchResult).not.toContain("tw_write_spec");
@@ -154,9 +203,14 @@ describe("disclosure core: the three-way flip", () => {
       expect(closed, `${name} is declared idle again`).toContain(name);
     }
 
-    s.setResponses([reply([call("tool_search", { query: "show artifact frontmatter selector" })])]);
+    s.setResponses([
+      reply([
+        call("tool_search", { query: "show artifact frontmatter selector" }),
+      ]),
+    ]);
     await s.session.prompt("Search again after closing.");
-    const searchAfterClose = latestToolResultText(s.session, "tool_search") ?? "";
+    const searchAfterClose =
+      latestToolResultText(s.session, "tool_search") ?? "";
     expect(searchAfterClose).not.toContain("tw_show");
     expect(s.session.getActiveToolNames()).not.toContain("tw_show");
   });
@@ -168,22 +222,36 @@ describe("disclosure core: nested opens", () => {
     sessions.push(s);
 
     // Open a phase.
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
     const phaseSet = new Set(s.session.getActiveToolNames());
 
     // Nest skill-creator inside the phase.
-    s.setResponses([reply([call("tw_open", { skill: "skill-creator", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([
+        call("tw_open", { skill: "skill-creator", effort: "some-effort" }),
+      ]),
+    ]);
     await s.session.prompt("Nest skill-creator.");
 
     // The declared set is the union of both toolsets plus the dispatcher trio.
     const nested = new Set(s.session.getActiveToolNames());
     for (const tool of phaseSet) {
-      expect(nested.has(tool), `${tool} must survive the nested open`).toBe(true);
+      expect(nested.has(tool), `${tool} must survive the nested open`).toBe(
+        true,
+      );
     }
-    expect(nested.has("skill_validate"), "the nested skill's own tool is declared").toBe(true);
+    expect(
+      nested.has("skill_validate"),
+      "the nested skill's own tool is declared",
+    ).toBe(true);
     for (const tool of ["tw_open", "tw_next", "tw_close"]) {
-      expect(nested.has(tool), `${tool} is declared while skills are open`).toBe(true);
+      expect(
+        nested.has(tool),
+        `${tool} is declared while skills are open`,
+      ).toBe(true);
     }
 
     // Close the nested skill: the phase is still open with its own tools.
@@ -191,9 +259,15 @@ describe("disclosure core: nested opens", () => {
     await s.session.prompt("Close skill-creator.");
 
     const afterClose = new Set(s.session.getActiveToolNames());
-    expect(afterClose.has("skill_validate"), "the closed skill's tool is gone").toBe(false);
+    expect(
+      afterClose.has("skill_validate"),
+      "the closed skill's tool is gone",
+    ).toBe(false);
     for (const tool of phaseSet) {
-      expect(afterClose.has(tool), `${tool} keeps the phase open with its own tools intact`).toBe(true);
+      expect(
+        afterClose.has(tool),
+        `${tool} keeps the phase open with its own tools intact`,
+      ).toBe(true);
     }
   });
 
@@ -202,18 +276,27 @@ describe("disclosure core: nested opens", () => {
     sessions.push(s);
 
     // Open a phase.
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
     const phaseSet = new Set(s.session.getActiveToolNames());
 
     // Nest skill-creator: the declared set is the union of both toolsets, so
     // the discipline's own script tools join the phase's tools.
-    s.setResponses([reply([call("tw_open", { skill: "skill-creator", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([
+        call("tw_open", { skill: "skill-creator", effort: "some-effort" }),
+      ]),
+    ]);
     await s.session.prompt("Nest skill-creator.");
 
     const nested = new Set(s.session.getActiveToolNames());
     for (const tool of ["skill_validate", "skill_scaffold", "skill_discover"]) {
-      expect(nested.has(tool), `the script tool ${tool} joins the declared set`).toBe(true);
+      expect(
+        nested.has(tool),
+        `the script tool ${tool} joins the declared set`,
+      ).toBe(true);
     }
 
     // Close the nested skill: the phase is still open with its own tools,
@@ -223,10 +306,15 @@ describe("disclosure core: nested opens", () => {
 
     const afterClose = new Set(s.session.getActiveToolNames());
     for (const tool of ["skill_validate", "skill_scaffold", "skill_discover"]) {
-      expect(afterClose.has(tool), `${tool} leaves with skill-creator`).toBe(false);
+      expect(afterClose.has(tool), `${tool} leaves with skill-creator`).toBe(
+        false,
+      );
     }
     for (const tool of phaseSet) {
-      expect(afterClose.has(tool), `${tool} keeps the phase open with its own tools intact`).toBe(true);
+      expect(
+        afterClose.has(tool),
+        `${tool} keeps the phase open with its own tools intact`,
+      ).toBe(true);
     }
   });
 
@@ -234,19 +322,25 @@ describe("disclosure core: nested opens", () => {
     const s = await disclosureSession();
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
     const opened = [...s.session.getActiveToolNames()];
 
     // Duplicate.
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder again.");
     const duplicateResult = latestToolResultText(s.session, "tw_open") ?? "";
     expect(duplicateResult).toContain("already open");
     expect(s.session.getActiveToolNames()).toEqual(opened);
 
     // Conflicting phase.
-    s.setResponses([reply([call("tw_open", { skill: "to-spec", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "to-spec", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Try to open to-spec.");
     const conflictResult = latestToolResultText(s.session, "tw_open") ?? "";
     expect(conflictResult).toContain("conflicts");
@@ -256,10 +350,16 @@ describe("disclosure core: nested opens", () => {
 
 describe("disclosure core: transcript persistence", () => {
   test("open state survives /tree navigation via the transcript restore path", async () => {
-    const s = await createTaskSession({ extensions: [taskWorkflow], persisted: true, projectFiles: fixtureFiles() });
+    const s = await createTaskSession({
+      extensions: [taskWorkflow],
+      persisted: true,
+      projectFiles: fixtureFiles(),
+    });
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
     const working = new Set(s.session.getActiveToolNames());
     expect(working.has("tw_close")).toBe(true);
@@ -269,19 +369,27 @@ describe("disclosure core: transcript persistence", () => {
     const leaf = s.sessionManager.getLeafId();
     const entries = s.sessionManager.getEntries();
     const preOpen = entries.find(
-      (e) => e.type === "message" && (e as { message?: { role?: string } }).message?.role === "system",
+      (e) =>
+        e.type === "message" &&
+        (e as { message?: { role?: string } }).message?.role === "system",
     );
-    expect(preOpen, "the transcript records a leading system message").toBeTruthy();
+    expect(
+      preOpen,
+      "the transcript records a leading system message",
+    ).toBeTruthy();
     if (preOpen!.id !== leaf) await s.session.navigateTree(preOpen!.id);
     const branched = s.session.getActiveToolNames();
     expect(branched).toContain("tw_close");
     expect(branched).not.toContain("tw_frontier");
 
     // Back to the leaf where tw_open ran: the working set is restored.
-    if (leaf && leaf !== s.sessionManager.getLeafId()) await s.session.navigateTree(leaf);
+    if (leaf && leaf !== s.sessionManager.getLeafId())
+      await s.session.navigateTree(leaf);
     const restored = s.session.getActiveToolNames();
     for (const name of working) {
-      expect(restored, `${name} must be restored on the open branch`).toContain(name);
+      expect(restored, `${name} must be restored on the open branch`).toContain(
+        name,
+      );
     }
   });
 
@@ -291,7 +399,9 @@ describe("disclosure core: transcript persistence", () => {
       persisted: true,
       projectFiles: fixtureFiles(),
     });
-    s1.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s1.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s1.session.prompt("Open wayfinder.");
     const file = s1.session.sessionFile;
     expect(file).toBeTruthy();
@@ -308,11 +418,22 @@ describe("disclosure core: transcript persistence", () => {
     sessions.push(s2);
 
     const resumed = s2.session.getActiveToolNames();
-    for (const name of ["tw_close", "tw_frontier", "tw_list", "tw_write_section", "tw_get"]) {
-      expect(resumed, `${name} must be restored from the transcript on resume`).toContain(name);
+    for (const name of [
+      "tw_close",
+      "tw_frontier",
+      "tw_list",
+      "tw_write_section",
+      "tw_get",
+    ]) {
+      expect(
+        resumed,
+        `${name} must be restored from the transcript on resume`,
+      ).toContain(name);
     }
     // And the restored set is live: a gated tool really executes.
-    s2.setResponses([reply([call("tw_frontier", { selector: "whatever-effort" })])]);
+    s2.setResponses([
+      reply([call("tw_frontier", { selector: "whatever-effort" })]),
+    ]);
     await s2.session.prompt("Show the frontier.");
     expect(toolCallNames(s2.events)).toContain("tw_frontier");
   });
@@ -325,10 +446,16 @@ describe("disclosure core: telemetry absorption", () => {
       name: "telemetry_skill_context",
       label: "Telemetry Skill Context",
       description: "Fake telemetry capture for the absorption test.",
-      parameters: Type.Object({ skill_name: Type.String(), target: Type.Optional(Type.String()) }),
+      parameters: Type.Object({
+        skill_name: Type.String(),
+        target: Type.Optional(Type.String()),
+      }),
       execute: async (_id: string, args: Record<string, unknown>) => {
         telemetryCalls.push(args);
-        return { content: [{ type: "text" as const, text: "recorded" }], details: {} };
+        return {
+          content: [{ type: "text" as const, text: "recorded" }],
+          details: {},
+        };
       },
     };
     const s = await createTaskSession({
@@ -340,24 +467,35 @@ describe("disclosure core: telemetry absorption", () => {
       // covered by tests/branch-gate.test.ts and tests/spawn-guard.test.ts.
       projectFiles: {
         ...fixtureFiles(),
-        ".pi/settings.json": JSON.stringify({ taskWorkflow: { git: { profile: "flat" } } }),
+        ".pi/settings.json": JSON.stringify({
+          taskWorkflow: { git: { profile: "flat" } },
+        }),
       },
     });
     sessions.push(s);
 
     s.setResponses([
-      reply([call("tw_open", { skill: "implement-ticket", effort: "some-effort", target: "a-ticket" })]),
+      reply([
+        call("tw_open", {
+          skill: "implement-ticket",
+          effort: "some-effort",
+          target: "a-ticket",
+        }),
+      ]),
     ]);
     await s.session.prompt("Open the ticket phase.");
 
     // The opener recorded the skill, effort, and target through the nested
     // call, so the model never had to call the telemetry tool itself.
-    expect(telemetryCalls).toEqual([{ skill_name: "implement-ticket", target: "a-ticket" }]);
+    expect(telemetryCalls).toEqual([
+      { skill_name: "implement-ticket", target: "a-ticket" },
+    ]);
     // Every telemetry execution is the opener's nested call, none is a
     // model-initiated one (nested calls carry a parentToolCallId).
     const telemetryStarts = s.events.filter(
       (e): e is Extract<typeof e, { type: "tool_execution_start" }> =>
-        e.type === "tool_execution_start" && e.toolName === "telemetry_skill_context",
+        e.type === "tool_execution_start" &&
+        e.toolName === "telemetry_skill_context",
     );
     expect(telemetryStarts.length).toBe(1);
     expect(telemetryStarts[0]!.parentToolCallId).toBeTruthy();
@@ -369,10 +507,16 @@ describe("disclosure core: telemetry absorption", () => {
       name: "telemetry_skill_context",
       label: "Telemetry Skill Context",
       description: "Fake telemetry capture for the absorption test.",
-      parameters: Type.Object({ skill_name: Type.String(), target: Type.Optional(Type.String()) }),
+      parameters: Type.Object({
+        skill_name: Type.String(),
+        target: Type.Optional(Type.String()),
+      }),
       execute: async (_id: string, args: Record<string, unknown>) => {
         telemetryCalls.push(args);
-        return { content: [{ type: "text" as const, text: "recorded" }], details: {} };
+        return {
+          content: [{ type: "text" as const, text: "recorded" }],
+          details: {},
+        };
       },
     };
     const s = await createTaskSession({
@@ -382,17 +526,23 @@ describe("disclosure core: telemetry absorption", () => {
     });
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
 
-    expect(telemetryCalls).toEqual([{ skill_name: "wayfinder", target: "some-effort" }]);
+    expect(telemetryCalls).toEqual([
+      { skill_name: "wayfinder", target: "some-effort" },
+    ]);
   });
 
   test("an absent telemetry tool fails open: the open still succeeds", async () => {
     const s = await disclosureSession();
     sessions.push(s);
 
-    s.setResponses([reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })])]);
+    s.setResponses([
+      reply([call("tw_open", { skill: "wayfinder", effort: "some-effort" })]),
+    ]);
     await s.session.prompt("Open wayfinder.");
 
     expect(s.session.getActiveToolNames()).toContain("tw_frontier");
@@ -434,8 +584,12 @@ describe("disclosure core: a session's tool allowlist activates a gated writer",
     sessions.push(s);
 
     const active = s.session.getActiveToolNames();
-    expect(active, "the allowlist declares the gated writer").toContain("tw_write_ticket_note");
-    expect(active, "the allowlist is the whole declared set").not.toContain("tw_open");
+    expect(active, "the allowlist declares the gated writer").toContain(
+      "tw_write_ticket_note",
+    );
+    expect(active, "the allowlist is the whole declared set").not.toContain(
+      "tw_open",
+    );
 
     // Callable: the writer really runs in this session, with no phase open.
     s.setResponses([
@@ -448,7 +602,8 @@ describe("disclosure core: a session's tool allowlist activates a gated writer",
     ]);
     await s.session.prompt("Write the landing note.");
     expect(toolCallNames(s.events)).toContain("tw_write_ticket_note");
-    const result = latestToolResultText(s.session, "tw_write_ticket_note") ?? "";
+    const result =
+      latestToolResultText(s.session, "tw_write_ticket_note") ?? "";
     expect(result).toContain("Implementation notes");
     // The write really landed on the ticket doc, in the land-worker's shape.
     const ticket = readFileSync(
@@ -457,6 +612,8 @@ describe("disclosure core: a session's tool allowlist activates a gated writer",
     );
     expect(ticket).toContain("## Implementation notes");
     expect(ticket).toContain("The landing note.");
-    expect(ticket, "the frontmatter survives the note").toContain("workflow_state: ready");
+    expect(ticket, "the frontmatter survives the note").toContain(
+      "workflow_state: ready",
+    );
   });
 });

@@ -9,13 +9,24 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "vitest";
 
 import factory from "../src/pi.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
 import { registerEffortStatus } from "../src/status.js";
 import { gateTools } from "../src/tools/gates.js";
-import { cleanupTempDirs, isolatedSettings, makeLoopRepo } from "./lib/loop-fixtures.js";
+import {
+  cleanupTempDirs,
+  isolatedSettings,
+  makeLoopRepo,
+} from "./lib/loop-fixtures.js";
 
 afterAll(cleanupTempDirs);
 
@@ -28,7 +39,8 @@ function extraDir(prefix: string): string {
 }
 
 afterAll(() => {
-  for (const dir of extraRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of extraRoots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 function writeFile(path: string, content: string): void {
@@ -41,7 +53,10 @@ interface SentMessage {
   options?: { triggerTurn?: boolean };
 }
 
-function notificationLog(): Array<{ message: string; level: string | undefined }> {
+function notificationLog(): Array<{
+  message: string;
+  level: string | undefined;
+}> {
   return [];
 }
 
@@ -59,17 +74,28 @@ interface StubExtensionAPI {
   getAllTools(): Array<{ name: string }>;
   getActiveTools(): string[];
   setActiveTools(names: string[]): void;
-  sendMessage?: (message: SentMessage["message"], options?: SentMessage["options"]) => void;
-  exec?: (command: string, args: string[], options?: unknown) => Promise<unknown>;
+  sendMessage?: (
+    message: SentMessage["message"],
+    options?: SentMessage["options"],
+  ) => void;
+  exec?: (
+    command: string,
+    args: string[],
+    options?: unknown,
+  ) => Promise<unknown>;
   ui: { notify(message: string, level?: string): void };
 }
 
-function extensionStub(options: {
-  tools?: Array<{ name: string }>;
-  withSendMessage?: boolean;
-  branch?: string;
-} = {}): StubExtensionAPI {
-  const tools: StubExtensionAPI["tools"] = (options.tools ?? []).map((tool) => ({ ...tool }));
+function extensionStub(
+  options: {
+    tools?: Array<{ name: string }>;
+    withSendMessage?: boolean;
+    branch?: string;
+  } = {},
+): StubExtensionAPI {
+  const tools: StubExtensionAPI["tools"] = (options.tools ?? []).map(
+    (tool) => ({ ...tool }),
+  );
   const handlers: StubExtensionAPI["handlers"] = {};
   const notifications = notificationLog();
   const messages: SentMessage[] = [];
@@ -100,7 +126,10 @@ function extensionStub(options: {
     },
     ...(options.withSendMessage === true
       ? {
-          sendMessage: (message: SentMessage["message"], sendOptions?: SentMessage["options"]) => {
+          sendMessage: (
+            message: SentMessage["message"],
+            sendOptions?: SentMessage["options"],
+          ) => {
             messages.push({ message, options: sendOptions });
           },
         }
@@ -119,14 +148,21 @@ function extensionStub(options: {
   return stub;
 }
 
-function makeExtensionRepo(options: { origin?: string; settings?: unknown } = {}): string {
+function makeExtensionRepo(
+  options: { origin?: string; settings?: unknown } = {},
+): string {
   const repo = extraDir("warning-ext-repo");
   writeFile(
     join(repo, ".git", "config"),
-    options.origin === undefined ? "" : `[remote "origin"]\n\turl = ${options.origin}\n`,
+    options.origin === undefined
+      ? ""
+      : `[remote "origin"]\n\turl = ${options.origin}\n`,
   );
   if (options.settings !== undefined) {
-    writeFile(join(repo, ".pi", "settings.json"), JSON.stringify(options.settings));
+    writeFile(
+      join(repo, ".pi", "settings.json"),
+      JSON.stringify(options.settings),
+    );
   }
   return repo;
 }
@@ -149,7 +185,10 @@ afterEach(() => {
 });
 
 function useGlobalPatterns(patterns: string[]): void {
-  writeFile(join(agentDir, "settings.json"), JSON.stringify({ taskWorkflow: { disableOnRepo: patterns } }));
+  writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ taskWorkflow: { disableOnRepo: patterns } }),
+  );
 }
 
 const WORK_PATTERNS = ["^github\\.com[:/]QNCGmbH/.*$"];
@@ -183,7 +222,9 @@ describe("the loop command's warning path", () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
     expect(messages[0]!.message.content ?? "").toContain(report.text);
-    expect(messages[0]!.message.content ?? "").toContain("Investigate the cause and propose a fix");
+    expect(messages[0]!.message.content ?? "").toContain(
+      "Investigate the cause and propose a fix",
+    );
   });
 
   test("an operator stop notifies the operator and sends no model message", async () => {
@@ -280,12 +321,19 @@ describe("the extension's warnings", () => {
       expect(message.options).toEqual({ triggerTurn: true });
       expect(message.message.display).toBe(true);
     }
-    const contents = stub.messages.map((m) => m.message.content ?? "").join("\n");
+    const contents = stub.messages
+      .map((m) => m.message.content ?? "")
+      .join("\n");
     expect(contents).toContain("pi-subagents is not installed");
     expect(contents).toContain("pi-telemetry is not installed");
-    for (const text of ["pi-subagents is not installed", "pi-telemetry is not installed"]) {
+    for (const text of [
+      "pi-subagents is not installed",
+      "pi-telemetry is not installed",
+    ]) {
       expect(
-        stub.notifications.some((n) => n.message.includes(text) && n.level === "warning"),
+        stub.notifications.some(
+          (n) => n.message.includes(text) && n.level === "warning",
+        ),
         `the operator sees ${text}`,
       ).toBe(true);
     }
@@ -315,7 +363,9 @@ describe("the extension's warnings", () => {
   });
 
   test("a spawn-guard pass-through diagnostic stays an info-level notification and sends no model message", async () => {
-    const repo = makeExtensionRepo({ settings: { taskWorkflow: { git: { profile: "bogus" } } } });
+    const repo = makeExtensionRepo({
+      settings: { taskWorkflow: { git: { profile: "bogus" } } },
+    });
     process.chdir(repo);
     const stub = extensionStub({ withSendMessage: true, branch: "ticket/one" });
     factory(stub as unknown as Parameters<typeof factory>[0]);
@@ -325,7 +375,11 @@ describe("the extension's warnings", () => {
         type: "tool_call",
         toolCallId: "call-1",
         toolName: "subagent",
-        input: { agent: "tdd-worker", task: "do the thing", args: { effort: "demo", ticket: "one" } },
+        input: {
+          agent: "tdd-worker",
+          task: "do the thing",
+          args: { effort: "demo", ticket: "one" },
+        },
       },
       { cwd: repo, hasUI: true, ui: stub.ui },
     );
@@ -334,19 +388,25 @@ describe("the extension's warnings", () => {
     expect(stub.messages).toEqual([]);
     expect(
       stub.notifications.some(
-        (n) => n.message.includes("task-workflow spawn guard:") && n.level === "info",
+        (n) =>
+          n.message.includes("task-workflow spawn guard:") &&
+          n.level === "info",
       ),
     ).toBe(true);
     expect(
       stub.notifications.some(
-        (n) => n.message.includes("task-workflow spawn guard:") && n.level === "warning",
+        (n) =>
+          n.message.includes("task-workflow spawn guard:") &&
+          n.level === "warning",
       ),
     ).toBe(false);
   });
 
   test("the gated skill-invocation warning reaches the main thread with a triggered turn", async () => {
     useGlobalPatterns(WORK_PATTERNS);
-    const repo = makeExtensionRepo({ origin: "git@github.com:QNCGmbH/openai.git" });
+    const repo = makeExtensionRepo({
+      origin: "git@github.com:QNCGmbH/openai.git",
+    });
     process.chdir(repo);
     const stub = extensionStub({ withSendMessage: true });
     factory(stub as unknown as Parameters<typeof factory>[0]);
@@ -359,17 +419,23 @@ describe("the extension's warnings", () => {
     expect(result).toEqual({ action: "handled" });
     expect(stub.messages).toHaveLength(1);
     expect(stub.messages[0]!.options).toEqual({ triggerTurn: true });
-    expect(stub.messages[0]!.message.content ?? "").toContain("not loading implement-ticket");
+    expect(stub.messages[0]!.message.content ?? "").toContain(
+      "not loading implement-ticket",
+    );
     expect(
       stub.notifications.some(
-        (n) => n.message.includes("not loading implement-ticket") && n.level === "warning",
+        (n) =>
+          n.message.includes("not loading implement-ticket") &&
+          n.level === "warning",
       ),
     ).toBe(true);
   });
 
   test("the skill-strip warning reaches the main thread with a triggered turn", async () => {
     useGlobalPatterns(WORK_PATTERNS);
-    const repo = makeExtensionRepo({ origin: "git@github.com:QNCGmbH/openai.git" });
+    const repo = makeExtensionRepo({
+      origin: "git@github.com:QNCGmbH/openai.git",
+    });
     process.chdir(repo);
     const stub = extensionStub({ withSendMessage: true });
     factory(stub as unknown as Parameters<typeof factory>[0]);
@@ -438,11 +504,17 @@ describe("the tool and command warnings", () => {
 
     expect(result.details.opened).toBe(false);
     expect(notifications).toEqual([
-      { message: "task-workflow is gated in this work repo; not opening wayfinder", level: "warning" },
+      {
+        message:
+          "task-workflow is gated in this work repo; not opening wayfinder",
+        level: "warning",
+      },
     ]);
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
-    expect(messages[0]!.message.content ?? "").toContain("not opening wayfinder");
+    expect(messages[0]!.message.content ?? "").toContain(
+      "not opening wayfinder",
+    );
   });
 
   test("the gate refusal sends no message in print mode or without a message seam", async () => {
@@ -468,7 +540,8 @@ describe("the tool and command warnings", () => {
       { skill: "wayfinder", effort: "ready-effort" },
       {
         directory: extraDir("warning-gate"),
-        notify: (message, level) => noSeamNotifications.push({ message, level }),
+        notify: (message, level) =>
+          noSeamNotifications.push({ message, level }),
         hasUI: true,
       },
     )) as { details: Record<string, unknown> };
@@ -488,12 +561,16 @@ describe("the tool and command warnings", () => {
     >();
     const messages: SentMessage[] = [];
     registerEffortStatus({
-      registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) =>
-        commands.set(name, options),
+      registerCommand: (
+        name: string,
+        options: { handler: (args: string, ctx: unknown) => Promise<void> },
+      ) => commands.set(name, options),
       registerEntryRenderer: () => {},
       appendEntry: () => {},
-      sendMessage: (message: SentMessage["message"], options?: SentMessage["options"]) =>
-        messages.push({ message, options }),
+      sendMessage: (
+        message: SentMessage["message"],
+        options?: SentMessage["options"],
+      ) => messages.push({ message, options }),
     } as unknown as Parameters<typeof registerEffortStatus>[0]);
     const notifications = notificationLog();
 
@@ -501,7 +578,8 @@ describe("the tool and command warnings", () => {
       cwd: root,
       hasUI: true,
       ui: {
-        notify: (message: string, level?: string) => notifications.push({ message, level }),
+        notify: (message: string, level?: string) =>
+          notifications.push({ message, level }),
       },
     });
 
@@ -525,12 +603,16 @@ describe("the tool and command warnings", () => {
     >();
     const messages: SentMessage[] = [];
     registerEffortStatus({
-      registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) =>
-        commands.set(name, options),
+      registerCommand: (
+        name: string,
+        options: { handler: (args: string, ctx: unknown) => Promise<void> },
+      ) => commands.set(name, options),
       registerEntryRenderer: () => {},
       appendEntry: () => {},
-      sendMessage: (message: SentMessage["message"], options?: SentMessage["options"]) =>
-        messages.push({ message, options }),
+      sendMessage: (
+        message: SentMessage["message"],
+        options?: SentMessage["options"],
+      ) => messages.push({ message, options }),
     } as unknown as Parameters<typeof registerEffortStatus>[0]);
     const notifications = notificationLog();
 
@@ -538,7 +620,8 @@ describe("the tool and command warnings", () => {
       cwd: root,
       hasUI: false,
       ui: {
-        notify: (message: string, level?: string) => notifications.push({ message, level }),
+        notify: (message: string, level?: string) =>
+          notifications.push({ message, level }),
       },
     });
 

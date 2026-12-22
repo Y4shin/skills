@@ -4,7 +4,13 @@
  * phase open, the reconciliation hand-off, and the no-journal / no-state rule.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test, vi } from "vitest";
 
@@ -57,7 +63,8 @@ const writeBackDouble = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/tools/tickets.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../src/tools/tickets.js")>();
+  const original =
+    await importOriginal<typeof import("../src/tools/tickets.js")>();
   return {
     ...original,
     ticketTools: () => {
@@ -71,7 +78,13 @@ vi.mock("../src/tools/tickets.js", async (importOriginal) => {
           ...done,
           execute: (_args: Record<string, any>, ctx: { directory: string }) => {
             if (failure.breakMapFile === true) {
-              const mapPath = join(ctx.directory, "docs", "tasks", "demo", "map.md");
+              const mapPath = join(
+                ctx.directory,
+                "docs",
+                "tasks",
+                "demo",
+                "map.md",
+              );
               rmSync(mapPath, { force: true });
               mkdirSync(mapPath);
             }
@@ -132,7 +145,13 @@ interface TaskSeed {
   body?: string;
 }
 
-function writeTask(root: string, effort: string, slug: string, subtype: string, seed: TaskSeed = {}): string {
+function writeTask(
+  root: string,
+  effort: string,
+  slug: string,
+  subtype: string,
+  seed: TaskSeed = {},
+): string {
   const path = join(root, "docs", "tasks", effort, "tasks", slug, "task.md");
   writeFileAt(
     path,
@@ -147,7 +166,10 @@ function writeTask(root: string, effort: string, slug: string, subtype: string, 
 
 function seedRepo(options: { readyForSpec?: boolean } = {}): string {
   const root = tempDir("wayfinder-command");
-  writeFileAt(join(root, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  writeFileAt(
+    join(root, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: demo\ntask: null\n",
+  );
   writeMap(root, "demo", options.readyForSpec ?? false);
   return root;
 }
@@ -191,7 +213,8 @@ class FakeBus implements DelegationEventBus {
   /** Answer one recorded request with a structured value. */
   respond(index: number, value: unknown, status = "completed"): void {
     const request = this.requests[index];
-    if (request === undefined) throw new Error(`no delegation request at index ${index}`);
+    if (request === undefined)
+      throw new Error(`no delegation request at index ${index}`);
     this.emit(DELEGATION_RESPONSE_EVENT, {
       requestId: request.requestId,
       nodeId: request.nodeId,
@@ -203,7 +226,8 @@ class FakeBus implements DelegationEventBus {
   /** Answer one recorded request with a transport failure. */
   fail(index: number, status = "failed", error = "child failed"): void {
     const request = this.requests[index];
-    if (request === undefined) throw new Error(`no delegation request at index ${index}`);
+    if (request === undefined)
+      throw new Error(`no delegation request at index ${index}`);
     this.emit(DELEGATION_RESPONSE_EVENT, {
       requestId: request.requestId,
       nodeId: request.nodeId,
@@ -271,12 +295,17 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
     ...(options.noMessageSeam === true
       ? {}
       : {
-          sendMessage: (message: WayfinderMessage, opts?: WayfinderMessageOptions) => {
+          sendMessage: (
+            message: WayfinderMessage,
+            opts?: WayfinderMessageOptions,
+          ) => {
             sent.push({ message, options: opts, active: [...active] });
           },
         }),
     waitForIdle: () => idleImpl(),
-    ...(options.nextAgentEnd !== undefined ? { nextAgentEnd: () => nextImpl!() } : {}),
+    ...(options.nextAgentEnd !== undefined
+      ? { nextAgentEnd: () => nextImpl!() }
+      : {}),
     notify: (message, level) => notifies.push({ message, level }),
   };
 
@@ -303,7 +332,8 @@ function fakeSession(root: string, options: SessionOptions = {}): Session {
 
 /** Let queued microtasks and timers settle before asserting. */
 async function tick(times = 4): Promise<void> {
-  for (let i = 0; i < times; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < times; i++)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
 /** Wait until a predicate holds, then return. */
@@ -335,14 +365,18 @@ const OK_FIELDS = (slug: string) => ({
 
 /** The warning-level messages the warning seam sent to the main thread. */
 function warningsSent(session: Session): SentRecord[] {
-  return session.sent.filter((record) => record.message.customType === WARNING_MESSAGE);
+  return session.sent.filter(
+    (record) => record.message.customType === WARNING_MESSAGE,
+  );
 }
 
 /** Assert the operator saw the warning and the main thread got the one triggered-turn warning message. */
 function expectWarningRefusal(session: Session, result: WayfinderResult): void {
   expect(result.outcome).toBe("refused");
   expect(result.ok).toBe(false);
-  expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+  expect(session.notifies).toEqual([
+    { message: result.text, level: "warning" },
+  ]);
   const warnings = warningsSent(session);
   expect(warnings).toHaveLength(1);
   expect(warnings[0]!.message).toEqual({
@@ -352,7 +386,11 @@ function expectWarningRefusal(session: Session, result: WayfinderResult): void {
   });
   expect(warnings[0]!.options).toEqual({ triggerTurn: true });
   // No wayfinder instruction rides a warning: the refusal sent no pass turn.
-  expect(session.sent.filter((record) => record.message.customType === WAYFINDER_MESSAGE)).toHaveLength(0);
+  expect(
+    session.sent.filter(
+      (record) => record.message.customType === WAYFINDER_MESSAGE,
+    ),
+  ).toHaveLength(0);
 }
 
 // ─── AC1: the command registers and takes an effort slug plus an argument ────
@@ -366,7 +404,8 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
   test("registers /wayfinder with a description through registerCommand", () => {
     const commands = new Map<string, RegisteredCommand>();
     registerWayfinderCommand({
-      registerCommand: (name: string, options: RegisteredCommand) => commands.set(name, options),
+      registerCommand: (name: string, options: RegisteredCommand) =>
+        commands.set(name, options),
     } as unknown as Parameters<typeof registerWayfinderCommand>[0]);
     const command = commands.get(WAYFINDER_COMMAND);
     expect(WAYFINDER_COMMAND).toBe("wayfinder");
@@ -381,7 +420,9 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
       const agentDir = tempDir("wayfinder-gate-agent");
       writeFileAt(
         join(agentDir, "settings.json"),
-        JSON.stringify({ taskWorkflow: { disableOnRepo: ["^github\\.com[:/]QNCGmbH/.*$"] } }),
+        JSON.stringify({
+          taskWorkflow: { disableOnRepo: ["^github\\.com[:/]QNCGmbH/.*$"] },
+        }),
       );
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const cases: Array<[string, string]> = [
@@ -390,8 +431,14 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
       ];
       for (const [origin, label] of cases) {
         const repo = tempDir(`wayfinder-gate-${label}`);
-        writeFileAt(join(repo, ".git", "config"), `[remote "origin"]\n\turl = ${origin}\n`);
-        writeFileAt(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: null\ntask: null\n");
+        writeFileAt(
+          join(repo, ".git", "config"),
+          `[remote "origin"]\n\turl = ${origin}\n`,
+        );
+        writeFileAt(
+          join(repo, "docs", "tasks", "state.yaml"),
+          "schema_version: 5\nmap: null\ntask: null\n",
+        );
         process.chdir(repo);
         const registered: string[] = [];
         taskWorkflow({
@@ -411,14 +458,21 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
       }
     } finally {
       process.chdir(previousCwd);
-      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      if (previousAgentDir === undefined)
+        delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
   });
 
   test("parses the effort slug and the optional argument text", () => {
-    expect(parseWayfinderArgs("demo")).toEqual({ effort: "demo", argument: "" });
-    expect(parseWayfinderArgs("  demo   ")).toEqual({ effort: "demo", argument: "" });
+    expect(parseWayfinderArgs("demo")).toEqual({
+      effort: "demo",
+      argument: "",
+    });
+    expect(parseWayfinderArgs("  demo   ")).toEqual({
+      effort: "demo",
+      argument: "",
+    });
     expect(parseWayfinderArgs("demo add a prototype task")).toEqual({
       effort: "demo",
       argument: "add a prototype task",
@@ -448,7 +502,10 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
 
   test("an archived effort and an effort with no map are refused before any turn", async () => {
     const root = seedRepo();
-    writeFileAt(join(root, "docs", "tasks", "archive", "old", "map.md"), "---\ntype: map\ntitle: Old\nstatus: deprecated\n---\n");
+    writeFileAt(
+      join(root, "docs", "tasks", "archive", "old", "map.md"),
+      "---\ntype: map\ntitle: Old\nstatus: deprecated\n---\n",
+    );
     mkdirSync(join(root, "docs", "tasks", "empty"), { recursive: true });
     const archived = fakeSession(root);
     const archivedResult = await archived.handler("old");
@@ -469,7 +526,9 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
     const result = await session.handler("   ");
 
     expect(result.outcome).toBe("refused");
-    expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+    expect(session.notifies).toEqual([
+      { message: result.text, level: "warning" },
+    ]);
     expect(session.sent).toEqual([]);
     expect(session.active).toEqual([]);
   });
@@ -477,12 +536,17 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
   test("a session with no message seam refuses at warning level without opening the phase", async () => {
     const root = seedRepo();
     writeTask(root, "demo", "grill-one", "grilling");
-    const session = fakeSession(root, { active: ["read", "bash"], noMessageSeam: true });
+    const session = fakeSession(root, {
+      active: ["read", "bash"],
+      noMessageSeam: true,
+    });
     const result = await session.handler("demo");
 
     expect(result.outcome).toBe("refused");
     expect(result.text).toContain("no message seam");
-    expect(session.notifies).toEqual([{ message: result.text, level: "warning" }]);
+    expect(session.notifies).toEqual([
+      { message: result.text, level: "warning" },
+    ]);
     expect(session.sent).toEqual([]);
     expect(session.bus.requests).toHaveLength(0);
     expect(session.active).toEqual(["read", "bash"]);
@@ -492,17 +556,32 @@ describe("criterion 1: the command registers and takes an effort slug plus an op
 // ─── AC2: parallel research and prototype children, command writes back ──────
 
 function requestIndex(session: Session, nodeId: string): number {
-  const index = session.bus.requests.findIndex((request) => request.nodeId === nodeId);
+  const index = session.bus.requests.findIndex(
+    (request) => request.nodeId === nodeId,
+  );
   if (index === -1) throw new Error(`no delegation request ${nodeId}`);
   return index;
 }
 
-function taskDocOf(root: string, slug: string): { data: Record<string, unknown>; body: string } {
-  return parse(readFileSync(join(root, "docs", "tasks", "demo", "tasks", slug, "task.md"), "utf-8"));
+function taskDocOf(
+  root: string,
+  slug: string,
+): { data: Record<string, unknown>; body: string } {
+  return parse(
+    readFileSync(
+      join(root, "docs", "tasks", "demo", "tasks", slug, "task.md"),
+      "utf-8",
+    ),
+  );
 }
 
-function mapDocOf(root: string): { data: Record<string, unknown>; body: string } {
-  return parse(readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8"));
+function mapDocOf(root: string): {
+  data: Record<string, unknown>;
+  body: string;
+} {
+  return parse(
+    readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8"),
+  );
 }
 
 describe("criterion 2: ready research and prototype tasks run as parallel background children", () => {
@@ -518,14 +597,15 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
     const run = session.handler("demo");
     await waitFor(() => session.bus.requests.length === 2);
     // Both requests are emitted before either child has answered: parallel children.
-    expect(session.bus.requests.map((request) => request.nodeId).sort()).toEqual([
-      "prototype.proto-x",
-      "research.ask-docs",
-    ]);
+    expect(
+      session.bus.requests.map((request) => request.nodeId).sort(),
+    ).toEqual(["prototype.proto-x", "research.ask-docs"]);
     expect(session.bus.requests).toHaveLength(2);
 
-    const research = session.bus.requests[requestIndex(session, "research.ask-docs")]!;
-    const prototype = session.bus.requests[requestIndex(session, "prototype.proto-x")]!;
+    const research =
+      session.bus.requests[requestIndex(session, "research.ask-docs")]!;
+    const prototype =
+      session.bus.requests[requestIndex(session, "prototype.proto-x")]!;
     expect(research.agent).toBe(WAYFINDER_CHILD_AGENT);
     expect(research.skill).toBe("research");
     expect(prototype.agent).toBe(WAYFINDER_CHILD_AGENT);
@@ -544,7 +624,9 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
     }
     expect(research.task).toContain("role: research");
     expect(research.task).toContain("ticket: ask-docs");
-    expect(research.task).toContain("ticket_doc: docs/tasks/demo/tasks/ask-docs/task.md");
+    expect(research.task).toContain(
+      "ticket_doc: docs/tasks/demo/tasks/ask-docs/task.md",
+    );
     expect(prototype.task).toContain("role: prototype");
     expect(prototype.task).toContain("ticket: proto-x");
     expect(prototype.task).toContain("map: docs/tasks/demo/map.md");
@@ -552,8 +634,14 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
     expect(research.task).not.toContain("already-done");
 
     // Answer in reverse frontier order; the command is still the single writer.
-    session.bus.respond(requestIndex(session, "prototype.proto-x"), OK_FIELDS("proto-x"));
-    session.bus.respond(requestIndex(session, "research.ask-docs"), OK_FIELDS("ask-docs"));
+    session.bus.respond(
+      requestIndex(session, "prototype.proto-x"),
+      OK_FIELDS("proto-x"),
+    );
+    session.bus.respond(
+      requestIndex(session, "research.ask-docs"),
+      OK_FIELDS("ask-docs"),
+    );
     const result = await run;
 
     expect(result.dispatched.slice().sort()).toEqual(["ask-docs", "proto-x"]);
@@ -568,7 +656,8 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
       expect(task.body, slug).toContain("## Notes");
       expect(task.body, slug).toContain(`The settled record for ${slug}.`);
     }
-    const decisions = readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
+    const decisions =
+      readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
     expect(decisions).toContain("- Existing decision.");
     expect(decisions).toContain("- Decided ask-docs: answered the question.");
     expect(decisions).toContain("- Decided proto-x: answered the question.");
@@ -584,8 +673,15 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
 
     const run = session.handler("demo");
     await waitFor(() => session.bus.requests.length === 2);
-    session.bus.respond(requestIndex(session, "research.good"), OK_FIELDS("good"));
-    session.bus.fail(requestIndex(session, "research.bad"), "failed", "the sources were unreachable");
+    session.bus.respond(
+      requestIndex(session, "research.good"),
+      OK_FIELDS("good"),
+    );
+    session.bus.fail(
+      requestIndex(session, "research.bad"),
+      "failed",
+      "the sources were unreachable",
+    );
     const result = await run;
 
     expect(result.dispatched.slice().sort()).toEqual(["bad", "good"]);
@@ -597,7 +693,8 @@ describe("criterion 2: ready research and prototype tasks run as parallel backgr
     expect(taskDocOf(root, "good").data.workflow_state).toBe("done");
     expect(taskDocOf(root, "bad").data.workflow_state).toBe("ready");
     expect(taskDocOf(root, "bad").body).not.toContain("## Notes");
-    const decisions = readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
+    const decisions =
+      readMapSection(mapDocOf(root).body, "Decisions so far") ?? [];
     expect(decisions).toContain("- Decided good: answered the question.");
     expect(decisions.join("\n")).not.toContain("bad");
   });
@@ -627,7 +724,10 @@ describe("write-back atomicity and the done-marking precondition", () => {
     await waitFor(() => session.bus.requests.length === 1);
     session.bus.respond(0, {
       status: "ok",
-      fields: { notes: "The settled record for ask-docs.", map_statement: "   \n\t  " },
+      fields: {
+        notes: "The settled record for ask-docs.",
+        map_statement: "   \n\t  ",
+      },
     });
     const result = await run;
 
@@ -636,10 +736,14 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(result.failed[0]!.slug).toBe("ask-docs");
     expect(result.failed[0]!.reason).toContain("empty map write-back sentence");
     expect(result.failed[0]!.reason).toContain("tree was left unchanged");
-    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(
+      taskBefore,
+    );
     expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
     expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
-    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual([
+      "- Existing decision.",
+    ]);
   });
 
   test("a statement naming the slug only inside a longer hyphenated slug writes nothing", async () => {
@@ -668,11 +772,17 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(result.failed[0]!.reason).toContain("ask-docs");
     expect(result.failed[0]!.reason).toContain("stand-alone token");
     expect(result.failed[0]!.reason).toContain("tree was left unchanged");
-    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(
+      taskBefore,
+    );
     expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
     expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
-    expect(taskDocOf(root, "ask-docs").body).not.toContain("The settled record for ask-docs.");
-    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+    expect(taskDocOf(root, "ask-docs").body).not.toContain(
+      "The settled record for ask-docs.",
+    );
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual([
+      "- Existing decision.",
+    ]);
   });
 
   test("a statement with no slug at all leaves the map section and the task's Notes exactly as they were", async () => {
@@ -700,12 +810,18 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(result.failed[0]!.slug).toBe("ask-docs");
     expect(result.failed[0]!.reason).toContain("ask-docs");
     expect(result.failed[0]!.reason).toContain("tree was left unchanged");
-    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(
+      taskBefore,
+    );
     expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
     expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
     expect(taskDocOf(root, "ask-docs").body).toContain("- Prior note.");
-    expect(taskDocOf(root, "ask-docs").body).not.toContain("The settled record for ask-docs.");
-    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+    expect(taskDocOf(root, "ask-docs").body).not.toContain(
+      "The settled record for ask-docs.",
+    );
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual([
+      "- Existing decision.",
+    ]);
   });
 
   test("a refusal after the notes landed restores task.md and map.md and leaves the task open", async () => {
@@ -717,7 +833,9 @@ describe("write-back atomicity and the done-marking precondition", () => {
     const mapBefore = readFileSync(mapPathOf(root), "utf-8");
     const session = fakeSession(root);
 
-    writeBackDouble.failDoneMarking = { message: "the done-marking refused: the map is not ready" };
+    writeBackDouble.failDoneMarking = {
+      message: "the done-marking refused: the map is not ready",
+    };
     let result: WayfinderResult;
     try {
       const run = session.handler("demo");
@@ -731,14 +849,20 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(result.completed).toEqual([]);
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]!.slug).toBe("ask-docs");
-    expect(result.failed[0]!.reason).toContain("the done-marking refused: the map is not ready");
+    expect(result.failed[0]!.reason).toContain(
+      "the done-marking refused: the map is not ready",
+    );
     expect(result.failed[0]!.reason).toContain("tree was left unchanged");
     // The notes and the map line had both landed; the rollback took both back.
-    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(
+      taskBefore,
+    );
     expect(readFileSync(mapPathOf(root), "utf-8")).toBe(mapBefore);
     expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("ready");
     expect(taskDocOf(root, "ask-docs").body).toContain("- Prior note.");
-    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual(["- Existing decision."]);
+    expect(readMapSection(mapDocOf(root).body, "Decisions so far")).toEqual([
+      "- Existing decision.",
+    ]);
   });
 
   test("a restore that itself fails is named beside the original refusal", async () => {
@@ -773,7 +897,9 @@ describe("write-back atomicity and the done-marking precondition", () => {
     expect(reason).toContain("may hold a partial write-back");
     expect(reason).not.toContain("the tree was left unchanged");
     // The task file's restore still landed.
-    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(taskBefore);
+    expect(readFileSync(taskPathOf(root, "ask-docs"), "utf-8")).toBe(
+      taskBefore,
+    );
   });
 });
 
@@ -781,7 +907,9 @@ describe("write-back atomicity and the done-marking precondition", () => {
 
 /** The main-thread message that carries a human-facing task's resource. */
 function humanInjection(session: Session): SentRecord | undefined {
-  return session.sent.find((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+  return session.sent.find((record) =>
+    /^role: (grilling|manual)$/m.test(record.message.content),
+  );
 }
 
 describe("criterion 3: at most one human-facing task runs on the main thread with its resource injected", () => {
@@ -795,7 +923,9 @@ describe("criterion 3: at most one human-facing task runs on the main thread wit
     const result = await session.handler("demo");
 
     expect(result.foreground).toBe("grill-one");
-    const human = session.sent.filter((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+    const human = session.sent.filter((record) =>
+      /^role: (grilling|manual)$/m.test(record.message.content),
+    );
     expect(human).toHaveLength(1);
     const injection = human[0]!;
     expect(injection.message.customType).toBe(WAYFINDER_MESSAGE);
@@ -814,7 +944,9 @@ describe("criterion 3: at most one human-facing task runs on the main thread wit
     expect(content).toContain("effort: demo");
     expect(content).toContain("map: docs/tasks/demo/map.md");
     expect(content).toContain("ticket: grill-one");
-    expect(content).toContain("context: docs/tasks/demo/tasks/grill-one/task.md");
+    expect(content).toContain(
+      "context: docs/tasks/demo/tasks/grill-one/task.md",
+    );
     // Exactly one: the manual task and the second grilling wait for the next pass.
     expect(content).not.toContain("manual-one");
     expect(content).not.toContain("grill-two");
@@ -828,13 +960,17 @@ describe("criterion 3: at most one human-facing task runs on the main thread wit
     const root = seedRepo();
     writeTask(root, "demo", "manual-one", "manual");
     // A grilling behind the manual task is not on the ready frontier.
-    writeTask(root, "demo", "grill-later", "grilling", { blockedBy: ["manual-one"] });
+    writeTask(root, "demo", "grill-later", "grilling", {
+      blockedBy: ["manual-one"],
+    });
     const session = fakeSession(root);
 
     const result = await session.handler("demo");
 
     expect(result.foreground).toBe("manual-one");
-    const human = session.sent.filter((record) => /^role: (grilling|manual)$/m.test(record.message.content));
+    const human = session.sent.filter((record) =>
+      /^role: (grilling|manual)$/m.test(record.message.content),
+    );
     expect(human).toHaveLength(1);
     const content = human[0]!.message.content;
     expect(content).toContain("role: manual");
@@ -880,7 +1016,9 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
 
     await session.handler("demo");
 
-    const injected = session.sent.map((record) => record.message.content).join("\n");
+    const injected = session.sent
+      .map((record) => record.message.content)
+      .join("\n");
     for (const phrase of [
       "## Open first",
       "## Plan, don't do",
@@ -890,7 +1028,10 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
     ]) {
       expect(injected, phrase).not.toContain(phrase);
     }
-    const source = readFileSync(join(process.cwd(), "src/loop/wayfinder-command.ts"), "utf-8");
+    const source = readFileSync(
+      join(process.cwd(), "src/loop/wayfinder-command.ts"),
+      "utf-8",
+    );
     expect(source).not.toContain("SKILL.md");
   });
 
@@ -898,7 +1039,9 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
     const root = seedRepo();
     writeTask(root, "demo", "ask-docs", "research");
     writeTask(root, "demo", "grill-one", "grilling");
-    const intakeTools = SKILL_REGISTRY.find((entry) => entry.name === "intake")!.toolset;
+    const intakeTools = SKILL_REGISTRY.find(
+      (entry) => entry.name === "intake",
+    )!.toolset;
     const session = fakeSession(root, { active: [...intakeTools] });
 
     const result = await session.handler("demo");
@@ -913,7 +1056,9 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
   test("an already-open wayfinder phase is accepted instead of stopping the pass", async () => {
     const root = seedRepo();
     writeTask(root, "demo", "grill-one", "grilling");
-    const session = fakeSession(root, { active: [...wayfinderToolset(), "tw_close"] });
+    const session = fakeSession(root, {
+      active: [...wayfinderToolset(), "tw_close"],
+    });
 
     const result = await session.handler("demo");
 
@@ -925,7 +1070,10 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
   test("a gated repository refuses the phase open instead of bypassing the opener's gate", async () => {
     const root = seedRepo();
     writeTask(root, "demo", "grill-one", "grilling");
-    const session = fakeSession(root, { gated: true, active: ["tw_open", "tw_close"] });
+    const session = fakeSession(root, {
+      gated: true,
+      active: ["tw_open", "tw_close"],
+    });
 
     const result = await session.handler("demo");
 
@@ -935,7 +1083,11 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
     expectWarningRefusal(session, result);
     // Nothing opened, no wayfinder instruction sent, no child dispatched.
     expect(session.active).toEqual(["tw_open", "tw_close"]);
-    expect(session.sent.filter((record) => record.message.customType === WAYFINDER_MESSAGE)).toHaveLength(0);
+    expect(
+      session.sent.filter(
+        (record) => record.message.customType === WAYFINDER_MESSAGE,
+      ),
+    ).toHaveLength(0);
     expect(session.bus.requests).toHaveLength(0);
   });
 });
@@ -943,7 +1095,9 @@ describe("criterion 4: the wayfinder phase opens and the skill text is never inj
 // ─── AC5: the reconcile pass waits for the foreground and every child ────────
 
 function reconcileMessage(session: Session): SentRecord | undefined {
-  return session.sent.find((record) => /^role: reconcile$/m.test(record.message.content));
+  return session.sent.find((record) =>
+    /^role: reconcile$/m.test(record.message.content),
+  );
 }
 
 describe("criterion 5: the reconciliation pass runs after the foreground task and every child", () => {
@@ -962,21 +1116,37 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     });
 
     const run = session.handler("demo");
-    await waitFor(() => session.bus.requests.length === 1 && session.sent.length === 1);
+    await waitFor(
+      () => session.bus.requests.length === 1 && session.sent.length === 1,
+    );
     expect(reconcileMessage(session)).toBeUndefined();
 
     // The foreground turn ends with the grilling written back and marked done.
-    const grillPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+    const grillPath = join(
+      root,
+      "docs",
+      "tasks",
+      "demo",
+      "tasks",
+      "grill-one",
+      "task.md",
+    );
     writeFileSync(
       grillPath,
-      readFileSync(grillPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+      readFileSync(grillPath, "utf-8").replace(
+        "workflow_state: ready",
+        "workflow_state: done",
+      ),
     );
     firstIdle.resolve();
     await tick();
     // Still no reconcile: the background child has not answered yet.
     expect(session.sent).toHaveLength(1);
 
-    session.bus.respond(requestIndex(session, "research.ask-docs"), OK_FIELDS("ask-docs"));
+    session.bus.respond(
+      requestIndex(session, "research.ask-docs"),
+      OK_FIELDS("ask-docs"),
+    );
     await waitFor(() => session.sent.length === 2);
     // The child's result landed before the reconcile instruction went out.
     expect(taskDocOf(root, "ask-docs").data.workflow_state).toBe("done");
@@ -1044,10 +1214,21 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
       nextAgentEnd: async () => {
         nextCalls++;
         await nextGate.promise;
-        const taskPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+        const taskPath = join(
+          root,
+          "docs",
+          "tasks",
+          "demo",
+          "tasks",
+          "grill-one",
+          "task.md",
+        );
         writeFileSync(
           taskPath,
-          readFileSync(taskPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+          readFileSync(taskPath, "utf-8").replace(
+            "workflow_state: ready",
+            "workflow_state: done",
+          ),
         );
       },
     });
@@ -1087,7 +1268,9 @@ describe("criterion 5: the reconciliation pass runs after the foreground task an
     expect(result.reconciled).toBe(true);
     // The unsettled grilling is not reported as worked, and the reconcile ran.
     expect(result.foreground).toBe("grill-one");
-    expect(reconcileMessage(session)?.message.content).not.toContain("worked: grill-one");
+    expect(reconcileMessage(session)?.message.content).not.toContain(
+      "worked: grill-one",
+    );
   });
 
   test("still runs the reconciliation pass when a child failed", async () => {
@@ -1133,7 +1316,10 @@ describe("criterion 6: a ready map with nothing open is a no-op; an argument run
   test("a ready map with nothing open gives the no-op message naming the argument form", async () => {
     const root = seedRepo({ readyForSpec: true });
     writeTask(root, "demo", "finished", "research", { state: "done" });
-    const before = readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8");
+    const before = readFileSync(
+      join(root, "docs", "tasks", "demo", "map.md"),
+      "utf-8",
+    );
     const session = fakeSession(root);
 
     const result = await session.handler("demo");
@@ -1151,7 +1337,9 @@ describe("criterion 6: a ready map with nothing open is a no-op; an argument run
     expect(session.notifies.at(-1)?.message).toBe(result.text);
     expect(session.notifies.at(-1)?.level).toBe("info");
     // The no-op changes nothing.
-    expect(readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8")).toBe(before);
+    expect(
+      readFileSync(join(root, "docs", "tasks", "demo", "map.md"), "utf-8"),
+    ).toBe(before);
   });
 
   test("an argument on a ready map runs the reconciliation path with the text as operator input", async () => {
@@ -1159,7 +1347,9 @@ describe("criterion 6: a ready map with nothing open is a no-op; an argument run
     writeTask(root, "demo", "finished", "research", { state: "done" });
     const session = fakeSession(root);
 
-    const result = await session.handler("demo add a prototype task for the parser");
+    const result = await session.handler(
+      "demo add a prototype task for the parser",
+    );
 
     expect(result.outcome).toBe("pass");
     expect(result.reconciled).toBe(true);
@@ -1207,9 +1397,13 @@ describe("criterion 6: a ready map with nothing open is a no-op; an argument run
 
     expect(result.outcome).toBe("pass");
     const human = humanInjection(session)!;
-    expect(human.message.content).toContain("argument: focus on the API boundary");
+    expect(human.message.content).toContain(
+      "argument: focus on the API boundary",
+    );
     const reconcile = reconcileMessage(session)!;
-    expect(reconcile.message.content).toContain("argument: focus on the API boundary");
+    expect(reconcile.message.content).toContain(
+      "argument: focus on the API boundary",
+    );
   });
 });
 
@@ -1229,8 +1423,14 @@ describe("criterion 7: wayfinder keeps no journal and no state between invocatio
 
     expect(result.completed).toEqual(["ask-docs"]);
     expect(existsSync(journalPath(root, "demo"))).toBe(false);
-    expect(existsSync(join(root, "docs", "tasks", "demo", ".work"))).toBe(false);
-    expect(spendTotals("demo", root)).toEqual({ effortCost: 0, ticketCost: 0, currentTicket: null });
+    expect(existsSync(join(root, "docs", "tasks", "demo", ".work"))).toBe(
+      false,
+    );
+    expect(spendTotals("demo", root)).toEqual({
+      effortCost: 0,
+      ticketCost: 0,
+      currentTicket: null,
+    });
   });
 
   test("an invocation leaves an overlapping loop run's node-id sequence intact", async () => {
@@ -1312,22 +1512,39 @@ describe("the registered command wires the session's own seams", () => {
     const root = seedRepo();
     writeTask(root, "demo", "grill-one", "grilling");
     const bus = new FakeBus();
-    const sent: Array<{ message: WayfinderMessage; options?: WayfinderMessageOptions }> = [];
+    const sent: Array<{
+      message: WayfinderMessage;
+      options?: WayfinderMessageOptions;
+    }> = [];
     const agentEnd: Array<() => void> = [];
     const notifies: Array<{ message: string; level?: string }> = [];
     let active: string[] = [];
     let idleCalls = 0;
-    const commands = new Map<string, { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }>();
+    const commands = new Map<
+      string,
+      {
+        description?: string;
+        handler: (args: string, ctx: unknown) => Promise<void>;
+      }
+    >();
 
     registerWayfinderCommand({
-      registerCommand: (name: string, options: { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }) =>
-        commands.set(name, options),
+      registerCommand: (
+        name: string,
+        options: {
+          description?: string;
+          handler: (args: string, ctx: unknown) => Promise<void>;
+        },
+      ) => commands.set(name, options),
       events: bus,
       getActiveTools: () => [...active],
       setActiveTools: (names: string[]) => {
         active = [...names];
       },
-      sendMessage: (message: WayfinderMessage, options?: WayfinderMessageOptions) => {
+      sendMessage: (
+        message: WayfinderMessage,
+        options?: WayfinderMessageOptions,
+      ) => {
         sent.push({ message, options });
       },
       on: (event: string, handler: () => void) => {
@@ -1345,7 +1562,10 @@ describe("the registered command wires the session's own seams", () => {
       waitForIdle: async () => {
         idleCalls++;
       },
-      ui: { notify: (message: string, level?: string) => notifies.push({ message, level }) },
+      ui: {
+        notify: (message: string, level?: string) =>
+          notifies.push({ message, level }),
+      },
     });
 
     await waitFor(() => sent.length === 1 && agentEnd.length === 1);
@@ -1355,10 +1575,21 @@ describe("the registered command wires the session's own seams", () => {
 
     // The operator's grilling settles the task; the turn ends and the
     // registered command's agent_end seam resumes the state machine.
-    const taskPath = join(root, "docs", "tasks", "demo", "tasks", "grill-one", "task.md");
+    const taskPath = join(
+      root,
+      "docs",
+      "tasks",
+      "demo",
+      "tasks",
+      "grill-one",
+      "task.md",
+    );
     writeFileSync(
       taskPath,
-      readFileSync(taskPath, "utf-8").replace("workflow_state: ready", "workflow_state: done"),
+      readFileSync(taskPath, "utf-8").replace(
+        "workflow_state: ready",
+        "workflow_state: done",
+      ),
     );
     for (const handler of [...agentEnd]) handler();
 

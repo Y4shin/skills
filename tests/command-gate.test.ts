@@ -5,7 +5,13 @@
  * same config.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
@@ -45,16 +51,26 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, "utf-8");
 }
 
-const SILENT_COMMANDS = { typecheck: null, lint: null, test: null, format: null } as const;
+const SILENT_COMMANDS = {
+  typecheck: null,
+  lint: null,
+  test: null,
+  format: null,
+} as const;
 
-function makeRepo(options: { commands?: Record<string, unknown>; origin?: boolean } = {}): {
+function makeRepo(
+  options: { commands?: Record<string, unknown>; origin?: boolean } = {},
+): {
   repo: string;
   origin: string | null;
 } {
   return makeLoopRepo({
     prefix: "command-gate",
     packageJson: false,
-    commands: options.commands ?? { ...SILENT_COMMANDS, check: "npm run check" },
+    commands: options.commands ?? {
+      ...SILENT_COMMANDS,
+      check: "npm run check",
+    },
     ...(options.origin === true ? { origin: true } : {}),
   });
 }
@@ -82,7 +98,9 @@ interface StubBus extends DelegationEventBus {
   requests: DelegationRequest[];
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const deliver = (event: string, data: unknown): void => {
@@ -152,14 +170,29 @@ function happyResponder(repo: string, options: StepOptions = {}) {
       case "loop-slice-verifier":
         return structured({ verdict: "pass", findings: [] });
       case "loop-deviation-reporter":
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          "ticket/one",
+          "-m",
+          "ticket(one): One",
+        ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
         return structured({ merged: true, branch_deleted: true });
       default:
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
     }
   };
 }
@@ -170,7 +203,10 @@ interface RunCall {
 }
 
 function scriptedRun(
-  answer: (command: string, index: number) => { code: number; output?: string; durationMs?: number },
+  answer: (
+    command: string,
+    index: number,
+  ) => { code: number; output?: string; durationMs?: number },
   timeline?: string[],
 ): { run: CommandRun; calls: RunCall[] } {
   const calls: RunCall[] = [];
@@ -223,7 +259,13 @@ describe("the gate step's place in the chain", () => {
     const { run, calls } = scriptedRun(() => ({ code: 0 }), timeline);
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -252,13 +294,22 @@ describe("the gate step's place in the chain", () => {
 
   test("an entry object carries its optional timeout through to the runner", async () => {
     const { repo } = makeRepo({
-      commands: { ...SILENT_COMMANDS, check: { command: "npm run check", timeout: 120 } },
+      commands: {
+        ...SILENT_COMMANDS,
+        check: { command: "npm run check", timeout: 120 },
+      },
     });
     const bus = stubBus(happyResponder(repo));
     const { run, calls } = scriptedRun(() => ({ code: 0 }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -288,7 +339,11 @@ describe("the command config reader", () => {
 
   test("an integer-like command name is diagnosed, naming the key", () => {
     const { repo } = makeRepo({
-      commands: { ...SILENT_COMMANDS, "10": "echo ten", check: "npm run check" },
+      commands: {
+        ...SILENT_COMMANDS,
+        "10": "echo ten",
+        check: "npm run check",
+      },
     });
     const config = readCommandConfig(repo, isolatedSettings(repo));
     expect(config.diagnostics).toHaveLength(1);
@@ -315,7 +370,13 @@ describe("a failing gate command passes back to implementation", () => {
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -323,7 +384,9 @@ describe("a failing gate command passes back to implementation", () => {
     expect(result.outcome).toBe("landed");
     expect(calls).toHaveLength(2);
     // The second implementation dispatch carries the failing command's output.
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(2);
     expect(tdd[0]!.task).not.toContain("boom: the check failed");
     expect(tdd[1]!.task).toContain("boom: the check failed");
@@ -344,16 +407,26 @@ describe("a failing gate command passes back to implementation", () => {
     });
     const bus = stubBus(happyResponder(repo));
     const { run } = scriptedRun((_command, index) =>
-      index < 2 ? { code: 1, output: `failure ${index}`, durationMs: 100 } : { code: 0, durationMs: 0 },
+      index < 2
+        ? { code: 1, output: `failure ${index}`, durationMs: 100 }
+        : { code: 0, durationMs: 0 },
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(100_000),
     );
 
     expect(result.ok).toBe(true);
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(3);
     // The budget pointer in the brief matches the dispatch timeout, and the
     // budget handed to each later dispatch is smaller than the one before it.
@@ -374,18 +447,28 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
     });
     const bus = stubBus(happyResponder(repo));
     const { run, calls } = scriptedRun((_command, index) =>
-      index < 3 ? { code: 1, output: `failure ${index}`, durationMs: 50 } : { code: 0, durationMs: 50 },
+      index < 3
+        ? { code: 1, output: `failure ${index}`, durationMs: 50 }
+        : { code: 0, durationMs: 50 },
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(100_000),
     );
 
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("landed");
     expect(calls).toHaveLength(4);
-    expect(bus.requests.filter((request) => request.agent === "loop-tdd-worker")).toHaveLength(4);
+    expect(
+      bus.requests.filter((request) => request.agent === "loop-tdd-worker"),
+    ).toHaveLength(4);
   });
 
   test("a spent budget climbs the ladder and skips verify", async () => {
@@ -400,7 +483,13 @@ describe("a failing gate returns repeatedly until the budget is spent", () => {
     }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(10_000),
     );
 
@@ -435,12 +524,20 @@ describe("gate output shaping", () => {
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd[1]!.task).toContain("short failure text");
     expect(tdd[1]!.task).not.toContain("full output:");
   });
@@ -451,7 +548,10 @@ describe("gate output shaping", () => {
     });
     const longOutput = [
       "FIRST LINE MARKER",
-      ...Array.from({ length: 60 }, (_, index) => `filler line ${index} ${"x".repeat(30)}`),
+      ...Array.from(
+        { length: 60 },
+        (_, index) => `filler line ${index} ${"x".repeat(30)}`,
+      ),
       "TAIL LINE MARKER",
     ].join("\n");
     const bus = stubBus(happyResponder(repo));
@@ -462,12 +562,20 @@ describe("gate output shaping", () => {
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     const brief = tdd[1]!.task;
     const file = gateOutputFilePath("demo", "one", "check");
     expect(existsSync(file)).toBe(true);
@@ -479,13 +587,20 @@ describe("gate output shaping", () => {
   });
 
   test("the gate record carries the shaped output and the written file path", async () => {
-    const longOutput = Array.from({ length: 80 }, (_, index) => `line ${index} ${"y".repeat(40)}`).join("\n");
+    const longOutput = Array.from(
+      { length: 80 },
+      (_, index) => `line ${index} ${"y".repeat(40)}`,
+    ).join("\n");
     const config = {
       entries: [{ name: "check", line: "npm run check" }],
       warnings: [],
       diagnostics: [],
     };
-    const { run } = scriptedRun(() => ({ code: 1, output: longOutput, durationMs: 5 }));
+    const { run } = scriptedRun(() => ({
+      code: 1,
+      output: longOutput,
+      durationMs: 5,
+    }));
     const gate = await runCommandGate({
       effort: "demo",
       ticket: "one",
@@ -510,7 +625,11 @@ describe("gate output shaping", () => {
     const scratch = tempDir("command-gate-unwritable");
     // A regular file where the gate's temp root directory needs to be makes the
     // gate's mkdir/write target impossible to create.
-    writeFileSync(join(scratch, "task-workflow-gate"), "not a directory\n", "utf-8");
+    writeFileSync(
+      join(scratch, "task-workflow-gate"),
+      "not a directory\n",
+      "utf-8",
+    );
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = scratch;
     return body().finally(() => {
@@ -530,7 +649,11 @@ describe("gate output shaping", () => {
   };
 
   test("a long output whose file cannot be created still resolves with the head lines and no outputFile", async () => {
-    const { run } = scriptedRun(() => ({ code: 1, output: LONG_OUTPUT, durationMs: 5 }));
+    const { run } = scriptedRun(() => ({
+      code: 1,
+      output: LONG_OUTPUT,
+      durationMs: 5,
+    }));
 
     const gate = await blockGateTempDir(() =>
       runCommandGate({
@@ -554,7 +677,11 @@ describe("gate output shaping", () => {
   });
 
   test("a passing command with long unwritable output still resolves ok with the head lines", async () => {
-    const { run } = scriptedRun(() => ({ code: 0, output: LONG_OUTPUT, durationMs: 5 }));
+    const { run } = scriptedRun(() => ({
+      code: 0,
+      output: LONG_OUTPUT,
+      durationMs: 5,
+    }));
 
     const gate = await blockGateTempDir(() =>
       runCommandGate({
@@ -585,7 +712,11 @@ describe("gate output shaping", () => {
       warnings: [],
       diagnostics: [],
     };
-    const { run, calls } = scriptedRun(() => ({ code: 0, output: "clean", durationMs: 10 }));
+    const { run, calls } = scriptedRun(() => ({
+      code: 0,
+      output: "clean",
+      durationMs: 10,
+    }));
     const gate = await runCommandGate({
       effort: "demo",
       ticket: "one",
@@ -609,7 +740,11 @@ describe("gate output shaping", () => {
 describe("the gate record reaches the post-gate reviewing agents", () => {
   test("the verifier, deviation reporter and land worker each carry the gate line and every command's detail", async () => {
     const { repo } = makeRepo({
-      commands: { ...SILENT_COMMANDS, typecheck: "tsc --noEmit", check: "npm run check" },
+      commands: {
+        ...SILENT_COMMANDS,
+        typecheck: "tsc --noEmit",
+        check: "npm run check",
+      },
     });
     const bus = stubBus(happyResponder(repo));
     const { run } = scriptedRun((command) =>
@@ -619,41 +754,71 @@ describe("the gate record reaches the post-gate reviewing agents", () => {
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
     const gateLine = result.gate!.line;
     expect(gateLine).toBe("commands ran: typecheck ok, check ok");
-    for (const agent of ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"]) {
+    for (const agent of [
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]) {
       const request = bus.requests.find((entry) => entry.agent === agent);
       expect(request, agent).toBeDefined();
       expect(request!.task, agent).toContain(gateLine);
-      expect(request!.task, agent).toContain("typecheck: ok; output: types clean");
+      expect(request!.task, agent).toContain(
+        "typecheck: ok; output: types clean",
+      );
       expect(request!.task, agent).toContain("check: ok; output: check clean");
     }
   });
 
   test("the post-gate briefs advertise that the commands already ran and name each status", async () => {
     const { repo } = makeRepo({
-      commands: { ...SILENT_COMMANDS, typecheck: "tsc --noEmit", check: "npm run check" },
+      commands: {
+        ...SILENT_COMMANDS,
+        typecheck: "tsc --noEmit",
+        check: "npm run check",
+      },
     });
     const bus = stubBus(happyResponder(repo));
     const { run } = scriptedRun(() => ({ code: 0, durationMs: 1 }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
     const advertised = "commands ran: typecheck ok, check ok";
-    for (const agent of ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"]) {
+    for (const agent of [
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]) {
       const request = bus.requests.find((entry) => entry.agent === agent);
       expect(request, agent).toBeDefined();
-      const taskLayer = request!.task.slice(request!.task.lastIndexOf("\n\n") + 2);
-      const gateLine = taskLayer.split("\n").find((line) => line.startsWith("gate: "));
+      const taskLayer = request!.task.slice(
+        request!.task.lastIndexOf("\n\n") + 2,
+      );
+      const gateLine = taskLayer
+        .split("\n")
+        .find((line) => line.startsWith("gate: "));
       expect(gateLine, agent).toBeDefined();
       expect(gateLine!, agent).toContain(advertised);
       expect(gateLine!, agent).toContain("typecheck: ok");
@@ -663,17 +828,31 @@ describe("the gate record reaches the post-gate reviewing agents", () => {
 });
 
 describe("the post-gate briefs carry readable command output", () => {
-  const POST_GATE_AGENTS = ["loop-slice-verifier", "loop-deviation-reporter", "loop-land-worker"];
+  const POST_GATE_AGENTS = [
+    "loop-slice-verifier",
+    "loop-deviation-reporter",
+    "loop-land-worker",
+  ];
 
   test("a short passing command output rides inline in every post-gate brief", async () => {
     const { repo } = makeRepo({
       commands: { ...SILENT_COMMANDS, check: "npm run check" },
     });
     const bus = stubBus(happyResponder(repo));
-    const { run } = scriptedRun(() => ({ code: 0, output: "short passing gate output", durationMs: 1 }));
+    const { run } = scriptedRun(() => ({
+      code: 0,
+      output: "short passing gate output",
+      durationMs: 1,
+    }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -692,14 +871,27 @@ describe("the post-gate briefs carry readable command output", () => {
     });
     const longOutput = [
       "FIRST LINE MARKER",
-      ...Array.from({ length: 60 }, (_, index) => `filler line ${index} ${"x".repeat(30)}`),
+      ...Array.from(
+        { length: 60 },
+        (_, index) => `filler line ${index} ${"x".repeat(30)}`,
+      ),
       "TAIL LINE MARKER",
     ].join("\n");
     const bus = stubBus(happyResponder(repo));
-    const { run } = scriptedRun(() => ({ code: 0, output: longOutput, durationMs: 1 }));
+    const { run } = scriptedRun(() => ({
+      code: 0,
+      output: longOutput,
+      durationMs: 1,
+    }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -724,7 +916,12 @@ describe("conventional command name warnings", () => {
   test("missing typecheck, lint, test, and format each produce a warning", () => {
     const { repo } = makeRepo({ commands: { custom: "echo custom" } });
     const config = readCommandConfig(repo, isolatedSettings(repo));
-    expect(CONVENTIONAL_COMMANDS).toEqual(["typecheck", "lint", "test", "format"]);
+    expect(CONVENTIONAL_COMMANDS).toEqual([
+      "typecheck",
+      "lint",
+      "test",
+      "format",
+    ]);
     expect(config.warnings).toHaveLength(4);
     for (const name of CONVENTIONAL_COMMANDS) {
       expect(config.warnings.join("\n")).toContain(name);
@@ -754,14 +951,22 @@ describe("conventional command name warnings", () => {
     );
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
     expect(result.gate_warnings).toHaveLength(4);
     expect(result.gate_warnings?.join("\n")).toContain("typecheck");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     // The warning reaches the implementation agent on its first dispatch and
     // stays in the gate brief on the pass-back.
     expect(tdd[0]!.task).toContain("typecheck");
@@ -774,18 +979,30 @@ describe("conventional command name warnings", () => {
 describe("the integer-like command name diagnostic", () => {
   test("the chain carries the reader diagnostic so the operator sees it", async () => {
     const { repo } = makeRepo({
-      commands: { ...SILENT_COMMANDS, "10": "echo ten", check: "npm run check" },
+      commands: {
+        ...SILENT_COMMANDS,
+        "10": "echo ten",
+        check: "npm run check",
+      },
     });
     const bus = stubBus(happyResponder(repo));
     const { run } = scriptedRun(() => ({ code: 0 }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
     expect(result.ok).toBe(true);
-    expect(result.gate_diagnostics?.join("\n")).toContain("taskWorkflow.commands.10");
+    expect(result.gate_diagnostics?.join("\n")).toContain(
+      "taskWorkflow.commands.10",
+    );
     expect(result.gate_diagnostics?.join("\n")).toContain("integer-like");
   });
 });
@@ -794,14 +1011,23 @@ describe("the integer-like command name diagnostic", () => {
 
 describe("a repository with no command config", () => {
   test("stops at the gate with recommended commands and writes no config", async () => {
-    const repo = makeLoopRepo({ prefix: "command-gate-absent", packageJson: false }).repo;
+    const repo = makeLoopRepo({
+      prefix: "command-gate-absent",
+      packageJson: false,
+    }).repo;
     const settingsPath = join(repo, ".pi", "settings.json");
     const before = readFileSync(settingsPath, "utf-8");
     const bus = stubBus(happyResponder(repo));
     const { run, calls } = scriptedRun(() => ({ code: 0 }));
 
     const result = await runTicketChain(
-      { cwd: repo, events: bus, git: gitRunner(repo), runCommand: run, settingsDeps: isolatedSettings(repo) },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        runCommand: run,
+        settingsDeps: isolatedSettings(repo),
+      },
       chainInput(),
     );
 
@@ -821,7 +1047,9 @@ describe("a repository with no command config", () => {
     expect(result.recommended_commands?.join("\n")).toContain("npm test");
     // The loop wrote no config.
     expect(readFileSync(settingsPath, "utf-8")).toBe(before);
-    expect(JSON.parse(readFileSync(settingsPath, "utf-8")).taskWorkflow.commands).toBeUndefined();
+    expect(
+      JSON.parse(readFileSync(settingsPath, "utf-8")).taskWorkflow.commands,
+    ).toBeUndefined();
   });
 });
 
@@ -831,9 +1059,17 @@ describe("the close-out CI gate", () => {
   function harvestResponder(): (request: DelegationRequest) => FakeAnswer {
     return (request) => {
       if (request.agent === "loop-harvest-worker") {
-        return structured({ documentation_updates: [], ticket_note: "Closed out one." });
+        return structured({
+          documentation_updates: [],
+          ticket_note: "Closed out one.",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     };
   }
 
@@ -847,13 +1083,27 @@ describe("the close-out CI gate", () => {
     const { run, calls } = scriptedRun(() => ({ code: 0 }));
 
     const result = await closeOutTicket(
-      { cwd: repo, events: bus, git: gitRunner(repo), run, settingsDeps: isolatedSettings(repo) },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        run,
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: "effort/demo", pushPolicy: "always" },
+      },
     );
 
     expect(result.ok).toBe(true);
     expect(result.ciSource).toBe("commands");
-    expect(calls.map((call) => call.command)).toEqual(["tsc --noEmit", "npm test"]);
+    expect(calls.map((call) => call.command)).toEqual([
+      "tsc --noEmit",
+      "npm test",
+    ]);
     expect(result.ciCommand).toContain("tsc --noEmit");
     expect(result.ciCommand).toContain("npm test");
   });
@@ -868,8 +1118,19 @@ describe("the close-out CI gate", () => {
     const { run, calls } = scriptedRun(() => ({ code: 0 }));
 
     const result = await closeOutTicket(
-      { cwd: repo, events: bus, git: gitRunner(repo), run, settingsDeps: isolatedSettings(repo) },
-      { effort: "demo", ticket: "one", title: "Ticket one", brief: { effortBranch: "effort/demo", pushPolicy: "always" } },
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        run,
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        ticket: "one",
+        title: "Ticket one",
+        brief: { effortBranch: "effort/demo", pushPolicy: "always" },
+      },
     );
 
     expect(result.ok).toBe(true);

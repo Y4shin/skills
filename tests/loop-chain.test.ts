@@ -11,7 +11,15 @@
  * the child would have run.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
@@ -46,7 +54,11 @@ import {
 // ─── Scratch repositories ────────────────────────────────────────────────────
 
 /** A command runner that lets every declared gate command pass. */
-const PASSING_COMMAND_RUN: CommandRun = async () => ({ code: 0, output: "", durationMs: 0 });
+const PASSING_COMMAND_RUN: CommandRun = async () => ({
+  code: 0,
+  output: "",
+  durationMs: 0,
+});
 
 /** The test command config every chain fixture declares: silent conventional names, one check. */
 const CHAIN_COMMANDS = {
@@ -120,8 +132,12 @@ function makeRepo(options: ChainRepoOptions = {}): string {
         ...(options.subtype !== undefined ? { subtype: options.subtype } : {}),
         size: options.size === undefined ? "m" : options.size,
         workflow_state: options.workflowState ?? "ready",
-        ...(options.ticketBody !== undefined ? { body: options.ticketBody } : {}),
-        ...(options.ticketExtra !== undefined ? { extra: options.ticketExtra } : {}),
+        ...(options.ticketBody !== undefined
+          ? { body: options.ticketBody }
+          : {}),
+        ...(options.ticketExtra !== undefined
+          ? { extra: options.ticketExtra }
+          : {}),
       },
     ],
   }).repo;
@@ -176,7 +192,9 @@ interface StubBus extends DelegationEventBus {
  * answer queued with a microtask so the awaiting delegation has subscribed
  * before the response arrives.
  */
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>): StubBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer | Promise<FakeAnswer>,
+): StubBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const requests: DelegationRequest[] = [];
   const deliver = (event: string, data: unknown): void => {
@@ -208,7 +226,11 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise
         const response =
           "transport" in answer
             ? { ...base, ...answer.transport }
-            : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+            : {
+                ...base,
+                status: "completed",
+                result: { kind: "structured", value: answer.value },
+              };
         queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
       });
     },
@@ -216,7 +238,10 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer | Promise
 }
 
 /** The happy-path answers; the land responder performs the real merge in the repo. */
-function happyResponder(repo: string, options: { merge?: boolean; deviates?: boolean } = {}) {
+function happyResponder(
+  repo: string,
+  options: { merge?: boolean; deviates?: boolean } = {},
+) {
   const merge = options.merge !== false;
   return (request: DelegationRequest): FakeAnswer => {
     switch (request.agent) {
@@ -238,13 +263,24 @@ function happyResponder(repo: string, options: { merge?: boolean; deviates?: boo
       case "loop-land-worker": {
         if (merge) {
           runGit(repo, ["checkout", "-q", "effort/demo"]);
-          runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"]);
+          runGit(repo, [
+            "merge",
+            "--no-ff",
+            "ticket/one",
+            "-m",
+            "ticket(one): One",
+          ]);
           runGit(repo, ["branch", "-d", "ticket/one"]);
         }
         return structured({ merged: merge, branch_deleted: merge });
       }
       default:
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
     }
   };
 }
@@ -256,7 +292,11 @@ function snapshot(dir: string): Array<[string, string]> {
     for (const name of readdirSync(current).sort()) {
       const path = join(current, name);
       if (statSync(path).isDirectory()) walk(path);
-      else out.push([relative(dir, path).split("\\").join("/"), readFileSync(path, "utf-8")]);
+      else
+        out.push([
+          relative(dir, path).split("\\").join("/"),
+          readFileSync(path, "utf-8"),
+        ]);
     }
   };
   walk(dir);
@@ -304,9 +344,18 @@ describe("the command runs one ready feature ticket through its chain", () => {
     // The ticket branch was created off the effort branch and checked out
     // before the first dispatch.
     expect(
-      gitCalls.some((args) => args[0] === "branch" && args[1] === "ticket/one" && args[2] === "effort/demo"),
+      gitCalls.some(
+        (args) =>
+          args[0] === "branch" &&
+          args[1] === "ticket/one" &&
+          args[2] === "effort/demo",
+      ),
     ).toBe(true);
-    expect(gitCalls.some((args) => args[0] === "checkout" && args[1] === "ticket/one")).toBe(true);
+    expect(
+      gitCalls.some(
+        (args) => args[0] === "checkout" && args[1] === "ticket/one",
+      ),
+    ).toBe(true);
     // The work landed on the effort branch and the ticket branch is gone.
     expect(currentBranch(repo)).toBe("effort/demo");
     expect(branches(repo)).toEqual(["effort/demo"]);
@@ -314,7 +363,9 @@ describe("the command runs one ready feature ticket through its chain", () => {
     // The start tag is present.
     expect(tags(repo)).toContain("loop/ticket-started/one");
     // The state pointer names the ticket.
-    expect(readFileSync(join(repo, "docs", "tasks", "state.yaml"), "utf-8")).toContain("task: one");
+    expect(
+      readFileSync(join(repo, "docs", "tasks", "state.yaml"), "utf-8"),
+    ).toContain("task: one");
     // The report names the landed outcome.
     expect(report.text).toContain("landed");
     expect(report.text).toContain("one");
@@ -350,7 +401,11 @@ describe("a bug ticket runs the lean chain", () => {
       "loop-slice-verifier",
       "loop-land-worker",
     ]);
-    expect(bus.requests.map((r) => r.nodeId)).toEqual(["tdd.one", "verify.one", "land.one"]);
+    expect(bus.requests.map((r) => r.nodeId)).toEqual([
+      "tdd.one",
+      "verify.one",
+      "land.one",
+    ]);
     expect(report.chain?.refs.deviation).toBeUndefined();
     expect(report.chain?.deviation).toBeUndefined();
     // The tdd step for a bug effort is not handed an architecture document pointer.
@@ -387,7 +442,10 @@ describe("the branch step follows the git profile brief", () => {
     // The profile's brief named ticket/one off effort/demo; the chain created
     // it, checked it out, and the first dispatch ran on it.
     const branchIndex = gitCalls.findIndex(
-      (args) => args[0] === "branch" && args[1] === "ticket/one" && args[2] === "effort/demo",
+      (args) =>
+        args[0] === "branch" &&
+        args[1] === "ticket/one" &&
+        args[2] === "effort/demo",
     );
     const checkoutIndex = gitCalls.findIndex(
       (args) => args[0] === "checkout" && args[1] === "ticket/one",
@@ -468,7 +526,12 @@ describe("resuming an interrupted ticket passes the branch step", () => {
     runGit(repo, ["tag", "--no-sign", "loop/ticket-started/one"]);
     write(join(repo, "partial.txt"), "partial\n");
     runGit(repo, ["add", "partial.txt"]);
-    runGit(repo, ["commit", "-q", "-m", "wip: partial work from the interrupted run"]);
+    runGit(repo, [
+      "commit",
+      "-q",
+      "-m",
+      "wip: partial work from the interrupted run",
+    ]);
 
     const branchesAtTdd: string[] = [];
     const bus = stubBus((request) => {
@@ -529,7 +592,11 @@ describe("resuming an interrupted ticket passes the branch step", () => {
     expect(result.outcome).toBe("landed");
     expect(gitCalls).toContainEqual(["branch", "ticket/one", "effort/demo"]);
     expect(gitCalls).toContainEqual(["checkout", "ticket/one"]);
-    expect(gitCalls).toContainEqual(["tag", "--no-sign", "loop/ticket-started/one"]);
+    expect(gitCalls).toContainEqual([
+      "tag",
+      "--no-sign",
+      "loop/ticket-started/one",
+    ]);
     expect(tags(repo)).toContain("loop/ticket-started/one");
   });
 
@@ -537,7 +604,8 @@ describe("resuming an interrupted ticket passes the branch step", () => {
     const repo = makeRepo();
     const baseGit = gitRunner(repo);
     const git = async (args: string[]): Promise<string> => {
-      if (args[0] === "branch") throw new Error("fatal: could not create branch");
+      if (args[0] === "branch")
+        throw new Error("fatal: could not create branch");
       return baseGit(args);
     };
     const bus = stubBus((request) => happyResponder(repo)(request));
@@ -642,7 +710,8 @@ describe("the uncertainty stop", () => {
 describe("the uncertainty ask", () => {
   const UNCERTAINTY = "docs/tasks/demo/tickets/one/.work/uncertainty.md";
   const RESOLUTION = "docs/tasks/demo/tickets/one/.work/resolution.md";
-  const CONTENTS = "# Uncertain\n\nShould the schema live in one file or two?\n";
+  const CONTENTS =
+    "# Uncertain\n\nShould the schema live in one file or two?\n";
 
   /** A bus whose first tdd answer leaves the uncertainty file and then lands. */
   function uncertainBus(repo: string, onResumed?: () => void) {
@@ -671,11 +740,16 @@ describe("the uncertainty ask", () => {
   /** A fake `pi.exec` that runs git in the scratch repository. */
   function execGit(repo: string) {
     return async (command: string, args: string[]) => {
-      if (command !== "git") return { code: 1, stdout: "", stderr: `unexpected command ${command}` };
+      if (command !== "git")
+        return { code: 1, stdout: "", stderr: `unexpected command ${command}` };
       try {
         return { code: 0, stdout: runGit(repo, args), stderr: "" };
       } catch (error) {
-        return { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+        return {
+          code: 1,
+          stdout: "",
+          stderr: error instanceof Error ? error.message : String(error),
+        };
       }
     };
   }
@@ -695,7 +769,12 @@ describe("the uncertainty ask", () => {
   test("reads the uncertainty file and puts its contents and identity to the operator seam", async () => {
     const repo = makeRepo();
     const bus = uncertainBus(repo);
-    const asked: Array<{ effort: string; ticket: string; path: string; contents: string }> = [];
+    const asked: Array<{
+      effort: string;
+      ticket: string;
+      path: string;
+      contents: string;
+    }> = [];
     const handler = createLoopCommandHandler({
       cwd: repo,
       settingsDeps: isolatedSettings(repo),
@@ -767,7 +846,9 @@ describe("the uncertainty ask", () => {
     // before the worker was re-dispatched, so the worker reads what was decided.
     expect(workerSawResolution).toBe(`${RESOLUTION_TEXT}\n`);
     expect(workerSawUncertainty).toBe(false);
-    expect(readFileSync(join(repo, RESOLUTION), "utf-8")).toBe(`${RESOLUTION_TEXT}\n`);
+    expect(readFileSync(join(repo, RESOLUTION), "utf-8")).toBe(
+      `${RESOLUTION_TEXT}\n`,
+    );
     expect(existsSync(join(repo, UNCERTAINTY))).toBe(false);
     expect(bus.requests.map((r) => r.agent)).toEqual([
       "loop-tdd-worker",
@@ -827,7 +908,9 @@ describe("the uncertainty ask", () => {
 
     expect(report.ok).toBe(true);
     expect(report.chain?.outcome).toBe("landed");
-    const tdd = bus.requests.filter((request) => request.agent === "loop-tdd-worker");
+    const tdd = bus.requests.filter(
+      (request) => request.agent === "loop-tdd-worker",
+    );
     expect(tdd).toHaveLength(3);
     // The rung 1 retry after the resolution carries it, and the rung 2 dispatch
     // carries it again: the ladder's fresh attempt does not drop the decision.
@@ -844,7 +927,8 @@ describe("the uncertainty ask", () => {
     }
     const commands = new Map<string, CommandOptions>();
     registerLoopCommand({
-      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      registerCommand: (name: string, options: CommandOptions) =>
+        commands.set(name, options),
       events: bus,
       exec: execGit(repo),
     } as unknown as Parameters<typeof registerLoopCommand>[0]);
@@ -870,10 +954,14 @@ describe("the uncertainty ask", () => {
 
     expect(confirms).toHaveLength(1);
     expect(confirms[0]!.title).toContain("one");
-    expect(confirms[0]!.message).toContain("Should the schema live in one file or two?");
+    expect(confirms[0]!.message).toContain(
+      "Should the schema live in one file or two?",
+    );
     expect(existsSync(join(repo, RESOLUTION))).toBe(false);
     expect(existsSync(join(repo, UNCERTAINTY))).toBe(true);
-    expect(notified.join("\n")).toContain("Should the schema live in one file or two?");
+    expect(notified.join("\n")).toContain(
+      "Should the schema live in one file or two?",
+    );
   });
 });
 
@@ -883,7 +971,8 @@ describe("a declined or absent uncertainty answer", () => {
   const UNCERTAINTY = "docs/tasks/demo/tickets/one/.work/uncertainty.md";
   const RESOLUTION = "docs/tasks/demo/tickets/one/.work/resolution.md";
   const WORK_DIR = "docs/tasks/demo/tickets/one/.work";
-  const CONTENTS = "# Uncertain\n\nShould the schema live in one file or two?\n";
+  const CONTENTS =
+    "# Uncertain\n\nShould the schema live in one file or two?\n";
 
   function uncertainBus(repo: string) {
     return stubBus((request) => {
@@ -906,44 +995,50 @@ describe("a declined or absent uncertainty answer", () => {
     expect(existsSync(join(repo, RESOLUTION))).toBe(false);
     expect(readdirSync(join(repo, WORK_DIR))).toEqual(["uncertainty.md"]);
     expect(readFileSync(join(repo, UNCERTAINTY), "utf-8")).toBe(CONTENTS);
-    expect(readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"), "utf-8")).toBe(
-      ticketDoc,
-    );
+    expect(
+      readFileSync(
+        join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+        "utf-8",
+      ),
+    ).toBe(ticketDoc);
   }
 
   test.each([
     ["null", null],
     ["an empty string", "   "],
     ["undefined", undefined],
-  ])("an operator answering %s leaves the tree re-derivable and reports the stop", async (_label, answer) => {
-    const repo = makeRepo();
-    const bus = uncertainBus(repo);
-    const ticketDoc = readFileSync(
-      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
-      "utf-8",
-    );
-    const handler = createLoopCommandHandler({
-      cwd: repo,
-      settingsDeps: isolatedSettings(repo),
-      events: bus,
-      git: gitRunner(repo),
-      operatorResolution: () => answer,
-    });
+  ])(
+    "an operator answering %s leaves the tree re-derivable and reports the stop",
+    async (_label, answer) => {
+      const repo = makeRepo();
+      const bus = uncertainBus(repo);
+      const ticketDoc = readFileSync(
+        join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+        "utf-8",
+      );
+      const handler = createLoopCommandHandler({
+        cwd: repo,
+        settingsDeps: isolatedSettings(repo),
+        events: bus,
+        git: gitRunner(repo),
+        operatorResolution: () => answer,
+      });
 
-    const report = await handler("demo", {});
+      const report = await handler("demo", {});
 
-    expect(report.ok).toBe(false);
-    expect(report.chain?.outcome).toBe("uncertainty");
-    expect(report.chain?.resolution_path).toBeUndefined();
-    expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
-    expect(report.state).toBe("open-tickets");
-    expect(report.worked).toEqual([]);
-    expect(report.refusal).toContain("declined");
-    expect(report.refusal).toContain(UNCERTAINTY);
-    // No re-dispatch after the declined answer: only the first tdd step ran.
-    expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
-    assertTreeLeftForRerun(repo, ticketDoc);
-  });
+      expect(report.ok).toBe(false);
+      expect(report.chain?.outcome).toBe("uncertainty");
+      expect(report.chain?.resolution_path).toBeUndefined();
+      expect(report.chain?.uncertainty_path).toBe(UNCERTAINTY);
+      expect(report.state).toBe("open-tickets");
+      expect(report.worked).toEqual([]);
+      expect(report.refusal).toContain("declined");
+      expect(report.refusal).toContain(UNCERTAINTY);
+      // No re-dispatch after the declined answer: only the first tdd step ran.
+      expect(bus.requests.map((r) => r.agent)).toEqual(["loop-tdd-worker"]);
+      assertTreeLeftForRerun(repo, ticketDoc);
+    },
+  );
 
   test("an absent live seam leaves the same re-derivable tree and reports the stop", async () => {
     const repo = makeRepo();
@@ -1045,7 +1140,8 @@ describe("the scope stop", () => {
         runGit(repo, ["add", "ticket-one.txt"]);
         runGit(repo, ["commit", "-q", "-m", "wip: one"]);
       }
-      if (request.agent === "loop-deviation-reporter") return structured(fields);
+      if (request.agent === "loop-deviation-reporter")
+        return structured(fields);
       return happyResponder(repo)(request);
     });
   }
@@ -1130,7 +1226,8 @@ describe("the scope stop", () => {
 
     const report = await handler("demo", {});
 
-    const deviationReport = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    const deviationReport =
+      "docs/tasks/demo/tickets/one/deviation-reports/one.md";
     // The report names what changed and where the operator can look.
     expect(report.text).toContain("scope stop");
     expect(report.text).toContain("ticket/one");
@@ -1152,7 +1249,8 @@ describe("the scope stop", () => {
 // ─── The planning-work stop: a discovery mid-implementation hands back ───────
 
 describe("the planning-work stop", () => {
-  const PLANNING = "the config schema needs a research spike before this ticket can be implemented";
+  const PLANNING =
+    "the config schema needs a research spike before this ticket can be implemented";
 
   function planningBus(repo: string) {
     return stubBus((request) => {
@@ -1245,7 +1343,10 @@ describe("the planning-work stop", () => {
       "spec.md",
       "tickets",
     ]);
-    const ticketDoc = readFileSync(join(ticketsDir, "one", "ticket.md"), "utf-8");
+    const ticketDoc = readFileSync(
+      join(ticketsDir, "one", "ticket.md"),
+      "utf-8",
+    );
     expect(ticketDoc).toContain("workflow_state: ready");
   });
 });
@@ -1265,7 +1366,9 @@ describe("a gate refusal", () => {
     // A feature effort with no architecture document fails the preflight.
     rmSync(join(repo, "docs", "tasks", "demo", "architecture.md"));
     const bus = stubBus((request) => happyResponder(repo)(request));
-    const snapshotBefore = snapshot(join(repo, "docs", "tasks", "demo", "tickets"));
+    const snapshotBefore = snapshot(
+      join(repo, "docs", "tasks", "demo", "tickets"),
+    );
 
     const result = await runTicketChain(
       { cwd: repo, events: bus, git: gitRunner(repo) },
@@ -1288,7 +1391,9 @@ describe("a gate refusal", () => {
     expect(bus.requests).toEqual([]);
     expect(result.question).toBeUndefined();
     expect(result.created).toBeUndefined();
-    expect(snapshot(join(repo, "docs", "tasks", "demo", "tickets"))).toEqual(snapshotBefore);
+    expect(snapshot(join(repo, "docs", "tasks", "demo", "tickets"))).toEqual(
+      snapshotBefore,
+    );
   });
 
   test("the command refuses a refused ticket before any chain runs", async () => {
@@ -1399,7 +1504,10 @@ describe("the escalation ladder", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "another run would not plausibly help" });
+        return structured({
+          outcome: "escalate",
+          proposal: "another run would not plausibly help",
+        });
       }
       return happyResponder(repo)(request);
     });
@@ -1411,15 +1519,21 @@ describe("the escalation ladder", () => {
 
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
-    const tddRequests = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
+    const tddRequests = bus.requests.filter(
+      (r) => r.agent === "loop-tdd-worker",
+    );
     expect(tddRequests).toHaveLength(2);
     expect(tddRequests.map((r) => r.nodeId)).toEqual(["tdd.one", "tdd-2.one"]);
     // Rung 1 uses the size budget and rung 2 raises it by 50 percent.
     expect(tddRequests[0]!.timeoutMs).toBe(ticketBudgetMs("m"));
-    expect(tddRequests[1]!.timeoutMs).toBe(Math.round(ticketBudgetMs("m") * 1.5));
+    expect(tddRequests[1]!.timeoutMs).toBe(
+      Math.round(ticketBudgetMs("m") * 1.5),
+    );
     // The partial diff is carried into the diagnostic evidence.
     expect(result.escalation?.last_failure).toContain("README.md");
-    expect(result.escalation?.proposal).toBe("another run would not plausibly help");
+    expect(result.escalation?.proposal).toBe(
+      "another run would not plausibly help",
+    );
     // The final hand-back question names the three moves.
     expect(result.question).toContain("redeploy");
     expect(result.question).toContain("split");
@@ -1438,10 +1552,15 @@ describe("the escalation ladder", () => {
     });
     const bus = stubBus((request) => {
       if (request.agent === "loop-tdd-worker") {
-        return { transport: { status: "failed", error: "too much for one pass" } };
+        return {
+          transport: { status: "failed", error: "too much for one pass" },
+        };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "ask the operator" });
+        return structured({
+          outcome: "escalate",
+          proposal: "ask the operator",
+        });
       }
       return happyResponder(repo)(request);
     });
@@ -1454,9 +1573,16 @@ describe("the escalation ladder", () => {
     expect(result.ok).toBe(false);
     expect(result.outcome).toBe("escalated");
     expect(result.created).toBeUndefined();
-    expect(bus.requests.filter((r) => r.agent === "loop-tdd-worker")).toHaveLength(2);
-    expect(bus.requests.filter((r) => r.agent === "loop-split")).toHaveLength(0);
-    const original = readFileSync(join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"), "utf-8");
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-tdd-worker"),
+    ).toHaveLength(2);
+    expect(bus.requests.filter((r) => r.agent === "loop-split")).toHaveLength(
+      0,
+    );
+    const original = readFileSync(
+      join(repo, "docs", "tasks", "demo", "tickets", "one", "ticket.md"),
+      "utf-8",
+    );
     expect(original).toContain("status: stable");
     expect(original).not.toContain("status: deprecated");
     expect(result.diagnosis).toContain("too much for one pass");
@@ -1485,7 +1611,10 @@ describe("the verdict gate", () => {
     const repo = makeRepo();
     const bus = stubBus((request) =>
       request.agent === "loop-slice-verifier"
-        ? structured({ verdict: "refuse", findings: ["tests/one.test.ts failed"] })
+        ? structured({
+            verdict: "refuse",
+            findings: ["tests/one.test.ts failed"],
+          })
         : happyResponder(repo)(request),
     );
 
@@ -1498,7 +1627,9 @@ describe("the verdict gate", () => {
     expect(result.outcome).toBe("refused");
     expect(result.step).toBe("verify");
     expect(result.findings).toEqual(["tests/one.test.ts failed"]);
-    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier")).toHaveLength(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-slice-verifier"),
+    ).toHaveLength(1);
     expect(bus.requests.map((r) => r.agent)).not.toContain("loop-land-worker");
   });
 
@@ -1506,7 +1637,9 @@ describe("the verdict gate", () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
       if (request.agent === "loop-slice-verifier") {
-        const verifyCount = bus.requests.filter((r) => r.agent === "loop-slice-verifier").length;
+        const verifyCount = bus.requests.filter(
+          (r) => r.agent === "loop-slice-verifier",
+        ).length;
         if (verifyCount === 1) {
           // No verdict field at all: the schema refuses it as a missing marker.
           return structured({ findings: [] });
@@ -1527,10 +1660,11 @@ describe("the verdict gate", () => {
     );
 
     expect(result.outcome).toBe("landed");
-    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier").map((r) => r.nodeId)).toEqual([
-      "verify.one",
-      "verify-2.one",
-    ]);
+    expect(
+      bus.requests
+        .filter((r) => r.agent === "loop-slice-verifier")
+        .map((r) => r.nodeId),
+    ).toEqual(["verify.one", "verify-2.one"]);
   });
 
   test("a second missing verdict fails closed", async () => {
@@ -1550,7 +1684,9 @@ describe("the verdict gate", () => {
     expect(result.outcome).toBe("failed");
     expect(result.step).toBe("verify");
     expect(result.reason).toContain("no verdict");
-    expect(bus.requests.filter((r) => r.agent === "loop-slice-verifier")).toHaveLength(2);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-slice-verifier"),
+    ).toHaveLength(2);
   });
 });
 

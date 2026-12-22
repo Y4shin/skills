@@ -87,7 +87,11 @@ export function createLoopGit(run: GitRun): LoopGit {
         const detail = messageOf(error);
         // A path list that changed nothing new is not a failure of the step:
         // the repair or the note was already committed by the step before.
-        if (/nothing (?:to commit|added to commit)|no changes added to commit/i.test(detail)) {
+        if (
+          /nothing (?:to commit|added to commit)|no changes added to commit/i.test(
+            detail,
+          )
+        ) {
           return false;
         }
         throw error;

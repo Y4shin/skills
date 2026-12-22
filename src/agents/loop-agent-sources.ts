@@ -50,8 +50,14 @@ export const LOOP_AGENTS: readonly LoopAgentSource[] = [
   { name: "loop-land-worker", fieldsSchema: LAND_FIELDS_SCHEMA },
   { name: "loop-ci-fixer", fieldsSchema: CI_FIX_FIELDS_SCHEMA },
   { name: "loop-harvest-worker", fieldsSchema: HARVEST_FIELDS_SCHEMA },
-  { name: "loop-architecture-reconciler", fieldsSchema: RECONCILE_FIELDS_SCHEMA },
-  { name: "loop-advisory-reviewer", fieldsSchema: ADVISORY_REVIEW_FIELDS_SCHEMA },
+  {
+    name: "loop-architecture-reconciler",
+    fieldsSchema: RECONCILE_FIELDS_SCHEMA,
+  },
+  {
+    name: "loop-advisory-reviewer",
+    fieldsSchema: ADVISORY_REVIEW_FIELDS_SCHEMA,
+  },
   { name: "loop-coherence-refactorer", fieldsSchema: COHERENCE_FIELDS_SCHEMA },
   { name: "loop-test-runner", fieldsSchema: SUITE_GATE_FIELDS_SCHEMA },
   { name: "loop-effort-reviewer", fieldsSchema: EFFORT_REVIEW_FIELDS_SCHEMA },
@@ -71,14 +77,21 @@ function loopAgentByName(name: string): LoopAgentSource | undefined {
  */
 export function renderOutputSchema(fieldsSchema: JsonSchema): string {
   const json = JSON.stringify(envelopeSchema(fieldsSchema), null, 2);
-  return ["outputSchema: |", ...json.split("\n").map((line) => `  ${line}`)].join("\n");
+  return [
+    "outputSchema: |",
+    ...json.split("\n").map((line) => `  ${line}`),
+  ].join("\n");
 }
 
 /** Replace the frontmatter `outputSchema` block with the rendered one. */
-function replaceOutputSchema(frontmatter: string, fieldsSchema: JsonSchema): string {
+function replaceOutputSchema(
+  frontmatter: string,
+  fieldsSchema: JsonSchema,
+): string {
   const lines = frontmatter.split("\n");
   const start = lines.findIndex((line) => line.startsWith("outputSchema:"));
-  if (start === -1) throw new Error("the agent frontmatter declares no outputSchema");
+  if (start === -1)
+    throw new Error("the agent frontmatter declares no outputSchema");
   let end = start + 1;
   while (end < lines.length && /^[ \t]/.test(lines[end])) end++;
   return [
@@ -113,7 +126,9 @@ export const SHARED_PROCEDURE_IDS = [
 export type SharedProcedureId = (typeof SHARED_PROCEDURE_IDS)[number];
 
 /** Which agents carry which shared procedure block, role and loop agent alike. */
-export const AGENT_SHARED_PROCEDURES: Readonly<Record<string, SharedProcedureId>> = {
+export const AGENT_SHARED_PROCEDURES: Readonly<
+  Record<string, SharedProcedureId>
+> = {
   "tdd-worker": "tdd-procedure",
   "loop-tdd-worker": "tdd-procedure",
   "slice-verifier": "verify-procedure",
@@ -133,7 +148,8 @@ const procedureFragments = new Map<SharedProcedureId, string>();
 /** The deviation report's shared prose tokens, filled from its one vocabulary. */
 const DEVIATION_PROCEDURE_TOKENS: Readonly<Record<string, string>> = {
   "{{DEVIATION_SECTION_API_SURFACE}}": DEVIATION_SECTIONS.apiSurface,
-  "{{DEVIATION_SECTION_ABSTRACTION_USAGE}}": DEVIATION_SECTIONS.abstractionUsage,
+  "{{DEVIATION_SECTION_ABSTRACTION_USAGE}}":
+    DEVIATION_SECTIONS.abstractionUsage,
   "{{DEVIATION_SECTION_OUT_OF_SCOPE}}": DEVIATION_SECTIONS.outOfScope,
   "{{DEVIATION_PLANNED_MARKER}}": DEVIATION_PLANNED_MARKER,
 };
@@ -141,7 +157,10 @@ const DEVIATION_PROCEDURE_TOKENS: Readonly<Record<string, string>> = {
 /** Fill the reported headings and marker into the deviation procedure template. */
 function renderProcedure(id: SharedProcedureId, text: string): string {
   if (id !== "deviation-procedure") return text;
-  return text.replace(/\{\{[A-Z_]+\}\}/g, (token) => DEVIATION_PROCEDURE_TOKENS[token] ?? token);
+  return text.replace(
+    /\{\{[A-Z_]+\}\}/g,
+    (token) => DEVIATION_PROCEDURE_TOKENS[token] ?? token,
+  );
 }
 
 /** Read one shared procedure fragment from its single source file. */
@@ -155,7 +174,11 @@ export function readSharedProcedure(id: SharedProcedureId): string {
 }
 
 /** Replace the marked shared procedure block with the one source's text. */
-function replaceSharedProcedure(body: string, name: string, id: SharedProcedureId): string {
+function replaceSharedProcedure(
+  body: string,
+  name: string,
+  id: SharedProcedureId,
+): string {
   const startMarker = `<!-- shared:${id}:start -->`;
   const endMarker = `<!-- shared:${id}:end -->`;
   const start = body.indexOf(startMarker);
@@ -180,16 +203,25 @@ export function renderAgentFile(content: string): string {
   const frontmatter = match[1];
   const name = frontmatterName(frontmatter);
   const source = loopAgentByName(name);
-  const renderedFrontmatter = source === undefined ? frontmatter : replaceOutputSchema(frontmatter, source.fieldsSchema);
+  const renderedFrontmatter =
+    source === undefined
+      ? frontmatter
+      : replaceOutputSchema(frontmatter, source.fieldsSchema);
   let body = content.slice(match[0].length);
   const procedure = AGENT_SHARED_PROCEDURES[name];
-  if (procedure !== undefined) body = replaceSharedProcedure(body, name, procedure);
+  if (procedure !== undefined)
+    body = replaceSharedProcedure(body, name, procedure);
   return `---\n${renderedFrontmatter}\n---\n${body}`;
 }
 
 /** The agent names the one source renders files for. */
 function generatedAgentNames(): string[] {
-  return [...new Set([...LOOP_AGENTS.map((agent) => agent.name), ...Object.keys(AGENT_SHARED_PROCEDURES)])];
+  return [
+    ...new Set([
+      ...LOOP_AGENTS.map((agent) => agent.name),
+      ...Object.keys(AGENT_SHARED_PROCEDURES),
+    ]),
+  ];
 }
 
 /** Rewrite every generated agent file under `root`; returns the paths written. */

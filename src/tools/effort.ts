@@ -9,18 +9,76 @@
  */
 
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  resolve as resolvePath,
+} from "node:path";
 import { Type } from "typebox";
-import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
-import { REVIEW_SEVERITIES, type ReviewSeverity } from "../core/review-severity.js";
-export { REVIEW_SEVERITIES, type ReviewSeverity } from "../core/review-severity.js";
+import {
+  parse,
+  dump,
+  type Document,
+  type FrontmatterData,
+} from "../core/frontmatter.js";
+import {
+  REVIEW_SEVERITIES,
+  type ReviewSeverity,
+} from "../core/review-severity.js";
+export {
+  REVIEW_SEVERITIES,
+  type ReviewSeverity,
+} from "../core/review-severity.js";
 import { slugRejection } from "../core/slug.js";
 import { oneLine } from "../core/shape.js";
-import { TYPE_LEAF, readMapSection, writeMapSection, effortDirOf, MAP_SECTION_NON_GOALS, MAP_SECTION_NON_NEGOTIABLE_FACTS, TASK_SUBTYPES, type Artifact } from "../core/art.js";
-import { effortGraphs, effortFrontier, effortFinalizable } from "../core/graph.js";
+import {
+  TYPE_LEAF,
+  readMapSection,
+  writeMapSection,
+  effortDirOf,
+  MAP_SECTION_NON_GOALS,
+  MAP_SECTION_NON_NEGOTIABLE_FACTS,
+  TASK_SUBTYPES,
+  type Artifact,
+} from "../core/art.js";
+import {
+  effortGraphs,
+  effortFrontier,
+  effortFinalizable,
+} from "../core/graph.js";
 import { effortFacts, undispositionedReviews } from "../core/phase-state.js";
 import { OKF_VERSION } from "../core/migrate.js";
-import { OptBool, OptStr, ScanHit, ScanIndex, Str, Tool, clearReadyForSpec, def, defStructured, findRoot, graphForPath, isDir, isFile, isInside, liveEffortDir, loadState, normalizedBody, outcome, parseArtifactFile, readArtifactTitle, readText, relPosix, requireV4Shape, resolveArt, saveState, scanMemo, taskRoot } from "./support.js";
+import {
+  OptBool,
+  OptStr,
+  ScanHit,
+  ScanIndex,
+  Str,
+  Tool,
+  clearReadyForSpec,
+  def,
+  defStructured,
+  findRoot,
+  graphForPath,
+  isDir,
+  isFile,
+  isInside,
+  liveEffortDir,
+  loadState,
+  normalizedBody,
+  outcome,
+  parseArtifactFile,
+  readArtifactTitle,
+  readText,
+  relPosix,
+  requireV4Shape,
+  resolveArt,
+  saveState,
+  scanMemo,
+  taskRoot,
+} from "./support.js";
 
 /**
  * The archival note the architecture writer leaves in the effort's spec: the
@@ -29,7 +87,8 @@ import { OptBool, OptStr, ScanHit, ScanIndex, Str, Tool, clearReadyForSpec, def,
  * note is appended once (idempotent) and nothing is deleted from the spec.
  * Returns whether the spec was written.
  */
-const ARCHIVAL_NOTE_MARKER = "The architecture content in this specification is archival";
+const ARCHIVAL_NOTE_MARKER =
+  "The architecture content in this specification is archival";
 
 function ensureArchivalNote(specPath: string): boolean {
   const doc = parseArtifactFile(specPath).doc;
@@ -86,7 +145,9 @@ function writeEffortRootArtifact(o: EffortRootWriteOptions): string {
   let hit: ScanHit | null = null;
   try {
     hit = resolveArt(root, o.selector, kind);
-  } catch { /* the effort may exist without the artifact yet: create it */ }
+  } catch {
+    /* the effort may exist without the artifact yet: create it */
+  }
 
   if (hit !== null) {
     refuseArchivedArtifact(root, hit.path);
@@ -98,8 +159,13 @@ function writeEffortRootArtifact(o: EffortRootWriteOptions): string {
     }
     if (publish) hit.doc.data.status = "stable";
     writeFileSync(hit.path, dump(hit.doc), "utf-8");
-    const suffix = o.afterWrite ? o.afterWrite(hit.path, dirname(hit.path)) : "";
-    const where = o.section !== undefined ? `wrote '## ${o.section}' in ${relPosix(root, hit.path)}` : `wrote ${relPosix(root, hit.path)}`;
+    const suffix = o.afterWrite
+      ? o.afterWrite(hit.path, dirname(hit.path))
+      : "";
+    const where =
+      o.section !== undefined
+        ? `wrote '## ${o.section}' in ${relPosix(root, hit.path)}`
+        : `wrote ${relPosix(root, hit.path)}`;
     return `${where}${publish ? " (status: stable)" : ""}${suffix}`;
   }
 
@@ -120,9 +186,16 @@ function writeEffortRootArtifact(o: EffortRootWriteOptions): string {
   const title =
     typeof o.title === "string" && o.title.trim() !== ""
       ? o.title.trim()
-      : readArtifactTitle(join(effortDir, "map.md")) ?? basename(effortDir);
+      : (readArtifactTitle(join(effortDir, "map.md")) ?? basename(effortDir));
   const path = join(effortDir, TYPE_LEAF[kind]);
-  writeFileSync(path, dump({ data: { type: kind, title, status: publish ? "stable" : "draft" }, body }), "utf-8");
+  writeFileSync(
+    path,
+    dump({
+      data: { type: kind, title, status: publish ? "stable" : "draft" },
+      body,
+    }),
+    "utf-8",
+  );
   const suffix = o.afterWrite ? o.afterWrite(path, effortDir) : "";
   return `wrote ${relPosix(root, path)} (created, status: ${publish ? "stable" : "draft"})${suffix}`;
 }
@@ -138,7 +211,10 @@ const REVIEW_PASSES = ["finalize", "end-of-effort"] as const;
 type ReviewPass = (typeof REVIEW_PASSES)[number];
 
 function reviewPathFor(effortDir: string, pass: ReviewPass): string {
-  return join(effortDir, pass === "end-of-effort" ? "end-of-effort-review.md" : "review.md");
+  return join(
+    effortDir,
+    pass === "end-of-effort" ? "end-of-effort-review.md" : "review.md",
+  );
 }
 
 // ─── Review artifact helpers (finalize-effort) ─────────────────────────────
@@ -170,7 +246,9 @@ function normalizeReconcile(raw: unknown): string | undefined {
     );
   }
   if (value === head || value === `${head}:`) {
-    throw new Error(`reconcile record '${head}:' needs a reason after the colon`);
+    throw new Error(
+      `reconcile record '${head}:' needs a reason after the colon`,
+    );
   }
   return value;
 }
@@ -190,31 +268,50 @@ interface ReviewFinding {
 function parseReviewFindings(raw: unknown): ReviewFinding[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) {
-    throw new Error("findings must be a list of { finding, severity, disposition, target } entries");
+    throw new Error(
+      "findings must be a list of { finding, severity, disposition, target } entries",
+    );
   }
   return raw.map((entry, i) => {
     const e = (entry ?? {}) as Record<string, unknown>;
     const finding = typeof e.finding === "string" ? e.finding.trim() : "";
     if (finding === "") {
-      throw new Error(`finding ${i + 1} is empty: every finding needs a one-line description`);
+      throw new Error(
+        `finding ${i + 1} is empty: every finding needs a one-line description`,
+      );
     }
     const severity = e.severity === undefined ? undefined : String(e.severity);
-    if (severity !== undefined && !(REVIEW_SEVERITIES as readonly string[]).includes(severity)) {
+    if (
+      severity !== undefined &&
+      !(REVIEW_SEVERITIES as readonly string[]).includes(severity)
+    ) {
       throw new Error(
         `invalid severity '${severity}' for '${finding}': use ${REVIEW_SEVERITIES.join(", ")}, ` +
           `or omit it`,
       );
     }
-    const disposition = e.disposition === undefined ? undefined : String(e.disposition);
-    if (disposition !== undefined && !(REVIEW_DISPOSITIONS as readonly string[]).includes(disposition)) {
+    const disposition =
+      e.disposition === undefined ? undefined : String(e.disposition);
+    if (
+      disposition !== undefined &&
+      !(REVIEW_DISPOSITIONS as readonly string[]).includes(disposition)
+    ) {
       throw new Error(
         `invalid disposition '${disposition}' for '${finding}': use ${REVIEW_DISPOSITIONS.join(", ")}, ` +
           `or omit it while the finding is untriaged`,
       );
     }
-    const target = typeof e.target === "string" && e.target.trim() !== "" ? e.target.trim() : undefined;
-    if ((disposition === "ticket" || disposition === "follow-up") && target === undefined) {
-      throw new Error(`disposition '${disposition}' for '${finding}' needs a target slug`);
+    const target =
+      typeof e.target === "string" && e.target.trim() !== ""
+        ? e.target.trim()
+        : undefined;
+    if (
+      (disposition === "ticket" || disposition === "follow-up") &&
+      target === undefined
+    ) {
+      throw new Error(
+        `disposition '${disposition}' for '${finding}' needs a target slug`,
+      );
     }
     return {
       finding,
@@ -243,7 +340,10 @@ function validateReviewTargets(
   for (const finding of findings) {
     if (finding.disposition === "ticket") {
       const known = index.hits.find(
-        (h) => h.art.type === "ticket" && h.art.slug === finding.target && isInside(effortDir, h.path),
+        (h) =>
+          h.art.type === "ticket" &&
+          h.art.slug === finding.target &&
+          isInside(effortDir, h.path),
       );
       if (known === undefined) {
         throw new Error(
@@ -280,7 +380,9 @@ function reviewDispositionLine(finding: ReviewFinding): string {
     default:
       line = `- ${finding.finding}: not yet triaged`;
   }
-  return finding.severity === undefined ? line : `${line} (severity: ${finding.severity})`;
+  return finding.severity === undefined
+    ? line
+    : `${line} (severity: ${finding.severity})`;
 }
 
 /**
@@ -289,7 +391,11 @@ function reviewDispositionLine(finding: ReviewFinding): string {
  * map path; the review writer also promises the review's own path, which only
  * exists after the first write.
  */
-function liveEffortDirOfArtifact(root: string, selector: string, want: string): string | null {
+function liveEffortDirOfArtifact(
+  root: string,
+  selector: string,
+  want: string,
+): string | null {
   const direct = liveEffortDir(root, selector);
   if (direct !== null) return direct;
   let hit: ScanHit;
@@ -311,7 +417,12 @@ function liveEffortDirOfArtifact(root: string, selector: string, want: string): 
  * directions: the origin records the child's slug, the child records the
  * origin.
  */
-function requireLinkedFollowUp(root: string, origin: string, target: string, subject: string): void {
+function requireLinkedFollowUp(
+  root: string,
+  origin: string,
+  target: string,
+  subject: string,
+): void {
   const childDir = liveEffortDir(root, target);
   if (childDir === null) {
     throw new Error(
@@ -407,14 +518,23 @@ function indexNames(body: string, section: string): string[] {
  * callers, so the two paths cannot drift on sorting again (the creation path
  * once sorted Live only while the archive path sorted both).
  */
-function writeTasksIndex(root: string, lists: { live: string[]; archived: string[] }): string {
+function writeTasksIndex(
+  root: string,
+  lists: { live: string[]; archived: string[] },
+): string {
   const indexPath = join(taskRoot(root), "index.md");
   const doc: Document = isFile(indexPath)
     ? parse(readText(indexPath))
-    : { data: { type: "index", okf_version: OKF_VERSION, title: "docs/tasks" }, body: "\n# docs/tasks\n" };
-  const sorted = (names: string[]): string[] => [...new Set(names)].sort((a, b) => a.localeCompare(b));
-  let body = writeMapSection(doc.body, "Live", indexSection(sorted(lists.live)));
-  body = writeMapSection(body, "Archived", indexSection(sorted(lists.archived)));
+    : {
+        data: { type: "index", okf_version: OKF_VERSION, title: "docs/tasks" },
+        body: "\n# docs/tasks\n",
+      };
+  const sorted = (names: string[]): string[] =>
+    [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  const liveIndex = indexSection(sorted(lists.live));
+  let body = writeMapSection(doc.body, "Live", liveIndex);
+  const archivedIndex = indexSection(sorted(lists.archived));
+  body = writeMapSection(body, "Archived", archivedIndex);
   doc.body = body;
   writeFileSync(indexPath, dump(doc), "utf-8");
   return indexPath;
@@ -435,7 +555,9 @@ export function effortTools(): Record<string, Tool> {
       {
         selector: Str("Map slug or path"),
         section: Str("The '##' heading name, without the marks"),
-        content: Str("The section body; an empty string seeds an empty placeholder"),
+        content: Str(
+          "The section body; an empty string seeds an empty placeholder",
+        ),
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
@@ -445,9 +567,15 @@ export function effortTools(): Record<string, Tool> {
         const section = typeof p.section === "string" ? p.section.trim() : "";
         if (section === "") throw new Error("section name is empty");
         if (/\n/.test(section)) {
-          throw new Error(`section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`);
+          throw new Error(
+            `section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`,
+          );
         }
-        doc.body = writeMapSection(doc.body, section, typeof p.content === "string" ? p.content : "");
+        doc.body = writeMapSection(
+          doc.body,
+          section,
+          typeof p.content === "string" ? p.content : "",
+        );
         const cleared = clearReadyForSpec(doc);
         writeFileSync(path, dump(doc), "utf-8");
         return `wrote '## ${section}' in ${relPosix(root, path)}${cleared ? "; ready_for_spec cleared" : ""}`;
@@ -468,16 +596,29 @@ export function effortTools(): Record<string, Tool> {
         // The planning frontier is the ready edge of the task kind: the
         // vocabulary splits planning tasks from implementation tickets, and
         // only the planning kind gates the hand-off to the spec phase.
-        const frontier = (graph === null ? [] : effortFrontier(graph)).filter((a) => a.type === "task");
+        const frontier = (graph === null ? [] : effortFrontier(graph)).filter(
+          (a) => a.type === "task",
+        );
         if (frontier.length > 0) {
-          missing.push(`the planning frontier is not empty: ${frontier.map((a) => a.slug).join(", ")}`);
+          missing.push(
+            `the planning frontier is not empty: ${frontier.map((a) => a.slug).join(", ")}`,
+          );
         }
         const nonGoals = readMapSection(doc.body, MAP_SECTION_NON_GOALS);
-        if (nonGoals === null) missing.push(`the map has no '## ${MAP_SECTION_NON_GOALS}' section`);
-        else if (nonGoals.length === 0) missing.push(`'## ${MAP_SECTION_NON_GOALS}' is empty`);
-        const facts = readMapSection(doc.body, MAP_SECTION_NON_NEGOTIABLE_FACTS);
-        if (facts === null) missing.push(`the map has no '## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}' section`);
-        else if (facts.length === 0) missing.push(`'## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}' is empty`);
+        if (nonGoals === null)
+          missing.push(`the map has no '## ${MAP_SECTION_NON_GOALS}' section`);
+        else if (nonGoals.length === 0)
+          missing.push(`'## ${MAP_SECTION_NON_GOALS}' is empty`);
+        const facts = readMapSection(
+          doc.body,
+          MAP_SECTION_NON_NEGOTIABLE_FACTS,
+        );
+        if (facts === null)
+          missing.push(
+            `the map has no '## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}' section`,
+          );
+        else if (facts.length === 0)
+          missing.push(`'## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}' is empty`);
         else if (!/^\*\*.*\*\*/.test(facts[0].trim())) {
           missing.push(
             `'## ${MAP_SECTION_NON_NEGOTIABLE_FACTS}' does not open with the bolded effort-level success-test line`,
@@ -489,14 +630,17 @@ export function effortTools(): Record<string, Tool> {
         // line must be promoted to a task, folded into a canonical section,
         // or recorded out of scope before the flag is set.
         const fog = readMapSection(doc.body, "Fog");
-        const fogLines = (fog ?? []).map((line) => line.trim()).filter((line) => line !== "");
+        const fogLines = (fog ?? [])
+          .map((line) => line.trim())
+          .filter((line) => line !== "");
         if (fogLines.length > 0) {
           const preview = fogLines.slice(0, 3).join(" | ");
           // A placeholder sentence is the common case and reads as a bug in
           // the refusal unless it is named: the section is empty when it has
           // no lines, and "Nothing open." is a line.
           const placeholder =
-            fogLines.length === 1 && /^(nothing|none|n\/a|tbd)\b[^a-z]*$/i.test(fogLines[0])
+            fogLines.length === 1 &&
+            /^(nothing|none|n\/a|tbd)\b[^a-z]*$/i.test(fogLines[0])
               ? ` (the section holds only the placeholder '${fogLines[0]}': leave '## Fog' literally empty)`
               : "";
           missing.push(
@@ -553,7 +697,9 @@ export function effortTools(): Record<string, Tool> {
         "legacy shape).",
       {
         selector: Str("Effort slug, or the effort's architecture or map path"),
-        content: Str("The architecture body (markdown after the frontmatter), or one section's body"),
+        content: Str(
+          "The architecture body (markdown after the frontmatter), or one section's body",
+        ),
         title: OptStr("Title used only when the write creates the document"),
         publish: OptBool,
         section: OptStr(
@@ -563,11 +709,14 @@ export function effortTools(): Record<string, Tool> {
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
-        const section = typeof p.section === "string" ? p.section.trim() : undefined;
+        const section =
+          typeof p.section === "string" ? p.section.trim() : undefined;
         if (section !== undefined) {
           if (section === "") throw new Error("section name is empty");
           if (/\n/.test(section)) {
-            throw new Error(`section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`);
+            throw new Error(
+              `section name '${section.replace(/\n.*/s, "")}' must be a single '##' heading name`,
+            );
           }
         }
         return writeEffortRootArtifact({
@@ -597,7 +746,9 @@ export function effortTools(): Record<string, Tool> {
             // Legacy tolerance is input-only: a legacy arch-spec.md in the
             // effort means the tree has not been migrated, and creating the v5
             // document beside it would leave two architecture documents.
-            const legacy = index.hits.filter((h) => isInside(effortDir, h.path) && h.art.type === "arch spec");
+            const legacy = index.hits.filter(
+              (h) => isInside(effortDir, h.path) && h.art.type === "arch spec",
+            );
             if (legacy.length > 0) {
               throw new Error(
                 `effort '${effortName}' still holds the legacy architecture shape ` +
@@ -626,7 +777,9 @@ export function effortTools(): Record<string, Tool> {
           // archival: the spec gains a pointer (idempotent, nothing deleted).
           afterWrite: (_path, effortDir) => {
             const specPath = join(effortDir, "spec.md");
-            const noted = isFile(specPath) ? ensureArchivalNote(specPath) : false;
+            const noted = isFile(specPath)
+              ? ensureArchivalNote(specPath)
+              : false;
             return noted ? "; the spec now points at the architecture" : "";
           },
         });
@@ -649,10 +802,18 @@ export function effortTools(): Record<string, Tool> {
         "target that is not a live effort stamped origin_effort, a move while a finding is untriaged, and a " +
         "review that names more than one follow-up effort.",
       Type.Object({
-        selector: Type.String({ description: "Effort slug, or the effort's review or map path" }),
-        content: Type.String({ description: "The review body: the holistic review findings (markdown)" }),
+        selector: Type.String({
+          description: "Effort slug, or the effort's review or map path",
+        }),
+        content: Type.String({
+          description:
+            "The review body: the holistic review findings (markdown)",
+        }),
         title: Type.Optional(
-          Type.String({ description: "The review title; the existing title, else 'Review of <effort>'" }),
+          Type.String({
+            description:
+              "The review title; the existing title, else 'Review of <effort>'",
+          }),
         ),
         findings: Type.Optional(
           Type.Array(
@@ -668,18 +829,30 @@ export function effortTools(): Record<string, Tool> {
               ),
               disposition: Type.Optional(
                 Type.Union(
-                  [Type.Literal("ticket"), Type.Literal("follow-up"), Type.Literal("informational")],
-                  { description: "How the finding was dispositioned; omit while it is untriaged" },
+                  [
+                    Type.Literal("ticket"),
+                    Type.Literal("follow-up"),
+                    Type.Literal("informational"),
+                  ],
+                  {
+                    description:
+                      "How the finding was dispositioned; omit while it is untriaged",
+                  },
                 ),
               ),
               target: Type.Optional(
-                Type.String({ description: "The ticket slug (ticket) or follow-up effort slug (follow-up)" }),
+                Type.String({
+                  description:
+                    "The ticket slug (ticket) or follow-up effort slug (follow-up)",
+                }),
               ),
             }),
           ),
         ),
         follow_up: Type.Optional(
-          Type.String({ description: "The accepted follow-up effort the findings move into" }),
+          Type.String({
+            description: "The accepted follow-up effort the findings move into",
+          }),
         ),
         reconcile: Type.Optional(
           Type.String({
@@ -697,21 +870,31 @@ export function effortTools(): Record<string, Tool> {
           }),
         ),
         pass: Type.Optional(
-          Type.Union([Type.Literal("finalize"), Type.Literal("end-of-effort")], {
-            description:
-              "Which review pass writes: 'finalize' (default) writes review.md and owns the archive flag; " +
-              "'end-of-effort' writes end-of-effort-review.md, the advisory review implement-ticket records",
-          }),
+          Type.Union(
+            [Type.Literal("finalize"), Type.Literal("end-of-effort")],
+            {
+              description:
+                "Which review pass writes: 'finalize' (default) writes review.md and owns the archive flag; " +
+                "'end-of-effort' writes end-of-effort-review.md, the advisory review implement-ticket records",
+            },
+          ),
         ),
       }),
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const content = typeof p.content === "string" ? p.content.trim() : "";
         if (content === "") {
-          throw new Error("content is empty: a review write needs the findings body");
+          throw new Error(
+            "content is empty: a review write needs the findings body",
+          );
         }
-        const pass: ReviewPass = p.pass === "end-of-effort" ? "end-of-effort" : "finalize";
-        const effortDir = liveEffortDirOfArtifact(root, String(p.selector ?? ""), "review");
+        const pass: ReviewPass =
+          p.pass === "end-of-effort" ? "end-of-effort" : "finalize";
+        const effortDir = liveEffortDirOfArtifact(
+          root,
+          String(p.selector ?? ""),
+          "review",
+        );
         if (effortDir === null) {
           throw new Error(
             `no live effort '${p.selector}': run finalize-effort on an existing effort's review`,
@@ -726,7 +909,9 @@ export function effortTools(): Record<string, Tool> {
           // follow-up and it never sets the archive flag: the finalize
           // review owns that.
           if (p.reconcile !== undefined) {
-            throw new Error("the reconcile record belongs to the finalize review, not the advisory pass");
+            throw new Error(
+              "the reconcile record belongs to the finalize review, not the advisory pass",
+            );
           }
           if (p.accepted_for_archival !== undefined) {
             throw new Error(
@@ -740,12 +925,24 @@ export function effortTools(): Record<string, Tool> {
             );
           }
           const path = reviewPathFor(effortDir, pass);
-          const existing = isFile(path) ? parseArtifactFile(path).doc : undefined;
-          const givenTitle = typeof p.title === "string" && p.title.trim() !== "" ? p.title.trim() : undefined;
-          const title = givenTitle ?? `End-of-effort review of ${basename(effortDir)}`;
+          const existing = isFile(path)
+            ? parseArtifactFile(path).doc
+            : undefined;
+          const givenTitle =
+            typeof p.title === "string" && p.title.trim() !== ""
+              ? p.title.trim()
+              : undefined;
+          const title =
+            givenTitle ?? `End-of-effort review of ${basename(effortDir)}`;
           const advisoryFindings = parseReviewFindings(p.findings);
           if (advisoryFindings !== undefined) {
-            validateReviewTargets(root, scanMemo(root)(), effortDir, basename(effortDir), advisoryFindings);
+            validateReviewTargets(
+              root,
+              scanMemo(root)(),
+              effortDir,
+              basename(effortDir),
+              advisoryFindings,
+            );
           }
           const body =
             advisoryFindings === undefined
@@ -757,120 +954,173 @@ export function effortTools(): Record<string, Tool> {
                     ? "(no findings)"
                     : advisoryFindings.map(reviewDispositionLine).join("\n"),
                 );
-          const data: Record<string, unknown> = { ...(existing?.data ?? {}), type: "review", title, pass };
+          const data: Record<string, unknown> = {
+            ...(existing?.data ?? {}),
+            type: "review",
+            title,
+            pass,
+          };
           if (advisoryFindings !== undefined) {
-            data.dispositioned = advisoryFindings.every((f) => f.disposition !== undefined);
+            data.dispositioned = advisoryFindings.every(
+              (f) => f.disposition !== undefined,
+            );
           }
           writeFileSync(path, dump({ data, body }), "utf-8");
           return outcome(
             `wrote ${relPosix(root, path)} (advisory end-of-effort pass${
-              advisoryFindings === undefined ? "" : `, dispositioned: ${String(data.dispositioned)}`
+              advisoryFindings === undefined
+                ? ""
+                : `, dispositioned: ${String(data.dispositioned)}`
             })`,
-            { path: relPosix(root, path), pass, dispositioned: data.dispositioned },
+            {
+              path: relPosix(root, path),
+              pass,
+              dispositioned: data.dispositioned,
+            },
           );
         }
         {
-        const effortName = basename(effortDir);
-        const acceptedForArchival = p.accepted_for_archival;
-        if (acceptedForArchival !== undefined && typeof acceptedForArchival !== "boolean") {
-          throw new Error(
-            `accepted_for_archival must be a boolean, got '${String(acceptedForArchival)}'`,
+          const effortName = basename(effortDir);
+          const acceptedForArchival = p.accepted_for_archival;
+          if (
+            acceptedForArchival !== undefined &&
+            typeof acceptedForArchival !== "boolean"
+          ) {
+            throw new Error(
+              `accepted_for_archival must be a boolean, got '${String(acceptedForArchival)}'`,
+            );
+          }
+          const findings = parseReviewFindings(p.findings);
+          const followUp =
+            typeof p.follow_up === "string" && p.follow_up.trim() !== ""
+              ? p.follow_up.trim()
+              : undefined;
+
+          // Every disposition's target is validated against the tree, in both
+          // passes: a ticket disposition names a ticket this effort already has,
+          // a follow-up names an effort linked back by origin_effort.
+          const index = scanMemo(root)();
+          if (findings !== undefined)
+            validateReviewTargets(root, index, effortDir, effortName, findings);
+
+          const dispositioned =
+            findings !== undefined &&
+            findings.every((f) => f.disposition !== undefined);
+          const followUpFindings = (findings ?? []).filter(
+            (f) => f.disposition === "follow-up",
           );
-        }
-        const findings = parseReviewFindings(p.findings);
-        const followUp =
-          typeof p.follow_up === "string" && p.follow_up.trim() !== "" ? p.follow_up.trim() : undefined;
-
-        // Every disposition's target is validated against the tree, in both
-        // passes: a ticket disposition names a ticket this effort already has,
-        // a follow-up names an effort linked back by origin_effort.
-        const index = scanMemo(root)();
-        if (findings !== undefined) validateReviewTargets(root, index, effortDir, effortName, findings);
-
-        const dispositioned = findings !== undefined && findings.every((f) => f.disposition !== undefined);
-        const followUpFindings = (findings ?? []).filter((f) => f.disposition === "follow-up");
-        if (followUp !== undefined) {
-          if (followUpFindings.length === 0) {
+          if (followUp !== undefined) {
+            if (followUpFindings.length === 0) {
+              throw new Error(
+                `follow_up '${followUp}' was named but no finding is dispositioned into a follow-up effort`,
+              );
+            }
+            if (!dispositioned) {
+              throw new Error(
+                `cannot move the review to '${followUp}': every finding must be dispositioned first`,
+              );
+            }
+            const other = followUpFindings.find((f) => f.target !== followUp);
+            if (other !== undefined) {
+              throw new Error(
+                `the review moves to one follow-up effort: '${other.finding}' names '${other.target}', ` +
+                  `not '${followUp}'`,
+              );
+            }
+            requireLinkedFollowUp(
+              root,
+              effortName,
+              followUp,
+              "the follow-up effort",
+            );
+          } else if (followUpFindings.length > 0) {
             throw new Error(
-              `follow_up '${followUp}' was named but no finding is dispositioned into a follow-up effort`,
+              `finding '${followUpFindings[0].finding}' is dispositioned into follow-up effort ` +
+                `'${followUpFindings[0].target}': name it with follow_up so the findings move with the accepted effort`,
             );
           }
-          if (!dispositioned) {
-            throw new Error(
-              `cannot move the review to '${followUp}': every finding must be dispositioned first`,
+
+          const reviewPath = reviewPathFor(effortDir, "finalize");
+          const existing = isFile(reviewPath)
+            ? parseArtifactFile(reviewPath).doc
+            : undefined;
+          const givenTitle =
+            typeof p.title === "string" && p.title.trim() !== ""
+              ? p.title.trim()
+              : undefined;
+          const existingTitle =
+            typeof existing?.data.title === "string"
+              ? existing.data.title
+              : undefined;
+          const title =
+            givenTitle ?? existingTitle ?? `Review of ${effortName}`;
+          const record =
+            findings === undefined
+              ? "(not yet triaged)"
+              : findings.length === 0
+                ? "(no findings)"
+                : findings.map(reviewDispositionLine).join("\n");
+
+          // The origin keeps the disposition record. When the findings move, the
+          // origin's body is that record plus the pointer to the child; the full
+          // findings body lives only in the child (moved, not copied).
+          let originBody: string;
+          if (followUp !== undefined) {
+            const moved =
+              `The findings in this review moved to the follow-up effort \`${followUp}\`: the review ` +
+              `artifact is at \`docs/tasks/${followUp}/review.md\`.`;
+            originBody = writeMapSection(
+              `\n${moved}\n`,
+              REVIEW_DISPOSITIONS_SECTION,
+              record,
+            );
+          } else {
+            originBody = writeMapSection(
+              `\n${content}\n`,
+              REVIEW_DISPOSITIONS_SECTION,
+              record,
             );
           }
-          const other = followUpFindings.find((f) => f.target !== followUp);
-          if (other !== undefined) {
-            throw new Error(
-              `the review moves to one follow-up effort: '${other.finding}' names '${other.target}', ` +
-                `not '${followUp}'`,
-            );
+
+          if (followUp !== undefined) {
+            const childPath = join(taskRoot(root), followUp, "review.md");
+            const childDoc: Document = {
+              data: { type: "review", title, dispositioned: false },
+              body:
+                `\n> Moved from the effort \`${effortName}\`: these findings are the follow-up's work.\n\n` +
+                `${content}\n`,
+            };
+            writeFileSync(childPath, dump(childDoc), "utf-8");
           }
-          requireLinkedFollowUp(root, effortName, followUp, "the follow-up effort");
-        } else if (followUpFindings.length > 0) {
-          throw new Error(
-            `finding '${followUpFindings[0].finding}' is dispositioned into follow-up effort ` +
-              `'${followUpFindings[0].target}': name it with follow_up so the findings move with the accepted effort`,
-          );
-        }
 
-        const reviewPath = reviewPathFor(effortDir, "finalize");
-        const existing = isFile(reviewPath) ? parseArtifactFile(reviewPath).doc : undefined;
-        const givenTitle = typeof p.title === "string" && p.title.trim() !== "" ? p.title.trim() : undefined;
-        const existingTitle = typeof existing?.data.title === "string" ? existing.data.title : undefined;
-        const title = givenTitle ?? existingTitle ?? `Review of ${effortName}`;
-        const record =
-          findings === undefined
-            ? "(not yet triaged)"
-            : findings.length === 0
-              ? "(no findings)"
-              : findings.map(reviewDispositionLine).join("\n");
-
-        // The origin keeps the disposition record. When the findings move, the
-        // origin's body is that record plus the pointer to the child; the full
-        // findings body lives only in the child (moved, not copied).
-        let originBody: string;
-        if (followUp !== undefined) {
-          const moved =
-            `The findings in this review moved to the follow-up effort \`${followUp}\`: the review ` +
-            `artifact is at \`docs/tasks/${followUp}/review.md\`.`;
-          originBody = writeMapSection(`\n${moved}\n`, REVIEW_DISPOSITIONS_SECTION, record);
-        } else {
-          originBody = writeMapSection(`\n${content}\n`, REVIEW_DISPOSITIONS_SECTION, record);
-        }
-
-        if (followUp !== undefined) {
-          const childPath = join(taskRoot(root), followUp, "review.md");
-          const childDoc: Document = {
-            data: { type: "review", title, dispositioned: false },
-            body:
-              `\n> Moved from the effort \`${effortName}\`: these findings are the follow-up's work.\n\n` +
-              `${content}\n`,
+          // The reconcile record survives a triage rewrite that omits it: the
+          // reconcile happened before the findings were dispositioned.
+          const reconcile =
+            normalizeReconcile(p.reconcile) ??
+            (typeof existing?.data.reconcile === "string"
+              ? existing.data.reconcile
+              : undefined);
+          const docData: Record<string, unknown> = {
+            ...(existing?.data ?? {}),
+            type: "review",
+            title,
+            dispositioned,
           };
-          writeFileSync(childPath, dump(childDoc), "utf-8");
-        }
-
-        // The reconcile record survives a triage rewrite that omits it: the
-        // reconcile happened before the findings were dispositioned.
-        const reconcile =
-          normalizeReconcile(p.reconcile) ??
-          (typeof existing?.data.reconcile === "string" ? existing.data.reconcile : undefined);
-        const docData: Record<string, unknown> = {
-          ...(existing?.data ?? {}),
-          type: "review",
-          title,
-          dispositioned,
-        };
-        if (reconcile !== undefined) docData.reconcile = reconcile;
-        if (acceptedForArchival !== undefined) docData.accepted_for_archival = acceptedForArchival;
-        const doc: Document = { data: docData, body: originBody };
-        writeFileSync(reviewPath, dump(doc), "utf-8");
-        const movedNote = followUp !== undefined ? `; findings moved to ${followUp}` : "";
-        return outcome(
-          `wrote ${relPosix(root, reviewPath)} (dispositioned: ${dispositioned}${movedNote})`,
-          { path: relPosix(root, reviewPath), dispositioned, movedTo: followUp },
-        );
+          if (reconcile !== undefined) docData.reconcile = reconcile;
+          if (acceptedForArchival !== undefined)
+            docData.accepted_for_archival = acceptedForArchival;
+          const doc: Document = { data: docData, body: originBody };
+          writeFileSync(reviewPath, dump(doc), "utf-8");
+          const movedNote =
+            followUp !== undefined ? `; findings moved to ${followUp}` : "";
+          return outcome(
+            `wrote ${relPosix(root, reviewPath)} (dispositioned: ${dispositioned}${movedNote})`,
+            {
+              path: relPosix(root, reviewPath),
+              dispositioned,
+              movedTo: followUp,
+            },
+          );
         }
       },
     ),
@@ -896,15 +1146,22 @@ export function effortTools(): Record<string, Tool> {
         const title = typeof p.title === "string" ? p.title.trim() : "";
         const effortRejection = slugRejection(effort);
         if (effortRejection !== null) {
-          throw new Error(`invalid effort slug '${effort}': ${effortRejection}`);
+          throw new Error(
+            `invalid effort slug '${effort}': ${effortRejection}`,
+          );
         }
-        if (title === "") throw new Error("title is empty: an effort needs a title");
+        if (title === "")
+          throw new Error("title is empty: an effort needs a title");
         const originEffort =
-          typeof p.origin_effort === "string" && p.origin_effort.trim() !== "" ? p.origin_effort.trim() : undefined;
+          typeof p.origin_effort === "string" && p.origin_effort.trim() !== ""
+            ? p.origin_effort.trim()
+            : undefined;
         if (originEffort !== undefined) {
           const originRejection = slugRejection(originEffort);
           if (originRejection !== null) {
-            throw new Error(`invalid origin effort slug '${originEffort}': ${originRejection}`);
+            throw new Error(
+              `invalid origin effort slug '${originEffort}': ${originRejection}`,
+            );
           }
           if (liveEffortDir(root, originEffort) === null) {
             throw new Error(
@@ -925,9 +1182,16 @@ export function effortTools(): Record<string, Tool> {
         }
         mkdirSync(effortDir, { recursive: true });
         const mapPath = join(effortDir, "map.md");
-        writeFileSync(mapPath, dump(createEffortDocument(title, originEffort)), "utf-8");
+        writeFileSync(
+          mapPath,
+          dump(createEffortDocument(title, originEffort)),
+          "utf-8",
+        );
         registerLiveEffort(root, effort);
-        const linkNote = originEffort !== undefined ? `; linked to origin effort '${originEffort}'` : "";
+        const linkNote =
+          originEffort !== undefined
+            ? `; linked to origin effort '${originEffort}'`
+            : "";
         return `created ${relPosix(root, mapPath)} (both canonical sections seeded empty); registered '${effort}' in the root index${linkNote}`;
       },
     ),
@@ -950,8 +1214,16 @@ export function effortTools(): Record<string, Tool> {
         },
         title: Str("The task title"),
         mode: OptStr("'human' when the human must perform it; omit otherwise"),
-        blocked_by: { type: "array" as const, items: { type: "string" as const }, optional: true, description: "Planning task slugs in the same effort that must be done first" },
-        content: OptStr("The task body (the decision to settle, the known choices, the recommended answer)"),
+        blocked_by: {
+          type: "array" as const,
+          items: { type: "string" as const },
+          optional: true,
+          description:
+            "Planning task slugs in the same effort that must be done first",
+        },
+        content: OptStr(
+          "The task body (the decision to settle, the known choices, the recommended answer)",
+        ),
       },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
@@ -964,10 +1236,14 @@ export function effortTools(): Record<string, Tool> {
         if (title === "") throw new Error(`task '${slug}' has no title`);
         const subtype = String(p.subtype ?? "");
         if (!(TASK_SUBTYPES as readonly string[]).includes(subtype)) {
-          throw new Error(`invalid subtype '${subtype}': a task is '${TASK_SUBTYPES.join("' or '")}'`);
+          throw new Error(
+            `invalid subtype '${subtype}': a task is '${TASK_SUBTYPES.join("' or '")}'`,
+          );
         }
         if (p.mode !== undefined && p.mode !== "human") {
-          throw new Error(`invalid mode '${p.mode}': the only mode value is 'human'; omit it otherwise`);
+          throw new Error(
+            `invalid mode '${p.mode}': the only mode value is 'human'; omit it otherwise`,
+          );
         }
         const effortDir = liveEffortDir(root, p.effort);
         if (effortDir === null) {
@@ -978,22 +1254,34 @@ export function effortTools(): Record<string, Tool> {
         const mapHit = parseArtifactFile(join(effortDir, "map.md"));
         requireV4Shape(mapHit.art);
         const index = scanMemo(root)();
-        const clash = index.hits.find((h) => h.art.slug === slug && isInside(effortDir, h.path));
+        const clash = index.hits.find(
+          (h) => h.art.slug === slug && isInside(effortDir, h.path),
+        );
         if (clash !== undefined) {
           throw new Error(
             `'${slug}' already exists in '${p.effort}' (${clash.art.type} at ${relPosix(root, clash.path)})`,
           );
         }
-        if (isDir(join(effortDir, "tasks", slug)) || isDir(join(effortDir, "tickets", slug))) {
-          throw new Error(`'${slug}' already exists in '${p.effort}' (its directory is there)`);
+        if (
+          isDir(join(effortDir, "tasks", slug)) ||
+          isDir(join(effortDir, "tickets", slug))
+        ) {
+          throw new Error(
+            `'${slug}' already exists in '${p.effort}' (its directory is there)`,
+          );
         }
-        const blockedBy = Array.isArray(p.blocked_by) ? p.blocked_by.map(String) : [];
+        const blockedBy = Array.isArray(p.blocked_by)
+          ? p.blocked_by.map(String)
+          : [];
         for (const target of blockedBy) {
           if (target === slug) {
             throw new Error(`task '${slug}' cannot block on itself`);
           }
           const known = index.hits.find(
-            (h) => h.art.type === "task" && h.art.slug === target && isInside(effortDir, h.path),
+            (h) =>
+              h.art.type === "task" &&
+              h.art.slug === target &&
+              isInside(effortDir, h.path),
           );
           if (known === undefined) {
             throw new Error(
@@ -1018,7 +1306,10 @@ export function effortTools(): Record<string, Tool> {
           taskPath,
           dump({
             data,
-            body: typeof p.content === "string" && p.content.trim() !== "" ? normalizedBody(p.content) : "\n",
+            body:
+              typeof p.content === "string" && p.content.trim() !== ""
+                ? normalizedBody(p.content)
+                : "\n",
           }),
           "utf-8",
         );
@@ -1026,7 +1317,8 @@ export function effortTools(): Record<string, Tool> {
         // post-reconcile task addition forces one more Wayfinder pass. Only a
         // present `true` is rewritten (absent stays absent).
         const cleared = clearReadyForSpec(mapHit.doc);
-        if (cleared) writeFileSync(join(effortDir, "map.md"), dump(mapHit.doc), "utf-8");
+        if (cleared)
+          writeFileSync(join(effortDir, "map.md"), dump(mapHit.doc), "utf-8");
         return `created ${relPosix(root, taskPath)} (${subtype})${cleared ? "; ready_for_spec cleared" : ""}`;
       },
     ),
@@ -1045,11 +1337,15 @@ export function effortTools(): Record<string, Tool> {
         requireV4Shape(art);
         const effortKey = effortDirOf(path);
         if (effortKey === null || effortKey.split(/[\\/]/)[0] === "archive") {
-          throw new Error(`'${art.slug}' is not a live effort: it is archived or sits in no effort directory`);
+          throw new Error(
+            `'${art.slug}' is not a live effort: it is archived or sits in no effort directory`,
+          );
         }
         const graph = graphForPath(effortGraphs(scanMemo(root)()), path);
         if (graph === null) {
-          throw new Error(`'${art.slug}' sits in no effort graph; there is nothing coherent to archive`);
+          throw new Error(
+            `'${art.slug}' sits in no effort graph; there is nothing coherent to archive`,
+          );
         }
         const reason = effortFinalizable(graph);
         if (reason !== null) {
@@ -1073,7 +1369,9 @@ export function effortTools(): Record<string, Tool> {
         // phase-state module's: finalize-effort is through exactly when no
         // review it gates is undispositioned, so the phase state and this
         // refusal cannot drift.
-        const unDispositioned = undispositionedReviews(effortFacts(scanMemo(root)(), liveDir));
+        const unDispositioned = undispositionedReviews(
+          effortFacts(scanMemo(root)(), liveDir),
+        );
         if (unDispositioned.length > 0) {
           throw new Error(
             `cannot archive '${effortKey}': ${unDispositioned.map((a) => relPosix(root, a.path ?? "")).join(", ")} ` +
@@ -1126,7 +1424,9 @@ export function effortTools(): Record<string, Tool> {
 
         // 3. The root index: the effort leaves Live and joins Archived.
         const existingIndexPath = join(taskRoot(root), "index.md");
-        const existing = isFile(existingIndexPath) ? parse(readText(existingIndexPath)).body : "";
+        const existing = isFile(existingIndexPath)
+          ? parse(readText(existingIndexPath)).body
+          : "";
         const indexPath = writeTasksIndex(root, {
           live: indexNames(existing, "Live").filter((n) => n !== effortKey),
           archived: [...indexNames(existing, "Archived"), effortKey],

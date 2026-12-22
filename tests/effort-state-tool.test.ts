@@ -20,7 +20,13 @@
  * reads, so the two surfaces are compared against one source.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
@@ -30,7 +36,12 @@ import { PHASES, type EffortPhaseState } from "../src/core/phase-state.js";
 import taskWorkflow from "../src/pi.js";
 import { createTools } from "../src/pi.js";
 import { effortStatusView } from "../src/status.js";
-import { call, createTaskSession, reply, type TaskSession } from "./integration/harness.js";
+import {
+  call,
+  createTaskSession,
+  reply,
+  type TaskSession,
+} from "./integration/harness.js";
 
 // ─── Fixtures: a real effort tree on disk ───────────────────────────────────
 
@@ -42,7 +53,9 @@ afterAll(() => {
 
 /** One frontmatter document, in the shape the artifact parser reads. */
 function doc(fields: Record<string, string | boolean>): string {
-  const lines = Object.entries(fields).map(([key, value]) => `${key}: ${String(value)}`);
+  const lines = Object.entries(fields).map(
+    ([key, value]) => `${key}: ${String(value)}`,
+  );
   return `---\n${lines.join("\n")}\n---\n\n# ${String(fields.title ?? "Document")}\n`;
 }
 
@@ -65,16 +78,34 @@ interface SeedOptions {
  * graph: mid `implement-ticket` by default, so the current phase has a
  * position worth naming.
  */
-function seedEffort(root: string, name: string, options: SeedOptions = {}): string {
+function seedEffort(
+  root: string,
+  name: string,
+  options: SeedOptions = {},
+): string {
   const dir = options.archived
     ? join(root, "docs", "tasks", "archive", name)
     : join(root, "docs", "tasks", name);
   // The archive move deprecates the map and its done items; the spec keeps
   // its status, and the architecture is a living document like the spec.
   const itemStatus = options.archived ? "deprecated" : "stable";
-  write(join(dir, "map.md"), doc({ type: "map", title: "Map", ready_for_spec: true, status: itemStatus }));
-  write(join(dir, "spec.md"), doc({ type: "spec", title: "Spec", status: "stable" }));
-  write(join(dir, "architecture.md"), doc({ type: "architecture", title: "Architecture", status: "stable" }));
+  write(
+    join(dir, "map.md"),
+    doc({
+      type: "map",
+      title: "Map",
+      ready_for_spec: true,
+      status: itemStatus,
+    }),
+  );
+  write(
+    join(dir, "spec.md"),
+    doc({ type: "spec", title: "Spec", status: "stable" }),
+  );
+  write(
+    join(dir, "architecture.md"),
+    doc({ type: "architecture", title: "Architecture", status: "stable" }),
+  );
   const total = options.tickets ?? 3;
   const done = options.done ?? 1;
   for (let i = 0; i < total; i += 1) {
@@ -86,7 +117,8 @@ function seedEffort(root: string, name: string, options: SeedOptions = {}): stri
         subtype: "feature",
         title: slug,
         status: itemStatus,
-        workflow_state: i < done ? "done" : i === done ? "in-progress" : "ready",
+        workflow_state:
+          i < done ? "done" : i === done ? "in-progress" : "ready",
       }),
     );
   }
@@ -107,7 +139,10 @@ describe("the effort-state tool's text result", () => {
     const root = fixtureTree();
     seedEffort(root, "alpha");
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "alpha" },
+      { directory: root },
+    )) as {
       text: string;
     };
     expect(result.text).not.toContain("\n");
@@ -124,7 +159,10 @@ describe("the effort-state tool's structured result", () => {
     const root = fixtureTree();
     seedEffort(root, "alpha");
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "alpha" },
+      { directory: root },
+    )) as {
       details: { state?: EffortPhaseState };
     };
     const state = result.details.state;
@@ -135,7 +173,9 @@ describe("the effort-state tool's structured result", () => {
     expect(state.through).toBe(false);
     expect(state.phases.map((row) => row.phase)).toEqual([...PHASES]);
 
-    const implementation = state.phases.find((row) => row.phase === "implement-ticket");
+    const implementation = state.phases.find(
+      (row) => row.phase === "implement-ticket",
+    );
     expect(implementation?.status).toBe("current");
     expect(implementation?.done).toBe(1);
     expect(implementation?.total).toBe(3);
@@ -157,16 +197,20 @@ describe("the effort-state tool's result renderer", () => {
     const root = fixtureTree();
     seedEffort(root, "alpha");
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "alpha" },
+      { directory: root },
+    )) as {
       text: string;
       details: Record<string, unknown>;
     };
     const renderer = tools.tw_effort_state.renderResult;
     expect(renderer, "the tool defines a result renderer").toBeDefined();
     if (renderer === undefined) return;
-    const lines = renderer({ content: [{ type: "text", text: result.text }], details: result.details }).render(
-      120,
-    );
+    const lines = renderer({
+      content: [{ type: "text", text: result.text }],
+      details: result.details,
+    }).render(120);
 
     // The command's own lines, read from the same tree: the two surfaces draw
     // one block, so a change to either is a change to both.
@@ -181,14 +225,20 @@ describe("the effort-state tool's result renderer", () => {
     const root = fixtureTree();
     seedEffort(root, "alpha");
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as {
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "alpha" },
+      { directory: root },
+    )) as {
       text: string;
       details: Record<string, unknown>;
     };
     const renderer = tools.tw_effort_state.renderResult;
     expect(renderer, "the tool defines a result renderer").toBeDefined();
     if (renderer === undefined) return;
-    const input = { content: [{ type: "text", text: result.text }], details: result.details };
+    const input = {
+      content: [{ type: "text", text: result.text }],
+      details: result.details,
+    };
 
     const narrow = renderer(input).render(10);
     for (const line of narrow) expect(line.length).toBeLessThanOrEqual(10);
@@ -211,7 +261,10 @@ describe("the effort-state tool's refusal", () => {
     seedEffort(root, "alpha-one");
     seedEffort(root, "alpha-two", { archived: true });
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "alpha" }, { directory: root })) as ToolOutcomeLike;
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "alpha" },
+      { directory: root },
+    )) as ToolOutcomeLike;
 
     const view = effortStatusView(root, "alpha");
     expect(view.kind).toBe("refused");
@@ -220,14 +273,20 @@ describe("the effort-state tool's refusal", () => {
     // The same refusal, word for word: one resolver, one wording.
     expect(result.text).toBe(view.reason);
     expect(result.isError).toBe(true);
-    expect([...(result.details.candidates ?? [])].sort()).toEqual(["alpha-one", "alpha-two"]);
+    expect([...(result.details.candidates ?? [])].sort()).toEqual([
+      "alpha-one",
+      "alpha-two",
+    ]);
   });
 
   test("a name that matches nothing is refused, naming the efforts that exist", async () => {
     const root = fixtureTree();
     seedEffort(root, "beta-effort");
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "nope" }, { directory: root })) as ToolOutcomeLike;
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "nope" },
+      { directory: root },
+    )) as ToolOutcomeLike;
     expect(result.isError).toBe(true);
     expect(result.text).toContain("beta-effort");
     expect(result.details.candidates).toEqual(["beta-effort"]);
@@ -247,16 +306,23 @@ describe("the effort-state tool through a session", () => {
       extensions: [taskWorkflow],
       tools: ["tw_effort_state"],
       projectFiles: {
-        "docs/tasks/known-effort/map.md": doc({ type: "map", title: "Map", status: "stable" }),
+        "docs/tasks/known-effort/map.md": doc({
+          type: "map",
+          title: "Map",
+          status: "stable",
+        }),
       },
     });
     sessions.push(s);
-    s.setResponses([reply([call("tw_effort_state", { effort: "wrong-name" })])]);
+    s.setResponses([
+      reply([call("tw_effort_state", { effort: "wrong-name" })]),
+    ]);
     await s.session.prompt("where does wrong-name stand?");
 
     const end = s.events.find(
       (event): event is Extract<typeof event, { type: "tool_execution_end" }> =>
-        event.type === "tool_execution_end" && event.toolName === "tw_effort_state",
+        event.type === "tool_execution_end" &&
+        event.toolName === "tw_effort_state",
     );
     expect(end, "the tool result reaches the session").toBeDefined();
     expect(end?.isError).toBe(true);
@@ -265,9 +331,10 @@ describe("the effort-state tool through a session", () => {
       .join(" ");
     expect(text).toContain("known-effort");
     // The candidates travel as data too, so a caller needs no prose parsing.
-    expect((end?.result.details as { candidates?: string[] } | undefined)?.candidates).toEqual([
-      "known-effort",
-    ]);
+    expect(
+      (end?.result.details as { candidates?: string[] } | undefined)
+        ?.candidates,
+    ).toEqual(["known-effort"]);
   });
 });
 
@@ -278,7 +345,10 @@ describe("an archived effort", () => {
     const root = fixtureTree();
     seedEffort(root, "closed", { archived: true, tickets: 2, done: 2 });
     const tools = createTools();
-    const result = (await tools.tw_effort_state.execute({ effort: "closed" }, { directory: root })) as {
+    const result = (await tools.tw_effort_state.execute(
+      { effort: "closed" },
+      { directory: root },
+    )) as {
       text: string;
       details: { state?: EffortPhaseState };
     };
@@ -291,7 +361,10 @@ describe("an archived effort", () => {
     expect(result.text).toContain("through");
 
     const renderer = tools.tw_effort_state.renderResult!;
-    const block = renderer({ content: [{ type: "text", text: result.text }], details: result.details })
+    const block = renderer({
+      content: [{ type: "text", text: result.text }],
+      details: result.details,
+    })
       .render(120)
       .join("\n");
     expect(block).toContain("archived");
@@ -319,8 +392,11 @@ describe("the tool's place in the package surface", () => {
   });
 
   test("is documented where the operator and the skill author read the surfaces", () => {
-    const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf-8");
+    const read = (path: string): string =>
+      readFileSync(join(process.cwd(), path), "utf-8");
     expect(read("README.md")).toContain("tw_effort_state");
-    expect(read("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md")).toContain("tw_effort_state");
+    expect(
+      read("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md"),
+    ).toContain("tw_effort_state");
   });
 });

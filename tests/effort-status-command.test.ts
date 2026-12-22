@@ -18,22 +18,49 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { renderEffortBlock, renderEffortLine } from "../src/core/effort-view.js";
-import type { ArtifactRow, EffortPhaseState, PhaseRow, PhaseStatus } from "../src/core/phase-state.js";
+import {
+  renderEffortBlock,
+  renderEffortLine,
+} from "../src/core/effort-view.js";
+import type {
+  ArtifactRow,
+  EffortPhaseState,
+  PhaseRow,
+  PhaseStatus,
+} from "../src/core/phase-state.js";
 import taskWorkflow from "../src/pi.js";
-import { EFFORT_STATUS_ENTRY, effortStatusView, registerEffortStatus } from "../src/status.js";
+import {
+  EFFORT_STATUS_ENTRY,
+  effortStatusView,
+  registerEffortStatus,
+} from "../src/status.js";
 import { createTaskSession, type TaskSession } from "./integration/harness.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
-function artifact(slug: string, done: boolean, workflowState: string | null = null): ArtifactRow {
-  return { type: "ticket", slug, path: `docs/tasks/x/tickets/${slug}/ticket.md`, done, workflowState };
+function artifact(
+  slug: string,
+  done: boolean,
+  workflowState: string | null = null,
+): ArtifactRow {
+  return {
+    type: "ticket",
+    slug,
+    path: `docs/tasks/x/tickets/${slug}/ticket.md`,
+    done,
+    workflowState,
+  };
 }
 
 function phase(
   name: PhaseRow["phase"],
   status: PhaseStatus,
-  args: { done?: number; total?: number; artifacts?: ArtifactRow[]; inFlight?: ArtifactRow | null } = {},
+  args: {
+    done?: number;
+    total?: number;
+    artifacts?: ArtifactRow[];
+    inFlight?: ArtifactRow | null;
+  } = {},
 ): PhaseRow {
   const artifacts = args.artifacts ?? [];
   return {
@@ -75,7 +102,11 @@ function archivedState(): EffortPhaseState {
     effort: "closed",
     archived: true,
     through: true,
-    phases: [phase("intake", "through", { done: 1, total: 1 }), phase("wayfinder", "through"), phase("archive", "through")],
+    phases: [
+      phase("intake", "through", { done: 1, total: 1 }),
+      phase("wayfinder", "through"),
+      phase("archive", "through"),
+    ],
   };
 }
 
@@ -84,7 +115,8 @@ function archivedState(): EffortPhaseState {
 describe("the effort block renderer", () => {
   test("marks a through, a current and a not-started phase distinguishably", () => {
     const lines = renderEffortBlock(mixedState());
-    const line = (needle: string): string => lines.find((l) => l.includes(needle)) ?? "";
+    const line = (needle: string): string =>
+      lines.find((l) => l.includes(needle)) ?? "";
     expect(line("intake")).toContain("[x]");
     expect(line("implement-ticket")).toContain("[~]");
     expect(line("finalize-effort")).toContain("[ ]");
@@ -92,8 +124,12 @@ describe("the effort block renderer", () => {
   });
 
   test("lists every phase in the effort's own order", () => {
-    const lines = renderEffortBlock(mixedState()).filter((l) => /^ {2}\[.\] \w/.test(l));
-    expect(lines.map((l) => l.replace(/^\s*\[.\]\s*/, "").split(/\s+/)[0])).toEqual([
+    const lines = renderEffortBlock(mixedState()).filter((l) =>
+      /^ {2}\[.\] \w/.test(l),
+    );
+    expect(
+      lines.map((l) => l.replace(/^\s*\[.\]\s*/, "").split(/\s+/)[0]),
+    ).toEqual([
       "intake",
       "wayfinder",
       "implement-ticket",
@@ -104,7 +140,8 @@ describe("the effort block renderer", () => {
 
   test("expands the current phase's artifacts, with done, in flight and next visible", () => {
     const lines = renderEffortBlock(mixedState());
-    const artifactLine = (slug: string): string => lines.find((l) => l.includes(` ${slug} `)) ?? "";
+    const artifactLine = (slug: string): string =>
+      lines.find((l) => l.includes(` ${slug} `)) ?? "";
     expect(artifactLine("alpha")).toContain("[x]");
     expect(artifactLine("alpha")).toContain("done");
     expect(artifactLine("beta")).toContain("[~]");
@@ -127,11 +164,17 @@ describe("the effort block renderer", () => {
       through: false,
       phases: [
         phase("intake", "through", { done: 1, total: 1 }),
-        phase("wayfinder", "current", { done: 0, total: 1, artifacts: [map], inFlight: map }),
+        phase("wayfinder", "current", {
+          done: 0,
+          total: 1,
+          artifacts: [map],
+          inFlight: map,
+        }),
         phase("to-spec", "not-started"),
       ],
     };
-    const block = renderEffortBlock(state).find((line) => line.includes(" map ")) ?? "";
+    const block =
+      renderEffortBlock(state).find((line) => line.includes(" map ")) ?? "";
     expect(block).toContain("[~]");
     expect(block).toContain("in progress");
     expect(renderEffortLine(state)).toContain("map in progress");
@@ -149,7 +192,9 @@ describe("the effort block renderer", () => {
       const line = lines.find((l) => /^ {2}\[.\] /.test(l) && l.includes(name));
       expect(line, name).toContain("[x]");
     }
-    expect(lines.some((l) => l.includes("[~]") || l.includes("[ ]"))).toBe(false);
+    expect(lines.some((l) => l.includes("[~]") || l.includes("[ ]"))).toBe(
+      false,
+    );
   });
 });
 
@@ -175,7 +220,9 @@ describe("the effort block renderer at a supplied width", () => {
       }
       expect(line.endsWith(marker), line).toBe(true);
       // The cut keeps the line's own start, so the mark and the phase still read.
-      expect(line.slice(0, -marker.length)).toBe(original.slice(0, width - marker.length));
+      expect(line.slice(0, -marker.length)).toBe(
+        original.slice(0, width - marker.length),
+      );
     });
     expect(cut.some((line) => line.endsWith(marker))).toBe(true);
   });
@@ -186,7 +233,8 @@ describe("the effort block renderer at a supplied width", () => {
     expect(header.length).toBeGreaterThan(0);
     const lines = renderEffortBlock(mixedState(), header.length);
     expect(lines[0]).toBe(header);
-    for (const line of lines) expect(line.length).toBeLessThanOrEqual(header.length);
+    for (const line of lines)
+      expect(line.length).toBeLessThanOrEqual(header.length);
   });
 
   test("without a width, a long line comes back whole: the command's output is unchanged", () => {
@@ -198,7 +246,12 @@ describe("the effort block renderer at a supplied width", () => {
       through: false,
       phases: [
         phase("intake", "through", { done: 1, total: 1 }),
-        phase("implement-ticket", "current", { done: 0, total: 1, artifacts: [inFlight], inFlight }),
+        phase("implement-ticket", "current", {
+          done: 0,
+          total: 1,
+          artifacts: [inFlight],
+          inFlight,
+        }),
       ],
     };
     const lines = renderEffortBlock(state);
@@ -213,9 +266,14 @@ describe("the effort block renderer at a supplied width", () => {
 
 // ─── The resolver ────────────────────────────────────────────────────────────
 
-const FIXTURE_MAP = "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n";
+const FIXTURE_MAP =
+  "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n";
 
-function seedEffort(root: string, name: string, opts: { archived?: boolean } = {}): void {
+function seedEffort(
+  root: string,
+  name: string,
+  opts: { archived?: boolean } = {},
+): void {
   const dir = opts.archived
     ? join(root, "docs", "tasks", "archive", name)
     : join(root, "docs", "tasks", name);
@@ -303,18 +361,27 @@ interface FakePi {
 }
 
 function fakePi(): FakePi {
-  const fake: FakePi = { commands: new Map(), entries: [], renderers: new Map() };
+  const fake: FakePi = {
+    commands: new Map(),
+    entries: [],
+    renderers: new Map(),
+  };
   registerEffortStatus({
-    registerCommand: (name: string, options: RegisteredCommandLike) => fake.commands.set(name, options),
+    registerCommand: (name: string, options: RegisteredCommandLike) =>
+      fake.commands.set(name, options),
     registerEntryRenderer: (customType: string, renderer: RegisteredRenderer) =>
       fake.renderers.set(customType, renderer),
-    appendEntry: (customType: string, data?: unknown) => fake.entries.push({ customType, data }),
+    appendEntry: (customType: string, data?: unknown) =>
+      fake.entries.push({ customType, data }),
   } as unknown as Parameters<typeof registerEffortStatus>[0]);
   return fake;
 }
 
 function commandContext(root: string, notifies: string[]): unknown {
-  return { cwd: root, ui: { notify: (message: string) => notifies.push(message) } };
+  return {
+    cwd: root,
+    ui: { notify: (message: string) => notifies.push(message) },
+  };
 }
 
 describe("the registered command", () => {
@@ -333,7 +400,11 @@ describe("the registered command", () => {
     await command!.handler("live-effort", commandContext(root, notifies));
     expect(nodeEntries(pi)).toHaveLength(1);
     expect(notifies).toEqual([]);
-    const data = pi.entries[0]!.data as { effort: string; archived: boolean; block: string[] };
+    const data = pi.entries[0]!.data as {
+      effort: string;
+      archived: boolean;
+      block: string[];
+    };
     expect(data.effort).toBe("live-effort");
     expect(data.block.join("\n")).toContain("intake");
   });
@@ -348,7 +419,9 @@ describe("the registered command", () => {
     seedEffort(root, "delta-two", { archived: true });
     const pi = fakePi();
     const notifies: string[] = [];
-    await pi.commands.get("effort-status")!.handler("delta", commandContext(root, notifies));
+    await pi.commands
+      .get("effort-status")!
+      .handler("delta", commandContext(root, notifies));
     expect(nodeEntries(pi)).toHaveLength(0);
     expect(notifies).toHaveLength(1);
     expect(notifies[0]).toContain("delta-one");
@@ -358,9 +431,14 @@ describe("the registered command", () => {
   test("its entry renderer draws the block the command stored, and nothing else", () => {
     const pi = fakePi();
     const renderer = pi.renderers.get(EFFORT_STATUS_ENTRY);
-    expect(renderer, "an entry renderer is registered for the entry type").toBeDefined();
+    expect(
+      renderer,
+      "an entry renderer is registered for the entry type",
+    ).toBeDefined();
     const block = ["effort x (live)", "  [x] intake           1/1"];
-    const component = renderer!({ data: { effort: "x", archived: false, block } });
+    const component = renderer!({
+      data: { effort: "x", archived: false, block },
+    });
     expect(component.render(120)).toEqual(block);
   });
 });
@@ -384,10 +462,14 @@ async function session(): Promise<TaskSession> {
 }
 
 /** The custom entries the command appended, in order. */
-function statusEntries(s: TaskSession): Array<{ customType: string; data?: unknown }> {
+function statusEntries(
+  s: TaskSession,
+): Array<{ customType: string; data?: unknown }> {
   return s.sessionManager
     .getEntries()
-    .filter((e): e is Extract<typeof e, { type: "custom" }> => e.type === "custom")
+    .filter(
+      (e): e is Extract<typeof e, { type: "custom" }> => e.type === "custom",
+    )
     .filter((e) => e.customType === EFFORT_STATUS_ENTRY);
 }
 
@@ -422,7 +504,10 @@ describe("the /effort-status command", () => {
     const s = await session();
     seedEffort(s.cwd, "closed", { archived: true });
     await s.session.prompt("/effort-status closed");
-    const data = statusEntries(s)[0]!.data as { archived: boolean; block: string[] };
+    const data = statusEntries(s)[0]!.data as {
+      archived: boolean;
+      block: string[];
+    };
     expect(data.archived).toBe(true);
     expect(data.block.join("\n")).not.toContain("[ ]");
   });
@@ -445,6 +530,8 @@ describe("the package's documented command surface", () => {
     // The README is where an operator learns the surfaces; the internals doc is
     // where the tool and command surface is enumerated.
     expect(read("README.md")).toContain("/effort-status");
-    expect(read("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md")).toContain("/effort-status");
+    expect(
+      read("skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md"),
+    ).toContain("/effort-status");
   });
 });

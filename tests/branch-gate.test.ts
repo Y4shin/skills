@@ -41,7 +41,11 @@ function writeJson(path: string, value: unknown): void {
 }
 
 /** Write one effort's artifacts into a repo fixture. */
-function writeEffort(dir: string, slug: string, files: Record<string, Record<string, unknown>>): void {
+function writeEffort(
+  dir: string,
+  slug: string,
+  files: Record<string, Record<string, unknown>>,
+): void {
   for (const [name, data] of Object.entries(files)) {
     const path = join(dir, "docs", "tasks", slug, name);
     mkdirSync(dirname(path), { recursive: true });
@@ -60,7 +64,11 @@ function sessionDir(settings: Record<string, unknown> = {}): string {
   writeEffort(dir, "live-effort", {
     "map.md": { type: "map", title: "Live effort", ready_for_spec: true },
     "spec.md": { type: "spec", title: "Live effort spec", status: "stable" },
-    "arch-spec.md": { type: "arch spec", title: "Live effort architecture", status: "stable" },
+    "arch-spec.md": {
+      type: "arch spec",
+      title: "Live effort architecture",
+      status: "stable",
+    },
     "tickets/one/ticket.md": {
       type: "ticket",
       subtype: "feature",
@@ -129,8 +137,14 @@ async function open(
   args: Record<string, unknown>,
   ctx: ReturnType<typeof openCtx>,
 ): Promise<{ text: string; details: any }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
-  return (await tools.tw_open.execute(args, ctx)) as { text: string; details: any };
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
+  return (await tools.tw_open.execute(args, ctx)) as {
+    text: string;
+    details: any;
+  };
 }
 
 /** Drive one close through the tool as the extension registers it. */
@@ -138,8 +152,14 @@ async function close(
   skill: string,
   ctx: ReturnType<typeof openCtx>,
 ): Promise<{ text: string; details: any }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
-  return (await tools.tw_close.execute({ skill }, ctx)) as { text: string; details: any };
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
+  return (await tools.tw_close.execute({ skill }, ctx)) as {
+    text: string;
+    details: any;
+  };
 }
 
 /** Drive one close that names the effort the closing phase works in. */
@@ -147,8 +167,14 @@ async function closeIn(
   args: Record<string, unknown>,
   ctx: ReturnType<typeof openCtx>,
 ): Promise<{ text: string; details: any }> {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
-  return (await tools.tw_close.execute(args, ctx)) as { text: string; details: any };
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
+  return (await tools.tw_close.execute(args, ctx)) as {
+    text: string;
+    details: any;
+  };
 }
 
 /** A stub extension API: enough for the factory's registration pass. */
@@ -209,9 +235,10 @@ describe("the injected git seam", () => {
       openCtx(dir, active, checkout.git),
     );
 
-    expect(checkout.calls, "the open asks git for the checked-out branch").toEqual([
-      ["rev-parse", "--abbrev-ref", "HEAD"],
-    ]);
+    expect(
+      checkout.calls,
+      "the open asks git for the checked-out branch",
+    ).toEqual([["rev-parse", "--abbrev-ref", "HEAD"]]);
     expect(details.opened).toBe(true);
   });
 
@@ -221,7 +248,12 @@ describe("the injected git seam", () => {
     const { api, tools } = stubPi();
     api.exec = async (command: string, args: string[], options: any) => {
       calls.push({ command, args, options });
-      return { stdout: "effort/live-effort\n", stderr: "", code: 0, killed: false };
+      return {
+        stdout: "effort/live-effort\n",
+        stderr: "",
+        code: 0,
+        killed: false,
+      };
     };
     factory(api);
     const registered = tools.find((tool) => tool.name === "tw_open");
@@ -245,7 +277,11 @@ describe("the injected git seam", () => {
     );
 
     expect(calls).toEqual([
-      { command: "git", args: ["rev-parse", "--abbrev-ref", "HEAD"], options: { cwd: dir } },
+      {
+        command: "git",
+        args: ["rev-parse", "--abbrev-ref", "HEAD"],
+        options: { cwd: dir },
+      },
     ]);
     expect(result.details.opened).toBe(true);
     expect(result.content[0].text).toContain("Opened implement-ticket");
@@ -267,7 +303,9 @@ describe("the open refuses on the wrong branch", () => {
     expect(details.opened, "the open is refused").toBe(false);
     expect(active, "a refused open discloses nothing").toEqual([]);
     expect(details.required_branch).toBe("effort/live-effort");
-    expect(details.reason).toBe("the checkout is on 'main', but 'implement-ticket' requires 'effort/live-effort'");
+    expect(details.reason).toBe(
+      "the checkout is on 'main', but 'implement-ticket' requires 'effort/live-effort'",
+    );
     expect(details.legal_next).toEqual([
       "create and check out effort/live-effort off the trunk (main), then open implement-ticket",
     ]);
@@ -305,7 +343,11 @@ describe("the retry after the branch exists", () => {
     const checkout = fakeCheckout("main");
     const active: string[] = [];
     const ctx = openCtx(dir, active, checkout.git);
-    const args = { skill: "implement-ticket", effort: "live-effort", target: "one" };
+    const args = {
+      skill: "implement-ticket",
+      effort: "live-effort",
+      target: "one",
+    };
 
     const refused = await open(args, ctx);
     expect(refused.details.opened).toBe(false);
@@ -316,7 +358,9 @@ describe("the retry after the branch exists", () => {
 
     expect(retried.details.opened).toBe(true);
     expect(retried.details.skill).toBe("implement-ticket");
-    expect(active, "the retried open activates the phase's toolset").toContain("tw_write_changelog");
+    expect(active, "the retried open activates the phase's toolset").toContain(
+      "tw_write_changelog",
+    );
     expect(active).toContain("tw_close");
   });
 
@@ -371,7 +415,11 @@ describe("the retry after the branch exists", () => {
  * a wrong branch, and the cause still rides the details.
  */
 describe("the open refuses on a checkout it cannot read", () => {
-  const args = { skill: "implement-ticket", effort: "live-effort", target: "one" };
+  const args = {
+    skill: "implement-ticket",
+    effort: "live-effort",
+    target: "one",
+  };
 
   test("a git that fails refuses the open, naming what could not be read", async () => {
     const dir = sessionDir();
@@ -382,7 +430,10 @@ describe("the open refuses on a checkout it cannot read", () => {
 
     const { text, details } = await open(args, openCtx(dir, active, failing));
 
-    expect(details.opened, "a checkout the gate never read never opens the phase").toBe(false);
+    expect(
+      details.opened,
+      "a checkout the gate never read never opens the phase",
+    ).toBe(false);
     expect(active, "a refused open discloses nothing").toEqual([]);
     expect(details.required_branch).toBe("effort/live-effort");
     expect(details.reason).toBe(
@@ -400,9 +451,10 @@ describe("the open refuses on a checkout it cannot read", () => {
         "Legal next: make the checkout readable (git rev-parse --abbrev-ref HEAD must answer the checked-out branch), " +
         "then open implement-ticket.",
     );
-    expect(details.diagnostics.join(" "), "the gate's diagnostic still reports the cause").toContain(
-      "fatal: not a git repository",
-    );
+    expect(
+      details.diagnostics.join(" "),
+      "the gate's diagnostic still reports the cause",
+    ).toContain("fatal: not a git repository");
   });
 
   test("a missing git seam refuses the open on the same rule", async () => {
@@ -412,13 +464,21 @@ describe("the open refuses on a checkout it cannot read", () => {
     // No seam at all: the session offers nothing to read the checkout with.
     const { details } = await open(args, openCtx(dir, active, undefined));
 
-    expect(details.opened, "a session with no seam cannot confirm the branch either").toBe(false);
+    expect(
+      details.opened,
+      "a session with no seam cannot confirm the branch either",
+    ).toBe(false);
     expect(active).toEqual([]);
     expect(details.required_branch).toBe("effort/live-effort");
     expect(details.reason).toContain("the checkout could not be read");
     expect(details.reason).toContain("no git seam");
-    expect(details.reason).toContain("cannot confirm it is on 'effort/live-effort'");
-    expect(details.diagnostics.length, "the cause still reports").toBeGreaterThan(0);
+    expect(details.reason).toContain(
+      "cannot confirm it is on 'effort/live-effort'",
+    );
+    expect(
+      details.diagnostics.length,
+      "the cause still reports",
+    ).toBeGreaterThan(0);
   });
 
   test("the effort close refuses on the same condition", async () => {
@@ -433,7 +493,9 @@ describe("the open refuses on a checkout it cannot read", () => {
     );
 
     expect(details.opened).toBe(false);
-    expect(details.reason).toContain("cannot confirm it is on 'effort/live-effort'");
+    expect(details.reason).toContain(
+      "cannot confirm it is on 'effort/live-effort'",
+    );
     expect(details.legal_next[0]).toContain("then open finalize-effort");
   });
 
@@ -445,11 +507,17 @@ describe("the open refuses on a checkout it cannot read", () => {
       throw new Error("fatal: not a git repository");
     };
 
-    const { details } = await open({ skill: "wayfinder", effort: "live-effort" }, openCtx(dir, [], failing));
+    const { details } = await open(
+      { skill: "wayfinder", effort: "live-effort" },
+      openCtx(dir, [], failing),
+    );
 
     expect(details.opened).toBe(true);
     expect(details.required_branch).toBeNull();
-    expect(calls, "a phase with no branch gate never reads the checkout").toEqual([]);
+    expect(
+      calls,
+      "a phase with no branch gate never reads the checkout",
+    ).toEqual([]);
   });
 });
 
@@ -461,10 +529,14 @@ describe("the profile's instruction text", () => {
     phases: {
       "implement-ticket": {
         branch: "effort/{effort}",
-        openInstructions: "Start from the ticket's acceptance criteria, and state the seams you will test.",
+        openInstructions:
+          "Start from the ticket's acceptance criteria, and state the seams you will test.",
         closeInstructions: "Record the ticket's notes before you close it.",
       },
-      "finalize-effort": { branch: "effort/{effort}", closeInstructions: "Print the close-out report." },
+      "finalize-effort": {
+        branch: "effort/{effort}",
+        closeInstructions: "Print the close-out report.",
+      },
     },
   };
 
@@ -484,13 +556,20 @@ describe("the profile's instruction text", () => {
   test("the close delivers the phase's closing instructions as its result text", async () => {
     const dir = sessionDir({ git: { profile: "custom" } });
     const profilesDir = profileFixture("custom", profile);
-    const ctx = openCtx(dir, [], fakeCheckout("effort/live-effort").git, { profilesDir });
+    const ctx = openCtx(dir, [], fakeCheckout("effort/live-effort").git, {
+      profilesDir,
+    });
 
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
     const { text, details } = await close("implement-ticket", ctx);
 
     expect(details.closed).toBe(true);
-    expect(text).toContain(profile.phases["implement-ticket"].closeInstructions);
+    expect(text).toContain(
+      profile.phases["implement-ticket"].closeInstructions,
+    );
   });
 });
 
@@ -498,7 +577,10 @@ describe("the profile's instruction text", () => {
 
 describe("sequential execution mode", () => {
   test("both openers declare it, so a sibling call cannot race them", () => {
-    const tools = createTools() as unknown as Record<string, { executionMode?: string }>;
+    const tools = createTools() as unknown as Record<
+      string,
+      { executionMode?: string }
+    >;
 
     expect(tools.tw_open.executionMode).toBe("sequential");
     expect(tools.tw_close.executionMode).toBe("sequential");
@@ -538,7 +620,10 @@ describe("the close gate", () => {
     expect(opened.details.opened).toBe(true);
     // The checkout moves after the open, as a ticket branch would.
     checkout.checkout(checkoutBranch);
-    const result = await closeIn({ skill: "implement-ticket", effort: "live-effort" }, ctx);
+    const result = await closeIn(
+      { skill: "implement-ticket", effort: "live-effort" },
+      ctx,
+    );
     return { ...result, active, checkout, ctx };
   }
 
@@ -547,15 +632,23 @@ describe("the close gate", () => {
     const checkout = fakeCheckout("effort/live-effort");
     const active: string[] = [];
     const ctx = openCtx(dir, active, checkout.git);
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
 
-    const { text, details } = await closeIn({ skill: "implement-ticket", effort: "live-effort" }, ctx);
+    const { text, details } = await closeIn(
+      { skill: "implement-ticket", effort: "live-effort" },
+      ctx,
+    );
 
     expect(details.closed).toBe(true);
     expect(details.close_gate).toBe("effort/live-effort");
     expect(details.profile).toBe("default");
     expect(text).toContain("Closed implement-ticket");
-    expect(active, "the closed phase releases its toolset").not.toContain("tw_write_changelog");
+    expect(active, "the closed phase releases its toolset").not.toContain(
+      "tw_write_changelog",
+    );
   });
 
   test("the close from another checkout refuses, naming the current branch, the gate branch, and the next call", async () => {
@@ -563,8 +656,12 @@ describe("the close gate", () => {
 
     expect(details.closed, "the close is refused").toBe(false);
     expect(details.close_gate).toBe("effort/live-effort");
-    expect(details.reason).toBe("the checkout is on 'main', but 'implement-ticket' closes on 'effort/live-effort'");
-    expect(details.legal_next).toEqual(["check out effort/live-effort, then close implement-ticket"]);
+    expect(details.reason).toBe(
+      "the checkout is on 'main', but 'implement-ticket' closes on 'effort/live-effort'",
+    );
+    expect(details.legal_next).toEqual([
+      "check out effort/live-effort, then close implement-ticket",
+    ]);
     expect(text).toBe(
       "Refused: the checkout is on 'main', but 'implement-ticket' closes on 'effort/live-effort'. " +
         "Legal next: check out effort/live-effort, then close implement-ticket.",
@@ -574,12 +671,16 @@ describe("the close gate", () => {
   });
 
   test("nothing latches: checking the branch out and retrying closes", async () => {
-    const { details, active, checkout, ctx } = await openedAndClosed("ticket/one");
+    const { details, active, checkout, ctx } =
+      await openedAndClosed("ticket/one");
     expect(details.closed).toBe(false);
 
     // The model performs the step the refusal named, then retries the close.
     checkout.checkout("effort/live-effort");
-    const retried = await closeIn({ skill: "implement-ticket", effort: "live-effort" }, ctx);
+    const retried = await closeIn(
+      { skill: "implement-ticket", effort: "live-effort" },
+      ctx,
+    );
 
     expect(retried.details.closed).toBe(true);
     expect(retried.text).toContain("Closed implement-ticket");
@@ -594,20 +695,30 @@ describe("the close gate", () => {
     const dir = sessionDir({ git: { profile: "custom" } });
     const profilesDir = profileFixture("custom", {
       name: "custom",
-      phases: { "finalize-effort": { branch: "effort/{effort}", closeGate: "effort/{effort}" } },
+      phases: {
+        "finalize-effort": {
+          branch: "effort/{effort}",
+          closeGate: "effort/{effort}",
+        },
+      },
     });
     const checkout = fakeCheckout("effort/live-effort");
     const ctx = openCtx(dir, [], checkout.git, { profilesDir });
     await open({ skill: "finalize-effort", effort: "live-effort" }, ctx);
     checkout.checkout("main");
 
-    const { text, details } = await closeIn({ skill: "finalize-effort", effort: "live-effort" }, ctx);
+    const { text, details } = await closeIn(
+      { skill: "finalize-effort", effort: "live-effort" },
+      ctx,
+    );
 
     expect(details.closed).toBe(false);
     expect(details.reason).toBe(
       "the checkout is on 'main', but 'finalize-effort' closes on 'effort/live-effort'",
     );
-    expect(text).toContain("Legal next: check out effort/live-effort, then close finalize-effort.");
+    expect(text).toContain(
+      "Legal next: check out effort/live-effort, then close finalize-effort.",
+    );
   });
 
   test("the bundled effort close carries no closing gate: its landing ends on the trunk", async () => {
@@ -621,7 +732,10 @@ describe("the close gate", () => {
     // so the close runs on the trunk.
     checkout.checkout("main");
 
-    const { details } = await closeIn({ skill: "finalize-effort", effort: "live-effort" }, ctx);
+    const { details } = await closeIn(
+      { skill: "finalize-effort", effort: "live-effort" },
+      ctx,
+    );
 
     expect(details.closed).toBe(true);
     expect(details.close_gate).toBeNull();
@@ -634,14 +748,20 @@ describe("the close gate", () => {
     };
     const active: string[] = [];
     const ctx = openCtx(dir, active, fakeCheckout("effort/live-effort").git);
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
 
     const { text, details } = await closeIn(
       { skill: "implement-ticket", effort: "live-effort" },
       openCtx(dir, active, failing),
     );
 
-    expect(details.closed, "a checkout the close never read never releases the phase").toBe(false);
+    expect(
+      details.closed,
+      "a checkout the close never read never releases the phase",
+    ).toBe(false);
     expect(details.reason).toBe(
       "the checkout could not be read (git rev-parse --abbrev-ref HEAD failed: fatal: not a git repository), " +
         "so 'implement-ticket' cannot confirm it is on 'effort/live-effort'",
@@ -657,7 +777,10 @@ describe("the close gate", () => {
     const dir = sessionDir();
     const checkout = fakeCheckout("effort/live-effort");
     const ctx = openCtx(dir, [], checkout.git);
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
     // The open read the checkout; the close is what must not.
     checkout.calls.length = 0;
 
@@ -668,7 +791,9 @@ describe("the close gate", () => {
       "'implement-ticket' closes on a branch this close could not resolve ('effort/{effort}'): " +
         "name the effort the phase works in",
     );
-    expect(details.legal_next).toEqual(["retry tw_close implement-ticket with the effort"]);
+    expect(details.legal_next).toEqual([
+      "retry tw_close implement-ticket with the effort",
+    ]);
     expect(text).toContain("Refused:");
     // The unresolved gate never reads the checkout: there is nothing to compare.
     expect(checkout.calls, "an unresolved gate reads no checkout").toEqual([]);
@@ -678,22 +803,35 @@ describe("the close gate", () => {
     const dir = sessionDir({ git: { profile: "custom" } });
     const profilesDir = profileFixture("custom", {
       name: "custom",
-      phases: { "implement-ticket": { branch: "effort/{effort}", closeGate: "ticket/{ticket}" } },
+      phases: {
+        "implement-ticket": {
+          branch: "effort/{effort}",
+          closeGate: "ticket/{ticket}",
+        },
+      },
     });
     const checkout = fakeCheckout("effort/live-effort");
     const ctx = openCtx(dir, [], checkout.git, { profilesDir });
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
     // The checkout drifted onto a ticket branch after the open, as a worker's
     // checkout would leave it.
     checkout.checkout("ticket/one");
     checkout.calls.length = 0;
 
-    const { details } = await closeIn({ skill: "implement-ticket", effort: "live-effort" }, ctx);
+    const { details } = await closeIn(
+      { skill: "implement-ticket", effort: "live-effort" },
+      ctx,
+    );
 
     expect(details.closed).toBe(false);
     expect(details.reason).toContain("('ticket/{ticket}')");
     expect(details.reason).toContain("name the ticket the phase works on");
-    expect(details.legal_next).toEqual(["retry tw_close implement-ticket with the ticket"]);
+    expect(details.legal_next).toEqual([
+      "retry tw_close implement-ticket with the ticket",
+    ]);
     expect(checkout.calls, "an unresolved gate reads no checkout").toEqual([]);
   });
 
@@ -710,7 +848,10 @@ describe("the close gate", () => {
 
     const { details } = await close("wayfinder", ctx);
 
-    expect(details.closed, "a phase whose row carries no close gate closes").toBe(true);
+    expect(
+      details.closed,
+      "a phase whose row carries no close gate closes",
+    ).toBe(true);
     expect(details.close_gate).toBeNull();
     // No close gate, so the close never reads the checkout.
     expect(calls).toEqual([]);
@@ -721,13 +862,19 @@ describe("the close gate", () => {
     const checkout = fakeCheckout("main");
     const active: string[] = [];
     const ctx = openCtx(dir, active, checkout.git);
-    await open({ skill: "implement-ticket", effort: "live-effort", target: "one" }, ctx);
+    await open(
+      { skill: "implement-ticket", effort: "live-effort", target: "one" },
+      ctx,
+    );
 
     const { details } = await close("implement-ticket", ctx);
 
     expect(details.closed).toBe(true);
     expect(details.close_gate).toBeNull();
     expect(details.profile).toBe("flat");
-    expect(checkout.calls, "a profile with no close gate reads no checkout").toEqual([]);
+    expect(
+      checkout.calls,
+      "a profile with no close gate reads no checkout",
+    ).toEqual([]);
   });
 });

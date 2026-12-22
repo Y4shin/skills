@@ -55,12 +55,16 @@ if (missing.length > 0) {
   return {
     ok: false,
     failed: "args",
-    error: "end-of-effort.js missing required args: " + missing.join(", ")
+    error: "end-of-effort.js missing required args: " + missing.join(", "),
   };
 }
 
-const inconsistencies = Array.isArray(args.inconsistencies) ? args.inconsistencies : [];
-const optionalTests = Array.isArray(args.optionalTests) ? args.optionalTests : [];
+const inconsistencies = Array.isArray(args.inconsistencies)
+  ? args.inconsistencies
+  : [];
+const optionalTests = Array.isArray(args.optionalTests)
+  ? args.optionalTests
+  : [];
 
 function verdict(receipt, marker) {
   if (!receipt || receipt.ok !== true) return false;
@@ -76,25 +80,33 @@ function reviewTask() {
   return [
     'Review the whole-effort diff for effort "' + args.effort + '".',
     "Fixed point: " + args.startingBranch,
-    "Spec source: the ticket docs plus the effort's architecture document"
+    "Spec source: the ticket docs plus the effort's architecture document",
   ].join("\n");
 }
 
 function specTask() {
   return [
-    'Final reconcile of the architecture document for effort "' + args.effort + '": make it read as what was built.',
+    'Final reconcile of the architecture document for effort "' +
+      args.effort +
+      '": make it read as what was built.',
     "",
     "Architecture: docs/tasks/" + args.effort + "/architecture.md",
-    "Deviation reports: docs/tasks/" + args.effort + "/tickets/*/deviation-reports/*.md"
+    "Deviation reports: docs/tasks/" +
+      args.effort +
+      "/tickets/*/deviation-reports/*.md",
   ].join("\n");
 }
 
 function coherenceTask(reviewRef) {
   const lines = [
-    'Apply the coherence refactor for effort "' + args.effort + '": fix the listed inconsistencies.',
+    'Apply the coherence refactor for effort "' +
+      args.effort +
+      '": fix the listed inconsistencies.',
     "",
-    "Combined diff: git diff " + args.startingBranch + "...HEAD (HEAD is the effort branch the tickets landed on)",
-    "Architecture: docs/tasks/" + args.effort + "/architecture.md"
+    "Combined diff: git diff " +
+      args.startingBranch +
+      "...HEAD (HEAD is the effort branch the tickets landed on)",
+    "Architecture: docs/tasks/" + args.effort + "/architecture.md",
   ];
   if (reviewRef) lines.push("Review findings: " + reviewRef);
   lines.push("", "Inconsistencies to fix:");
@@ -104,12 +116,18 @@ function coherenceTask(reviewRef) {
 
 function suiteTask() {
   const lines = [
-    'Run the test protocol for effort "' + args.effort + '" (final suite gate).',
+    'Run the test protocol for effort "' +
+      args.effort +
+      '" (final suite gate).',
     "",
-    "Always-run commands run regardless."
+    "Always-run commands run regardless.",
   ];
   if (optionalTests.length > 0) {
-    lines.push("Run if asked: " + optionalTests.join(", ") + " (numbers per docs/testing.md).");
+    lines.push(
+      "Run if asked: " +
+        optionalTests.join(", ") +
+        " (numbers per docs/testing.md).",
+    );
   } else {
     lines.push("Run if asked: none.");
   }
@@ -128,7 +146,7 @@ if (args.review !== false) {
     label: "Review " + args.effort + " diff",
     timeoutMs: 1800000,
     output: "review-" + args.effort + "/result.md",
-    task: reviewTask()
+    task: reviewTask(),
   });
   refs.review = review.outputReference || review.output;
   reviewOk = review.ok;
@@ -143,11 +161,18 @@ if (args.reconcile !== false) {
     label: "Reconcile " + args.effort + " architecture document",
     timeoutMs: 1800000,
     output: "spec-" + args.effort + "/reconciled.md",
-    task: specTask()
+    task: specTask(),
   });
   refs.spec = spec.outputReference || spec.output;
   if (!verdict(spec, "RECONCILED")) {
-    return { ok: false, effort: args.effort, failed: "spec", step: spec, reviewOk, refs };
+    return {
+      ok: false,
+      effort: args.effort,
+      failed: "spec",
+      step: spec,
+      reviewOk,
+      refs,
+    };
   }
 }
 
@@ -159,11 +184,18 @@ if (inconsistencies.length > 0) {
     agent: "coherence-refactorer",
     label: "Refactor " + args.effort + " coherence",
     timeoutMs: 2400000,
-    task: coherenceTask(refs.review)
+    task: coherenceTask(refs.review),
   });
   refs.coherence = coherence.outputReference || coherence.output;
   if (!verdict(coherence, "REFACTORED")) {
-    return { ok: false, effort: args.effort, failed: "coherence", step: coherence, reviewOk, refs };
+    return {
+      ok: false,
+      effort: args.effort,
+      failed: "coherence",
+      step: coherence,
+      reviewOk,
+      refs,
+    };
   }
 }
 
@@ -176,11 +208,15 @@ const suite = await runs.run("suite", {
   agent: "test-runner",
   label: "Run " + args.effort + " suite gate",
   timeoutMs: 1200000,
-  task: suiteTask()
+  task: suiteTask(),
 });
 refs.suite = suite.outputReference || suite.output;
 let suiteReceipt = suite;
-if (suite.ok === true && !verdict(suite, "SUITE: GREEN") && !verdict(suite, "SUITE: RED")) {
+if (
+  suite.ok === true &&
+  !verdict(suite, "SUITE: GREEN") &&
+  !verdict(suite, "SUITE: RED")
+) {
   // A green suite whose verdict line did not survive the child's final message
   // is a reporting miss, not a red suite. One re-run is idempotent and much
   // cheaper than sending the caller back to the harness. A stated red suite is
@@ -189,12 +225,19 @@ if (suite.ok === true && !verdict(suite, "SUITE: GREEN") && !verdict(suite, "SUI
     agent: "test-runner",
     label: "Re-run " + args.effort + " suite gate",
     timeoutMs: 1200000,
-    task: suiteTask()
+    task: suiteTask(),
   });
   refs.suite = suiteReceipt.outputReference || suiteReceipt.output;
 }
 if (!verdict(suiteReceipt, "SUITE: GREEN")) {
-  return { ok: false, effort: args.effort, failed: "suite", step: suiteReceipt, reviewOk, refs };
+  return {
+    ok: false,
+    effort: args.effort,
+    failed: "suite",
+    step: suiteReceipt,
+    reviewOk,
+    refs,
+  };
 }
 
 return { ok: true, effort: args.effort, reviewOk, refs };

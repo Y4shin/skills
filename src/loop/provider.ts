@@ -23,7 +23,11 @@ import { join } from "node:path";
 import { readStagedEntries, readWorkspace } from "../core/changesets.js";
 import { messageOf } from "../core/err.js";
 import type { GitRun } from "../core/git-profile.js";
-import { normalizeRemote, type ReadGateConfigDeps, type TrunkMergeMode } from "../core/repo-gate.js";
+import {
+  normalizeRemote,
+  type ReadGateConfigDeps,
+  type TrunkMergeMode,
+} from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
 import { isDir, isFile, readText, relPosix } from "../tools/support.js";
 import { dispatchStep, type DelegationEventBus } from "./delegation.js";
@@ -75,7 +79,10 @@ export function pushNamesCommand(pushPolicy: string | null): boolean {
 }
 
 /** Today's printed pull-request instruction, with both names filled in from the brief. */
-export function pullRequestInstruction(effortBranch: string, trunk: string): string {
+export function pullRequestInstruction(
+  effortBranch: string,
+  trunk: string,
+): string {
   return (
     `Open a pull request from \`${effortBranch}\` into \`${trunk}\`: ` +
     `the effort's tickets are landed, reviewed, and archived.`
@@ -114,7 +121,10 @@ export function ghPullRequestArgs(input: PullRequestInput): string[] {
 }
 
 /** Whether `gh` is installed and authenticated; null when ready, else the reason. */
-export async function ghReady(run: ProviderCommandRun, cwd: string): Promise<string | null> {
+export async function ghReady(
+  run: ProviderCommandRun,
+  cwd: string,
+): Promise<string | null> {
   try {
     const version = await run("gh", ["--version"], cwd);
     if (version.code !== 0) return "the gh CLI is not installed";
@@ -150,7 +160,11 @@ export async function openPullRequest(
   try {
     result = await run("gh", ghPullRequestArgs(input), cwd);
   } catch (error) {
-    return { ok: false, url: null, reason: `gh pr create could not run (${messageOf(error)})` };
+    return {
+      ok: false,
+      url: null,
+      reason: `gh pr create could not run (${messageOf(error)})`,
+    };
   }
   if (result.code !== 0) {
     const detail = `${result.stderr}\n${result.stdout}`.trim();
@@ -164,7 +178,11 @@ export async function openPullRequest(
   }
   const match = `${result.stdout}\n${result.stderr}`.match(PULL_REQUEST_URL);
   if (match === null) {
-    return { ok: false, url: null, reason: "gh pr create reported no pull request URL" };
+    return {
+      ok: false,
+      url: null,
+      reason: "gh pr create reported no pull request URL",
+    };
   }
   return { ok: true, url: match[0], reason: "" };
 }
@@ -180,7 +198,10 @@ export interface LandedTicket {
  * landed ticket list: the fallback the landing passes when no richer body was
  * written.
  */
-export function shortPullRequestBody(title: string, tickets: readonly LandedTicket[]): string {
+export function shortPullRequestBody(
+  title: string,
+  tickets: readonly LandedTicket[],
+): string {
   const lines = [
     `# ${title}`,
     "",
@@ -188,7 +209,8 @@ export function shortPullRequestBody(title: string, tickets: readonly LandedTick
   ];
   if (tickets.length > 0) {
     lines.push("", "## Landed tickets", "");
-    for (const ticket of tickets) lines.push(`- ${ticket.slug}: ${ticket.title}`);
+    for (const ticket of tickets)
+      lines.push(`- ${ticket.slug}: ${ticket.title}`);
   }
   return lines.join("\n");
 }
@@ -286,18 +308,23 @@ export async function landEffort(
     };
   };
 
-  if (input.effortBranch === null) return fallback("the profile names no effort branch");
+  if (input.effortBranch === null)
+    return fallback("the profile names no effort branch");
   // The push-policy gate: a pull request needs the branch pushed, so a policy
   // that names no push command goes no further.
   if (!pushNamesCommand(input.pushPolicy)) {
-    return fallback(`the push policy '${input.pushPolicy ?? "never"}' names no push command`);
+    return fallback(
+      `the push policy '${input.pushPolicy ?? "never"}' names no push command`,
+    );
   }
   // Today's handoff pushes the effort branch when the push step names a
   // command, whether or not a pull request follows: the push comes first.
   try {
     await deps.push(input.effortBranch);
   } catch (error) {
-    return fallback(`the push of '${input.effortBranch}' failed: ${messageOf(error)}`);
+    return fallback(
+      `the push of '${input.effortBranch}' failed: ${messageOf(error)}`,
+    );
   }
   const provider = detectProvider(input.origin);
   if (provider === null) {
@@ -308,7 +335,9 @@ export async function landEffort(
     );
   }
   const notReady =
-    input.ghNotReady !== undefined ? input.ghNotReady : await ghReady(deps.run, deps.cwd);
+    input.ghNotReady !== undefined
+      ? input.ghNotReady
+      : await ghReady(deps.run, deps.cwd);
   if (notReady !== null) return fallback(notReady);
   const opened = await openPullRequest(deps.run, deps.cwd, {
     branch: input.effortBranch,
@@ -318,7 +347,9 @@ export async function landEffort(
     ...(input.bodyFile !== undefined ? { bodyFile: input.bodyFile } : {}),
   });
   if (!opened.ok || opened.url === null) {
-    return fallback(opened.reason || "gh pr create reported no pull request URL");
+    return fallback(
+      opened.reason || "gh pr create reported no pull request URL",
+    );
   }
   return {
     kind: "opened",
@@ -382,7 +413,9 @@ async function changesetEntriesLine(cwd: string): Promise<string> {
   const staged = await readStagedEntries(read.workspace);
   if (staged.refusal !== null) return "";
   return staged.entries
-    .map((entry) => `${entry.package} ${entry.level}: ${oneLine(entry.summary)}`)
+    .map(
+      (entry) => `${entry.package} ${entry.level}: ${oneLine(entry.summary)}`,
+    )
     .join("; ");
 }
 
@@ -451,7 +484,10 @@ export async function preparePullRequestBody(
   const bodyPath = join(workDir, PR_BODY_FILE_NAME);
   const titlePath = join(workDir, PR_TITLE_FILE_NAME);
   const bodyFileRel = relPosix(deps.cwd, bodyPath);
-  const fallback = (reason: string, nodeId: string | null = null): PullRequestBodyResult => ({
+  const fallback = (
+    reason: string,
+    nodeId: string | null = null,
+  ): PullRequestBodyResult => ({
     title: input.fallbackTitle,
     body: input.fallbackBody,
     bodyFile: null,
@@ -468,7 +504,9 @@ export async function preparePullRequestBody(
     try {
       written = readText(bodyPath);
     } catch (error) {
-      return fallback(`the written pull-request body could not be read: ${messageOf(error)}`);
+      return fallback(
+        `the written pull-request body could not be read: ${messageOf(error)}`,
+      );
     }
     // A whitespace-only file is not a body: falling back beats posting an empty
     // pull-request body through `--body-file`.
@@ -496,7 +534,9 @@ export async function preparePullRequestBody(
   }
 
   if (deps.events === undefined) {
-    return fallback("the session offered no delegation bus for the body writer");
+    return fallback(
+      "the session offered no delegation bus for the body writer",
+    );
   }
 
   // The effort branch's diff against the trunk is written beside the body so
@@ -526,7 +566,9 @@ export async function preparePullRequestBody(
     {
       cwd: deps.cwd,
       events: deps.events,
-      ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
+      ...(deps.settingsDeps !== undefined
+        ? { settingsDeps: deps.settingsDeps }
+        : {}),
       ...(deps.ownerRunId !== undefined ? { ownerRunId: deps.ownerRunId } : {}),
       ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
     },
@@ -546,7 +588,10 @@ export async function preparePullRequestBody(
   // The schema's `minLength: 1` admits a whitespace-only body; an empty body is
   // not written, so the landing posts the short composed body instead.
   if (body === "") {
-    return fallback("the body writer returned an empty body", dispatched.nodeId);
+    return fallback(
+      "the body writer returned an empty body",
+      dispatched.nodeId,
+    );
   }
   try {
     mkdirSync(workDir, { recursive: true });

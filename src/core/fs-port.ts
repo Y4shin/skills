@@ -184,9 +184,12 @@ export class FsPort implements TreePort {
           d = dirname(d);
         }
       }
-      for (const d of [...new Set(created)].sort((a, b) => b.length - a.length)) {
+      for (const d of [...new Set(created)].sort(
+        (a, b) => b.length - a.length,
+      )) {
         try {
-          if (readdirSync(d).length === 0) rmSync(d, { recursive: true, force: true });
+          if (readdirSync(d).length === 0)
+            rmSync(d, { recursive: true, force: true });
         } catch {
           // Best effort.
         }

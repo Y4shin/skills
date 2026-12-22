@@ -8,7 +8,10 @@
 
 import type { MigrateReport } from "./core/migrate.js";
 
-export function renderMigrationReport(report: MigrateReport, dryRun: boolean): string {
+export function renderMigrationReport(
+  report: MigrateReport,
+  dryRun: boolean,
+): string {
   const lines: string[] = [];
   if (report.noop) {
     lines.push("already on schema_version 5, nothing to do.");
