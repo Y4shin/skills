@@ -81,6 +81,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Never let git rebase --continue open an editor in the conflict repair path (never-let-git-rebase-continue-open-an-editor-in)
+
+Landed: `LoopGit.rebaseContinue()` now runs `git -c core.editor=true rebase --continue`, so a conflict resolution the repairer staged without committing never blocks on an interactive editor.
+Decision: the `LoopGit` runner seam takes argv only and `src/pi.ts` passes no environment, so the always-succeeding editor reaches git as `-c core.editor=true` in argv rather than `GIT_EDITOR`.
+Tests: the fake-runner argv assertions in `tests/loop-git.test.ts` and `tests/loop-chain.test.ts` moved to the `-c` form, plus a scratch-repo test that unsets `GIT_EDITOR`/`EDITOR`/`VISUAL`, points `GIT_CONFIG_GLOBAL` at a missing file, and drives the continue through `spawnSync` with a timeout so an editor hang fails fast.
+Later tickets: any git setting that would otherwise need an environment variable belongs in argv the same way; `rebaseOnto`, `rebaseAbort`, and `mergeAbort` are unchanged. `docs/testing.md` records the seam convention beside the branch refresh notes.
+
 ## 2026-12-22, Specification reconciliation at level close (spec-reconciliation-at-level-close)
 
 Landed the deviation-gated level-close reconcile: `reconcileLevel` skips unless `deviationRows(effort, root)` holds a row whose ticket is one of the level's tickets (the row's `level` field is not the gate key, and the old no-feature-tickets gate is gone, so a bug-ticket deviation reconciles). `RECONCILE_FIELDS_SCHEMA` gained optional `spec_sections` and `writeReconciled` writes them through `tw_write_spec` beside the architecture sections in one commit, with a whole architecture body winning over architecture `sections` while `spec_sections` still apply. `tw_write_spec` gained the optional `section` argument (appends a missing section, leaves frontmatter alone, refuses a spec that does not exist yet) and both effort-root writers validate the name through the shared `normalizedSectionName`. `LevelReconcileResult.specSections`, `EffortPassReconcile.specSections`, `ReviewLoopBase.reconcileSpecSections`, the `spec` pointer on both reconcile requests, the spec-only commit condition, and the `spec: <sections>` report rendering came with it, and the one retry with second-failure stop is unchanged. A fixture calling `reconcileLevel` directly must seed a row through `appendDeviationRow` or the call returns `skipped`; the reconcile commit titles are unchanged (`docs(architecture): reconcile level <n> of <effort>`) and the failure details now read `the reconcile writer refused` and `the reconciled architecture and specification could not be committed`.
