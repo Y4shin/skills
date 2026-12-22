@@ -556,6 +556,28 @@ suite normally; do not exclude this file.
   one process needs that reset scoped per run. See
   `tests/wayfinder-command.test.ts` (one `describe` per acceptance criterion,
   plus one for the registered command's wiring).
+- **A wayfinder child's write-back refuses before it writes, and the
+  done-marking slug predicate lives in `src/core/slug.ts`.**
+  `applyChildResult` in `src/loop/wayfinder-command.ts` checks
+  `oneLine(map_statement)` and predicts the done-marking precondition with
+  `referencesSlug(mapBody, slug)` on the map body with the new line already
+  applied (the same predicate `tw_mark_done` uses in `src/tools/tickets.ts`)
+  before it writes the notes or the map line, so a bad
+  statement leaves `task.md` and `map.md` byte-for-byte as they were and the
+  failure reason ends `the tree was left unchanged`; if a writer still refuses
+  after the notes landed, both files are restored to their prior contents and
+  the same phrase is appended. The predicate wants the slug as a stand-alone
+  token, so `ask-docs-archive` does not reference `ask-docs`: a stub child
+  statement in a write-back test has to name the slug bare, as the fixture's
+  ordinary answer does. Two consequences for tests: a refusal test answers the
+  stub child with a whitespace-only or unreferenced `map_statement` and asserts
+  both files' contents against their pre-invocation bytes plus
+  `result.failed[0].reason`, because the fixture's usual answer never reaches
+  the refusal; and the restore path cannot be reached through the precondition
+  at all, so covering it needs a writer double that throws after the notes
+  write. A new check for whether a body references a slug imports
+  `referencesSlug` rather than re-deriving the regex, or the predicted refusal
+  drifts from the writer's. See `tests/wayfinder-command.test.ts`.
 - **A new `oneLine` consumer edits the shape docstring:** the module docstring
   of `src/core/shape.ts` names every module that imports it and every surface
   that collapses through `oneLine` or cuts through `cutTo`, and the
