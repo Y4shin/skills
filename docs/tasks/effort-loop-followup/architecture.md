@@ -277,7 +277,12 @@ Existing modules, and what this effort does to each:
 - `src/loop/chain.ts` owns `runTicketChain`, `TICKET_BUDGET_MINUTES` (now
   `LADDER_SETTINGS_DEFAULTS.sizeMinutes`) and `ticketBudgetMs(size, settings?)`,
   and the escalation ladder around the attempts replaces the failure toolbelt's
-  retry and automatic split. The gate step lands between tdd and verify. The
+  retry and automatic split. The gate step lands between tdd and verify, and
+  the absent-config stop fires at the head of `runTicketChain`, before the
+  branch step: a repository with no runnable command stops with the
+  recommended commands before a ticket branch is created, before the preflight
+  holds and the state pointer, before any rung row, and before an
+  implementation dispatch is paid. The
   rung's budget (`attemptBudgetMs`, which is `input.budgetMs` at rung 1 and the
   raised budget on rungs 2 and 4) bounds the whole attempt: the private attempt
   helper starts one mutable remaining value from it, spends it down around
@@ -369,9 +374,11 @@ Existing modules, and what this effort does to each:
   failure's output, the diagnostic proposal and the hand-back menu.
   `src/loop/handback.ts` is untouched by the ladder.
 - `src/live-line.ts` and `src/core/status-line.ts` own the live line and its
-  segment sources; `spendSegment` is one more source, and `src/pi.ts`'s
-  session-start handler calls `resetSpendTotals()` beside
-  `resetStatusDiagnosticMemory()` and `resetDeprecationAnswers()`.
+  segment sources; `spendSegment` is one more source and `SpendTotals` is
+  declared here (re-exported from `src/loop/journal.ts`, which owns the totals
+  and their reset), and `src/pi.ts`'s session-start handler calls
+  `resetSpendTotals()` beside `resetStatusDiagnosticMemory()` and
+  `resetDeprecationAnswers()`.
 - `src/tools/support.ts` owns `ToolContext`. It gains the optional `exec`
   (`ToolExec`, `ToolExecResult`), `sendMessage` (`WarningMessage`,
   `WarningMessageOptions`) and `events` (`DelegationEventBus`) seams.
