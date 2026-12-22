@@ -21,6 +21,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
+import { appendDeviationRow } from "../src/loop/deviations.js";
 import { suiteFailureVerdict } from "../src/loop/effort-pass.js";
 import {
   cleanupTempDirs,
@@ -321,6 +322,46 @@ describe("the end-of-effort pass", () => {
     );
     const suiteRequest = bus.requests[3]!;
     expect(suiteRequest.task).toContain("testing_guide: docs/testing.md");
+  });
+
+  test("the advisory reviewer and the reconciler receive the recorded deviation brief", async () => {
+    const repo = makeRepo();
+    const reportPath = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: reportPath,
+        categories: ["scope"],
+        divergences: ["added an unplanned helper"],
+        out_of_scope: true,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    const line = `deviations: ticket one: recorded; categories: scope; report: ${reportPath}`;
+    const advisory = bus.requests.find(
+      (request) => request.agent === "loop-advisory-reviewer",
+    );
+    const reconcile = bus.requests.find(
+      (request) => request.agent === "loop-architecture-reconciler",
+    );
+    expect(advisory!.task).toContain(line);
+    expect(reconcile!.task).toContain(line);
   });
 
   test("runs after the loop finishes the last open ticket and the review loop accepts the effort", async () => {

@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
 import { loopFacts, nextTicket } from "../src/core/loop-state.js";
+import { runLoopCommand } from "../src/loop/command.js";
+import { appendDeviationRow } from "../src/loop/deviations.js";
 import {
   chainBriefFor,
   currentChainPosition,
@@ -345,6 +347,56 @@ function chainResponder(repo: string) {
     }
   };
 }
+
+describe("the report's deviation ledger", () => {
+  const REPORT_PATH = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+  const ROW = {
+    ticket: "one",
+    level: 0,
+    rung: 1,
+    report_path: REPORT_PATH,
+    categories: ["scope"] as const,
+    divergences: ["added src/extra.ts"],
+    out_of_scope: true,
+    api_surface_changed: false,
+    disposition: "recorded" as const,
+  };
+
+  test("drive populates the report deviations from the ledger at report time", async () => {
+    const repo = makeRepo({ accepted: true });
+    appendDeviationRow("demo", ROW, repo);
+    const report = derivedReport();
+
+    await driveEffort(
+      { cwd: repo, events: silentBus(), git: silentGit() },
+      report,
+    );
+
+    expect(report.deviations).toHaveLength(1);
+    expect(report.deviations[0]!.ticket).toBe("one");
+    expect(report.text).toContain("  deviations:");
+    expect(report.text).toContain(
+      `    - ticket one: recorded; [scope]; added src/extra.ts; report: ${REPORT_PATH}`,
+    );
+    expect(report.text.indexOf("  deviations:")).toBeLessThan(
+      report.text.indexOf("  budget:"),
+    );
+  });
+
+  test("the read-only derivation reports the ledger too", () => {
+    const repo = makeRepo({ accepted: true });
+    appendDeviationRow("demo", ROW, repo);
+
+    const report = runLoopCommand(
+      { cwd: repo, settingsDeps: isolatedSettings(repo) },
+      "demo",
+    );
+
+    expect(report.effort).toBe("demo");
+    expect(report.deviations).toHaveLength(1);
+    expect(report.text).toContain("  deviations:");
+  });
+});
 
 describe("ensuring the effort branch exists", () => {
   test("creates a missing effort branch off the profile's trunk without switching the checkout", async () => {

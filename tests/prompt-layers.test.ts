@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import {
+  EFFORT_STABLE_POINTERS,
   PHASE_INSTRUCTIONS,
   composePrompt,
   effortBlock,
@@ -54,6 +55,8 @@ const ALL_POINTERS: StepPointers = {
   deviation_reports: [
     "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
   ],
+  deviations:
+    "ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md",
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
@@ -286,6 +289,7 @@ const VOLATILE_KEYS = new Set([
   "conflict_paths",
   "context",
   "deviation_reports",
+  "deviations",
   "diff",
   "failing_tests",
   "gate",
@@ -309,6 +313,7 @@ describe("the task layer's order", () => {
         "branch: ticket/one",
         "budget: 1800000",
         "context: docs/context/a.md, docs/context/b.md",
+        "deviations: ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md",
         "gate: commands ran: check ok; check: ok",
         "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
       ].join("\n"),
@@ -343,6 +348,23 @@ describe("the task layer's order", () => {
         "context: docs/context/a.md, docs/context/b.md",
       ].join("\n"),
     );
+  });
+
+  test("the deviations pointer is volatile and stays below the stable architecture and effort pointers", () => {
+    expect(EFFORT_STABLE_POINTERS.has("deviations")).toBe(false);
+    const keys = taskLayerOf(
+      tddRequest({
+        effort: "effort-one",
+        ticket: "one",
+        pointers: ALL_POINTERS,
+      }).task,
+    )
+      .split("\n")
+      .map((line) => line.slice(0, line.indexOf(": ")));
+    expect(keys.indexOf("deviations")).toBeGreaterThan(
+      keys.indexOf("architecture"),
+    );
+    expect(keys.indexOf("deviations")).toBeGreaterThan(keys.indexOf("ticket"));
   });
 
   test("every composer keeps its effort-stable pointers before ticket: and its volatile pointers after", () => {
@@ -457,6 +479,8 @@ describe("the two stable layers", () => {
     deviation_reports: [
       "docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
     ],
+    deviations:
+      "ticket volatile-ticket: recorded; categories: scope; report: docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
     failing_tests: ["tests/failing.test.ts"],
     gate: "commands ran: check ok; output: gate-secret-output",
     review: "docs/tasks/effort-one/.work/review-volatile.md",

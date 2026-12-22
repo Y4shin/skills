@@ -52,6 +52,7 @@ import {
 import { gateBrief } from "./command-gate.js";
 import { closeOutTicket, reconcileLevel, type CommandRun } from "./closeout.js";
 import type { DelegationEventBus } from "./delegation.js";
+import { deviationRows } from "./deviations.js";
 import { runEndOfEffortPass } from "./effort-pass.js";
 import { createLoopGit } from "./git.js";
 import { startingRung, unfinishedTicket } from "./journal.js";
@@ -75,6 +76,12 @@ export interface ChainPosition {
 
 let chainPosition: ChainPosition | null = null;
 let chainRunCount = 0;
+
+/** Refresh the report's deviation ledger from the journal so the next render is current. */
+function refreshDeviations(report: LoopReport, root: string): void {
+  if (report.effort === null) return;
+  report.deviations = deviationRows(report.effort, root);
+}
 
 /** The chain position this process holds in memory, or null before any chain ran. */
 export function currentChainPosition(): ChainPosition | null {
@@ -307,6 +314,7 @@ export async function driveEffort(
     );
     report.state = loopStateOf(facts);
     report.stateHolds = loopStateHolds(facts);
+    refreshDeviations(report, root);
     report.text = renderReport(report);
     if (report.state === "accepted-for-archival") return;
 
@@ -332,6 +340,7 @@ export async function driveEffort(
 
     if (report.state === "open-tickets") {
       await workTickets(deps, report);
+      refreshDeviations(report, root);
       report.text = renderReport(report);
       if (!report.ok) return;
       if (deps.run === undefined) return;
@@ -374,6 +383,7 @@ export async function driveEffort(
         ? pass.outcome
         : `${pass.outcome} (${pass.step}): ${pass.reason}`,
     });
+    refreshDeviations(report, root);
     report.text = renderReport(report);
     if (!pass.ok) {
       if (stopRequested(deps)) {
@@ -412,6 +422,7 @@ export async function driveEffort(
           ? `${loop.outcome}: ${loop.reason}`
           : loop.outcome,
     });
+    refreshDeviations(report, root);
     report.text = renderReport(report);
     if (loop.outcome === "accepted") {
       const after = loopFacts(
@@ -421,6 +432,7 @@ export async function driveEffort(
       );
       report.state = loopStateOf(after);
       report.stateHolds = loopStateHolds(after);
+      refreshDeviations(report, root);
       report.text = renderReport(report);
       return;
     }
@@ -491,6 +503,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       break;
     }
     report.eligible = ticket.slug;
+    refreshDeviations(report, root);
 
     const levelIndex = ticketLevels(facts).findIndex((level) =>
       level.includes(ticket.slug),
@@ -517,6 +530,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       rung,
     );
     report.chain = chain;
+    refreshDeviations(report, root);
     if (stopRequested(deps)) {
       markStopped(report);
       break;
@@ -550,6 +564,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       },
     );
     report.closeouts.push(closeout);
+    refreshDeviations(report, root);
     if (stopRequested(deps)) {
       markStopped(report);
       break;
@@ -584,6 +599,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       { effort, level: level.index, tickets: members, brief },
     );
     report.reconciles.push(reconciled);
+    refreshDeviations(report, root);
     if (stopRequested(deps)) {
       markStopped(report);
       break;
@@ -599,6 +615,7 @@ async function workTickets(deps: DriveDeps, report: LoopReport): Promise<void> {
       detail: `level ${level.index}`,
     });
   }
+  refreshDeviations(report, root);
   report.text = renderReport(report);
 }
 

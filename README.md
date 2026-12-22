@@ -152,8 +152,10 @@ the ticket budget and the ticket escalation ladder
 (`taskWorkflow.loop.ladder`). A ticket that outruns its wall-clock budget
 climbs the ladder: a second run at half again the budget, then the diagnostic
 agent, then a clamped redeploy. Architecture, specification, scope, and
-product deviations are recorded in a deviation ledger and carried to one
-end-of-effort reconciliation; a spirit contradiction with a feasible in-scope
+product deviations are recorded in a deviation ledger, carried to later
+tickets and the reviewing briefs, and rendered in one end-of-effort
+reconciliation view across the report, the hand-back, and the finalize review
+body; a spirit contradiction with a feasible in-scope
 fix is sent back to the implementation worker with guidance, and only an
 infeasible or unjustified one climbs. A failing command gate goes to a bounded
 mechanical repairer within the same recovery allowance, which commits the
@@ -177,8 +179,9 @@ malformed step.
 The loop never archives the effort, writes the changesets, or lands the effort
 branch. When the review leaves nothing above a nitpick, it marks the review
 artifact accepted for archival, enables the close tools, and hands back with a
-timeline entry and a compact summary: the archive, the changesets, and the
-landing stay with your yes on the main thread.
+timeline entry and a compact summary: the archive, the changesets, the
+landing, and the reconciliation of the recorded deviations stay with your yes
+on the main thread.
 
 No ending leaves you to paste a warning by hand. Only that accepted hand-back
 sends the compact summary; every other ending (a refusal the loop derived

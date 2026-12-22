@@ -12,7 +12,9 @@
 import type { LoopHold, LoopState, PreflightHold } from "../core/loop-state.js";
 import type { ChainResult } from "./chain.js";
 import type { CloseoutResult, LevelReconcileResult } from "./closeout.js";
+import { deviationSummaryLines } from "./deviations.js";
 import type { EffortPassResult } from "./effort-pass.js";
+import type { DeviationRow } from "./journal.js";
 import type { ReviewLoopResult } from "./review-loop.js";
 
 /** The ticket and rung a resumed run took from the journal. */
@@ -46,6 +48,8 @@ export interface LoopReport {
   effortPass: EffortPassResult | null;
   /** One review-loop result per review round that ran, in the order they ran. */
   reviewLoops: ReviewLoopResult[];
+  /** The recorded deviation ledger read at report time, in journal order. */
+  deviations: DeviationRow[];
   /** True when an operator stop ended the run. */
   stopped: boolean;
   /** The hand-back summary when the loop reached the accepted hand-back. */
@@ -106,6 +110,7 @@ export function emptyReport(base: {
     reconciles: [],
     effortPass: null,
     reviewLoops: [],
+    deviations: [],
     stopped: false,
     summary: "",
     text: "",
@@ -184,6 +189,12 @@ export function renderReport(report: Omit<LoopReport, "text">): string {
   }
   if (report.worked.length > 0) {
     lines.push(`  worked: ${report.worked.join(", ")}`);
+  }
+  if (report.deviations.length > 0) {
+    lines.push("  deviations:");
+    for (const line of deviationSummaryLines(report.deviations)) {
+      lines.push(`    - ${line}`);
+    }
   }
   lines.push(`  budget: ${report.ticketBudget}`);
   for (const diagnostic of report.budgetDiagnostics) {

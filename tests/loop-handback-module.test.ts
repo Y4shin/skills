@@ -19,6 +19,7 @@ import {
   stopHandOff,
   type EffortLoopEntryData,
 } from "../src/loop/handback.js";
+import type { DeviationRow } from "../src/loop/journal.js";
 import {
   emptyReport,
   refuseReport,
@@ -62,20 +63,27 @@ function summaryText(lines: {
   ran: string;
   worked: string;
   created: string;
+  deviations?: string[];
   needsOperator: string;
 }): string {
+  const deviations =
+    lines.deviations === undefined || lines.deviations.length === 0
+      ? ["deviations: none"]
+      : ["deviations:", ...lines.deviations.map((line) => `- ${line}`)];
   return [
     "effort-loop: demo reached accepted-for-archival.",
     `ran: ${lines.ran}.`,
     `worked: ${lines.worked}.`,
     `created: ${lines.created}.`,
+    ...deviations,
     `needs the operator: ${lines.needsOperator}`,
   ].join("\n");
 }
 
 const NEEDS_YES =
-  "your yes: write the changesets, archive the effort with tw_archive_effort, and land the " +
-  "effort branch (archival, changesets, and landing stay with your yes)";
+  "your yes: write the changesets, archive the effort with tw_archive_effort, land the " +
+  "effort branch, and reconcile the recorded deviations (archival, changesets, landing, and " +
+  "deviations stay with your yes)";
 
 // ─── Print mode ──────────────────────────────────────────────────────────────
 
@@ -148,6 +156,7 @@ describe("the hand-back in a live session", () => {
       ran: ["worked 2 ticket(s): one, two"],
       worked: ["one", "two"],
       created: [],
+      deviations: [],
       needsOperator: NEEDS_YES,
       accepted: true,
     });
@@ -192,6 +201,51 @@ describe("the hand-back in a live session", () => {
       "2 effort review round(s)",
     ]);
     expect(text).toContain("created: fix-a, fix-b.");
+  });
+
+  test("renders the deviations section in the text and timeline entry and names the deviations decision in the operator list", async () => {
+    const report = acceptedReport();
+    const row: DeviationRow = {
+      kind: "deviation",
+      timestamp: "2024-01-01T00:00:00.000Z",
+      effort: "demo",
+      ticket: "one",
+      level: 0,
+      rung: 1,
+      report_path: "docs/tasks/demo/tickets/one/deviation-reports/one.md",
+      categories: ["scope"],
+      divergences: ["added src/extra.ts"],
+      out_of_scope: true,
+      api_surface_changed: false,
+      disposition: "recorded",
+    };
+    report.deviations = [row];
+    const entries: EffortLoopEntryData[] = [];
+
+    const text = await handBack(
+      {
+        appendEntry: (_customType, data) =>
+          entries.push(data as EffortLoopEntryData),
+      },
+      report,
+      true,
+    );
+
+    const line =
+      "ticket one: recorded; [scope]; added src/extra.ts; report: docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    expect(text).toBe(
+      summaryText({
+        ran: "worked 2 ticket(s): one, two",
+        worked: "one, two",
+        created: "nothing",
+        deviations: [line],
+        needsOperator: NEEDS_YES,
+      }),
+    );
+    expect(text).toContain(`- ${line}`);
+    expect(entries[0]!.deviations).toEqual([line]);
+    expect(entries[0]!.needsOperator).toContain("deviation");
+    expect(NEEDS_YES).toContain("deviations");
   });
 });
 

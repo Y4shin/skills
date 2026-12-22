@@ -112,6 +112,7 @@ import { createRecoveryAllowance } from "./recovery.js";
 import {
   appendDeviationRow,
   deviationAction,
+  deviationBrief,
   type DeviationCategory,
   type DeviationDisposition,
   type DeviationJudgment,
@@ -668,13 +669,17 @@ export async function runTicketChain(
   }
   position("state");
 
-  const basePointers: StepPointers = {
+  // The task-layer base pointers are rebuilt at every dispatch so the
+  // `deviations` brief reads the ledger as it stands at that moment: a deviation
+  // recorded mid-chain or by an earlier ticket reaches every later dispatch.
+  const basePointers = (): StepPointers => ({
     ticket_doc: ticketDocRel,
     ...(existsSync(join(root, architectureRel))
       ? { architecture: architectureRel }
       : {}),
     ...(brief.ticketBranch !== null ? { branch: brief.ticketBranch } : {}),
-  };
+    deviations: deviationBrief(effort, root),
+  });
   const initialContext = contextList(input.extraContext);
   gateWarnings = [...config.warnings];
   gateDiagnostics = [...config.diagnostics];
@@ -1127,7 +1132,7 @@ export async function runTicketChain(
         ...attribution,
         pointers: withContext(
           withGate({
-            ...basePointers,
+            ...basePointers(),
             ...(brief.ticketBranch !== null
               ? { branch: brief.ticketBranch }
               : {}),
@@ -1311,7 +1316,7 @@ export async function runTicketChain(
               ...attribution,
               pointers: withContext(
                 {
-                  ...basePointers,
+                  ...basePointers(),
                   budget: attemptBudget,
                   ...(verifierFeedback !== undefined
                     ? { findings: verifierFeedback }
@@ -1412,7 +1417,7 @@ export async function runTicketChain(
           effort,
           ticket,
           ...attribution,
-          pointers: withContext(withGate(basePointers), extra),
+          pointers: withContext(withGate(basePointers()), extra),
         });
       let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null =
         null;
@@ -1519,7 +1524,7 @@ export async function runTicketChain(
           ...attribution,
           pointers: withContext(
             withGate({
-              ...basePointers,
+              ...basePointers(),
               ...(brief.effortBranch !== null
                 ? { base: brief.effortBranch }
                 : {}),
@@ -1605,7 +1610,7 @@ export async function runTicketChain(
         ...attribution,
         pointers: withContext(
           withGate({
-            ...basePointers,
+            ...basePointers(),
             ...(brief.effortBranch !== null
               ? { effort_branch: brief.effortBranch }
               : {}),
@@ -1761,7 +1766,7 @@ export async function runTicketChain(
           ...attributionFor(DIAGNOSTIC_RUNG),
           pointers: withContext(
             {
-              ...basePointers,
+              ...basePointers(),
               attempts: history,
               last_failure: evidenceFailure,
               ...(lastGateRecord !== undefined
@@ -1819,7 +1824,7 @@ export async function runTicketChain(
             ...attributionFor(DIAGNOSTIC_RUNG),
             pointers: withContext(
               {
-                ...basePointers,
+                ...basePointers(),
                 attempts: history,
                 last_failure: evidenceFailure,
                 proposal,

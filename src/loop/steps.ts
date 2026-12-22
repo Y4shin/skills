@@ -397,6 +397,8 @@ export interface StepPointers {
   failing_tests?: readonly string[];
   /** The changeset entries the effort close wrote, rendered as one line. */
   changesets?: string;
+  /** The prior recorded deviations, one summary line per row from the ledger. */
+  deviations?: string;
   /** The paths a refresh or landing conflict left unmerged. */
   conflict_paths?: readonly string[];
   /** The path of the written diff of the effort branch against the trunk. */
@@ -533,6 +535,7 @@ export function tddRequest(input: StepRequestInput): StepRequest {
       "branch",
       "budget",
       "context",
+      "deviations",
       "findings",
       "gate",
       "ticket_doc",
@@ -548,7 +551,7 @@ export function verifyRequest(input: StepRequestInput): StepRequest {
     "verify",
     "loop-slice-verifier",
     VERIFY_FIELDS_SCHEMA,
-    ["architecture", "branch", "context", "gate", "ticket_doc"],
+    ["architecture", "branch", "context", "deviations", "gate", "ticket_doc"],
     { phase: "implement-ticket", role: "verifier" },
     input,
   );
@@ -560,7 +563,15 @@ export function deviationRequest(input: StepRequestInput): StepRequest {
     "deviation",
     "loop-deviation-reporter",
     DEVIATION_FIELDS_SCHEMA,
-    ["architecture", "base", "branch", "context", "gate", "ticket_doc"],
+    [
+      "architecture",
+      "base",
+      "branch",
+      "context",
+      "deviations",
+      "gate",
+      "ticket_doc",
+    ],
     { phase: "implement-ticket", role: "reporter" },
     input,
   );
@@ -631,7 +642,14 @@ export function reconcileRequest(input: StepRequestInput): StepRequest {
     "reconcile",
     "loop-architecture-reconciler",
     RECONCILE_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "deviation_reports", "review"],
+    [
+      "architecture",
+      "base",
+      "context",
+      "deviation_reports",
+      "deviations",
+      "review",
+    ],
     { phase: "finalize-effort", role: "architecture editor" },
     input,
   );
@@ -643,7 +661,7 @@ export function advisoryReviewRequest(input: StepRequestInput): StepRequest {
     "advisory-review",
     "loop-advisory-reviewer",
     ADVISORY_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "gate", "map", "spec"],
+    ["architecture", "base", "context", "deviations", "gate", "map", "spec"],
     { phase: "finalize-effort", role: "advisor" },
     input,
   );
@@ -679,7 +697,16 @@ export function effortReviewRequest(input: StepRequestInput): StepRequest {
     "effort-review",
     "loop-effort-reviewer",
     EFFORT_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "gate", "map", "review", "spec"],
+    [
+      "architecture",
+      "base",
+      "context",
+      "deviations",
+      "gate",
+      "map",
+      "review",
+      "spec",
+    ],
     { phase: "finalize-effort", role: "effort claim reviewer" },
     input,
   );
@@ -691,7 +718,7 @@ export function triageRequest(input: StepRequestInput): StepRequest {
     "triage",
     "loop-triage",
     TRIAGE_FIELDS_SCHEMA,
-    ["context", "map", "review", "spec"],
+    ["context", "deviations", "map", "review", "spec"],
     { phase: "finalize-effort", role: "classifier" },
     input,
   );

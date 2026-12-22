@@ -214,6 +214,14 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   worker with guidance; an infeasible or unjustified one climbs with the
   deviation and the feasibility justification as failure detail. Deviation
   rows are excluded from spend totals and resume selection.
+- The recorded deviations travel to later tickets and the reviewing steps
+  (implementation, verification, the deviation reporter, the reconciler, the
+  advisory and effort reviewers, and triage) through the volatile
+  `deviations` task-layer pointer, computed from the ledger at dispatch time.
+  The end-of-effort report, the hand-back summary and timeline entry, and the
+  finalize review body each render one deviations section from the ledger, and
+  the hand-back's operator list names the deviations decision beside
+  changesets, archive, and landing.
 - A failing command gate goes to the bounded mechanical repairer
   (`loop-repairer`) within the same recovery allowance and the remaining rung
   budget; the loop commits the accepted paths, re-runs the gate and

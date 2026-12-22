@@ -19,6 +19,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { createLoopCommandHandler } from "../src/loop/command.js";
+import { appendDeviationRow } from "../src/loop/deviations.js";
 import {
   mapTriage,
   runReviewLoop,
@@ -1096,6 +1097,115 @@ function nitpickOnlyResponder(): (request: DelegationRequest) => FakeAnswer {
     }
   };
 }
+
+describe("deviation propagation through the review chain", () => {
+  test("the reconciler, the effort reviewer, and triage receive the recorded deviation brief", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+    });
+    const reportPath = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: reportPath,
+        categories: ["scope"],
+        divergences: ["added an unplanned helper"],
+        out_of_scope: true,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+    const bus = stubBus(nitpickOnlyResponder());
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    const line = `deviations: ticket one: recorded; categories: scope; report: ${reportPath}`;
+    for (const agent of [
+      "loop-architecture-reconciler",
+      "loop-effort-reviewer",
+      "loop-triage",
+    ]) {
+      const request = bus.requests.find((entry) => entry.agent === agent);
+      expect(request, agent).toBeDefined();
+      expect(request!.task, agent).toContain(line);
+    }
+  });
+});
+
+describe("the finalize review deviations section", () => {
+  const REPORT_PATH = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+
+  function doneRepo(): string {
+    return makeRepo({ tickets: [{ slug: "one", workflow_state: "done" }] });
+  }
+
+  async function reviewFor(repo: string): Promise<string> {
+    const bus = stubBus(nitpickOnlyResponder());
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+    expect(result.outcome).toBe("accepted");
+    return read(join(repo, "docs", "tasks", "demo", "review.md"));
+  }
+
+  test("includes the ledger deviations in the review body through the existing review writer", async () => {
+    const repo = doneRepo();
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: REPORT_PATH,
+        categories: ["scope"],
+        divergences: ["added an unplanned helper"],
+        out_of_scope: true,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+
+    const review = await reviewFor(repo);
+
+    expect(review).toContain("## Deviations");
+    expect(review).toContain(
+      `- ticket one: recorded; [scope]; added an unplanned helper; report: ${REPORT_PATH}`,
+    );
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  test("says no recorded deviations when the ledger is empty", async () => {
+    const review = await reviewFor(doneRepo());
+    expect(review).toContain("## Deviations");
+    expect(review).toContain("No recorded deviations.");
+  });
+});
 
 describe("when nothing above a nitpick remains", () => {
   test("the review carries the accepted-for-archival marker and the effort's loop tags are gone", async () => {

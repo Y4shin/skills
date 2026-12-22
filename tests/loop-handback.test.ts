@@ -366,6 +366,67 @@ describe("the live-session hand-back", () => {
   });
 });
 
+// ─── The hand-back renders the recorded deviations beside its operator list ──
+
+describe("the hand-back deviations view", () => {
+  test("renders the ledger deviations in the report, summary, timeline entry, and operator list", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const worked = workedTicketResponder(repo);
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({
+          divergences: ["added an unplanned helper"],
+          out_of_scope: true,
+          api_surface_changed: false,
+          categories: ["scope"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
+      }
+      return worked(request);
+    });
+    const entries: Array<{ data: Record<string, unknown> }> = [];
+    const messages: Array<{ content?: string }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      appendEntry: (_customType, data) => {
+        entries.push({ data: data as Record<string, unknown> });
+      },
+      sendMessage: (message) => {
+        messages.push(message as { content?: string });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(true);
+    expect(report.state).toBe("accepted-for-archival");
+    const line =
+      "ticket one: recorded; [scope]; added an unplanned helper; report: docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    expect(report.deviations).toHaveLength(1);
+    expect(report.text).toContain("  deviations:");
+    expect(report.text).toContain(`    - ${line}`);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.data.deviations).toEqual([line]);
+    expect(String(entries[0]!.data.needsOperator)).toContain("deviation");
+
+    const summary = messages[0]!.content ?? "";
+    expect(summary).toContain("deviations:");
+    expect(summary).toContain(`- ${line}`);
+    expect(summary).toContain("reconcile the recorded deviations");
+  });
+});
+
 // ─── Criterion 3: print mode returns the summary and triggers no turn ────────
 
 describe("the print-mode hand-back", () => {

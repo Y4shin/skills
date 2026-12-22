@@ -30,7 +30,7 @@ import {
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { phaseBrief } from "../src/core/git-profile.js";
-import { deviationRows } from "../src/loop/deviations.js";
+import { appendDeviationRow, deviationRows } from "../src/loop/deviations.js";
 import { readJournal } from "../src/loop/journal.js";
 import {
   currentChainPosition,
@@ -2116,6 +2116,235 @@ describe("the deviation policy", () => {
       "sent-back",
       "recorded",
     ]);
+  });
+});
+
+// ─── Deviation propagation: the ledger reaches later steps and tickets ────────
+
+describe("deviation propagation through the chain", () => {
+  const PRIOR_REPORT = "docs/tasks/demo/tickets/zero/deviation-reports/zero.md";
+  const PRIOR_LINE = `deviations: ticket zero: recorded; categories: scope; report: ${PRIOR_REPORT}`;
+  const CLEAN = {
+    divergences: [],
+    out_of_scope: false,
+    api_surface_changed: false,
+    categories: [],
+    spirit_divergence: false,
+    fix_feasible: false,
+    feasibility_reason: "",
+    send_back: "",
+  };
+
+  test("a prior ledger row reaches the implementation, verification, and deviation briefs", async () => {
+    const repo = makeRepo();
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "zero",
+        level: 0,
+        rung: 1,
+        report_path: PRIOR_REPORT,
+        categories: ["scope"],
+        divergences: ["ticket zero added an unplanned helper"],
+        out_of_scope: true,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const report = await createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    })("demo", {});
+
+    expect(report.ok).toBe(true);
+    for (const agent of [
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+    ]) {
+      const request = bus.requests.find((r) => r.agent === agent);
+      expect(request, agent).toBeDefined();
+      expect(request!.task, agent).toContain(PRIOR_LINE);
+    }
+    // The land worker does not allowlist the pointer.
+    const land = bus.requests.find((r) => r.agent === "loop-land-worker");
+    expect(land!.task).not.toContain("deviations:");
+  });
+
+  test("a deviation recorded in this chain reaches the next dispatch in the same chain", async () => {
+    const repo = makeRepo();
+    let deviationCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        const path = join(repo, "ticket-one.txt");
+        if (!existsSync(path)) {
+          write(path, "one\n");
+          runGit(repo, ["add", "ticket-one.txt"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        deviationCalls += 1;
+        if (deviationCalls === 1) {
+          return structured({
+            divergences: ["added a helper the ticket did not name"],
+            out_of_scope: true,
+            api_surface_changed: false,
+            categories: ["scope"],
+            spirit_divergence: true,
+            fix_feasible: true,
+            feasibility_reason: "bounded rework in scope",
+            send_back: "add the exported method",
+          });
+        }
+        return structured(CLEAN);
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const report = await createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    })("demo", {});
+
+    expect(report.ok).toBe(true);
+    const sentBackLine =
+      "deviations: ticket one: sent-back; categories: scope; report: " +
+      "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    for (const agent of ["loop-tdd-worker", "loop-slice-verifier"]) {
+      const requests = bus.requests.filter((r) => r.agent === agent);
+      expect(requests, agent).toHaveLength(2);
+      expect(requests[0]!.task, agent).not.toContain("deviations:");
+      expect(requests[1]!.task, agent).toContain(sentBackLine);
+    }
+  });
+
+  test("a later ticket's chain receives the deviation recorded by an earlier ticket", async () => {
+    const repo = makeLoopRepo({
+      prefix: "loop-chain",
+      packageJson: false,
+      commands: CHAIN_COMMANDS,
+      tickets: [
+        { slug: "one", title: "One", size: "m" },
+        { slug: "two", title: "Two", size: "m" },
+      ],
+    }).repo;
+    const ticketOf = (task: string): string =>
+      /^ticket: (.+)$/m.exec(task)?.[1]?.trim() ?? "";
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-tdd-worker": {
+          const slug = ticketOf(request.task);
+          write(join(repo, `ticket-${slug}.txt`), `${slug}\n`);
+          runGit(repo, ["add", `ticket-${slug}.txt`]);
+          runGit(repo, ["commit", "-q", "-m", `wip: ${slug}`]);
+          return structured({
+            changed_paths: [`ticket-${slug}.txt`],
+            test_files: [],
+            uncertainty_stop: false,
+            planning_work: "",
+          });
+        }
+        case "loop-slice-verifier":
+          return structured({ verdict: "pass", findings: [] });
+        case "loop-deviation-reporter":
+          return structured(
+            ticketOf(request.task) === "one"
+              ? {
+                  divergences: ["out of scope bit"],
+                  out_of_scope: true,
+                  api_surface_changed: false,
+                  categories: ["scope"],
+                  spirit_divergence: false,
+                  fix_feasible: false,
+                  feasibility_reason: "",
+                  send_back: "",
+                }
+              : CLEAN,
+          );
+        case "loop-land-worker": {
+          const slug = ticketOf(request.task);
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          runGit(repo, ["merge", "--squash", `ticket/${slug}`]);
+          runGit(repo, ["commit", "-q", "-m", `ticket(${slug}): ${slug}`]);
+          runGit(repo, ["branch", "-D", `ticket/${slug}`]);
+          return structured({
+            merged: true,
+            branch_deleted: true,
+            conflict_paths: [],
+          });
+        }
+        default:
+          return {
+            transport: {
+              status: "failed",
+              error: `unexpected agent ${request.agent}`,
+            },
+          };
+      }
+    });
+
+    const brief = {
+      ticketBranch: "ticket/one",
+      effortBranch: "effort/demo",
+      mergeFlag: "--no-ff",
+      pushPolicy: "always",
+    };
+    const first = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      {
+        effort: "demo",
+        ticket: "one",
+        subtype: "feature",
+        size: "m",
+        brief,
+        budgetMs: 600000,
+        level: 0,
+        rung: 1,
+      },
+    );
+    expect(first.outcome).toBe("landed");
+    const second = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      {
+        effort: "demo",
+        ticket: "two",
+        subtype: "feature",
+        size: "m",
+        brief: { ...brief, ticketBranch: "ticket/two" },
+        budgetMs: 600000,
+        level: 0,
+        rung: 1,
+      },
+    );
+    expect(second.outcome).toBe("landed");
+
+    const tddOne = bus.requests.filter(
+      (r) => r.agent === "loop-tdd-worker" && ticketOf(r.task) === "one",
+    );
+    expect(tddOne[0]!.task).not.toContain("deviations:");
+    const reportOne = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    const tddTwo = bus.requests.filter(
+      (r) => r.agent === "loop-tdd-worker" && ticketOf(r.task) === "two",
+    );
+    expect(tddTwo).toHaveLength(1);
+    expect(tddTwo[0]!.task).toContain(
+      `deviations: ticket one: recorded; categories: scope; report: ${reportOne}`,
+    );
   });
 });
 

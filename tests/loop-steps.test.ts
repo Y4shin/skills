@@ -105,6 +105,8 @@ const ALL_POINTERS = {
   deviation_reports: [
     "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
   ],
+  deviations:
+    "ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md",
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
@@ -148,6 +150,8 @@ const DIFF = "diff: docs/tasks/effort-one/.work/pr-diff.patch";
 const CONTEXT = "context: docs/context/a.md, docs/context/b.md";
 const DEVIATION =
   "deviation_reports: docs/tasks/effort-one/tickets/one/deviation-reports/one.md";
+const DEVIATIONS =
+  "deviations: ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md";
 const EFFORT_BRANCH = "effort_branch: effort/effort-one";
 const FAILING = "failing_tests: tests/a.test.ts, tests/b.test.ts";
 const FINDINGS =
@@ -177,6 +181,7 @@ const CASES: StepCase[] = [
       BRANCH,
       BUDGET,
       CONTEXT,
+      DEVIATIONS,
       FINDINGS,
       GATE,
       TICKET_DOC,
@@ -218,9 +223,16 @@ const CASES: StepCase[] = [
     step: "verify",
     agent: "loop-slice-verifier",
     ticketScoped: true,
-    task: [TASK_BASE, ARCH, TICKET, BRANCH, CONTEXT, GATE, TICKET_DOC].join(
-      "\n",
-    ),
+    task: [
+      TASK_BASE,
+      ARCH,
+      TICKET,
+      BRANCH,
+      CONTEXT,
+      DEVIATIONS,
+      GATE,
+      TICKET_DOC,
+    ].join("\n"),
     schema: VERIFY_FIELDS_SCHEMA,
     valid: [
       { verdict: "pass", findings: [] },
@@ -251,6 +263,7 @@ const CASES: StepCase[] = [
       BASE,
       BRANCH,
       CONTEXT,
+      DEVIATIONS,
       GATE,
       TICKET_DOC,
     ].join("\n"),
@@ -403,7 +416,9 @@ const CASES: StepCase[] = [
     step: "reconcile",
     agent: "loop-architecture-reconciler",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, BASE, CONTEXT, DEVIATION, REVIEW].join("\n"),
+    task: [TASK_BASE, ARCH, BASE, CONTEXT, DEVIATION, DEVIATIONS, REVIEW].join(
+      "\n",
+    ),
     schema: RECONCILE_FIELDS_SCHEMA,
     valid: [
       { sections: [{ section: "Contracts", body: "the corrected contract" }] },
@@ -419,7 +434,9 @@ const CASES: StepCase[] = [
     step: "advisory-review",
     agent: "loop-advisory-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, GATE].join("\n"),
+    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, DEVIATIONS, GATE].join(
+      "\n",
+    ),
     schema: ADVISORY_REVIEW_FIELDS_SCHEMA,
     valid: [
       { findings: [] },
@@ -475,7 +492,17 @@ const CASES: StepCase[] = [
     step: "effort-review",
     agent: "loop-effort-reviewer",
     ticketScoped: false,
-    task: [TASK_BASE, ARCH, MAP, SPEC, BASE, CONTEXT, GATE, REVIEW].join("\n"),
+    task: [
+      TASK_BASE,
+      ARCH,
+      MAP,
+      SPEC,
+      BASE,
+      CONTEXT,
+      DEVIATIONS,
+      GATE,
+      REVIEW,
+    ].join("\n"),
     schema: EFFORT_REVIEW_FIELDS_SCHEMA,
     valid: [
       {
@@ -502,7 +529,7 @@ const CASES: StepCase[] = [
     step: "triage",
     agent: "loop-triage",
     ticketScoped: false,
-    task: [TASK_BASE, MAP, SPEC, CONTEXT, REVIEW].join("\n"),
+    task: [TASK_BASE, MAP, SPEC, CONTEXT, DEVIATIONS, REVIEW].join("\n"),
     schema: TRIAGE_FIELDS_SCHEMA,
     valid: [
       {

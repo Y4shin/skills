@@ -51,7 +51,13 @@ import {
   type DelegationEventBus,
   type DispatchResult,
 } from "./delegation.js";
+import {
+  deviationBrief,
+  deviationRows,
+  deviationSummaryLines,
+} from "./deviations.js";
 import { createLoopGit } from "./git.js";
+import type { DeviationRow } from "./journal.js";
 import {
   EFFORT_REVIEW_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
@@ -463,23 +469,34 @@ export function ticketSlugForTitle(
 function reviewBody(
   findings: readonly ReviewFinding[],
   claim: EffortClaim,
+  deviations: readonly DeviationRow[] = [],
 ): string {
   const claimLine = `${claim.verdict}: ${oneLine(claim.evidence)}`;
-  if (findings.length === 0) {
-    return `# Effort review\n\nEffort claim: ${claimLine}\n\nNo findings.`;
-  }
-  const lines = findings.map(
-    (f) => `- [${f.severity}] ${oneLine(f.finding)}: ${oneLine(f.evidence)}`,
-  );
-  return `# Effort review\n\nEffort claim: ${claimLine}\n\n## Findings\n\n${lines.join("\n")}`;
+  const findingsSection =
+    findings.length === 0
+      ? "No findings."
+      : `## Findings\n\n${findings
+          .map(
+            (f) =>
+              `- [${f.severity}] ${oneLine(f.finding)}: ${oneLine(f.evidence)}`,
+          )
+          .join("\n")}`;
+  const deviationSection =
+    deviations.length === 0
+      ? "## Deviations\n\nNo recorded deviations."
+      : `## Deviations\n\n${deviationSummaryLines(deviations)
+          .map((line) => `- ${line}`)
+          .join("\n")}`;
+  return `# Effort review\n\nEffort claim: ${claimLine}\n\n${findingsSection}\n\n${deviationSection}`;
 }
 
 /** The `.work` markdown artifact the triage step reads as its review pointer. */
 function triageInputBody(
   findings: readonly ReviewFinding[],
   claim: EffortClaim,
+  deviations: readonly DeviationRow[] = [],
 ): string {
-  return `${reviewBody(findings, claim)}\n`;
+  return `${reviewBody(findings, claim, deviations)}\n`;
 }
 
 // ─── The review loop ──────────────────────────────────────────────────────────
@@ -549,6 +566,7 @@ export async function runReviewLoop(
 
   const facts = loopFacts(scanMemo(root)(), dir, false);
   const ticketSlugs = allTickets(facts).map((a) => a.slug);
+  const deviations = deviationRows(effort, root);
 
   // ── 1. The close reconcile, before the review ──────────────────────────────
   if (facts.architecture === null) {
@@ -561,6 +579,7 @@ export async function runReviewLoop(
         ...(baseRev !== undefined ? { base: baseRev } : {}),
         ...(context !== undefined ? { context } : {}),
         deviation_reports: deviationReportsOf(root, effort, ticketSlugs),
+        deviations: deviationBrief(effort, root),
         ...(advisoryPath !== null ? { review: advisoryPath } : {}),
       },
     });
@@ -623,6 +642,7 @@ export async function runReviewLoop(
       ...(facts.architecture !== null ? { architecture: architectureRel } : {}),
       ...(baseRev !== undefined ? { base: baseRev } : {}),
       ...(context !== undefined ? { context } : {}),
+      deviations: deviationBrief(effort, root),
       ...(input.gate !== undefined ? { gate: input.gate } : {}),
       map: mapRel,
       ...(advisoryPath !== null ? { review: advisoryPath } : {}),
@@ -647,7 +667,7 @@ export async function runReviewLoop(
     mkdirSync(dirname(join(root, triageInputRel)), { recursive: true });
     writeFileSync(
       join(root, triageInputRel),
-      triageInputBody(base.findings, base.effortClaim),
+      triageInputBody(base.findings, base.effortClaim, deviations),
       "utf-8",
     );
   } catch (error) {
@@ -661,6 +681,7 @@ export async function runReviewLoop(
     effort,
     pointers: {
       ...(context !== undefined ? { context } : {}),
+      deviations: deviationBrief(effort, root),
       map: mapRel,
       review: triageInputRel,
       spec: specRel,
@@ -811,7 +832,7 @@ export async function runReviewLoop(
       ...(target !== undefined ? { target } : {}),
     };
   });
-  const content = reviewBody(base.findings, base.effortClaim!);
+  const content = reviewBody(base.findings, base.effortClaim!, deviations);
   const writeOnce = async (
     extra: Record<string, unknown>,
   ): Promise<string | null> => {

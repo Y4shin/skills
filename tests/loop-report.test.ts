@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from "vitest";
 
+import type { DeviationRow } from "../src/loop/journal.js";
 import {
   emptyReport,
   preflightLine,
@@ -44,6 +45,7 @@ describe("the loop report literal", () => {
       reconciles: [],
       effortPass: null,
       reviewLoops: [],
+      deviations: [],
       stopped: false,
       summary: "",
       text: "",
@@ -53,6 +55,7 @@ describe("the loop report literal", () => {
   test("starts with nothing worked, closed out, reconciled, or reviewed", () => {
     const report = emptyReport({ ticketBudget: 2, budgetDiagnostics: [] });
     expect(report.worked).toEqual([]);
+    expect(report.deviations).toEqual([]);
     expect(report.closeouts).toEqual([]);
     expect(report.reconciles).toEqual([]);
     expect(report.reviewLoops).toEqual([]);
@@ -77,6 +80,41 @@ describe("the loop report text", () => {
         "  state: open-tickets (holds: tickets-unfinished)",
         "  next: one",
         "  preflight: ok",
+        "  budget: 5",
+      ].join("\n"),
+    );
+  });
+
+  test("renders the deviations section before the budget line", () => {
+    const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
+    report.effort = "demo";
+    report.state = "accepted-for-archival";
+    report.worked = ["one"];
+    const row: DeviationRow = {
+      kind: "deviation",
+      timestamp: "2024-01-01T00:00:00.000Z",
+      effort: "demo",
+      ticket: "one",
+      level: 0,
+      rung: 1,
+      report_path: "docs/tasks/demo/tickets/one/deviation-reports/one.md",
+      categories: ["scope"],
+      divergences: ["added src/extra.ts"],
+      out_of_scope: true,
+      api_surface_changed: false,
+      disposition: "sent-back",
+      decision: "add the exported method",
+    };
+    report.deviations = [row];
+    expect(renderReport(report)).toBe(
+      [
+        "effort-loop: effort demo",
+        "  state: accepted-for-archival (holds: none)",
+        "  next: none",
+        "  preflight: ok",
+        "  worked: one",
+        "  deviations:",
+        "    - ticket one: sent-back; [scope]; added src/extra.ts; report: docs/tasks/demo/tickets/one/deviation-reports/one.md; decision: add the exported method",
         "  budget: 5",
       ].join("\n"),
     );

@@ -38,6 +38,7 @@ import {
   type DelegationEventBus,
   type DispatchResult,
 } from "./delegation.js";
+import { deviationBrief } from "./deviations.js";
 import { createLoopGit } from "./git.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
@@ -395,6 +396,7 @@ export async function runEndOfEffortPass(
         ...(hasArchitecture ? { architecture: architectureRel } : {}),
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
+        deviations: deviationBrief(effort, root),
         ...(input.gate !== undefined ? { gate: input.gate } : {}),
         map: mapRel,
         spec: specRel,
@@ -455,6 +457,7 @@ export async function runEndOfEffortPass(
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
         deviation_reports: deviationReports,
+        deviations: deviationBrief(effort, root),
         ...(result.reviewPath !== null ? { review: result.reviewPath } : {}),
       },
     });

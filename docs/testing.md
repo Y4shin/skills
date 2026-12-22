@@ -1039,6 +1039,37 @@ suite normally; do not exclude this file.
   category list `["spec"]` (the verifier schema has no `categories` field) and
   can name a report path whose file does not exist, because the deviation step
   may not have run in that attempt. See `tests/loop-deviations.test.ts`.
+- **The deviations brief propagates through a volatile task-layer pointer, and
+  the end view renders one section from the ledger.** `StepPointers.deviations`
+  carries `deviationBrief(effort, root)`; the allowlist holds it on `tdd`,
+  `verify`, `deviation`, `reconcile`, `advisory-review`, `effort-review`, and
+  `triage` only (`land`, `repair`, `coherence`, `suite-gate`, `ci-fix`,
+  `harvest`, and `pr-body` ignore it), and it never joins
+  `EFFORT_STABLE_POINTERS`, so `tests/prompt-layers.test.ts` pins it as
+  volatile below `ticket:` alongside the other task-layer pointers. The chain's
+  `basePointers` is a function rebuilt at each dispatch, so a deviation
+  recorded mid-chain or by an earlier ticket reaches the next tdd, verify, or
+  deviation dispatch; `effort-pass.ts` and `review-loop.ts` compute the same
+  brief for their advisory, reconcile, effort-review, and triage requests. A
+  fixture that seeds a ledger appends rows through `appendDeviationRow(effort,
+  input, repo)` and asserts the composed request's `deviations:` line; an empty
+  ledger renders the empty string, which the composers drop. `LoopReport`
+  carries `deviations: DeviationRow[]`, set by the read-only derivation in
+  `command.ts` and refreshed by `drive.ts` from `deviationRows(effort, root)`
+  before every render, and `renderReport` renders a `  deviations:` block of
+  `    - <line>` rows from `deviationSummaryLines` before the `budget:` line
+  (omitted when empty). The hand-back renders the same lines as a
+  `deviations:` block (`deviations: none` when empty) in its summary text,
+  records them in `EffortLoopEntryData.deviations`, and names the deviations
+  decision in `needsOperator` beside changesets, archive, and landing. The
+  finalize review body is the existing `tw_write_review` content, with a
+  `## Deviations` section from `deviationSummaryLines` (or `No recorded
+  deviations.`) written by `reviewBody` in `src/loop/review-loop.ts`; no new
+  artifact writer is added. See `tests/loop-steps.test.ts`,
+  `tests/prompt-layers.test.ts`, `tests/loop-chain.test.ts`,
+  `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,
+  `tests/loop-report.test.ts`, `tests/loop-drive.test.ts`,
+  `tests/loop-handback-module.test.ts`, and `tests/loop-handback.test.ts`.
 - **A deviation report heading is added once, through its vocabulary and the
   procedure tokens.** `DEVIATION_SECTIONS` in `src/core/deviation-report.ts` is
   the one list of report headings: `DEVIATION_SECTION_HEADINGS` derives from it,
