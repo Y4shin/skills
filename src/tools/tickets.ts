@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { Type } from "typebox";
 import { parse, dump, type Document, type FrontmatterData } from "../core/frontmatter.js";
-import { slugRejection } from "../core/slug.js";
+import { referencesSlug, slugRejection } from "../core/slug.js";
 import { readMapSection, writeMapSection, effortDirOf, TICKET_SUBTYPES, type Artifact } from "../core/art.js";
 import { effortGraphs } from "../core/graph.js";
 import { isPointerName, POINTER_NAMES } from "../core/state.js";
@@ -40,16 +40,6 @@ function markTicketDone(root: string, path: string, art: Artifact, doc: Document
   doc.data.workflow_state = "done";
   writeFileSync(path, dump(doc), "utf-8");
   return `marked '${art.slug}' done (workflow_state: done)`;
-}
-
-/**
- * True when a body references the slug as a stand-alone token: the write-back
- * pointer convention (a short statement plus the task slug). A longer
- * hyphenated slug that merely contains this one is not a reference.
- */
-function referencesSlug(body: string, slug: string): boolean {
-  const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|[^\\w-])${escaped}(?![\\w-])`).test(body);
 }
 
 /** The ticket-doc section the implementation-notes writer owns. */

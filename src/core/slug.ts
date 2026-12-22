@@ -52,3 +52,15 @@ export function slugRejection(slug: string): string | null {
   }
   return null;
 }
+
+/**
+ * True when a body references the slug as a stand-alone token: the write-back
+ * pointer convention (a short statement plus the task slug). A longer
+ * hyphenated slug that merely contains this one is not a reference. The
+ * done-marking preconditions and the wayfinder write-back share this one
+ * predicate, so a predicted refusal cannot drift from the writer's.
+ */
+export function referencesSlug(body: string, slug: string): boolean {
+  const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^\\w-])${escaped}(?![\\w-])`).test(body);
+}

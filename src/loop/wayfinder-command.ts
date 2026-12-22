@@ -23,15 +23,17 @@
  * invocations.
  */
 
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readMapSection } from "../core/art.js";
+import { readMapSection, writeMapSection } from "../core/art.js";
 import { messageOf } from "../core/err.js";
 import { effortFrontier, itemDone } from "../core/graph.js";
 import { effortFacts } from "../core/phase-state.js";
 import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { oneLine } from "../core/shape.js";
+import { referencesSlug } from "../core/slug.js";
 import type { GitRun } from "../core/git-profile.js";
 import { duplicateReason } from "../disclosure.js";
 import { warn } from "../warning.js";
@@ -41,6 +43,7 @@ import {
   findRoot,
   parseArtifactFile,
   relPosix,
+  resolveArt,
   resolveEffort,
   scanMemo,
   type ToolContext,
@@ -334,6 +337,13 @@ async function refuse(
  * into the task's `## Notes` section, the map write-back sentence appended to
  * the map's `## Decisions so far`, and the done-marking last. The command is
  * the single writer while the children run, so the calls run one at a time.
+ *
+ * The child's statement and the done-marking precondition are checked before
+ * any write, with the same stand-alone-token predicate `tw_mark_done` uses, so
+ * a bad or unreferenced statement leaves the tree untouched instead of stranding
+ * notes and a map line on a task that stays open. If a later write still
+ * refuses, the two touched files are restored to their prior contents and the
+ * failure reason says the tree was left unchanged.
  */
 async function applyChildResult(
   root: string,
@@ -341,26 +351,46 @@ async function applyChildResult(
   slug: string,
   fields: WayfinderChildFields,
 ): Promise<void> {
+  const statement = oneLine(fields.map_statement);
+  if (statement === "") {
+    throw new Error(
+      "the child returned an empty map write-back sentence; the tree was left unchanged",
+    );
+  }
   const effort = effortTools();
   const tickets = ticketTools();
   const ctx = { directory: root };
-  await tickets.tw_write_task_note.execute({ selector: slug, note: fields.notes }, ctx);
-  const statement = oneLine(fields.map_statement);
-  if (statement === "") {
-    throw new Error("the child returned an empty map write-back sentence");
-  }
   const mapDoc = parseArtifactFile(mapPath).doc;
   const existing = readMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION) ?? [];
   const line = /^[-*]\s/.test(statement) ? statement : `- ${statement}`;
-  await effort.tw_write_section.execute(
-    {
-      selector: mapPath,
-      section: WAYFINDER_DECISIONS_SECTION,
-      content: [...existing, line].join("\n"),
-    },
-    ctx,
-  );
-  await tickets.tw_mark_done.execute({ selector: slug }, ctx);
+  const content = [...existing, line].join("\n");
+  const writtenBody = writeMapSection(mapDoc.body, WAYFINDER_DECISIONS_SECTION, content);
+  if (!referencesSlug(writtenBody, slug)) {
+    throw new Error(
+      `'${slug}' cannot be marked done: the child's map write-back statement does not reference ` +
+        `'${slug}' as a stand-alone token in the map body; the tree was left unchanged`,
+    );
+  }
+
+  const taskPath = resolveArt(root, slug, "task").path;
+  const priorTask = readFileSync(taskPath, "utf-8");
+  const priorMap = readFileSync(mapPath, "utf-8");
+  let wrote = false;
+  try {
+    await tickets.tw_write_task_note.execute({ selector: slug, note: fields.notes }, ctx);
+    wrote = true;
+    await effort.tw_write_section.execute(
+      { selector: mapPath, section: WAYFINDER_DECISIONS_SECTION, content },
+      ctx,
+    );
+    await tickets.tw_mark_done.execute({ selector: slug }, ctx);
+  } catch (error) {
+    if (wrote) {
+      writeFileSync(taskPath, priorTask, "utf-8");
+      writeFileSync(mapPath, priorMap, "utf-8");
+    }
+    throw new Error(`${messageOf(error)}; the tree was left unchanged`);
+  }
 }
 
 // ─── The main-thread turn ─────────────────────────────────────────────────────
