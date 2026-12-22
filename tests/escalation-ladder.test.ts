@@ -8,7 +8,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { LADDER_SETTINGS_DEFAULTS, readLoopSettings } from "../src/core/repo-gate.js";
 import {
@@ -515,6 +515,79 @@ describe("an exhausted budget climbs the ladder", () => {
     // The failing gate's record is the evidence the diagnostic agent sees.
     expect(result.gate?.commands[0]?.ok).toBe(false);
     expect(result.escalation?.last_failure).toContain("still red");
+  });
+
+  test("the whole attempt is charged against the rung budget so the later steps cannot outrun it and land", async () => {
+    const repo = makeRepo();
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let tddCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          now += 5_000;
+          return structured({
+            changed_paths: ["a.txt"],
+            test_files: ["tests/a.test.ts"],
+            uncertainty_stop: false,
+            planning_work: "",
+          });
+        }
+        return { transport: { status: "failed", error: "worker crashed on rung 2" } };
+      }
+      if (request.agent === "loop-slice-verifier") {
+        now += 5_000;
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        now += 5_000;
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        now += 5_000;
+        return structured({ merged: true, branch_deleted: true });
+      }
+      if (request.agent === "loop-diagnostic") {
+        return structured({ outcome: "escalate", proposal: "the later steps spent the budget" });
+      }
+      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+    });
+    const run: CommandRun = async () => ({ code: 0, output: "", durationMs: 5_000 });
+
+    try {
+      const result = await runChainWith(repo, bus, { budgetMs: 20_000, runCommand: run });
+
+      expect(result.ok).toBe(false);
+      expect(result.outcome).toBe("escalated");
+      // tdd 5s + gate 5s + verify 5s + deviation 5s spends the 20s rung budget,
+      // so the land step climbs instead of landing.
+      expect(
+        bus.requests
+          .filter((request) => request.agent !== "loop-diagnostic")
+          .map((request) => request.agent),
+      ).toEqual([
+        "loop-tdd-worker",
+        "loop-slice-verifier",
+        "loop-deviation-reporter",
+        "loop-tdd-worker",
+      ]);
+      expect(bus.requests.filter((request) => request.agent === "loop-land-worker")).toHaveLength(0);
+      const verify = bus.requests.find((request) => request.agent === "loop-slice-verifier");
+      expect(verify?.timeoutMs).toBe(10_000);
+      const deviation = bus.requests.find((request) => request.agent === "loop-deviation-reporter");
+      expect(deviation?.timeoutMs).toBe(5_000);
+      const rungOneEnd = rungRows(repo).find((row) => row.rung === 1 && row.event === "end");
+      expect(rungOneEnd?.outcome).toBe("failed");
+      expect(rungOneEnd?.step).toBe("land");
+      expect(String(rungOneEnd?.detail)).toContain("wall-clock budget");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("a failing gate record survives a later implementation failure and reaches the diagnostic evidence", async () => {
