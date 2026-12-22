@@ -83,6 +83,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-22, Continue a multi-commit rebase refresh conflict through the repairer (continue-a-multi-commit-rebase-refresh-conflict)
+
+`LoopGit.rebaseContinue()` now answers `RebaseContinueOutcome`: `{ status: "completed" }` when the rebase finishes, or `{ status: "conflict"; paths }` with the unmerged paths from `conflictPaths()` when a later commit in a multi-commit rebase conflicts, rejecting with the git error for any other failure. The chain's refresh wraps repair and continue in a loop: each further conflict goes back through the repair gateway with the same `branch refresh conflict: <paths>` detail while the shared per-rung allowance and wall-clock budget last, while `changed` accumulates across rounds so the gate and verification still rerun when any round touched source. A spent allowance still aborts the rebase and climbs with the gateway's detail, and a continue failing for a non-conflict reason keeps `the branch refresh could not continue after the repair: <error>`. `docs/testing.md` records the new contract and the multi-commit scratch-repo fixture recipe (two conflicting commits repaired round by round, three exhausting the rung's two repairs at `repairs === 4`).
+
 ## 2026-12-22, Write a deviation journal row only when the deviation judgment names a divergence (write-a-deviation-journal-row-only-when-the-devi)
 
 A clean deviation judgment now writes no ledger row: `applyDeviationPolicy`'s continue branch checks `cleanDeviationJudgment` (no spirit divergence, no named divergence, both boundary flags false) and skips `appendDeviationRow`, while the per-ticket report and `ChainResult.deviation` keep the full judgment with `disposition: "recorded"`. `isEmptyDeviationRow` marks the legacy empty `recorded` shape, and the readers filter it: `deviationBrief` and `deviationSummaryLines` drop empty rows, and `reconcileLevel`'s `recordedDeviation` gate ignores them, so a level whose tickets all reported clean renders `deviations: none`, carries no `deviations` pointer line, and reaches `skipped`. Later tickets should know that fixtures needing an open reconcile gate, or a ledger row, must have the deviation reporter answer a named divergence, not the clean judgment.
