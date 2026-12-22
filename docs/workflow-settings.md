@@ -167,8 +167,11 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   automatic escalation if it fails.
 - A split runs through the split agent (`loop-split`). A verifier refusal and
   a scope stop do not climb the ladder.
-- A rung raises the wall-clock budget of every dispatch in the attempt, not
-  only the implementation dispatch.
+- A rung's wall-clock budget bounds the whole attempt: the time spent in the
+  tdd loop, the command gate, and every dispatch in the attempt is deducted
+  from it, and each later dispatch receives what remains as its timeout instead
+  of the full rung budget. When the budget is spent before a step starts, the
+  attempt climbs the ladder; a verifier refusal and a scope stop do not climb.
 - The ladder's position for a ticket sits in the run journal for resume; the
   final hand-back offers redeploy, split, or return to planning, leaves the
   ticket in progress, and stops the loop.

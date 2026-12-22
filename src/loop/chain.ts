@@ -673,6 +673,10 @@ export async function runTicketChain(
       };
     };
 
+    const spendSince = (startedAt: number): void => {
+      remainingMs = Math.max(0, remainingMs - Math.max(0, Date.now() - startedAt));
+    };
+
     const refusedDispatch = (step: ChainStepName, first: Extract<Attempt<unknown>, { ok: false }>) =>
       ({
         kind: "stop",
@@ -718,7 +722,7 @@ export async function runTicketChain(
           TDD_FIELDS_SCHEMA,
           attemptBudget,
         );
-        remainingMs = Math.max(0, remainingMs - (Date.now() - dispatchStarted));
+        spendSince(dispatchStarted);
         if (first.ok) {
           const planning = planningNow(first.fields);
           if (planning !== "") {
@@ -808,12 +812,19 @@ export async function runTicketChain(
     let verified: StepOutcome<VerifyFields> | null = null;
     let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (remainingMs <= 0) {
+        position("verify");
+        const detail = "the ticket's wall-clock budget was spent before the verify step ran";
+        return climb("verify", detail, detail);
+      }
+      const verifyStarted = Date.now();
       const result = await dispatchStep<VerifyFields>(
         deps,
         composeVerify(initialContext),
         VERIFY_FIELDS_SCHEMA,
-        attemptBudgetMs,
+        remainingMs,
       );
+      spendSince(verifyStarted);
       if (result.ok) {
         if (result.fields.verdict === "pass") {
           verified = result;
@@ -855,6 +866,12 @@ export async function runTicketChain(
     // ── The feature-only deviation report ──────────────────────────────────
     let deviation: ChainResult["deviation"];
     if (subtype === "feature") {
+      if (remainingMs <= 0) {
+        position("deviation");
+        const detail = "the ticket's wall-clock budget was spent before the deviation step ran";
+        return climb("deviation", detail, detail);
+      }
+      const deviationStarted = Date.now();
       const deviationFirst = await dispatchStep<DeviationFields>(
         deps,
         deviationRequest({
@@ -870,8 +887,9 @@ export async function runTicketChain(
           ),
         }),
         DEVIATION_FIELDS_SCHEMA,
-        attemptBudgetMs,
+        remainingMs,
       );
+      spendSince(deviationStarted);
       if (!deviationFirst.ok) {
         if (deviationFirst.reason === "blocked" || deviationFirst.reason === "cancelled") {
           return refusedDispatch("deviation", deviationFirst);
@@ -903,6 +921,12 @@ export async function runTicketChain(
     }
 
     // ── The land step merges the ticket branch and deletes it ──────────────
+    if (remainingMs <= 0) {
+      position("land");
+      const detail = "the ticket's wall-clock budget was spent before the land step ran";
+      return climb("land", detail, detail);
+    }
+    const landStarted = Date.now();
     const landFirst = await dispatchStep<LandFields>(
       deps,
       landRequest({
@@ -919,8 +943,9 @@ export async function runTicketChain(
         ),
       }),
       LAND_FIELDS_SCHEMA,
-      attemptBudgetMs,
+      remainingMs,
     );
+    spendSince(landStarted);
     if (!landFirst.ok) {
       if (landFirst.reason === "blocked" || landFirst.reason === "cancelled") {
         return refusedDispatch("land", landFirst);
