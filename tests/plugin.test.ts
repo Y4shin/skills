@@ -2300,6 +2300,44 @@ describe("task-workflow tools: tw_write_spec, the specification writer", () => {
     rmSync(t, { recursive: true, force: true });
   });
 
+  test("an effort-root section write takes its heading names literally: the map's 'Out of scope' alias does not apply", async () => {
+    // The v4 rename belongs to the map, so a specification keeps its own
+    // `## Out of scope`: a write named `Out of scope` corrects it in place,
+    // and a write named `Non-goals` appends its own section rather than
+    // overwriting the specification's.
+    const t = mkTmp();
+    seedPlanningTree(t);
+    writeMd(
+      specPath(t),
+      "type: spec\ntitle: Spec gate spec\nstatus: stable\n",
+      "\n# Spec gate\n\n## Out of scope\n\n- The old boundary.\n",
+    );
+    await tools.tw_write_spec.execute(
+      {
+        selector: "specgate",
+        section: "Out of scope",
+        content: "- The new boundary.",
+      },
+      ctx(t),
+    );
+    const corrected = parse(readFileSync(specPath(t), "utf-8"));
+    expect(corrected.body).toContain("## Out of scope\n\n- The new boundary.");
+    expect(corrected.body).not.toContain("The old boundary.");
+    expect(corrected.body).not.toContain("Non-goals");
+    await tools.tw_write_spec.execute(
+      {
+        selector: "specgate",
+        section: "Non-goals",
+        content: "- A different section.",
+      },
+      ctx(t),
+    );
+    const appended = parse(readFileSync(specPath(t), "utf-8"));
+    expect(appended.body).toContain("## Out of scope\n\n- The new boundary.");
+    expect(appended.body).toContain("## Non-goals\n\n- A different section.");
+    rmSync(t, { recursive: true, force: true });
+  });
+
   test("a section write refuses an empty or multi-heading section name", async () => {
     const t = mkTmp();
     seedPlanningTree(t);

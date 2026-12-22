@@ -694,7 +694,7 @@ describe("linear ticket landing and stale branch refresh", () => {
     ).toBe(false);
   });
 
-  test("recovers the ticket branch checkout at attempt start after a failed landing left the effort branch checked out", async () => {
+  test("recovers the ticket branch checkout at the top of the implementation cycle after a failed landing left the effort branch checked out", async () => {
     const repo = makeRepo();
     const branchesAtTdd: string[] = [];
     const ticketBranchPresentAtTdd: boolean[] = [];

@@ -916,17 +916,22 @@ suite normally; do not exclude this file.
   chain checks the remaining budget before the allowance, so a refusal with no
   budget left climbs without consuming a unit; both climbs carry the findings
   in the rung end row's `detail` as `verification refused: <findings> (<why>)`
-  with `<why>` naming the spent allowance or budget, and any later climb in the
-  same attempt (the gate or the budget) suffixes its detail with
-  `; verifier findings: <findings>` so the diagnostic rung still sees them.
+  with `<why>` naming the spent allowance or budget. The climbs that call
+  `withVerifierFindings` suffix their detail with `; verifier findings:
+  <findings>` so the diagnostic rung still sees them: the command-gate climbs,
+  the verify climb for a wall-clock budget spent before the verify step runs,
+  and every climb the repair gateway raises, while a tdd, branch, refresh,
+  deviation, or land climb later in the same attempt carries only its own
+  detail.
   The findings reach the next implementation dispatch through the volatile
   `findings` pointer: `tddRequest` allowlists it, it never joins
   `EFFORT_STABLE_POINTERS`, and `tests/loop-steps.test.ts`'s `ALL_POINTERS`
   table plus the tdd case's `findings:` line move with it. The pointer carries
   only a refusal no green verification has answered yet: a `pass` clears it, so
   a deviation send-back or a landing conflict that re-enters the implementation
-  cycle never hands the worker a stale refusal, while the climb suffix keeps the
-  refusal's findings for the rest of the attempt. Three consequences
+  cycle never hands the worker a stale refusal, while the attempt-scoped record
+  behind the suffix keeps the last refusal's findings for the rest of the
+  attempt. Three consequences
   for a chain fixture. The implementation, gate and verification sequence now
   repeats up to cap plus one times per rung attempt, so a tdd stub that writes
   a file and commits it guards the write on the file not existing (an
@@ -1095,8 +1100,9 @@ suite normally; do not exclude this file.
   finalize review body is the existing `tw_write_review` content, with a
   `## Deviations` section from `deviationSummaryLines` (or `No recorded
   deviations.`) written by `reviewBody` in `src/loop/review-loop.ts`; no new
-  artifact writer is added. The triage input body at `.work/review-*.md` is
-  `triageInputBody`, which wraps `reviewBody`, so it carries the same
+  artifact writer is added. The triage input body at
+  `docs/tasks/<effort>/.work/effort-review.md` is `triageInputBody`, which
+  wraps `reviewBody`, so it carries the same
   `## Deviations` section and a triage-pointer fixture sees it without extra
   setup. A change to the hand-back summary text or its operator line also
   touches `summaryText` and `NEEDS_YES` in `tests/loop-handback-module.test.ts`,
@@ -1108,9 +1114,12 @@ suite normally; do not exclude this file.
 - **The level-close reconcile is gated on recorded deviations and writes the
   specification beside the architecture.** `reconcileLevel` in
   `src/loop/closeout.ts` skips unless `deviationRows(effort, root)` holds a row
-  whose ticket is one of the level's tickets, so a clean level skips and a
-  level with a feature or bug-ticket deviation reconciles; the older
-  no-feature-tickets gate is gone. A fixture that calls `reconcileLevel`
+  whose ticket is one of the level's tickets, so a level whose tickets wrote no
+  row at all skips; because the chain writes one row per deviation judgment,
+  including a `recorded` row for a clean report, a level that ran the deviation
+  step reconciles and the skip holds only for a level whose every ticket
+  climbed before that step ran. The older no-feature-tickets gate is gone. A
+  fixture that calls `reconcileLevel`
   directly must seed a row through `appendDeviationRow(effort, input, repo)` or
   the call returns `skipped`; an end-to-end drive fixture already records a row
   through the chain's deviation step. `RECONCILE_FIELDS_SCHEMA` carries optional
@@ -1122,11 +1131,16 @@ suite normally; do not exclude this file.
   `##` heading and leaves the rest of the document byte for byte (and refuses
   when the spec does not exist yet). The level reconcile request allowlists the
   effort-stable `spec` pointer beside `architecture`, `deviations`, and the
-  deviation reports, and `LevelReconcileResult.specSections` reports the written
-  specification sections. Architecture and specification changes commit
-  together, and a reconcile that writes only specification sections still
-  commits; `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`, pass
-  the same `spec` pointer, commit on either kind of section, and record the
+  deviation reports, and names it only when the effort holds a `spec.md`, so a
+  spec-less effort (an architecture without a specification; `makeLoopRepo`
+  with `spec: false`) sends no `spec:` pointer;
+  `LevelReconcileResult.specSections` reports the written specification
+  sections. Architecture and specification changes commit together, over the
+  documents the effort holds, so a spec-less effort commits its architecture
+  alone rather than failing `git add` on a path that does not exist, and a
+  reconcile that writes only specification sections still commits;
+  `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`, pass the same
+  `spec` pointer, commit on either kind of section, and record the
   specification sections (`EffortPassReconcile.specSections` and
   `ReviewLoopBase.reconcileSpecSections`). A `whole_body` architecture answer
   wins over architecture `sections` and ignores them, while `spec_sections`
@@ -1137,10 +1151,15 @@ suite normally; do not exclude this file.
   validate the section name through the one `normalizedSectionName` in
   `src/tools/effort.ts` (an empty or multi-line name is refused), and the map
   section writer `tw_write_section` calls the same helper rather than repeating
-  the check. The reconcile commit keeps its
-  `docs(architecture): reconcile level <n> of <effort>` title with both paths in
-  it (`docs(architecture): reconcile <effort> at the end of the effort` and
-  `... before the effort review` for the pass and the review loop), and the
+  the check. Heading names are taken literally by the two effort-root writers:
+  `writeSection` in `src/core/art.ts` is the writer they share, while
+  `writeMapSection` alone resolves the map's v4 `## Out of scope` alias, so a
+  specification or architecture `## Out of scope` is corrected in place and a
+  `Non-goals` write appends its own section there. The reconcile commit keeps
+  its `docs(architecture): reconcile level <n> of <effort>` title with every
+  path it wrote in it (`docs(architecture): reconcile <effort> at the end of
+  the effort` and `... before the effort review` for the pass and the review
+  loop), and the
   reconcile failure details read `the reconcile writer refused: <why>` and `the
   reconciled architecture and specification could not be committed: <why>`.
   `tw_write_spec`'s section argument is pinned in `tests/plugin.test.ts`; the

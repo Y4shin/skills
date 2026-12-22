@@ -857,18 +857,19 @@ export async function runTicketChain(
       (fields?.planning_work ?? "").trim();
 
     const allowance = createRecoveryAllowance();
-    // A refusal's findings are kept for the rest of the attempt so every later
-    // climb's failure detail carries them, while the `findings` pointer handed
-    // to the next implementation dispatch holds only a refusal no green
-    // verification has answered yet.
+    // A refusal's findings are kept for the rest of the attempt so the climbs
+    // that call `withVerifierFindings` carry them (the gate climbs, the verify
+    // climb for a spent wall-clock budget, and every repair-gateway climb),
+    // while the `findings` pointer handed to the next implementation dispatch
+    // holds only a refusal no green verification has answered yet.
     let verifierFindings: string[] | undefined;
     let pendingFindings: string[] | undefined;
     const recordRefusal = (findings: readonly string[]): void => {
       verifierFindings = [...findings];
       pendingFindings = [...findings];
     };
-    // Budget-exhaustion climbs after a refusal keep the findings in the failure
-    // detail so the diagnostic rung still sees what the verifier said.
+    // A climb after a refusal suffixes the findings onto its detail so the
+    // diagnostic rung still sees what the verifier said.
     const withVerifierFindings = (detail: string): string =>
       verifierFindings === undefined || verifierFindings.length === 0
         ? detail

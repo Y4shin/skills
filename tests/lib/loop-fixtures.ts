@@ -87,6 +87,8 @@ export interface LoopRepoOptions {
   tickets?: LoopTicketSeed[];
   /** False omits architecture.md (the bug-only effort shape). */
   architecture?: boolean;
+  /** False omits spec.md (an effort holding an architecture without a specification). */
+  spec?: boolean;
   /** False omits package.json (no CI command is detected). */
   packageJson?: boolean;
   /** An existing review artifact written before the loop runs. */
@@ -140,10 +142,12 @@ export function makeLoopRepo(options: LoopRepoOptions = {}): {
     join(dir, "map.md"),
     "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
   );
-  write(
-    join(dir, "spec.md"),
-    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
-  );
+  if (options.spec !== false) {
+    write(
+      join(dir, "spec.md"),
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+    );
+  }
   if (options.architecture !== false) {
     write(join(dir, "architecture.md"), ARCHITECTURE_BODY);
   }

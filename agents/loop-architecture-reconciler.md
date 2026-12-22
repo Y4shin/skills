@@ -143,9 +143,11 @@ sections for each.
 ## Rules
 
 1. Read the pointers the task carries: `architecture` and `spec` (the documents
-   to correct), `base` (the branch the landed work sits on), `deviation_reports`
-   (what the tickets reported diverging) when the task names them, `review`
-   when a review artifact is named, and anything under `context`.
+   to correct; an effort with an architecture and no specification names no
+   `spec`, so its answer holds architecture sections only), `base` (the branch
+   the landed work sits on), `deviation_reports` (what the tickets reported
+   diverging) when the task names them, `review` when a review artifact is
+   named, and anything under `context`.
 2. Compare both documents against what actually landed: the code on the branch,
    its public surfaces, the module boundaries, and the deviation reports.
    A section is corrected only when the document says something the code no

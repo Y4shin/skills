@@ -95,11 +95,13 @@ keeps the profile's merge mode and merge flag.
 The loop keeps ticket history linear without touching origin. Before
 verification and again before landing it checks the ticket branch out and
 rebases it onto the current local effort branch only when the branch is stale;
-a current branch is a no-op and no fetch ever runs. Each attempt's start also
-checks the ticket branch out, recovering from a failed landing that left the
-effort branch checked out. When the land worker's squash merge stops on a
-conflict, the landing contract reports the conflicted paths explicitly and the
-worker leaves the merge in progress. The loop dispatches the bounded
+a current branch is a no-op and no fetch ever runs. Every implementation cycle
+also checks the ticket branch out at its top, so a verifier refusal or a
+deviation send-back that re-enters the cycle after a failed landing or a
+landing-conflict repair dispatches the worker on the ticket branch. When the
+land worker's squash merge stops on a conflict, the landing contract reports
+the conflicted paths explicitly and the worker leaves the merge in progress.
+The loop dispatches the bounded
 mechanical repairer on the conflicted paths within the shared recovery
 allowance, commits the accepted paths, re-runs the command gate and
 verification when source changed, and retries the landing; a retry that finds

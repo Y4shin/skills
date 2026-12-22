@@ -359,12 +359,18 @@ export function effortKeyOf(art: Artifact): string {
 export const MAP_SECTION_NON_GOALS = "Non-goals";
 export const MAP_SECTION_NON_NEGOTIABLE_FACTS = "Non-negotiable facts";
 
-/** The legacy heading each canonical section name answers to. */
+/** The legacy heading each canonical map section name answers to. */
 const MAP_SECTION_ALIASES: Record<string, string> = {
   "Out of scope": MAP_SECTION_NON_GOALS,
 };
 
-function canonicalSectionName(name: string): string {
+/**
+ * The map's heading resolution: the v4 `## Out of scope` answers to Non-goals.
+ * Only the map carries that alias; every other document reads its own
+ * headings literally, so a specification or architecture `## Out of scope`
+ * stays its own section.
+ */
+function canonicalMapSectionName(name: string): string {
   const trimmed = name.trim();
   return MAP_SECTION_ALIASES[trimmed] ?? trimmed;
 }
@@ -376,19 +382,19 @@ function canonicalSectionName(name: string): string {
  * empty placeholder reads as `[]` and a non-empty check is a length check;
  * `null` when the section is absent. A section runs to the next `##`
  * heading, so `###` sub-headings stay inside it. Heading names resolve
- * through the legacy aliases in both directions, so `## Out of scope` reads
- * as Non-goals and either name finds either heading; when both headings
+ * through the map's legacy aliases in both directions, so `## Out of scope`
+ * reads as Non-goals and either name finds either heading; when both headings
  * appear, the first wins.
  */
 export function readMapSection(body: string, name: string): string[] | null {
-  const wanted = canonicalSectionName(name);
+  const wanted = canonicalMapSectionName(name);
   let collecting = false;
   const lines: string[] = [];
   for (const line of body.split("\n")) {
     const heading = /^##\s+(.+?)\s*$/.exec(line);
     if (heading !== null) {
       if (collecting) break;
-      if (canonicalSectionName(heading[1]) === wanted) collecting = true;
+      if (canonicalMapSectionName(heading[1]) === wanted) collecting = true;
       continue;
     }
     if (collecting) lines.push(line);
@@ -400,21 +406,22 @@ export function readMapSection(body: string, name: string): string[] | null {
 }
 
 /**
- * Write one `##` section into a map body: the writer side of the section
- * seam `readMapSection` reads. The section to replace is found by canonical
- * name (aliases resolved, first match wins, running to the next `##`
- * heading), and its content lines are replaced; the existing heading text is
- * preserved, because renames belong to the migration. A section the body does
- * not carry yet is appended after a blank margin under its canonical name.
- * Empty content seeds an empty placeholder, which reads as `[]` through
- * `readMapSection`.
+ * Write one `##` section into a body: the one section-writing seam both
+ * exported writers stand on, differing only in how a heading name resolves.
+ * The section to replace is found by canonical name (first match wins,
+ * running to the next `##` heading), and its content lines are replaced; the
+ * existing heading text is preserved, because renames belong to the
+ * migration. A section the body does not carry yet is appended after a blank
+ * margin under its canonical name. Empty content seeds an empty placeholder,
+ * which reads as `[]` through `readMapSection`.
  */
-export function writeMapSection(
+function writeBodySection(
   body: string,
   name: string,
   content: string,
+  resolve: (name: string) => string,
 ): string {
-  const wanted = canonicalSectionName(name.trim());
+  const wanted = resolve(name);
   const lines = body.split("\n");
   let start = -1;
   let end = lines.length;
@@ -425,7 +432,7 @@ export function writeMapSection(
       end = i;
       break;
     }
-    if (canonicalSectionName(heading[1]) === wanted) start = i;
+    if (resolve(heading[1]) === wanted) start = i;
   }
   const contentLines = content
     .replace(/^\n+/, "")
@@ -443,6 +450,34 @@ export function writeMapSection(
   if (after.length > 0) out.push("", ...after);
   else out.push("");
   return out.join("\n");
+}
+
+/**
+ * Write one `##` section into a body whose heading names are taken literally:
+ * the writer behind the architecture and specification section writes. The
+ * map's v4 `## Out of scope` alias does not apply here, so a document's own
+ * `## Out of scope` is replaced in place rather than answered with a second
+ * `## Non-goals`.
+ */
+export function writeSection(
+  body: string,
+  name: string,
+  content: string,
+): string {
+  return writeBodySection(body, name.trim(), content, (n) => n.trim());
+}
+
+/**
+ * Write one `##` section into a map body: the writer side of the section
+ * seam `readMapSection` reads, with the map's legacy heading aliases resolved
+ * in both directions.
+ */
+export function writeMapSection(
+  body: string,
+  name: string,
+  content: string,
+): string {
+  return writeBodySection(body, name, content, canonicalMapSectionName);
 }
 
 // ─── Whole-set checks ─────────────────────────────────────────────────────

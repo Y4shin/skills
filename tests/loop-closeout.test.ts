@@ -1066,6 +1066,46 @@ describe("the level-close reconcile", () => {
     ).toHaveLength(1);
   });
 
+  test("reconciles an effort with an architecture and no specification, committing the architecture alone", async () => {
+    // A spec-less effort's reconcile names no specification document, and its
+    // commit holds only the paths the effort has.
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one", subtype: "bug" }],
+      spec: false,
+    });
+    recordDeviation(repo);
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({
+            sections: [{ section: "Layout", body: "The corrected shape." }],
+          })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.sections).toEqual(["Layout"]);
+    expect(result.reason).toBe("");
+    const doc = read(join(repo, "docs", "tasks", "demo", "architecture.md"));
+    expect(doc).toContain("The corrected shape.");
+    const commit = commitsTitled(
+      repo,
+      "docs(architecture): reconcile level 0 of demo",
+    );
+    expect(commit).toHaveLength(1);
+    expect(commit[0]!.files).toEqual(["docs/tasks/demo/architecture.md"]);
+    const reconcile = bus.requests.filter(
+      (r) => r.agent === "loop-architecture-reconciler",
+    );
+    expect(reconcile).toHaveLength(1);
+    expect(reconcile[0]!.task).not.toContain("spec:");
+  });
+
   test("a failed reconcile retries once and then succeeds", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
     recordDeviation(repo);

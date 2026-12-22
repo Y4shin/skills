@@ -14,6 +14,8 @@ import {
   MAP_SECTION_NON_GOALS,
   MAP_SECTION_NON_NEGOTIABLE_FACTS,
   readMapSection,
+  writeMapSection,
+  writeSection,
   type Artifact,
   type WorkItemInfo,
 } from "../src/core/art.js";
@@ -337,6 +339,35 @@ describe("map sections", () => {
     expect(readMapSection(both, MAP_SECTION_NON_GOALS)).toEqual([
       "- Legacy list.",
     ]);
+  });
+
+  test("the section writers differ only on the map's Out of scope alias", () => {
+    // The map's v4 rename is map-only, so `writeSection` (the architecture and
+    // specification writer) takes every heading name literally.
+    const doc = ["# Doc", "", "## Out of scope", "", "- Old."].join("\n");
+    expect(writeSection(doc, "Out of scope", "- New.")).toContain(
+      "## Out of scope\n\n- New.",
+    );
+    expect(writeSection(doc, "Out of scope", "- New.")).not.toContain(
+      "Non-goals",
+    );
+    // A literal write of `Non-goals` appends its own section.
+    expect(writeSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Out of scope\n\n- Old.",
+    );
+    expect(writeSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Non-goals\n\n- Modern.",
+    );
+    // The map writer still answers to either name, in both directions.
+    expect(writeMapSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Out of scope\n\n- Modern.",
+    );
+    expect(
+      writeMapSection(doc, MAP_SECTION_NON_GOALS, "- Modern."),
+    ).not.toContain("## Non-goals");
+    expect(writeMapSection(doc, "Out of scope", "- Modern.")).toContain(
+      "## Out of scope\n\n- Modern.",
+    );
   });
 });
 

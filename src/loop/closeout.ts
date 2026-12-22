@@ -14,7 +14,9 @@
  * reconciler, writes each corrected architecture section through the
  * architecture writer and each corrected specification section through the
  * specification writer, retries a failure once, and then stops to the
- * operator. A clean level with no recorded deviations skips the reconcile.
+ * operator. A level whose tickets wrote no deviation row at all skips the
+ * reconcile; the chain writes one row per deviation judgment, clean reports
+ * included, so a level that ran the deviation step always reconciles.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -26,7 +28,7 @@ import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { cutTo } from "../core/shape.js";
 import { artifactTools } from "../tools/artifacts.js";
 import { effortTools } from "../tools/effort.js";
-import { findRoot, relPosix } from "../tools/support.js";
+import { findRoot, isFile, relPosix } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import type { ChainBrief } from "./chain.js";
 import {
@@ -819,10 +821,15 @@ export async function writeReconciled(
 
 /**
  * Reconcile the architecture and specification at the close of one dependency
- * level. A level whose tickets have no recorded deviation rows skips: a clean
- * level has nothing to reconcile. A reconcile failure is retried once; a
- * second failure stops to the operator, and so do a stated stop from the child
- * and a refusal from either effort-root writer.
+ * level. A level whose tickets wrote no deviation row at all skips, such as
+ * one whose every ticket climbed before the deviation step ran; the chain
+ * writes one row per deviation judgment, including a clean report, so a level
+ * that ran the deviation step reconciles. The request names the `spec`
+ * pointer only when the effort has a specification document, and the commit
+ * holds the documents that exist, so a bug-only effort's architecture alone
+ * reconciles and commits. A reconcile failure is retried once; a second
+ * failure stops to the operator, and so do a stated stop from the child and a
+ * refusal from either effort-root writer.
  */
 export async function reconcileLevel(
   deps: LevelReconcileDeps,
@@ -860,6 +867,10 @@ export async function reconcileLevel(
   const git = createLoopGit(deps.git);
   const architectureRel = `docs/tasks/${input.effort}/architecture.md`;
   const specRel = `docs/tasks/${input.effort}/spec.md`;
+  // A bug-only effort holds an architecture without a specification: the
+  // pointer names a document the reconciler could only be refused for, and
+  // `git add` rejects a path that does not exist.
+  const specExists = isFile(join(root, specRel));
   const composed = reconcileRequest({
     effort: input.effort,
     // A level close runs inside the ticket phase, not at the effort's end.
@@ -871,7 +882,7 @@ export async function reconcileLevel(
         : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
       deviations: deviationBrief(input.effort, root),
-      spec: specRel,
+      ...(specExists ? { spec: specRel } : {}),
     },
   });
 
@@ -923,11 +934,13 @@ export async function reconcileLevel(
       return result;
     }
     try {
-      // Architecture and specification changes are committed together; the
-      // architecture writer's archival note on the spec rides the same write.
+      // Architecture and specification changes are committed together, over
+      // the documents the effort actually holds: the architecture writer's
+      // archival note on the spec rides the same write, and a spec-less
+      // effort commits its architecture alone.
       const commit = await commitPaths(
         git,
-        [architectureRel, specRel],
+        [architectureRel, specRel].filter((rel) => isFile(join(root, rel))),
         `docs(architecture): reconcile level ${input.level} of ${input.effort}`,
       );
       if (commit !== null) result.commits.push(commit);

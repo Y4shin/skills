@@ -92,8 +92,13 @@ At the close of each dependency level whose tickets recorded a deviation, the
 loop reconciles the living architecture and the specification against what
 landed: the read-only reconciler returns corrected architecture sections (or a
 whole body) and specification sections, and the loop's code writes each
-through the architecture and specification writers in one commit. A clean
-level with no recorded deviations skips the reconcile.
+through the architecture and specification writers in one commit. The chain
+records one deviation row for every deviation judgment, a clean report that
+names no divergence included, so a level that ran the deviation step always
+reconciles; the skip holds only for a level whose tickets wrote no row at all,
+such as one whose every ticket climbed before the deviation step ran. On an
+effort with an architecture and no specification, the reconcile names no
+specification and commits the architecture alone.
 
 After the last ticket, the **end-of-effort pass** runs as a second shipped
 workflow, `scripts/end-of-effort.js`: the advisory whole-effort review, the

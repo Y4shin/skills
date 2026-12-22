@@ -157,9 +157,12 @@ function reportSummary(row: DeviationRow): string {
 }
 
 /**
- * The one-line-per-row brief carried as the `deviations` pointer: ticket,
- * disposition, category summary, and report path. An empty ledger renders the
- * empty string, so the pointer drops out.
+ * The brief carried as the `deviations` pointer: one
+ * `ticket <ticket>: <disposition>; categories: <summary>; report: <path>`
+ * summary per row, newline-joined. The task layer renders every pointer value
+ * through `oneLine`, so an agent sees the summaries run together on one
+ * `deviations:` line rather than one prompt line per row. An empty ledger
+ * renders the empty string, so the pointer drops out.
  */
 export function deviationBrief(
   effort: string,

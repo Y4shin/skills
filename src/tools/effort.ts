@@ -37,6 +37,7 @@ import {
   TYPE_LEAF,
   readMapSection,
   writeMapSection,
+  writeSection,
   effortDirOf,
   MAP_SECTION_NON_GOALS,
   MAP_SECTION_NON_NEGOTIABLE_FACTS,
@@ -171,7 +172,10 @@ function writeEffortRootArtifact(o: EffortRootWriteOptions): string {
     refuseArchivedArtifact(root, hit.path);
     o.validateExisting?.(hit.art);
     if (o.section !== undefined) {
-      hit.doc.body = writeMapSection(hit.doc.body, o.section, body);
+      // The literal section writer: the map's v4 heading alias does not govern
+      // an architecture or specification section, so `## Out of scope` there is
+      // corrected in place rather than answered with a second `## Non-goals`.
+      hit.doc.body = writeSection(hit.doc.body, o.section, body);
     } else {
       hit.doc.body = body;
     }
