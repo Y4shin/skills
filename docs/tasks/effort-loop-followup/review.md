@@ -3,6 +3,7 @@ type: review
 title: Review of effort-loop-followup
 dispositioned: true
 reconcile: "none: the architecture already describes what landed"
+accepted_for_archival: true
 ---
 
 # Effort review
