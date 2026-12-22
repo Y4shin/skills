@@ -71,6 +71,53 @@ export function deviationAction(judgment: DeviationJudgment): DeviationAction {
 
 // ─── Writing the ledger ───────────────────────────────────────────────────────
 
+// ─── Empty judgment and row detection ─────────────────────────────────────────
+
+function hasNamedDivergence(
+  divergences: readonly unknown[] | undefined,
+): boolean {
+  return (
+    Array.isArray(divergences) &&
+    divergences.some((item) => oneLine(item) !== "")
+  );
+}
+
+/**
+ * True when a deviation judgment names no divergence at all: no spirit
+ * divergence, no named divergences, and neither boundary flag. Such a clean
+ * report keeps its committed report but writes no ledger row.
+ */
+export function cleanDeviationJudgment(input: {
+  spirit_divergence?: boolean;
+  divergences?: readonly unknown[];
+  out_of_scope?: boolean;
+  api_surface_changed?: boolean;
+}): boolean {
+  return (
+    input.spirit_divergence !== true &&
+    input.out_of_scope !== true &&
+    input.api_surface_changed !== true &&
+    !hasNamedDivergence(input.divergences)
+  );
+}
+
+/**
+ * True when a ledger row records nothing: a `recorded` row with no named
+ * divergence and neither boundary flag, as an older clean report wrote. The
+ * readers filter these out so existing journals stay readable and a legacy
+ * empty row never reopens the reconcile gate.
+ */
+export function isEmptyDeviationRow(row: DeviationRow): boolean {
+  return (
+    row.disposition === "recorded" &&
+    cleanDeviationJudgment({
+      divergences: row.divergences,
+      out_of_scope: row.out_of_scope,
+      api_surface_changed: row.api_surface_changed,
+    })
+  );
+}
+
 /** Everything one deviation row is built from, beyond its kind and effort. */
 export interface DeviationRecordInput {
   ticket: string;
@@ -169,6 +216,7 @@ export function deviationBrief(
   root: string = defaultRoot(),
 ): string {
   return deviationRows(effort, root)
+    .filter((row) => !isEmptyDeviationRow(row))
     .map(
       (row) =>
         `ticket ${oneLine(row.ticket)}: ${row.disposition}; categories: ${categorySummary(row)}; report: ${reportSummary(row)}`,
@@ -183,21 +231,23 @@ export function deviationBrief(
  * decision or reason.
  */
 export function deviationSummaryLines(rows: readonly DeviationRow[]): string[] {
-  return rows.map((row) => {
-    const divergences =
-      Array.isArray(row.divergences) && row.divergences.length > 0
-        ? row.divergences.map((item) => oneLine(item)).join("; ")
-        : "no divergence named";
-    const parts = [
-      `ticket ${oneLine(row.ticket)}: ${row.disposition}`,
-      `[${categorySummary(row)}]`,
-      divergences,
-      `report: ${reportSummary(row)}`,
-    ];
-    if (typeof row.decision === "string" && row.decision.trim() !== "")
-      parts.push(`decision: ${oneLine(row.decision)}`);
-    if (typeof row.reason === "string" && row.reason.trim() !== "")
-      parts.push(`reason: ${oneLine(row.reason)}`);
-    return parts.join("; ");
-  });
+  return rows
+    .filter((row) => !isEmptyDeviationRow(row))
+    .map((row) => {
+      const divergences =
+        Array.isArray(row.divergences) && row.divergences.length > 0
+          ? row.divergences.map((item) => oneLine(item)).join("; ")
+          : "no divergence named";
+      const parts = [
+        `ticket ${oneLine(row.ticket)}: ${row.disposition}`,
+        `[${categorySummary(row)}]`,
+        divergences,
+        `report: ${reportSummary(row)}`,
+      ];
+      if (typeof row.decision === "string" && row.decision.trim() !== "")
+        parts.push(`decision: ${oneLine(row.decision)}`);
+      if (typeof row.reason === "string" && row.reason.trim() !== "")
+        parts.push(`reason: ${oneLine(row.reason)}`);
+      return parts.join("; ");
+    });
 }

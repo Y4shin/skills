@@ -482,10 +482,11 @@ function reviewBody(
               `- [${f.severity}] ${oneLine(f.finding)}: ${oneLine(f.evidence)}`,
           )
           .join("\n")}`;
+  const deviationLines = deviationSummaryLines(deviations);
   const deviationSection =
-    deviations.length === 0
+    deviationLines.length === 0
       ? "## Deviations\n\nNo recorded deviations."
-      : `## Deviations\n\n${deviationSummaryLines(deviations)
+      : `## Deviations\n\n${deviationLines
           .map((line) => `- ${line}`)
           .join("\n")}`;
   return `# Effort review\n\nEffort claim: ${claimLine}\n\n${findingsSection}\n\n${deviationSection}`;

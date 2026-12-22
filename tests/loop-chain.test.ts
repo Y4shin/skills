@@ -2060,6 +2060,46 @@ describe("the deviation policy", () => {
     });
   }
 
+  test("a clean deviation report lands with no ledger row while the chain result still carries the report", async () => {
+    const repo = makeRepo();
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        write(join(repo, "ticket-one.txt"), "one\n");
+        runGit(repo, ["add", "ticket-one.txt"]);
+        runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+      }
+      if (request.agent === "loop-deviation-reporter") return structured(CLEAN);
+      return happyResponder(repo)(request);
+    });
+
+    const report = await handlerFor(repo, bus)("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.chain?.outcome).toBe("landed");
+    expect(bus.requests.map((r) => r.agent)).toEqual([
+      "loop-tdd-worker",
+      "loop-slice-verifier",
+      "loop-deviation-reporter",
+      "loop-land-worker",
+    ]);
+    // The clean judgment names no divergence, so no ledger row is written.
+    expect(deviationRows("demo", repo)).toEqual([]);
+    // The per-ticket report result still rides the chain result unchanged.
+    expect(report.chain?.deviation).toMatchObject({
+      divergences: [],
+      out_of_scope: false,
+      api_surface_changed: false,
+      categories: [],
+      spirit_divergence: false,
+      fix_feasible: false,
+      feasibility_reason: "",
+      send_back: "",
+      disposition: "recorded",
+    });
+    expect(report.deviations).toEqual([]);
+    expect(report.text).not.toContain("  deviations:");
+  });
+
   test("records an out-of-scope or API-surface deviation and lands instead of stopping", async () => {
     const repo = makeRepo();
     const bus = stubBus((request) => {
@@ -2169,13 +2209,18 @@ describe("the deviation policy", () => {
     const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
     expect(tdd[0]!.task).not.toContain("add the exported method");
     expect(tdd[1]!.task).toContain("add the exported method");
+    // The second report was clean: only the sent-back row is written, while
+    // the chain result still carries the clean report's judgment fields.
     const rows = deviationRows("demo", repo);
-    expect(rows.map((row) => row.disposition)).toEqual([
-      "sent-back",
-      "recorded",
-    ]);
+    expect(rows.map((row) => row.disposition)).toEqual(["sent-back"]);
     expect(rows[0]!.decision).toContain("add the exported method");
-    expect(report.chain?.deviation?.disposition).toBe("recorded");
+    expect(report.chain?.deviation).toMatchObject({
+      divergences: [],
+      out_of_scope: false,
+      api_surface_changed: false,
+      categories: [],
+      disposition: "recorded",
+    });
   });
 
   test("a refusal's findings leave the findings pointer once a later verification passes", async () => {
@@ -2605,10 +2650,7 @@ describe("the deviation policy", () => {
     const tdd = bus.requests.filter((r) => r.agent === "loop-tdd-worker");
     expect(tdd[1]!.task).toContain("restore the mission wording");
     const rows = deviationRows("demo", repo);
-    expect(rows.map((row) => row.disposition)).toEqual([
-      "sent-back",
-      "recorded",
-    ]);
+    expect(rows.map((row) => row.disposition)).toEqual(["sent-back"]);
   });
 });
 
@@ -2723,6 +2765,109 @@ describe("deviation propagation through the chain", () => {
       expect(requests, agent).toHaveLength(2);
       expect(requests[0]!.task, agent).not.toContain("deviations:");
       expect(requests[1]!.task, agent).toContain(sentBackLine);
+    }
+  });
+
+  test("a clean first ticket leaves no deviations pointer for the second ticket's steps", async () => {
+    const repo = makeLoopRepo({
+      prefix: "loop-chain",
+      packageJson: false,
+      commands: CHAIN_COMMANDS,
+      tickets: [
+        { slug: "one", title: "One", size: "m" },
+        { slug: "two", title: "Two", size: "m" },
+      ],
+    }).repo;
+    const ticketOf = (task: string): string =>
+      /^ticket: (.+)$/m.exec(task)?.[1]?.trim() ?? "";
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-tdd-worker": {
+          const slug = ticketOf(request.task);
+          write(join(repo, `ticket-${slug}.txt`), `${slug}\n`);
+          runGit(repo, ["add", `ticket-${slug}.txt`]);
+          runGit(repo, ["commit", "-q", "-m", `wip: ${slug}`]);
+          return structured({
+            changed_paths: [`ticket-${slug}.txt`],
+            test_files: [],
+            uncertainty_stop: false,
+            planning_work: "",
+          });
+        }
+        case "loop-slice-verifier":
+          return structured({ verdict: "pass", findings: [] });
+        case "loop-deviation-reporter":
+          return structured(CLEAN);
+        case "loop-land-worker": {
+          const slug = ticketOf(request.task);
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          runGit(repo, ["merge", "--squash", `ticket/${slug}`]);
+          runGit(repo, ["commit", "-q", "-m", `ticket(${slug}): ${slug}`]);
+          runGit(repo, ["branch", "-D", `ticket/${slug}`]);
+          return structured({
+            merged: true,
+            branch_deleted: true,
+            conflict_paths: [],
+          });
+        }
+        default:
+          return {
+            transport: {
+              status: "failed",
+              error: `unexpected agent ${request.agent}`,
+            },
+          };
+      }
+    });
+
+    const brief = {
+      ticketBranch: "ticket/one",
+      effortBranch: "effort/demo",
+      mergeFlag: "--no-ff",
+      pushPolicy: "always",
+    };
+    const first = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      {
+        effort: "demo",
+        ticket: "one",
+        subtype: "feature",
+        size: "m",
+        brief,
+        budgetMs: 600000,
+        level: 0,
+        rung: 1,
+      },
+    );
+    expect(first.outcome).toBe("landed");
+    expect(deviationRows("demo", repo)).toEqual([]);
+    const second = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      {
+        effort: "demo",
+        ticket: "two",
+        subtype: "feature",
+        size: "m",
+        brief: { ...brief, ticketBranch: "ticket/two" },
+        budgetMs: 600000,
+        level: 0,
+        rung: 1,
+      },
+    );
+    expect(second.outcome).toBe("landed");
+
+    for (const slug of ["one", "two"]) {
+      for (const agent of [
+        "loop-tdd-worker",
+        "loop-slice-verifier",
+        "loop-deviation-reporter",
+      ]) {
+        const request = bus.requests.find(
+          (r) => r.agent === agent && ticketOf(r.task) === slug,
+        );
+        expect(request, `${agent} ${slug}`).toBeDefined();
+        expect(request!.task, `${agent} ${slug}`).not.toContain("deviations:");
+      }
     }
   });
 

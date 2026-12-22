@@ -10,13 +10,12 @@
  * child holds a workflow tool.
  *
  * `reconcileLevel` runs after every ticket of one dependency level is done and
- * the level holds at least one recorded deviation row: it dispatches the
- * reconciler, writes each corrected architecture section through the
- * architecture writer and each corrected specification section through the
+ * the level holds at least one recorded deviation row naming a divergence: it
+ * dispatches the reconciler, writes each corrected architecture section through
+ * the architecture writer and each corrected specification section through the
  * specification writer, retries a failure once, and then stops to the
- * operator. A level whose tickets wrote no deviation row at all skips the
- * reconcile; the chain writes one row per deviation judgment, clean reports
- * included, so a level that ran the deviation step always reconciles.
+ * operator. A level whose tickets wrote no such row skips the reconcile; a
+ * clean report writes no row, and a legacy empty row is ignored by the gate.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -37,7 +36,11 @@ import {
   type CommandRun,
 } from "./command-gate.js";
 import { dispatchStep, type DelegationEventBus } from "./delegation.js";
-import { deviationBrief, deviationRows } from "./deviations.js";
+import {
+  deviationBrief,
+  deviationRows,
+  isEmptyDeviationRow,
+} from "./deviations.js";
 import { createLoopGit, type LoopGit } from "./git.js";
 import { appendRepairRow } from "./repair.js";
 import {
@@ -821,10 +824,9 @@ export async function writeReconciled(
 
 /**
  * Reconcile the architecture and specification at the close of one dependency
- * level. A level whose tickets wrote no deviation row at all skips, such as
- * one whose every ticket climbed before the deviation step ran; the chain
- * writes one row per deviation judgment, including a clean report, so a level
- * that ran the deviation step reconciles. The request names the `spec`
+ * level. A level whose tickets hold no recorded deviation row naming a
+ * divergence skips, such as one whose every ticket reported clean or climbed
+ * before the deviation step ran; a legacy empty row is ignored. The request names the `spec`
  * pointer only when the effort has a specification document, and the commit
  * holds the documents that exist, so a bug-only effort's architecture alone
  * reconciles and commits. A reconcile failure is retried once; a second
@@ -853,8 +855,8 @@ export async function reconcileLevel(
   };
 
   const levelTickets = new Set(tickets);
-  const recordedDeviation = deviationRows(input.effort, root).some((row) =>
-    levelTickets.has(row.ticket),
+  const recordedDeviation = deviationRows(input.effort, root).some(
+    (row) => levelTickets.has(row.ticket) && !isEmptyDeviationRow(row),
   );
   if (!recordedDeviation) {
     result.ok = true;

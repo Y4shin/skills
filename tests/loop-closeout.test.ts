@@ -879,6 +879,20 @@ describe("the level barrier", () => {
           ["a", "b"].map((s) => workflowStateOf(repo, s)).join(","),
         );
       }
+      if (request.agent === "loop-deviation-reporter") {
+        // A real divergence per ticket opens the level-close reconcile, so the
+        // barrier test can assert the reconcile dispatch sits between levels.
+        return structured({
+          divergences: ["the module layout drifted"],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: ["architecture"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
+      }
       return happyResponder(repo)(request);
     });
     const handler = createLoopCommandHandler({
@@ -1211,6 +1225,145 @@ describe("the level-close reconcile", () => {
     expect(bus.requests).toEqual([]);
   });
 
+  test("a seeded empty deviation row does not open the reconcile gate", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: "docs/tasks/demo/tickets/one/deviation-reports/one.md",
+        categories: [],
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+    const bus = stubBus((request) => happyResponder(repo)(request));
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("skipped");
+    expect(result.nodeIds).toEqual([]);
+    expect(bus.requests).toEqual([]);
+  });
+
+  test("a level with one real divergence beside an empty row still reconciles", async () => {
+    const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: "docs/tasks/demo/tickets/one/deviation-reports/one.md",
+        categories: [],
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+    recordDeviation(repo);
+    const bus = stubBus((request) =>
+      request.agent === "loop-architecture-reconciler"
+        ? structured({ sections: [] })
+        : happyResponder(repo)(request),
+    );
+
+    const result = await reconcileLevel(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      LEVEL,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("reconciled");
+    expect(result.attempts).toBe(1);
+    expect(
+      bus.requests.filter((r) => r.agent === "loop-architecture-reconciler"),
+    ).toHaveLength(1);
+  });
+
+  test("a real drive whose level tickets all reported clean deviations skips the reconcile", async () => {
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }],
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
+    });
+    const bus = stubBus(happyResponder(repo));
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.deviations).toEqual([]);
+    expect(report.reconciles).toHaveLength(1);
+    expect(report.reconciles[0]!.outcome).toBe("skipped");
+    expect(report.reconciles[0]!.nodeIds).toEqual([]);
+  });
+
+  test("a real drive whose level holds one real divergence reconciles", async () => {
+    const { repo } = makeRepo({
+      tickets: [{ slug: "one" }],
+      commands: {
+        typecheck: null,
+        lint: null,
+        test: null,
+        format: null,
+        check: "npm run check",
+      },
+    });
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({
+          divergences: ["the module layout drifted"],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: ["architecture"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandStub(),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.deviations).toHaveLength(1);
+    expect(report.reconciles).toHaveLength(1);
+    expect(report.reconciles[0]!.outcome).toBe("reconciled");
+    expect(report.reconciles[0]!.nodeIds).toEqual(["reconcile"]);
+  });
+
   test("a level whose only deviation row names another level's ticket skips", async () => {
     const { repo } = makeRepo({ tickets: [{ slug: "one" }] });
     recordDeviation(repo, "other");
@@ -1398,6 +1551,18 @@ describe("the level-close reconcile", () => {
     const bus = stubBus((request) => {
       if (request.agent === "loop-architecture-reconciler") {
         return { transport: { status: "failed", error: "reconciler crashed" } };
+      }
+      if (request.agent === "loop-deviation-reporter") {
+        return structured({
+          divergences: ["the module layout drifted"],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: ["architecture"],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
       }
       return happyResponder(repo)(request);
     });

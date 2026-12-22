@@ -233,6 +233,48 @@ describe("the deviation journal row", () => {
     expect(lines[0]).toContain("add the exported method");
   });
 
+  test("a ledger with only a real row renders one line in the brief and the summary", () => {
+    const repo = tempDir("loop-deviations-real-row");
+    appendDeviationRow("demo", deviationInput({ ticket: "two" }), repo);
+
+    const brief = deviationBrief("demo", repo).split("\n");
+    expect(brief).toHaveLength(1);
+    expect(brief[0]).toContain("two");
+    const lines = deviationSummaryLines(deviationRows("demo", repo));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("two");
+    expect(lines[0]).not.toContain("no divergence named");
+  });
+
+  test("a seeded empty row renders nothing in the brief and no no-divergence summary line", () => {
+    const repo = tempDir("loop-deviations-empty-row");
+    appendDeviationRow(
+      "demo",
+      deviationInput({
+        ticket: "one",
+        categories: [],
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        disposition: "recorded",
+      }),
+      repo,
+    );
+
+    expect(deviationBrief("demo", repo)).toBe("");
+    expect(deviationSummaryLines(deviationRows("demo", repo))).toEqual([]);
+
+    appendDeviationRow("demo", deviationInput({ ticket: "two" }), repo);
+    const lines = deviationSummaryLines(deviationRows("demo", repo));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("two");
+    expect(lines.join("\n")).not.toContain("no divergence named");
+    const brief = deviationBrief("demo", repo).split("\n");
+    expect(brief).toHaveLength(1);
+    expect(brief[0]).toContain("two");
+    expect(brief[0]).not.toContain("ticket one:");
+  });
+
   test("appendDeviationRow swallows a journal write failure", () => {
     const repo = tempDir("loop-deviations-failure");
     // A directory where the journal file belongs makes the append throw.

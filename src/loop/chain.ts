@@ -19,8 +19,10 @@
  * deviation or landing step, an exhausted budget, an infeasible or unjustified
  * spirit contradiction, a refresh or landing conflict, and a verifier refusal
  * whose recovery allowance or remaining budget is spent climb; a blocked or
- * cancelled verification does not. A benign deviation is recorded in the ledger and the loop continues; a
- * spirit contradiction with a feasible in-scope fix is recorded and sent back
+ * cancelled verification does not. A deviation naming a divergence is recorded
+ * in the ledger and the loop continues, while a clean report lands without a
+ * ledger row; a spirit contradiction with a feasible in-scope fix is recorded
+ * and sent back
  * to the implementation worker with guidance through the same recovery
  * allowance. A verifier refusal feeds its findings back to the implementation
  * worker while the rung's shared recovery allowance (two actions per rung
@@ -116,6 +118,7 @@ import type { LoopProgress } from "./progress.js";
 import { createRecoveryAllowance } from "./recovery.js";
 import {
   appendDeviationRow,
+  cleanDeviationJudgment,
   deviationAction,
   deviationBrief,
   type DeviationCategory,
@@ -791,10 +794,10 @@ export async function runTicketChain(
    * or unjustified spirit contradiction, and a verifier refusal whose recovery
    * allowance or remaining budget is spent come back as a climb; a blocked or
    * cancelled verification, an uncertainty stop, planning work and a preflight
-   * or config stop are named stops that do not climb. A benign deviation is
-   * recorded and the chain continues; a feasible spirit contradiction is
-   * recorded and sent back to the implementation worker with guidance through
-   * the same recovery allowance.
+   * or config stop are named stops that do not climb. A deviation naming a
+   * divergence is recorded and the chain continues, while a clean report writes
+   * no ledger row; a feasible spirit contradiction is recorded and sent back to
+   * the implementation worker with guidance through the same recovery allowance.
    */
   const runAttempt = async (
     rung: number,
@@ -972,7 +975,18 @@ export async function runTicketChain(
     }): DeviationPolicyResult => {
       const action = deviationAction(args.judgment);
       if (action === "continue") {
-        recordDeviation({ ...args, disposition: "recorded" });
+        // A clean report names no divergence: the committed report stays the
+        // evidence and the chain result still carries the judgment, but the
+        // ledger holds no row, so a clean ticket is not a recorded deviation.
+        const clean = cleanDeviationJudgment({
+          spirit_divergence: args.judgment.spirit_divergence,
+          divergences: args.divergences,
+          out_of_scope: args.out_of_scope,
+          api_surface_changed: args.api_surface_changed,
+        });
+        if (!clean) {
+          recordDeviation({ ...args, disposition: "recorded" });
+        }
         return { kind: "continue", disposition: "recorded" };
       }
       if (action === "climb") {

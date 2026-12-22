@@ -1308,6 +1308,31 @@ describe("the finalize review deviations section", () => {
     expect(review).toContain("## Deviations");
     expect(review).toContain("No recorded deviations.");
   });
+
+  test("ignores a legacy empty row and says no recorded deviations", async () => {
+    const repo = doneRepo();
+    appendDeviationRow(
+      "demo",
+      {
+        ticket: "one",
+        level: 0,
+        rung: 1,
+        report_path: REPORT_PATH,
+        categories: [],
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        disposition: "recorded",
+      },
+      repo,
+    );
+
+    const review = await reviewFor(repo);
+
+    expect(review).toContain("## Deviations");
+    expect(review).toContain("No recorded deviations.");
+    expect(review).not.toContain("no divergence named");
+  });
 });
 
 describe("when nothing above a nitpick remains", () => {

@@ -425,6 +425,33 @@ describe("the hand-back deviations view", () => {
     expect(summary).toContain(`- ${line}`);
     expect(summary).toContain("reconcile the recorded deviations");
   });
+
+  test("a drive whose tickets all reported clean deviations reaches deviations: none", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "ready" }],
+    });
+    const bus = stubBus(workedTicketResponder(repo));
+    const messages: Array<{ content?: string }> = [];
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+      run: commandRun(),
+      hasUI: true,
+      sendMessage: (message) => {
+        messages.push(message as { content?: string });
+      },
+    });
+
+    const report = await handler("demo", { hasUI: true });
+
+    expect(report.ok).toBe(true);
+    expect(report.deviations).toEqual([]);
+    expect(report.text).not.toContain("  deviations:");
+    const summary = messages[0]!.content ?? "";
+    expect(summary).toContain("deviations: none");
+  });
 });
 
 // ─── Criterion 3: print mode returns the summary and triggers no turn ────────

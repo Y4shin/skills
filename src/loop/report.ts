@@ -194,9 +194,10 @@ export function renderReport(report: Omit<LoopReport, "text">): string {
   if (report.worked.length > 0) {
     lines.push(`  worked: ${report.worked.join(", ")}`);
   }
-  if (report.deviations.length > 0) {
+  const deviationLines = deviationSummaryLines(report.deviations);
+  if (deviationLines.length > 0) {
     lines.push("  deviations:");
-    for (const line of deviationSummaryLines(report.deviations)) {
+    for (const line of deviationLines) {
       lines.push(`    - ${line}`);
     }
   }
