@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Deviation propagation and end-of-effort reconciliation view
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - deviation-ledger-and-policy
 size: l
@@ -27,3 +27,7 @@ Add the deviations pointer to the task-layer step pointers and the relevant requ
 ## Blocked by
 
 - `deviation-ledger-and-policy`
+
+## Implementation notes
+
+Landed deviation propagation and the end-of-effort reconciliation view: `StepPointers.deviations` carries `deviationBrief(effort, root)` and is allowlisted on tdd, verify, deviation, reconcile, advisory-review, effort-review, and triage (volatile, below `ticket:`); chain `basePointers` became a function rebuilt at every dispatch so a deviation recorded mid-chain or by an earlier ticket reaches later dispatches, and effort-pass/review-loop compute the same brief for their review and triage requests. `LoopReport.deviations` is set by the read-only derivation in `command.ts` and refreshed by `drive.ts` before every render; `renderReport`, the hand-back summary/timeline entry (with the deviations decision added to `needsOperator`), and `reviewBody` (reused for the triage `.work` input, no new artifact writer) all render one deviations section from `deviationSummaryLines`. A later ticket adding a report field must update the `emptyReport` caller literal in `tests/loop-report.test.ts` and the `summaryText`/`NEEDS_YES` mirrors in `tests/loop-handback-module.test.ts`; the ticket already documented its testing and workflow-settings facts, and the harvest added the triage-input and test-helper notes to docs/testing.md.
