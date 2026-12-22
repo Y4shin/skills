@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Bounded repairer and repair journal
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - deviation-ledger-and-policy
 size: l
@@ -31,3 +31,5 @@ Add the repair journal row kind, its writer and reader, excluded from spend and 
 ## Implementation notes
 
 Deviation reconciliation before rerun: the architecture now records `LoopGit.changedPaths()` (tracked plus untracked paths, deduplicated and sorted), the role label `repairer`, `RepairRowInput`/`RepairRecordInput` and the one-line `repairSummaryLines` shape, and that `RepairResult` is the documented result shape while `chain.ts` may mirror it privately as `RepairFields`. It also records the accepted bounded gate repair: a failing command gate dispatches `loop-repairer` through the repair gateway with the gate brief and gate record, `gateFailureBrief` is removed, and repeated gate failures climb after two repairs per rung instead of looping on the wall-clock budget. Path validation hardening is blessed (repo-relative normalization, no absolute or escaping paths, no task-tree or unchanged paths, the dirty state pointer filtered out, read failure climbs), as are the blocked/cancelled `unrepairable` row plus refused stop, unknown-outcome rejection, the `<trigger> repair ...` climb details, the `fix(repair): repair the <trigger> failure for <ticket>` commit message, and the verifier-findings suffix on every repair-gateway climb. Keep the ticket branch implementation as is; no further code change is needed on rerun.
+
+Landed the bounded repairer and repair journal: the `repair` journal row (written/read through the one journal appender, ignored by spend and resume selection), `src/loop/repair.ts` with its vocabulary and one-line summary, `REPAIR_FIELDS_SCHEMA` and `repairRequest`, `loop-repairer` as the sixteenth role, `LoopGit.changedPaths()`, and the chain repair gateway shared by the per-rung recovery allowance. A failing command gate now dispatches the mechanical repairer instead of re-dispatching tdd, commits validated paths as `fix(repair): repair the <trigger> failure for <ticket>`, re-runs gate and verification, and climbs after two repairs per rung; task-tree paths, unchanged or escaping paths, and unknown outcomes are rejected, and a contract-change result records a `spec` deviation and climbs without applying it. The gateway is a closure inside `runAttempt` (not exported) with the `{ conflictPaths }` option and `{ kind: "repaired", changed }` return, so ticket 8's refresh and landing triggers call it there; it also leaves the loop's dirty `docs/tasks/state.yaml` pointer uncommitted.
