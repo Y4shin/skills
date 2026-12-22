@@ -451,6 +451,7 @@ describe("the hand-back deviations view", () => {
     expect(report.text).not.toContain("  deviations:");
     const summary = messages[0]!.content ?? "";
     expect(summary).toContain("deviations: none");
+    expect(summary).not.toContain("reconcile the recorded deviations");
   });
 });
 

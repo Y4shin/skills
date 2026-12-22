@@ -71,6 +71,7 @@ import {
   type ReadGateConfigDeps,
 } from "../core/repo-gate.js";
 import { messageOf } from "../core/err.js";
+import { oneLine } from "../core/shape.js";
 import {
   loopRoot,
   preflightHolds,
@@ -78,6 +79,8 @@ import {
   type PreflightHold,
 } from "../core/loop-state.js";
 import {
+  STATE_POINTER_REL,
+  TASK_ROOT_REL,
   findRoot,
   loadState,
   scanMemo,
@@ -128,6 +131,7 @@ import {
 import {
   appendRepairRow,
   type RepairOutcome,
+  type RepairResult,
   type RepairTrigger,
 } from "./repair.js";
 import {
@@ -351,13 +355,6 @@ interface LandFields {
   conflict_paths: string[];
 }
 
-interface RepairFields {
-  outcome: RepairOutcome;
-  changed_paths: string[];
-  reason: string;
-  contract_change: string;
-}
-
 type DiagnosticFields =
   | { outcome: "redeploy"; budget_percent: number; proposal: string }
   | { outcome: "escalate"; proposal: string }
@@ -433,9 +430,6 @@ function planningWorkReason(ticket: string, detail: string): string {
   return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /wayfinder`;
 }
 
-/** The loop's own state pointer: always dirty through a chain, never a repair change. */
-const STATE_POINTER_PATH = "docs/tasks/state.yaml";
-
 /** Normalize one repository-relative path, or null when it escapes the repository. */
 function normalizedRepoPath(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -452,7 +446,7 @@ function normalizedRepoPath(value: unknown): string | null {
 
 /** Whether a path sits under the task tree the repairer must never write. */
 function isTaskTreePath(path: string): boolean {
-  return path === "docs/tasks" || path.startsWith("docs/tasks/");
+  return path === TASK_ROOT_REL || path.startsWith(`${TASK_ROOT_REL}/`);
 }
 
 function normalizeStartRung(rung: number | null | undefined): number {
@@ -888,8 +882,6 @@ export async function runTicketChain(
       return `verification refused: ${listed} (${exhaustion})`;
     };
 
-    const plain = (value: unknown): string =>
-      typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
     const judgmentFrom = (fields: {
       spirit_divergence?: boolean;
       fix_feasible?: boolean;
@@ -909,8 +901,10 @@ export async function runTicketChain(
       divergences: readonly string[],
     ): string => {
       const advice =
-        plain(judgment.send_back) || plain(judgment.feasibility_reason);
-      const items = divergences.map(plain).filter((item) => item !== "");
+        oneLine(judgment.send_back) || oneLine(judgment.feasibility_reason);
+      const items = divergences
+        .map((item) => oneLine(item))
+        .filter((item) => item !== "");
       return items.length === 0
         ? `deviation send-back: ${advice}`
         : `deviation send-back: ${advice}: ${items.join("; ")}`;
@@ -920,11 +914,13 @@ export async function runTicketChain(
       divergences: readonly string[],
       why?: string,
     ): string => {
-      const items = divergences.map(plain).filter((item) => item !== "");
+      const items = divergences
+        .map((item) => oneLine(item))
+        .filter((item) => item !== "");
       const divergenceText =
         items.length === 0 ? "no divergence named" : items.join("; ");
       const justification =
-        plain(judgment.feasibility_reason) || "no feasibility justification";
+        oneLine(judgment.feasibility_reason) || "no feasibility justification";
       const fix = judgment.fix_feasible ? "feasible fix" : "no feasible fix";
       const base = `deviation: ${divergenceText}; ${fix}; justification: ${justification}`;
       return why === undefined || why === "" ? base : `${base} (${why})`;
@@ -1050,7 +1046,7 @@ export async function runTicketChain(
         if (isTaskTreePath(path)) {
           return {
             ok: false,
-            reason: `repair reported a change under the task tree: ${path}`,
+            reason: `a change under the task tree: ${path}`,
           };
         }
         normalized.push(path);
@@ -1060,7 +1056,7 @@ export async function runTicketChain(
       try {
         changed = (await git.changedPaths())
           .map((path) => normalizedRepoPath(path) ?? path)
-          .filter((path) => path !== STATE_POINTER_PATH);
+          .filter((path) => path !== STATE_POINTER_REL);
       } catch (error) {
         return {
           ok: false,
@@ -1140,7 +1136,7 @@ export async function runTicketChain(
         ),
       });
       const started = Date.now();
-      const dispatched = await dispatchStep<RepairFields>(
+      const dispatched = await dispatchStep<RepairResult>(
         deps,
         compose,
         REPAIR_FIELDS_SCHEMA,

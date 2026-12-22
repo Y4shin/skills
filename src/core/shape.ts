@@ -29,8 +29,9 @@
  * prompt builder's pointer lines, the end-of-effort
  * pass's inconsistency list, the review loop's disposition mapping, the
  * pull-request body file's title, the command gate's brief, the ladder's
- * attempt history, the loop's progress line, the deviation ledger's brief and
- * summary lines, the repair ledger's summary line, and the wayfinder command's
+ * attempt history, the loop's progress line, the loop chain's deviation guidance
+ * and details, the deviation ledger's brief and summary lines, the repair
+ * ledger's summary line, and the wayfinder command's
  * map write-back line. It
  * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:

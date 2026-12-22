@@ -69,8 +69,6 @@ export function deviationAction(judgment: DeviationJudgment): DeviationAction {
   return "climb";
 }
 
-// ─── Writing the ledger ───────────────────────────────────────────────────────
-
 // ─── Empty judgment and row detection ─────────────────────────────────────────
 
 function hasNamedDivergence(
@@ -117,6 +115,8 @@ export function isEmptyDeviationRow(row: DeviationRow): boolean {
     })
   );
 }
+
+// ─── Writing the ledger ───────────────────────────────────────────────────────
 
 /** Everything one deviation row is built from, beyond its kind and effort. */
 export interface DeviationRecordInput {

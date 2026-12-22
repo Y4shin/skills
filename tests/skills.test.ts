@@ -1208,8 +1208,8 @@ describe("skill cross-references", () => {
     const content = readFile("skills/engineering/implement-ticket/SKILL.md");
     expect(content).toMatch(/CI gate/i);
     const flat = content.replace(/\s+/g, " ");
-    // The chain's land step merges the ticket branch into the effort branch
-    // only after the verify step passed, so the close-out's own gate runs on
+    // The chain's land step squash-lands the ticket branch onto the effort
+    // branch only after the verify step passed, so the close-out's own gate runs on
     // the merged result and stops the frontier before the next dispatch.
     expect(flat).toMatch(
       /red effort branch never carries into the next ticket/i,
@@ -3444,7 +3444,7 @@ describe("chain agents v4 (overhaul-execution-skills)", () => {
     expect(content).not.toMatch(/slice doc/i);
   });
 
-  test("land-worker merges the ticket branch into the merge target, no archive duty", () => {
+  test("land-worker squash-lands the ticket branch onto the merge target, no archive duty", () => {
     const content = readFile("agents/land-worker.md");
     // The names come from the task the phase composes, never from a literal.
     expect(content).toMatch(/merge target/i);
@@ -3688,8 +3688,8 @@ describe("the inlined per-ticket close-out (implement-ticket-skill)", () => {
     expect(skill).toMatch(/writer of `docs\/tasks\/CHANGELOG\.md`/);
     expect(skill).toMatch(/CI gate/i);
     expect(skill).toMatch(/red branch/i);
-    // There is no landing branch: the chain merges the ticket branch into the
-    // effort branch, and the close-out records the note and pushes.
+    // There is no landing branch: the chain squash-lands the ticket branch onto
+    // the effort branch, and the close-out records the note and pushes.
     expect(skill).not.toMatch(/task\/<ticket-slug>/);
     expect(skill).toMatch(/there is no second merge here/i);
     // The source of the harvest notes: the feature copy had dropped it.
@@ -5575,6 +5575,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/repo-gate.ts",
       "src/core/spawn-guard.ts",
       "src/core/status-line.ts",
+      "src/loop/chain.ts",
       "src/loop/closeout.ts",
       "src/loop/command-gate.ts",
       "src/loop/delegation.ts",
@@ -5609,6 +5610,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       ["src/core/repo-gate.ts", /repo gate's settings reader/],
       ["src/core/spawn-guard.ts", /spawn guard/],
       ["src/core/status-line.ts", /live line's position segment/],
+      ["src/loop/chain.ts", /loop chain's deviation guidance and details/],
       ["src/loop/closeout.ts", /close-out excerpt/],
       ["src/loop/command-gate.ts", /command gate's brief/],
       ["src/loop/delegation.ts", /loop's structured dispatch/],

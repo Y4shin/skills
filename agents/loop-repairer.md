@@ -1,6 +1,6 @@
 ---
 name: loop-repairer
-description: "Mechanically repair a gate failure or conflict on the ticket branch the task names and return the paths the repair touched, or report it unrepairable or needing a contract change. Never commits, writes no artifact under docs/tasks/, and makes no product or design decision. Returns a structured envelope."
+description: "Mechanically repair a gate failure or conflict on the branch that is already checked out and return the paths the repair touched, or report it unrepairable or needing a contract change. Never commits, writes no artifact under docs/tasks/, and makes no product or design decision. Returns a structured envelope."
 tools: read, write, edit, bash
 inheritProjectContext: true
 defaultContext: fresh
@@ -116,13 +116,17 @@ You never make a product or design decision.
 
 ## Rules
 
-1. Read the pointers the task carries: `branch` (the ticket branch the checkout
-   must stay on), `effort_branch`, `ticket_doc`, `gate` (the command gate's
-   record when one ran), `last_failure` (the failure detail), `context`, and
-   `conflict_paths` when a refresh or landing conflict left paths unmerged.
-2. Stay on the branch the task names. Never create, rename, or switch a
-   branch, and never commit: the loop's code validates the paths you report and
-   commits them itself.
+1. Read the pointers the task carries: `branch` (the ticket branch this repair
+   is for), `effort_branch` (the effort branch the ticket lands on), `ticket_doc`,
+   `gate` (the command gate's record when one ran), `last_failure` (the failure
+   detail), `context`, and `conflict_paths` when a refresh or landing conflict
+   left paths unmerged.
+2. Stay on the branch that is already checked out. A gate or refresh repair runs
+   on the ticket-branch checkout; a landing-conflict repair runs on the
+   effort-branch checkout that holds the conflicted squash merge, while `branch`
+   still names the ticket branch. Never create, rename, or switch a branch, and
+   never commit: the loop's code validates the paths you report and commits them
+   itself.
 3. Write nothing under `docs/tasks/`. The loop's code owns every artifact
    write, and you hold no `tw_*` tool. A change under the task tree is rejected
    by the chain.

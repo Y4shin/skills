@@ -81,6 +81,10 @@ function summaryText(lines: {
 }
 
 const NEEDS_YES =
+  "your yes: write the changesets, archive the effort with tw_archive_effort, and land the " +
+  "effort branch (archival, changesets, and landing stay with your yes)";
+
+const NEEDS_YES_WITH_DEVIATIONS =
   "your yes: write the changesets, archive the effort with tw_archive_effort, land the " +
   "effort branch, and reconcile the recorded deviations (archival, changesets, landing, and " +
   "deviations stay with your yes)";
@@ -239,13 +243,14 @@ describe("the hand-back in a live session", () => {
         worked: "one, two",
         created: "nothing",
         deviations: [line],
-        needsOperator: NEEDS_YES,
+        needsOperator: NEEDS_YES_WITH_DEVIATIONS,
       }),
     );
     expect(text).toContain(`- ${line}`);
     expect(entries[0]!.deviations).toEqual([line]);
     expect(entries[0]!.needsOperator).toContain("deviation");
-    expect(NEEDS_YES).toContain("deviations");
+    expect(NEEDS_YES_WITH_DEVIATIONS).toContain("deviations");
+    expect(NEEDS_YES).not.toContain("deviation");
   });
 });
 

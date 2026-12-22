@@ -61,8 +61,14 @@ export function findRoot(start: string): string {
   return resolvePath(start);
 }
 
+/** The task tree's home under the repository root: the one place the path is named. */
+export const TASK_ROOT_REL = "docs/tasks";
+
+/** The loop's own state pointer, repository-relative. */
+export const STATE_POINTER_REL = `${TASK_ROOT_REL}/state.yaml`;
+
 export function taskRoot(root: string): string {
-  return join(root, "docs", "tasks");
+  return join(root, ...TASK_ROOT_REL.split("/"));
 }
 
 export function isDir(p: string): boolean {

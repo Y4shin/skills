@@ -1122,7 +1122,8 @@ suite normally; do not exclude this file.
   (omitted when empty). The hand-back renders the same lines as a
   `deviations:` block (`deviations: none` when empty) in its summary text,
   records them in `EffortLoopEntryData.deviations`, and names the deviations
-  decision in `needsOperator` beside changesets, archive, and landing. The
+  decision in `needsOperator` beside changesets, archive, and landing when the
+  ledger holds one. The
   finalize review body is the existing `tw_write_review` content, with a
   `## Deviations` section from `deviationSummaryLines` (or `No recorded
   deviations.`) written by `reviewBody` in `src/loop/review-loop.ts`; no new
@@ -1131,7 +1132,8 @@ suite normally; do not exclude this file.
   wraps `reviewBody`, so it carries the same
   `## Deviations` section and a triage-pointer fixture sees it without extra
   setup. A change to the hand-back summary text or its operator line also
-  touches `summaryText` and `NEEDS_YES` in `tests/loop-handback-module.test.ts`,
+  touches `summaryText`, `NEEDS_YES`, and `NEEDS_YES_WITH_DEVIATIONS` in
+  `tests/loop-handback-module.test.ts`,
   which mirror that layout. See `tests/loop-steps.test.ts`,
   `tests/prompt-layers.test.ts`, `tests/loop-chain.test.ts`,
   `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,

@@ -109,7 +109,9 @@ function handBackData(report: LoopReport): {
   }
   const deviations = deviationSummaryLines(report.deviations);
   const needsOperator = report.ok
-    ? "your yes: write the changesets, archive the effort with tw_archive_effort, land the effort branch, and reconcile the recorded deviations (archival, changesets, landing, and deviations stay with your yes)"
+    ? deviations.length > 0
+      ? "your yes: write the changesets, archive the effort with tw_archive_effort, land the effort branch, and reconcile the recorded deviations (archival, changesets, landing, and deviations stay with your yes)"
+      : "your yes: write the changesets, archive the effort with tw_archive_effort, and land the effort branch (archival, changesets, and landing stay with your yes)"
     : (report.refusal ?? "review the report and decide the next step");
   const state = report.state;
   const entry: EffortLoopEntryData = {
