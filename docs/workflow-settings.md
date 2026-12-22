@@ -58,22 +58,26 @@ so the ticket chain stops there, while the close-out CI gate falls back to its
 single-command heuristic when no config exists.
 
 The gate is a step of the per-ticket chain, placed after the tdd step and
-before the verify dispatch. A failing command passes the ticket back to
-implementation inside the rung's remaining wall-clock budget; only a spent
-budget climbs the escalation ladder. A short output rides in the brief; a
-longer one keeps its first lines inline and writes the full output to a file
-under the OS temporary directory
+before the verify dispatch. A failing command is a repair trigger: the chain
+dispatches the bounded mechanical repairer (`loop-repairer`) through the repair
+gateway with the gate failure brief and the gate record, commits its accepted
+paths, and re-runs the gate with the same implementation result. Repeated
+failures therefore climb the escalation ladder once the rung's shared
+per-attempt recovery allowance (two actions across verifier feedback, deviation
+send-back, and repair) or the remaining wall-clock budget is spent. A short
+output rides in the brief; a longer one keeps its first lines inline and writes
+the full output to a file under the OS temporary directory
 (`task-workflow-gate/<effort>/<ticket>/<name>.log`), not under the effort's
 `.work/`. When that file cannot be created or written, the gate keeps the head
 lines inline and omits the path: the record still carries the command's name,
 its exit status and its first lines, so the rung ends with its row and the loop
 writes its report instead of the write error escaping the run. The gate's
-results are carried into the briefs of the agents that review the ticket after
-the gate (verify, deviation and landing), of the ladder's diagnostic agent, and
-of the advisory reviewer and the effort reviewer, so they know the commands ran
-and do not re-run them. The close-out CI gate reads the same
-config when it exists, and falls back to its single-command heuristic when it
-does not.
+results are carried into the briefs of the repairer, of the agents that review
+the ticket after the gate (verify, deviation and landing), of the ladder's
+diagnostic agent, and of the advisory reviewer and the effort reviewer, so they
+know the commands ran and do not re-run them. The close-out CI gate reads the
+same config when it exists, and falls back to its single-command heuristic when
+it does not.
 
 ### Repository commands and personal loop settings
 

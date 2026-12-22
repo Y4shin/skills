@@ -123,8 +123,8 @@ nothing else, so a dispatch that skips the step fails that step instead of
 starting a worker on the wrong branch. There is no landing branch: the chain
 squash-lands the finished ticket's branch onto the effort branch as one
 semantic commit and deletes it only on success, so the next ticket's branch is
-created off the effort branch and sees the code its blockers delivered. A profile that requires no branch says so, and the
-phase dispatches directly.
+created off the effort branch and sees the code its blockers delivered. A
+profile that requires no branch says so, and the phase dispatches directly.
 
 `<effort-branch>` below is the branch the brief reported, never a name written
 here.
