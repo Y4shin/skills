@@ -961,10 +961,11 @@ suite normally; do not exclude this file.
   `merged` and `branch_deleted`, so every land stub answers all three
   (`{ merged: true, branch_deleted: true, conflict_paths: [] }` on success);
   a conflicted squash merge is reported in an ok envelope with
-  `conflict_paths` populated, and until the repair flow integrates, the chain
-  aborts it (`merge --abort`, falling back to `reset --merge` because a squash
-  conflict carries no `MERGE_HEAD`) and climbs with `landing conflict: <paths>`
-  or `branch refresh conflict: <paths>` in the rung end row's detail.
+  `conflict_paths` populated, and until ticket 8 wires the repair gateway into
+  refresh and landing, the chain aborts it (`merge --abort`, falling back to
+  `reset --merge` because a squash conflict carries no `MERGE_HEAD`) and
+  climbs with `landing conflict: <paths>` or
+  `branch refresh conflict: <paths>` in the rung end row's detail.
   A fixture performing the squash landing uses `git merge --squash` plus
   `git commit -q -m "ticket(<slug>): <title>"` and `git branch -D` (the
   ancestry check never sees a squashed branch as merged), and asserts one
@@ -998,10 +999,16 @@ suite normally; do not exclude this file.
   again; a `repaired` result then reaches verification, an `unrepairable`
   result climbs with its reason, and a `contract-change` result records a
   `recorded` deviation row with category `spec`, no report path, and the
-  proposed change as divergence, then climbs without applying it. A chain
-  fixture that fails its gate once now answers `loop-repairer` (the command
-  gate tests do), and a fixture that keeps the gate red climbs after the
-  rung's two repairs are spent; the chain's recovery budget and allowance are
+  proposed change as divergence, then climbs without applying it. A
+  `repaired` result with an empty `changed_paths` is valid: the chain commits
+  nothing and just re-runs the gate, so a stub that answers `repaired` with
+  no paths is the cheap way to test the loop without a working-tree edit.
+  The gateway is a closure inside `runAttempt`, not an exported helper: it
+  takes `(trigger, failureDetail, { conflictPaths })` and returns
+  `{ kind: "repaired", changed }`, which is the seam ticket 8's refresh and
+  landing triggers call. A chain fixture that fails its gate once now answers
+  `loop-repairer` (the command gate tests do), and a fixture that keeps the
+  gate red climbs after the rung's two repairs are spent; the chain's recovery budget and allowance are
   still shared with verifier feedback and deviation send-back. Ticket 8 reuses
   the repair row writer and gateway for refresh and landing conflicts and
   closeout CI fix-forward. See `tests/loop-repair.test.ts`,
