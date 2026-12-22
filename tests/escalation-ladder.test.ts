@@ -1088,7 +1088,7 @@ describe("the final hand-back", () => {
     expect(text).toContain("the ticket needs a plan");
     expect(text).toContain("docs/tasks/<effort>/.work/journal.jsonl");
     expect(text).toContain("absent-safe");
-    expect(text).toContain("clearing this ticket's rows");
+    expect(text).toContain("clearing this ticket's rung rows");
     expect(text).toContain("re-run /effort-loop");
 
     // The ticket is left in progress, not marked done, and the loop stopped.

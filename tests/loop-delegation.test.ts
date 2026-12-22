@@ -765,6 +765,16 @@ describe("the node-id builder", () => {
     expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
   });
 
+  test("the attempt sequences are keyed by owner run, so one run's reset leaves another's alone", () => {
+    resetDelegationNodeIds();
+    resetDelegationNodeIds("wayfinder");
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+    resetDelegationNodeIds("wayfinder");
+    expect(delegationNodeId("tdd", "one")).toBe("tdd-2.one");
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research.ask-docs");
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research-2.ask-docs");
+  });
+
   test("every node id uses only letters, digits, dot, underscore, and hyphen", () => {
     resetDelegationNodeIds();
     const ids = [

@@ -86,6 +86,13 @@ export const WAYFINDER_USAGE = "/wayfinder <effort> [argument]";
 export const WAYFINDER_CHILD_TIMEOUT_MS = 30 * 60 * 1000;
 
 /**
+ * The owner run id the command's child dispatches carry: its own node-id
+ * namespace and attempt counters, so an invocation overlapping an in-flight
+ * `/effort-loop` run neither resets the loop's sequence nor reuses its ids.
+ */
+const WAYFINDER_OWNER_RUN_ID = "wayfinder";
+
+/**
  * The longest a live invocation waits on the operator's turns for the one
  * foreground task to settle before it gives up and reconciles.
  */
@@ -541,7 +548,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
   const builder = deps.builder ?? createMainThreadPromptBuilder();
 
   return async (args: string): Promise<WayfinderResult> => {
-    resetDelegationNodeIds();
+    resetDelegationNodeIds(WAYFINDER_OWNER_RUN_ID);
     const { effort: effortArg, argument } = parseWayfinderArgs(args);
     if (effortArg === "") {
       return refuse(deps, null, `wayfinder: name an effort: ${WAYFINDER_USAGE}`);
@@ -627,6 +634,7 @@ export function createWayfinderCommandHandler(deps: WayfinderCommandDeps): Wayfi
         : {
             events: deps.events,
             cwd: deps.cwd,
+            ownerRunId: WAYFINDER_OWNER_RUN_ID,
             ...(deps.settingsDeps !== undefined ? { settingsDeps: deps.settingsDeps } : {}),
           };
     const childRuns = delegated.map((task): Promise<DispatchResult<WayfinderChildFields>> => {

@@ -257,7 +257,7 @@ describe("the planning-work stop in the report", () => {
   test("renders the stop with the reason that points the operator at Wayfinder", () => {
     const reason =
       "ticket one needs planning work: the config schema needs a research spike; " +
-      "open the planning phase with /skill:wayfinder";
+      "open the planning phase with /wayfinder";
     const report = emptyReport({ ticketBudget: 5, budgetDiagnostics: [] });
     report.effort = "demo";
     report.state = "open-tickets";
@@ -275,7 +275,7 @@ describe("the planning-work stop in the report", () => {
       .split("\n")
       .find((rendered) => rendered.trimStart().startsWith("chain: planning work"));
     expect(line).toBe(`  chain: planning work one: ${reason}`);
-    expect(line).toContain("/skill:wayfinder");
+    expect(line).toContain("/wayfinder");
   });
 });
 

@@ -144,9 +144,10 @@ its redeploy option: the ticket gets one more dispatched run at rung 4 on the
 clamped 100 percent base budget, and a failed redeploy ends the ladder at the
 operator without dispatching again. The ladder's position lives in
 `docs/tasks/<effort>/.work/journal.jsonl`, an absent-safe record that governs
-resume (no file means rung 1); clearing this ticket's rows there starts the
-ticket again at rung 1. On this deprecated skill route the failure toolbelt
-splits it through `tw_split_ticket`: sub-tickets registered in the effort under
+resume (no file means rung 1); clearing this ticket's `rung` rows there starts
+the ticket again at rung 1, and its `dispatch` rows carry its spend record. On
+this deprecated skill route the failure toolbelt splits it through
+`tw_split_ticket`: sub-tickets registered in the effort under
 `docs/tasks/<effort>/tickets/`, inheriting the subtype, with the superseded
 original left deprecated and done. No ad-hoc off-graph files, and hand edits
 are refused by the write guard.

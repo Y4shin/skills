@@ -14,7 +14,9 @@ import { SKILL_REGISTRY } from "../src/disclosure.js";
 import {
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
+  delegationNodeId,
   envelopeSchema,
+  resetDelegationNodeIds,
   type DelegationEventBus,
 } from "../src/loop/delegation.js";
 import { journalPath, spendTotals } from "../src/loop/journal.js";
@@ -1229,6 +1231,24 @@ describe("criterion 7: wayfinder keeps no journal and no state between invocatio
     expect(existsSync(journalPath(root, "demo"))).toBe(false);
     expect(existsSync(join(root, "docs", "tasks", "demo", ".work"))).toBe(false);
     expect(spendTotals("demo", root)).toEqual({ effortCost: 0, ticketCost: 0, currentTicket: null });
+  });
+
+  test("an invocation leaves an overlapping loop run's node-id sequence intact", async () => {
+    resetDelegationNodeIds();
+    expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
+
+    const root = seedRepo();
+    writeTask(root, "demo", "ask-docs", "research");
+    const session = fakeSession(root);
+    const run = session.handler("demo");
+    await waitFor(() => session.bus.requests.length === 1);
+    session.bus.respond(0, OK_FIELDS("ask-docs"));
+    await run;
+
+    // The loop's own sequence carries on from where it was: a wayfinder pass
+    // neither resets it nor takes an id in its namespace.
+    expect(delegationNodeId("tdd", "one")).toBe("tdd-2.one");
+    resetDelegationNodeIds();
   });
 
   test("a second invocation re-derives the frontier from the tree instead of the first invocation", async () => {

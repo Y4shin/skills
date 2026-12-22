@@ -1160,9 +1160,9 @@ describe("the planning-work stop", () => {
 
     expect(report.text).toContain("chain: planning work one:");
     expect(report.text).toContain(PLANNING);
-    expect(report.text).toContain("/skill:wayfinder");
+    expect(report.text).toContain("/wayfinder");
     expect(report.refusal).toContain(PLANNING);
-    expect(report.refusal).toContain("/skill:wayfinder");
+    expect(report.refusal).toContain("/wayfinder");
     expect(report.state).toBe("open-tickets");
   });
 

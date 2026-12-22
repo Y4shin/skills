@@ -181,7 +181,8 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
   the ladder at the operator without dispatching again.
 - The journal is `docs/tasks/<effort>/.work/journal.jsonl`, an absent-safe
   record that governs which ticket and rung resume (no file means rung 1);
-  clearing this ticket's rows there starts the ticket again at rung 1.
+  clearing this ticket's `rung` rows there starts the ticket again at rung 1,
+  and its `dispatch` rows carry its spend record.
 
 A malformed ladder setting is diagnosed and falls back to its default: a
 non-object `ladder` or `sizeMinutes` block, a non-number, non-finite or

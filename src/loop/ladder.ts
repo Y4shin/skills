@@ -269,7 +269,7 @@ export const ESCALATION_MENU_ITEMS: readonly EscalationMenuItem[] = [
     id: "redeploy",
     label: "redeploy",
     description:
-      "one more run at the clamped base budget when you re-run /effort-loop (clear this ticket's journal rows first once the ladder has ended)",
+      "one more run at the clamped base budget when you re-run /effort-loop (clear this ticket's rung rows first once the ladder has ended; its dispatch rows carry its spend record)",
   },
   {
     id: "split",

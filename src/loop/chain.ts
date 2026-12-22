@@ -356,7 +356,7 @@ export function escalationQuestion(ticket: string): string {
 
 /** The planning-work stop's reason: what the worker found and the place that settles it. */
 function planningWorkReason(ticket: string, detail: string): string {
-  return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /skill:wayfinder`;
+  return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /wayfinder`;
 }
 
 /** The scope stop's reason: what changed, where it changed, and the boundary it crossed. */

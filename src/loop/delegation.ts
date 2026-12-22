@@ -31,12 +31,17 @@ export const DEFAULT_DELEGATION_TIMEOUT_MS = 300_000;
 
 // ─── The node-id builder ──────────────────────────────────────────────────────
 
-/** Dispatches seen per base id in this handler run, for the attempt suffix. */
-const nodeAttempts = new Map<string, number>();
+/**
+ * Dispatches seen per owner run and base id, for the attempt suffix. The
+ * counters are keyed the way the peer keys duplicate-node refusals, on the
+ * owner run id, so one command resetting its own sequence never clears an
+ * overlapping run's counters.
+ */
+const nodeAttempts = new Map<string, Map<string, number>>();
 
-/** Start a fresh handler run's node-id sequences. */
-export function resetDelegationNodeIds(): void {
-  nodeAttempts.clear();
+/** Start a fresh node-id sequence for one owner run (the loop's by default). */
+export function resetDelegationNodeIds(ownerRunId: string = DEFAULT_OWNER_RUN_ID): void {
+  nodeAttempts.delete(ownerRunId);
 }
 
 /** One readable step or slug segment: letters, digits, underscore, and hyphen. */
@@ -51,18 +56,24 @@ function normalizeNodePart(raw: string): string {
 /**
  * Build the node id for one dispatch. A ticket step is
  * `<step>.<ticketSlug>` and an effort-level step is `<step>`. Repeating a step
- * in one handler run appends an attempt suffix to the step segment (`-2`,
- * `-3`) so the peer never refuses a duplicate node and the ticket slug stays
- * the last dot segment the spawn guard's `ticketFromKey` reads. Every id uses
- * only letters, digits, dot, underscore, and hyphen.
+ * in one owner run appends an attempt suffix to the step segment (`-2`, `-3`)
+ * so the peer never refuses a duplicate node and the ticket slug stays the last
+ * dot segment the spawn guard's `ticketFromKey` reads. Every id uses only
+ * letters, digits, dot, underscore, and hyphen.
  */
-export function delegationNodeId(step: string, ticketSlug?: string): string {
+export function delegationNodeId(
+  step: string,
+  ticketSlug?: string,
+  ownerRunId: string = DEFAULT_OWNER_RUN_ID,
+): string {
   const baseStep = normalizeNodePart(step) || "step";
   const rawSlug = typeof ticketSlug === "string" ? ticketSlug.trim() : "";
   const slug = rawSlug === "" ? "" : normalizeNodePart(rawSlug) || "ticket";
   const base = slug === "" ? baseStep : `${baseStep}${KEY_SEPARATOR}${slug}`;
-  const attempt = (nodeAttempts.get(base) ?? 0) + 1;
-  nodeAttempts.set(base, attempt);
+  const attempts = nodeAttempts.get(ownerRunId) ?? new Map<string, number>();
+  nodeAttempts.set(ownerRunId, attempts);
+  const attempt = (attempts.get(base) ?? 0) + 1;
+  attempts.set(base, attempt);
   if (attempt === 1) return base;
   return slug === ""
     ? `${baseStep}-${attempt}`
@@ -736,7 +747,11 @@ export async function dispatchStep<T>(
   fieldsSchema: JsonSchema,
   timeoutMs?: number,
 ): Promise<DispatchResult<T>> {
-  const nodeId = delegationNodeId(composed.step, composed.ticketSlug);
+  const nodeId = delegationNodeId(
+    composed.step,
+    composed.ticketSlug,
+    deps.ownerRunId ?? DEFAULT_OWNER_RUN_ID,
+  );
   const model =
     composed.model ?? roleModelFor(deps.cwd, composed.agent, deps.settingsDeps ?? {});
   const delegated = await delegate(deps, {

@@ -519,10 +519,11 @@ function rungOutcomeOf(row: RungRow): string {
  * too, so the operator's next run takes the hand-back's redeploy option for one
  * more dispatched attempt at the clamped 100 percent base budget. A failed rung
  * 4 then advances to rung 5, where the chain's ladder-ended escalation ends at
- * the operator with no dispatch and no new row; clearing the ticket's rows is
- * what re-enables a fresh attempt. Every other outcome is a stop that restarts
- * the same rung (a verifier refusal, a scope stop, an uncertainty stop,
- * planning work, the absent-command-config stop or a cancelled diagnostic).
+ * the operator with no dispatch and no new row; clearing the ticket's rung rows
+ * is what re-enables a fresh attempt (its dispatch rows carry its spend
+ * record). Every other outcome is a stop that restarts the same rung (a
+ * verifier refusal, a scope stop, an uncertainty stop, planning work, the
+ * absent-command-config stop or a cancelled diagnostic).
  */
 const ADVANCING_RUNG_OUTCOMES: ReadonlySet<string> = new Set(["failed", "redeploy", "escalated"]);
 

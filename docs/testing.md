@@ -835,7 +835,8 @@ suite normally; do not exclude this file.
   `failed`. That path returns an `escalated` stop with the hand-back menu, zero
   entries in `bus.requests` and no new journal row, which is how a failed
   redeploy ends at the operator instead of looping.
-  Clearing the ticket's rows is the only way back to rung 1. The operator line
+  Clearing the ticket's rung rows is the only way back to rung 1; its dispatch
+  rows carry the spend record, so they stay. The operator line
   naming the journal is `JOURNAL_RESUME_NOTE` in `src/loop/report.ts`:
   `escalationLines` renders it and `stopHandOff` appends it only when the report
   text does not already carry it, so a hand-back test asserts the note is there
