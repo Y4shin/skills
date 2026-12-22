@@ -835,7 +835,10 @@ suite normally; do not exclude this file.
   `send_back`), and the deviation step runs for bug tickets as well as feature
   tickets. A tolerable deviation (`spirit_divergence: false`, even with
   `out_of_scope: true`) records a ledger row and lands with only
-  `["start:1", "end:1"]` and dispatches no diagnostic; an infeasible or
+  `["start:1", "end:1"]` and dispatches no diagnostic, while a clean report
+  (`spirit_divergence: false`, no named divergences, both boundary flags false)
+  lands with no ledger row at all and only `ChainResult.deviation` carrying the
+  judgment; an infeasible or
   unjustified spirit divergence climbs through rungs 1 and 2 to the diagnostic
   with its divergences and feasibility justification in the end row's detail;
   a feasible spirit divergence consumes the shared recovery allowance as a
@@ -944,9 +947,11 @@ suite normally; do not exclude this file.
   missing-verdict retry is still one retry, and `ChainResult.findings` is no
   longer populated on the verify path. A deviation judgment consumes the same
   allowance with `allowance.take("deviation-send-back")` and appends its
-  guidance to the implementation worker's context, and the chain writes one
-  `deviation` journal row per judgment through `appendDeviationRow` in
-  `src/loop/deviations.ts` (`recorded`, `sent-back`, or `escalated`). Spend
+  guidance to the implementation worker's context, and the chain writes a
+  `deviation` journal row through `appendDeviationRow` in
+  `src/loop/deviations.ts` for each `recorded` judgment naming a divergence and
+  each `sent-back` or `escalated` judgment (`cleanDeviationJudgment` decides
+  what is clean). Spend
   totals and the unfinished-ticket and starting-rung selectors ignore those
   rows. See `tests/loop-recovery.test.ts`, `tests/loop-deviations.test.ts`,
   `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
@@ -1066,10 +1071,21 @@ suite normally; do not exclude this file.
   tuple entry and no second list. `DeviationRow.categories` types against
   `DeviationCategory` through a type-only import from `deviations.ts` into
   `journal.ts`, which keeps the runtime import chain (`steps.ts` to
-  `deviations.ts` to `journal.ts`) cycle-free. The chain writes exactly one row
-  per judgment before it acts: `recorded` for continue, `sent-back` with the
-  rendered guidance in `decision`, and `escalated` with the rendered detail in
-  `reason`. A ledger fixture builds rows with
+  `deviations.ts` to `journal.ts`) cycle-free. A clean judgment (no spirit
+  divergence, no named divergence, and neither boundary flag, as
+  `cleanDeviationJudgment` in `src/loop/deviations.ts` answers) writes no ledger
+  row: the per-ticket deviation report stays the committed evidence and
+  `ChainResult.deviation` still carries every judgment field with
+  `disposition: "recorded"`, so a clean ticket is not a recorded deviation. A
+  judgment naming a divergence writes one row before the chain acts: `recorded`
+  for continue, `sent-back` with the rendered guidance in `decision`, and
+  `escalated` with the rendered detail in `reason`. `isEmptyDeviationRow` names
+  the legacy shape an older clean report wrote (a `recorded` row with no named
+  divergence and neither flag), and the readers filter it so existing journals
+  stay readable: `deviationBrief` and `deviationSummaryLines` drop empty rows,
+  so a legacy row renders no `no divergence named` line and an all-clean ledger
+  answers the empty string for the brief and no lines for the summary, and
+  `reconcileLevel` ignores one in its gate. A ledger fixture builds rows with
   `appendDeviationRow(effort, input, repo)` and reads them back through
   `deviationRows(effort, repo)` or `readJournal(effort, repo)` filtered to
   `kind === "deviation"`. `appendDeviationRow` swallows a journal write failure
@@ -1124,15 +1140,20 @@ suite normally; do not exclude this file.
 - **The level-close reconcile is gated on recorded deviations and writes the
   specification beside the architecture.** `reconcileLevel` in
   `src/loop/closeout.ts` skips unless `deviationRows(effort, root)` holds a row
-  whose ticket is one of the level's tickets, so a level whose tickets wrote no
-  row at all skips; because the chain writes one row per deviation judgment,
-  including a `recorded` row for a clean report, a level that ran the deviation
-  step reconciles and the skip holds only for a level whose every ticket
-  climbed before that step ran. The older no-feature-tickets gate is gone. A
-  fixture that calls `reconcileLevel`
-  directly must seed a row through `appendDeviationRow(effort, input, repo)` or
-  the call returns `skipped`; an end-to-end drive fixture already records a row
-  through the chain's deviation step. `RECONCILE_FIELDS_SCHEMA` carries optional
+  naming a divergence whose ticket is one of the level's tickets, so a level
+  whose tickets wrote no row at all skips; a clean report writes no row and a
+  legacy empty row is ignored by the gate, so the skip holds for a level whose
+  tickets all reported clean as well as one whose every ticket climbed before
+  the deviation step ran. The older no-feature-tickets gate is gone. A fixture that calls
+  `reconcileLevel`
+  directly must seed a row through `appendDeviationRow(effort, input, repo)`
+  whose row names a divergence (a `recorded` row with empty `divergences` and
+  both flags false is filtered out) or the call returns `skipped`; an
+  end-to-end fixture whose deviation reporter answers the clean judgment sees
+  the reconcile `skipped`, so a test that needs a reconcile runs a deviation
+  reporter stub answering a named divergence (for example
+  `divergences: ["the module layout drifted"]` with `categories: ["architecture"]`
+  and `spirit_divergence: false`). `RECONCILE_FIELDS_SCHEMA` carries optional
   `spec_sections` in the same `{ section, body }` shape as architecture
   `sections`, and `writeReconciled` returns
   `{ sections, wholeBody, specSections }`: architecture writes go through
