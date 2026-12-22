@@ -314,8 +314,10 @@ _Avoid_: phase (a gated workflow segment, not a ladder step), level (that is a d
   runs the end-of-effort pass and the effort review at ready for review, and
   marks the review artifact **accepted for archival** when nothing above a
   nitpick remains.
-- A spent **ticket budget** stops the **effort loop** and hands the effort
-  back; the **hand-back** returns control to the session's main-thread agent,
+- Review proposals beyond the remaining **ticket budget** stop the **effort
+  loop** and hand the effort back; a spent budget with no new proposals
+  proceeds to acceptance. The **hand-back** returns control to the session's
+  main-thread agent,
   adding the close tools in a live session, while archival stays the
   operator's act.
 - `docs/tasks/state.yaml` holds the two **state pointers** and the
