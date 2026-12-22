@@ -954,6 +954,28 @@ suite normally; do not exclude this file.
   budget), and reads the rows back through `readJournal(effort, repo)` filtered
   to `kind === "rung"`. See `tests/loop-drive.test.ts` and
   `tests/loop-report.test.ts`.
+- **The review budget stops only on proposals beyond the remaining allowance,
+  and a spent-budget fixture states its count through the tree.**
+  `makeLoopRepo`'s `budget` option writes `taskWorkflow.loop.ticketBudget`
+  nested in the fixture repo's `.pi/settings.json`, and
+  `tests/loop-review-loop.test.ts`'s local `makeRepo` passes it through beside
+  `review` and `tickets`. The count the budget compares against is
+  `ticketsCreatedAfterFirstReview` in `src/core/loop-state.ts`: a ticket marked
+  `review_created: true`, or one the first finalize review names as a
+  `` ticket `<slug>` `` target in its `## Dispositions` section. A fixture that
+  wants a spent allowance therefore writes the review body and not only the
+  ticket list: that file's `EXISTING_REVIEW` dispositions no findings and
+  counts zero, while `SPENT_REVIEW` names ticket `one`, so `budget: 1` with
+  that ticket already in the tree starts the round with no allowance left. The
+  only budget-stop path is the truncated-proposal branch before the review
+  write: proposals are sliced to the allowance, `budgetStopReason` renders
+  `the ticket budget is reached: <count> ticket(s) created after the first
+  review, budget <budget>`, and the run stops before the review is written, so
+  an accepted round is never a budget stop. Assert the outcome, `budgetCount`,
+  `ticketBudget`, and `ticketsCreated` together: proposals within the
+  allowance (including none at all, at zero remaining allowance) return
+  `loopback` or `accepted` and create only what the allowance permits. See
+  `tests/loop-review-loop.test.ts`.
 - **Opening a deprecated skill asks an in-memory question, so opener
   fixtures reset the answer store and filter its feedback row.** `tw_open`
   asks a yes/no deprecation question for `wayfinder`, `implement-ticket` and
