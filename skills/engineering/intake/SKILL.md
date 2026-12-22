@@ -116,11 +116,12 @@ planning.
 With the effort created, close the phase and hand off:
 
 ```text
-/skill:wayfinder <effort-slug>
+/wayfinder <effort-slug>
 ```
 
-Wayfinder runs the non-negotiables grilling task (and any further planning
-tasks it adds), fills the two sections, and reconciles the map.
+The `/wayfinder` command runs the non-negotiables grilling task (and any
+further planning tasks it adds), fills the two sections, and reconciles the
+map. `/skill:wayfinder` stays the manual route.
 
 ## Report
 

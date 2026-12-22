@@ -19,7 +19,6 @@ import { toObject, fromObject, freshState, type WorkflowState } from "../core/st
 import { FrontmatterError, ResolutionError } from "../core/err.js";
 import { feedbackCall } from "../core/feedback.js";
 import { type GitRun } from "../core/git-profile.js";
-import type { DelegationEventBus } from "../loop/delegation.js";
 import type { WarningMessage, WarningMessageOptions } from "../warning.js";
 
 // ─── File system helpers ──────────────────────────────────────────────────────
@@ -500,6 +499,12 @@ export type ToolExec = (
   args: string[],
   options?: { cwd?: string },
 ) => Promise<ToolExecResult>;
+
+/** The event bus surface the tool context needs: on and emit, as pi.events exposes them. */
+export interface DelegationEventBus {
+  on(event: string, handler: (data: unknown) => void): (() => void) | void;
+  emit(event: string, data: unknown): void;
+}
 
 /** What a tool execute gets: the directory plus, when a session is bound, the active tool set. */
 export interface ToolContext {

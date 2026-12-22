@@ -46,7 +46,10 @@ answering one design question), `grilling` (resolve a human decision through
 conversation), or `manual` (a human or environment prerequisite). Research
 and prototype delegate to their standalone skills; grilling delegates to the
 `grilling` skill; manual runs here. The per-subtype resources live at
-`skills/engineering/wayfinder/resources/`.
+`skills/engineering/wayfinder/resources/`. The `grilling` and `manual`
+resources serve both entry points: the skill reads them before creating the
+task, and the `/wayfinder` command injects them for the existing task whose
+document it hands in as `context`.
 
 Every planning task writes its own results back to the map through
 `tw_write_section` as its final step, before it marks itself done with

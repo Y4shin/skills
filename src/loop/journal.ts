@@ -23,6 +23,7 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync
 import { dirname, join, resolve } from "node:path";
 
 import { codingAgentDir } from "../core/repo-gate.js";
+import type { SpendTotals } from "../core/status-line.js";
 import { finiteNonNegative, isObject, numberOrNull } from "../core/shape.js";
 
 // ─── Constants and row types ──────────────────────────────────────────────────
@@ -334,12 +335,8 @@ export function dispatchRow(input: DispatchRowInput): DispatchRow {
 
 // ─── The in-memory spend totals ───────────────────────────────────────────────
 
-/** The running totals the live line reads: the effort total and the current ticket's total. */
-export interface SpendTotals {
-  effortCost: number;
-  ticketCost: number;
-  currentTicket: string | null;
-}
+/** The running totals the live line reads, owned by the status line module and re-exported here. */
+export type { SpendTotals };
 
 interface TotalsState {
   effortCost: number;

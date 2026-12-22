@@ -809,7 +809,10 @@ describe("a repository with no command config", () => {
     expect(result.outcome).toBe("command-config");
     expect(result.step).toBe("command-gate");
     expect(calls).toEqual([]);
-    expect(bus.requests.map((request) => request.agent)).toEqual(["loop-tdd-worker"]);
+    // The stop fires before any branch, state pointer or implementation dispatch.
+    expect(bus.requests).toEqual([]);
+    expect(result.refs).toEqual({});
+    expect(runGit(repo, ["branch", "--list", "ticket/one"])).toBe("");
     // The stop recommends the conventional commands.
     for (const name of CONVENTIONAL_COMMANDS) {
       expect(result.reason).toContain(name);

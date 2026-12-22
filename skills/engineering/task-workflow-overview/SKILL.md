@@ -104,7 +104,8 @@ A starting situation that generates work, then merges onto the main flow.
 
 - **A new request: idea, feature, or bug** to **`/skill:intake`**. It is the
   single front door and always creates an effort, then hands off to
-  **`/skill:wayfinder`** for the grilling.
+  **`/wayfinder`** (or `/skill:wayfinder` on the manual route) for the
+  grilling.
 
 - **Something's broken** to **`/skill:diagnosing-bugs`**. For the hard ones:
   the bug that resists a first glance, the intermittent flake, the regression

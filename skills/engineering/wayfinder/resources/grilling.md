@@ -1,12 +1,15 @@
 # Wayfinder Planning Resource, Grilling
 
 Use this resource when the next task is a human decision that cannot be
-answered from the repository or external sources.
+answered from the repository or external sources. The `/skill:wayfinder`
+route reads it before creating a grilling task; the `/wayfinder` command
+injects it for the one ready grilling task it runs on the main thread.
 
-## Create the task
+## The task
 
-Create the task at `docs/tasks/<effort>/tasks/<task-slug>/task.md` with
-`subtype: grilling` and no blockers:
+On the `/skill:wayfinder` route, create the task at
+`docs/tasks/<effort>/tasks/<task-slug>/task.md` with `subtype: grilling` and
+no blockers:
 
 ```yaml
 ---
@@ -19,6 +22,9 @@ blocked_by: []
 mode: human   # optional; omit unless the human must implement it
 ---
 ```
+
+On the `/wayfinder` command route the task already exists and its document is
+handed in as `context`: read it instead of creating one.
 
 The task body must state:
 
@@ -47,9 +53,9 @@ As the task's final step, write the settled decision back to the map with
 `## Decisions so far` that references this task's slug as a stand-alone token,
 plus any canonical-section updates the decision carries (`## Non-goals` and
 `## Non-negotiable facts` among them). Then mark the task done with
-`tw_mark_done <task-path>`; the done-marking refuses while the map does not
-reference the task. Never mark it done while a required human decision
-remains; use `tw_mark_blocked` instead.
+`tw_mark_done docs/tasks/<effort>/tasks/<task-slug>/task.md`; the done-marking
+refuses while the map does not reference the task. Never mark it done while a
+required human decision remains; use `tw_mark_blocked` instead.
 
 ## Completion evidence
 

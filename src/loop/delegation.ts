@@ -14,7 +14,7 @@ import { messageOf } from "../core/err.js";
 import { readSettingsMap, type ReadGateConfigDeps } from "../core/repo-gate.js";
 import { finiteNonNegative, isObject } from "../core/shape.js";
 import { KEY_SEPARATOR } from "../core/spawn-guard.js";
-import { findRoot } from "../tools/support.js";
+import { findRoot, type DelegationEventBus } from "../tools/support.js";
 import { appendJournalRow, dispatchRow } from "./journal.js";
 
 // ─── The peer's event channels ────────────────────────────────────────────────
@@ -71,14 +71,11 @@ export function delegationNodeId(step: string, ticketSlug?: string): string {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+/** The event bus surface, owned by the tool support module and re-exported here. */
+export type { DelegationEventBus };
+
 /** A JSON Schema object the delegation request carries. */
 export type JsonSchema = Record<string, unknown>;
-
-/** The event bus surface the client needs: on and emit, as pi.events exposes them. */
-export interface DelegationEventBus {
-  on(event: string, handler: (data: unknown) => void): (() => void) | void;
-  emit(event: string, data: unknown): void;
-}
 
 export interface DelegateDeps {
   events: DelegationEventBus;

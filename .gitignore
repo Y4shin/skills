@@ -24,3 +24,6 @@ evals/out/
 
 # Throwaway tree-sitter provider prototype (code lives on prototype/tree-sitter-provider).
 prototype-tree-sitter/
+
+# Throwaway prototype scripts and logs (the archived effort-loop probe lives here).
+prototypes/

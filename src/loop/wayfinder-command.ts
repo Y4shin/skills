@@ -237,8 +237,10 @@ export interface WayfinderCommandDeps {
   /**
    * Wait for the next main-thread turn end after an operator reply, so the
    * foreground task's settlement can be re-read across a grilling's rounds.
+   * With a timeout, the wait settles at the limit and detaches its listener
+   * rather than holding it until a later turn ends.
    */
-  nextAgentEnd?: () => Promise<void>;
+  nextAgentEnd?: (timeoutMs?: number) => Promise<void>;
   /** True in a live session (dialog-capable UI); absent or false is print mode. */
   live?: boolean;
   /** Operator notification seam. */
@@ -425,7 +427,7 @@ async function waitForForeground(deps: WayfinderCommandDeps, taskPath: string): 
   while (!taskSettled(taskPath)) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return;
-    const ended = await waitAtMost(deps.nextAgentEnd(), remaining);
+    const ended = await waitAtMost(deps.nextAgentEnd(remaining), remaining);
     if (!ended) return;
   }
 }
@@ -732,12 +734,26 @@ export function registerWayfinderCommand(
         ...(typeof ctx.waitForIdle === "function" ? { waitForIdle: () => ctx.waitForIdle() } : {}),
         ...(typeof pi.on === "function"
           ? {
-              nextAgentEnd: () =>
+              nextAgentEnd: (timeoutMs?: number) =>
                 new Promise<void>((resolve) => {
+                  let settled = false;
+                  let timer: ReturnType<typeof setTimeout> | undefined;
                   const off = pi.on!("agent_end", () => {
+                    if (settled) return;
+                    settled = true;
+                    if (timer !== undefined) clearTimeout(timer);
                     if (typeof off === "function") off();
                     resolve();
                   });
+                  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+                    timer = setTimeout(() => {
+                      if (settled) return;
+                      settled = true;
+                      if (typeof off === "function") off();
+                      resolve();
+                    }, timeoutMs);
+                    timer.unref?.();
+                  }
                 }),
             }
           : {}),

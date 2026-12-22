@@ -49,7 +49,8 @@ on every ticket. Declare them in the project settings:
   shadows the global entry of the same name. Per-project command config
   belongs in the committed project file.
 
-Zero runnable entries stops the loop at the gate with the recommended commands
+Zero runnable entries stops the loop before the ticket chain creates a branch
+or dispatches an implementation worker, with the gate's recommended commands
 (`typecheck: npm run typecheck`, `lint: npm run lint`, `test: npm test`,
 `format: npm run format`) and a message naming `.pi/settings.json`; the loop
 never writes the config. An all-`null` config also has zero runnable entries,
@@ -67,10 +68,10 @@ under the OS temporary directory
 lines inline and omits the path: the record still carries the command's name,
 its exit status and its first lines, so the rung ends with its row and the loop
 writes its report instead of the write error escaping the run. The gate's
-results are carried into the briefs of the agents the chain dispatches after
-the gate (verify, deviation and landing), of the ladder's diagnostic and split
-agents, and of the advisory reviewer and the effort reviewer, so they know the
-commands ran and do not re-run them. The close-out CI gate reads the same
+results are carried into the briefs of the agents that review the ticket after
+the gate (verify, deviation and landing), of the ladder's diagnostic agent, and
+of the advisory reviewer and the effort reviewer, so they know the commands ran
+and do not re-run them. The close-out CI gate reads the same
 config when it exists, and falls back to its single-command heuristic when it
 does not.
 

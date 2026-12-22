@@ -16,9 +16,10 @@ is no parallel bug substrate (the retired bug directory survives only as
 an archive). No external issue tracker, everything in git.
 
 The main flow runs: `/skill:intake` (the front door, which creates the effort
-and its non-negotiables grilling task), then `/wayfinder` (or `/skill:wayfinder`
-on the manual route) for the planning frontier and the reconcile, `/skill:to-spec` (the specification),
-`/skill:to-tickets` (the architecture document and the ticket graph). Then
+and its non-negotiables grilling task), then `/wayfinder` (or
+`/skill:wayfinder` on the manual route) for the planning frontier and the
+reconcile, `/skill:to-spec` (the specification), `/skill:to-tickets` (the
+architecture document and the ticket graph). Then
 `/effort-loop` is the preferred implementation and close path: it works the
 ready ticket frontier (each ticket through its own chain and inlined
 close-out: CI gate, changelog, done-marking, merge to the effort branch),

@@ -460,6 +460,7 @@ export async function runTicketChain(
   let gateRecord: GateRecord | undefined;
   let gateWarnings: string[] = [];
   let gateDiagnostics: string[] = [];
+  const config = readCommandConfig(root, deps.settingsDeps ?? {});
 
   const attributionFor = (rung: number): { level?: number | null; rung?: number | null } => ({
     ...(input.level !== undefined ? { level: input.level } : {}),
@@ -493,6 +494,18 @@ export async function runTicketChain(
     ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
     ...extra,
   });
+
+  // A repository with no runnable commands stops before the chain creates a
+  // branch or pays an implementation dispatch: there is nothing for the gate
+  // to run, so tell the operator which commands to configure.
+  if (config.entries.length === 0) {
+    gateWarnings = [...config.warnings];
+    gateDiagnostics = [...config.diagnostics];
+    position("command-gate");
+    return stop("command-config", "command-gate", absentCommandConfigReason(), {
+      recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
+    });
+  }
 
   // ── 1. The branch step ────────────────────────────────────────────────────
   try {
@@ -559,7 +572,6 @@ export async function runTicketChain(
     ...(brief.ticketBranch !== null ? { branch: brief.ticketBranch } : {}),
   };
   const initialContext = contextList(input.extraContext);
-  const config = readCommandConfig(root, deps.settingsDeps ?? {});
   gateWarnings = [...config.warnings];
   gateDiagnostics = [...config.diagnostics];
   const gateWarningsList = (): string[] => [...gateWarnings, ...gateDiagnostics];
@@ -749,15 +761,6 @@ export async function runTicketChain(
 
       // The command gate: declared commands in config order, then either
       // verify or another implementation pass inside the remaining budget.
-      if (config.entries.length === 0) {
-        position("command-gate");
-        return {
-          kind: "stop",
-          result: stop("command-config", "command-gate", absentCommandConfigReason(), {
-            recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
-          }),
-        };
-      }
       if (deps.runCommand === undefined) {
         position("command-gate");
         return {
@@ -1115,9 +1118,6 @@ export async function runTicketChain(
                 attempts: history,
                 last_failure: evidenceFailure,
                 proposal,
-                ...(lastGateRecord !== undefined
-                  ? { gate: gateBrief(lastGateRecord, gateWarningsList()) }
-                  : {}),
               },
               initialContext,
             ),

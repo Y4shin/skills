@@ -14,7 +14,6 @@
  */
 
 import type { ArtifactRef, PhaseKind } from "./phase-state.js";
-import type { SpendTotals } from "../loop/journal.js";
 import { oneLine } from "./shape.js";
 
 /** The detail levels, least to most. Each level includes the one before it. */
@@ -52,6 +51,13 @@ export interface LiveSegment {
 
 /** Where the spend segment sits among the optional segments: after the derived facts. */
 export const SPEND_SEGMENT_PRIORITY = 15;
+
+/** The running totals the live line reads: the effort total and the current ticket's total. */
+export interface SpendTotals {
+  effortCost: number;
+  ticketCost: number;
+  currentTicket: string | null;
+}
 
 /** One cost as the footer draws it: two decimals, with sub-cent totals kept readable. */
 function formatSpendCost(amount: number): string {
