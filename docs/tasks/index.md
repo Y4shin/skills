@@ -40,6 +40,7 @@ title: docs/tasks
 - compare-to-mp-skills
 - configurable-git-workflow
 - effort-loop
+- effort-loop-autonomy
 - effort-loop-followup
 - enforced-workflow-v5
 - fix-integration-harness-auth-storage

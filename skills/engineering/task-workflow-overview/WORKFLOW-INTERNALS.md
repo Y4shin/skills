@@ -304,7 +304,7 @@ The toolsets, verbatim from the registry in disclosure order:
 | tw_list | every phase | lists artifacts (maps, specs, tasks, tickets); excludes archived by default |
 | tw_feedback | every registry entry | records workflow feedback through the pi-telemetry store, labelled as feedback about this workflow; requires the pi-telemetry extension |
 | tw_effort_state | always declared | reports where one effort stands: a one-line text result naming the effort, its current phase and the position inside it, and a result renderer drawing the same timeline block /effort-status draws; both read one phase state through one pure renderer, and a missing or ambiguous name is refused with the candidates named |
-| tw_write_spec | to-spec | writes spec.md; the only writer of the spec body; publish: true sets status stable |
+| tw_write_spec | to-spec | writes spec.md; the only writer of the spec body; publish: true sets status stable; section writes one '##' section and leaves the rest alone |
 | tw_write_architecture | to-tickets, implement-ticket, finalize-effort | writes architecture.md; the only writer of the living architecture; publish: true sets status stable |
 | tw_split_ticket | to-tickets, implement-ticket | splits a failed or oversized ticket into sub-tickets that inherit its subtype and edges, and supersedes the original as deprecated and done |
 | tw_map_finalizable | to-tickets | checks every task and ticket of an effort is done (and, with a spec, that tickets exist) |

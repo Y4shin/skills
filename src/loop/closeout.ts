@@ -10,9 +10,12 @@
  * child holds a workflow tool.
  *
  * `reconcileLevel` runs after every ticket of one dependency level is done and
- * the level holds feature tickets: it dispatches the reconciler, writes each
- * corrected section through the architecture writer, retries a failure once,
- * and then stops to the operator.
+ * the level holds at least one recorded deviation row naming a divergence: it
+ * dispatches the reconciler, writes each corrected architecture section through
+ * the architecture writer and each corrected specification section through the
+ * specification writer, retries a failure once, and then stops to the
+ * operator. A level whose tickets wrote no such row skips the reconcile; a
+ * clean report writes no row, and a legacy empty row is ignored by the gate.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -24,7 +27,7 @@ import type { ReadGateConfigDeps } from "../core/repo-gate.js";
 import { cutTo } from "../core/shape.js";
 import { artifactTools } from "../tools/artifacts.js";
 import { effortTools } from "../tools/effort.js";
-import { findRoot, relPosix } from "../tools/support.js";
+import { findRoot, isFile, relPosix } from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import type { ChainBrief } from "./chain.js";
 import {
@@ -32,11 +35,14 @@ import {
   type CommandOutcome,
   type CommandRun,
 } from "./command-gate.js";
+import { dispatchStep, type DelegationEventBus } from "./delegation.js";
 import {
-  dispatchStep,
-  type DelegationEventBus,
-} from "./delegation.js";
+  deviationBrief,
+  deviationRows,
+  isEmptyDeviationRow,
+} from "./deviations.js";
 import { createLoopGit, type LoopGit } from "./git.js";
+import { appendRepairRow } from "./repair.js";
 import {
   CI_FIX_FIELDS_SCHEMA,
   HARVEST_FIELDS_SCHEMA,
@@ -84,7 +90,8 @@ function packageScriptCommand(root: string): string | null {
   } catch {
     return null;
   }
-  const scripts = (parsed as { scripts?: Record<string, unknown> } | null)?.scripts;
+  const scripts = (parsed as { scripts?: Record<string, unknown> } | null)
+    ?.scripts;
   if (scripts === null || typeof scripts !== "object") return null;
   // A dedicated `ci` script wins over the test script; both are one command.
   for (const [name, command] of [
@@ -148,7 +155,9 @@ function testingGuideCommand(root: string): string | null {
     return null;
   }
   const lines = body.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^#{1,6}\s+test protocol\b/i.test(line.trim()));
+  const start = lines.findIndex((line) =>
+    /^#{1,6}\s+test protocol\b/i.test(line.trim()),
+  );
   if (start === -1) return null;
   let inAlways = false;
   for (const line of lines.slice(start + 1)) {
@@ -176,7 +185,8 @@ function testingGuideCommand(root: string): string | null {
  */
 export function detectCiCommand(root: string): CiDetection {
   const packageScript = packageScriptCommand(root);
-  if (packageScript !== null) return { command: packageScript, source: "package-scripts" };
+  if (packageScript !== null)
+    return { command: packageScript, source: "package-scripts" };
   const make = makefileCommand(root);
   if (make !== null) return { command: make, source: "makefile" };
   const config = ciConfigCommand(root);
@@ -262,10 +272,12 @@ export interface LevelReconcileResult {
   level: number;
   tickets: string[];
   reason: string;
-  /** The corrected sections the reconciler named and the code wrote. */
+  /** The corrected architecture sections the reconciler named and the code wrote. */
   sections: string[];
   /** True when the design changed throughout and the whole body was written. */
   wholeBody: boolean;
+  /** The corrected specification sections the reconciler named and the code wrote. */
+  specSections: string[];
   attempts: number;
   /** The node ids the reconcile dispatches carried. */
   nodeIds: string[];
@@ -304,6 +316,7 @@ interface HarvestFields {
 export interface ReconcileFields {
   sections: Array<{ section: string; body: string }>;
   whole_body?: string;
+  spec_sections?: Array<{ section: string; body: string }>;
 }
 
 // ─── Small helpers ────────────────────────────────────────────────────────────
@@ -428,7 +441,9 @@ export async function closeOutTicket(
         "no CI command could be detected from the package scripts, a Makefile, the CI workflow, or the docs/testing.md protocol",
       );
     }
-    commands = [{ name: "ci", line: detection.command, timeoutMs: defaultCommandTimeout }];
+    commands = [
+      { name: "ci", line: detection.command, timeoutMs: defaultCommandTimeout },
+    ];
   }
   const runGate = async (): Promise<GateAnswer> => {
     result.ciAttempts += 1;
@@ -455,7 +470,8 @@ export async function closeOutTicket(
 
   let gate = await runGate();
   if (!gate.ok) {
-    if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+    if ("error" in gate)
+      return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
     result.fixForward = true;
     const failure = gate.failure;
     const failureDetail = excerpt(failure.output);
@@ -469,33 +485,106 @@ export async function closeOutTicket(
         ...(failureDetail !== "" ? { context: failureDetail } : {}),
       },
     });
-    const fixed = await dispatchStep<CiFixFields>(deps, fixRequest, CI_FIX_FIELDS_SCHEMA, timeoutMs);
+    const fixed = await dispatchStep<CiFixFields>(
+      deps,
+      fixRequest,
+      CI_FIX_FIELDS_SCHEMA,
+      timeoutMs,
+    );
     if (!fixed.ok) {
-      return stop("failed", "ci", `the CI fix-forward step failed: ${fixed.detail}`);
+      const why = `the CI fix-forward step failed: ${fixed.detail}`;
+      appendRepairRow(
+        effort,
+        {
+          ticket,
+          trigger: "ci",
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        },
+        root,
+      );
+      return stop("failed", "ci", why);
     }
-    if (fixed.fields.changed_paths.length > 0) {
+    const fixedPaths = Array.isArray(fixed.fields.changed_paths)
+      ? fixed.fields.changed_paths.filter(
+          (path) => typeof path === "string" && path.trim() !== "",
+        )
+      : [];
+    if (fixedPaths.length > 0) {
       try {
         const commit = await commitPaths(
           git,
-          fixed.fields.changed_paths,
+          fixedPaths,
           `fix(ci): repair the CI gate for ${ticket}`,
         );
         if (commit !== null) result.commits.push(commit);
       } catch (error) {
-        return stop("failed", "ci", `the CI repair could not be committed: ${messageOf(error)}`);
+        const why = `the CI repair could not be committed: ${messageOf(error)}`;
+        appendRepairRow(
+          effort,
+          {
+            ticket,
+            trigger: "ci",
+            outcome: "unrepairable",
+            changed_paths: [],
+            reason: why,
+            detail: failureDetail,
+          },
+          root,
+        );
+        return stop("failed", "ci", why);
       }
     }
     gate = await runGate();
     if (!gate.ok) {
-      if ("error" in gate) return stop("failed", "ci", `the CI gate could not run: ${gate.error}`);
+      if ("error" in gate) {
+        const why = `the CI gate could not run: ${gate.error}`;
+        appendRepairRow(
+          effort,
+          {
+            ticket,
+            trigger: "ci",
+            outcome: "unrepairable",
+            changed_paths: fixedPaths,
+            reason: why,
+            detail: failureDetail,
+          },
+          root,
+        );
+        return stop("failed", "ci", why);
+      }
       const detail = excerpt(gate.failure.output);
-      return stop(
-        "ci-red",
-        "ci",
+      const reason =
         `the CI gate is still red after one fix-forward attempt: '${gate.failure.command}' exited ${gate.failure.code}` +
-          (detail === "" ? "" : `: ${detail}`),
+        (detail === "" ? "" : `: ${detail}`);
+      appendRepairRow(
+        effort,
+        {
+          ticket,
+          trigger: "ci",
+          outcome: "unrepairable",
+          changed_paths: fixedPaths,
+          reason,
+          detail: failureDetail,
+        },
+        root,
       );
+      return stop("ci-red", "ci", reason);
     }
+    appendRepairRow(
+      effort,
+      {
+        ticket,
+        trigger: "ci",
+        outcome: "repaired",
+        changed_paths: fixedPaths,
+        reason: "the CI fix-forward repaired the gate",
+        detail: failureDetail,
+      },
+      root,
+    );
   }
 
   // ── 2. The knowledge harvest, and the commit of its documentation updates ─
@@ -506,7 +595,9 @@ export async function closeOutTicket(
       ticket,
       ...(input.level !== undefined ? { level: input.level } : {}),
       pointers: {
-        ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
+        ...(existsSync(join(root, architectureRel))
+          ? { architecture: architectureRel }
+          : {}),
         ...(brief.effortBranch !== null ? { branch: brief.effortBranch } : {}),
         ticket_doc: ticketDocRel,
       },
@@ -515,13 +606,21 @@ export async function closeOutTicket(
     timeoutMs,
   );
   if (!harvest.ok) {
-    return stop("failed", "harvest", `the knowledge harvest step failed: ${harvest.detail}`);
+    return stop(
+      "failed",
+      "harvest",
+      `the knowledge harvest step failed: ${harvest.detail}`,
+    );
   }
   const updates = [...harvest.fields.documentation_updates];
   result.documentationUpdates = updates;
   if (updates.length > 0) {
     try {
-      const commit = await commitPaths(git, updates, `docs(ticket): harvest knowledge for ${ticket}`);
+      const commit = await commitPaths(
+        git,
+        updates,
+        `docs(ticket): harvest knowledge for ${ticket}`,
+      );
       if (commit !== null) result.commits.push(commit);
     } catch (error) {
       return stop(
@@ -540,36 +639,72 @@ export async function closeOutTicket(
       { directory: root },
     );
   } catch (error) {
-    return stop("failed", "changelog", `the changelog writer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "changelog",
+      `the changelog writer refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 4. The done-marking, after the changelog references the slug ──────────
   try {
-    await tickets.tw_mark_done.execute({ selector: ticket }, { directory: root });
+    await tickets.tw_mark_done.execute(
+      { selector: ticket },
+      { directory: root },
+    );
   } catch (error) {
-    return stop("failed", "done", `the done writer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "done",
+      `the done writer refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 5. The finalizable check, with any anomaly surfaced ───────────────────
   try {
-    const checked = await artifacts.tw_finalizable.execute({ selector: ticket }, { directory: root });
+    const checked = await artifacts.tw_finalizable.execute(
+      { selector: ticket },
+      { directory: root },
+    );
     result.anomalies = anomaliesOf(typeof checked === "string" ? checked : "");
   } catch (error) {
-    return stop("failed", "finalizable", `the finalizable check refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "finalizable",
+      `the finalizable check refused: ${messageOf(error)}`,
+    );
   }
 
   // ── 6. The cleared state pointer and the ticket note, in one commit ───────
   try {
-    await tickets.tw_state_set.execute({ field: "task", value: "null" }, { directory: root });
-    await tickets.tw_write_ticket_note.execute({ selector: ticket, note }, { directory: root });
+    await tickets.tw_state_set.execute(
+      { field: "task", value: "null" },
+      { directory: root },
+    );
+    await tickets.tw_write_ticket_note.execute(
+      { selector: ticket, note },
+      { directory: root },
+    );
   } catch (error) {
-    return stop("failed", "note", `the ticket note could not be written: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "note",
+      `the ticket note could not be written: ${messageOf(error)}`,
+    );
   }
   try {
-    const commit = await commitPaths(git, ["docs/tasks/"], `docs(ticket): note ${ticket}`);
+    const commit = await commitPaths(
+      git,
+      ["docs/tasks/"],
+      `docs(ticket): note ${ticket}`,
+    );
     if (commit !== null) result.commits.push(commit);
   } catch (error) {
-    return stop("failed", "note", `the note and pointer could not be committed: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "note",
+      `the note and pointer could not be committed: ${messageOf(error)}`,
+    );
   }
 
   // ── 7. The push step the profile's push policy renders ────────────────────
@@ -578,7 +713,11 @@ export async function closeOutTicket(
       await git.push(brief.effortBranch);
       result.pushed = true;
     } catch (error) {
-      return stop("failed", "push", `the push step failed: ${messageOf(error)}`);
+      return stop(
+        "failed",
+        "push",
+        `the push step failed: ${messageOf(error)}`,
+      );
     }
   }
 
@@ -586,7 +725,11 @@ export async function closeOutTicket(
   try {
     result.tag = await git.createTag("complete", ticket);
   } catch (error) {
-    return stop("failed", "tag", `the completion tag could not be created: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "tag",
+      `the completion tag could not be created: ${messageOf(error)}`,
+    );
   }
 
   result.step = "tag";
@@ -599,10 +742,22 @@ export async function closeOutTicket(
 // ─── The level-close reconcile ────────────────────────────────────────────────
 
 /** The deviation reports of the named tickets, as repo-relative paths. */
-export function deviationReportsOf(root: string, effort: string, tickets: readonly string[]): string[] {
+export function deviationReportsOf(
+  root: string,
+  effort: string,
+  tickets: readonly string[],
+): string[] {
   const found: string[] = [];
   for (const slug of tickets) {
-    const dir = join(root, "docs", "tasks", effort, "tickets", slug, "deviation-reports");
+    const dir = join(
+      root,
+      "docs",
+      "tasks",
+      effort,
+      "tickets",
+      slug,
+      "deviation-reports",
+    );
     if (!existsSync(dir)) continue;
     let names: string[] = [];
     try {
@@ -624,37 +779,88 @@ export function deviationReportsOf(root: string, effort: string, tickets: readon
 }
 
 /**
- * The corrected sections the architecture writer takes, one write each. A whole
- * body answer is one write of the whole document; otherwise each section body
- * replaces its own section and leaves the rest of the document alone.
+ * The corrected sections the two effort-root writers take, one write each. A
+ * whole architecture body answer is one write of the whole document; otherwise
+ * each section body replaces its own section and leaves the rest of the
+ * document alone. Specification sections always take the section-scoped
+ * specification writer, beside the architecture writer, so no worker ever owns
+ * either document.
  */
 export async function writeReconciled(
   root: string,
   effort: string,
   fields: ReconcileFields,
-): Promise<{ sections: string[]; wholeBody: boolean }> {
-  const architecture = effortTools().tw_write_architecture;
-  const wholeBody = typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
+): Promise<{ sections: string[]; wholeBody: boolean; specSections: string[] }> {
+  const tools = effortTools();
+  const architecture = tools.tw_write_architecture;
+  const spec = tools.tw_write_spec;
+  const wholeBody =
+    typeof fields.whole_body === "string" ? fields.whole_body.trim() : "";
+  const sections: string[] = [];
   if (wholeBody !== "") {
-    await architecture.execute({ selector: effort, content: wholeBody }, { directory: root });
-    return { sections: [], wholeBody: true };
-  }
-  const written: string[] = [];
-  for (const entry of fields.sections) {
     await architecture.execute(
+      { selector: effort, content: wholeBody },
+      { directory: root },
+    );
+  } else {
+    for (const entry of fields.sections) {
+      await architecture.execute(
+        { selector: effort, content: entry.body, section: entry.section },
+        { directory: root },
+      );
+      sections.push(entry.section);
+    }
+  }
+  const specSections: string[] = [];
+  for (const entry of fields.spec_sections ?? []) {
+    await spec.execute(
       { selector: effort, content: entry.body, section: entry.section },
       { directory: root },
     );
-    written.push(entry.section);
+    specSections.push(entry.section);
   }
-  return { sections: written, wholeBody: false };
+  return { sections, wholeBody: wholeBody !== "", specSections };
 }
 
 /**
- * Reconcile the architecture at the close of one dependency level. A level
- * holding no feature tickets has nothing to reconcile. A reconcile failure is
- * retried once; a second failure stops to the operator, and so do a stated
- * stop from the child and a refusal from the architecture writer.
+ * The `spec` pointer a reconcile request carries: named only when the effort
+ * holds a specification document, because the reconciler could only be refused
+ * for a missing document and `git add` rejects a path that does not exist. The
+ * effort-root writers always create the specification beside an architecture,
+ * so this guard is defensive; the level close, the end-of-effort reconcile,
+ * and the pre-review reconcile all use it so one effort reconciles the same
+ * way whichever caller runs it.
+ */
+export function reconcileSpecPointer(
+  root: string,
+  effort: string,
+): { spec?: string } {
+  const rel = `docs/tasks/${effort}/spec.md`;
+  return isFile(join(root, rel)) ? { spec: rel } : {};
+}
+
+/**
+ * The effort-root documents a reconcile commits: the ones the effort actually
+ * holds, so an effort with an architecture and no specification commits its
+ * architecture alone.
+ */
+export function reconcileCommitPaths(root: string, effort: string): string[] {
+  const base = `docs/tasks/${effort}`;
+  return [`${base}/architecture.md`, `${base}/spec.md`].filter((rel) =>
+    isFile(join(root, rel)),
+  );
+}
+
+/**
+ * Reconcile the architecture and specification at the close of one dependency
+ * level. A level whose tickets hold no recorded deviation row naming a
+ * divergence skips, such as one whose every ticket reported clean or climbed
+ * before the deviation step ran; a legacy empty row is ignored. The request names the `spec`
+ * pointer only when the effort has a specification document, and the commit
+ * holds the documents that exist, so an effort with an architecture and no
+ * specification reconciles and commits its architecture alone. A reconcile
+ * failure is retried once; a second failure stops to the operator, and so do a
+ * stated stop from the child and a refusal from either effort-root writer.
  */
 export async function reconcileLevel(
   deps: LevelReconcileDeps,
@@ -671,29 +877,38 @@ export async function reconcileLevel(
     reason: "",
     sections: [],
     wholeBody: false,
+    specSections: [],
     attempts: 0,
     nodeIds: [],
     commits: [],
   };
 
-  if (!input.tickets.some((t) => t.subtype === "feature")) {
+  const levelTickets = new Set(tickets);
+  const recordedDeviation = deviationRows(input.effort, root).some(
+    (row) => levelTickets.has(row.ticket) && !isEmptyDeviationRow(row),
+  );
+  if (!recordedDeviation) {
     result.ok = true;
     result.outcome = "skipped";
-    result.reason = "the level holds no feature tickets, so there is no architecture to reconcile";
+    result.reason =
+      "the level holds no recorded deviations, so there is nothing to reconcile";
     return result;
   }
 
   const git = createLoopGit(deps.git);
   const architectureRel = `docs/tasks/${input.effort}/architecture.md`;
-  const specRel = `docs/tasks/${input.effort}/spec.md`;
   const composed = reconcileRequest({
     effort: input.effort,
     // A level close runs inside the ticket phase, not at the effort's end.
     phase: "implement-ticket",
     pointers: {
       architecture: architectureRel,
-      ...(input.brief.effortBranch !== null ? { base: input.brief.effortBranch } : {}),
+      ...(input.brief.effortBranch !== null
+        ? { base: input.brief.effortBranch }
+        : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
+      deviations: deviationBrief(input.effort, root),
+      ...reconcileSpecPointer(root, input.effort),
     },
   });
 
@@ -710,7 +925,10 @@ export async function reconcileLevel(
     if (!dispatched.ok) {
       // A cancelled delegation and a stated stop from the child are the
       // operator's answer, never a failure to retry.
-      if (dispatched.status === "cancelled" || dispatched.status === "blocked") {
+      if (
+        dispatched.status === "cancelled" ||
+        dispatched.status === "blocked"
+      ) {
         result.reason = dispatched.detail;
         return result;
       }
@@ -718,32 +936,43 @@ export async function reconcileLevel(
       continue;
     }
     try {
-      const written = await writeReconciled(root, input.effort, dispatched.fields);
+      const written = await writeReconciled(
+        root,
+        input.effort,
+        dispatched.fields,
+      );
       result.sections = written.sections;
       result.wholeBody = written.wholeBody;
+      result.specSections = written.specSections;
     } catch (error) {
       result.outcome = "failed";
-      result.reason = `the architecture writer refused: ${messageOf(error)}`;
+      result.reason = `the reconcile writer refused: ${messageOf(error)}`;
       return result;
     }
-    if (result.sections.length === 0 && !result.wholeBody) {
+    if (
+      result.sections.length === 0 &&
+      !result.wholeBody &&
+      result.specSections.length === 0
+    ) {
       result.ok = true;
       result.outcome = "reconciled";
       result.reason = "";
       return result;
     }
     try {
-      // The architecture writer also leaves the spec's archival note behind, so
-      // both paths are committed together, as the end-of-effort reconcile does.
+      // Architecture and specification changes are committed together, over
+      // the documents the effort actually holds: the architecture writer's
+      // archival note on the spec rides the same write, and a spec-less
+      // effort commits its architecture alone.
       const commit = await commitPaths(
         git,
-        [architectureRel, specRel],
+        reconcileCommitPaths(root, input.effort),
         `docs(architecture): reconcile level ${input.level} of ${input.effort}`,
       );
       if (commit !== null) result.commits.push(commit);
     } catch (error) {
       result.outcome = "failed";
-      result.reason = `the reconciled architecture could not be committed: ${messageOf(error)}`;
+      result.reason = `the reconciled architecture and specification could not be committed: ${messageOf(error)}`;
       return result;
     }
     result.ok = true;

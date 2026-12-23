@@ -17,14 +17,23 @@ describe("fromObject", () => {
   });
 
   test("parses a v3 file with a legacy slice key into rest, verbatim", () => {
-    const state = fromObject({ map: "auth", task: "login", slice: "login-form", schema_version: 3 });
+    const state = fromObject({
+      map: "auth",
+      task: "login",
+      slice: "login-form",
+      schema_version: 3,
+    });
     expect(state.map).toBe("auth");
     expect(state.task).toBe("login");
     expect(state.rest).toEqual({ slice: "login-form", schema_version: 3 });
   });
 
   test("v1 nested format: pointers from active, active preserved in rest", () => {
-    const raw = { active: { map: "auth", task: "login" }, last_action: "x", next_action: "y" };
+    const raw = {
+      active: { map: "auth", task: "login" },
+      last_action: "x",
+      next_action: "y",
+    };
     const state = fromObject(raw);
     expect(state.map).toBe("auth");
     expect(state.task).toBe("login");
@@ -63,7 +72,11 @@ describe("fromObject", () => {
 
 describe("toObject", () => {
   test("serializes pointers and rest: rest keys first, pointers last", () => {
-    const obj = toObject({ map: "auth", task: "login", rest: { schema_version: 3 } });
+    const obj = toObject({
+      map: "auth",
+      task: "login",
+      rest: { schema_version: 3 },
+    });
     expect(obj).toEqual({ schema_version: 3, map: "auth", task: "login" });
   });
 
@@ -84,7 +97,12 @@ describe("toObject", () => {
 
 describe("round-trip fidelity", () => {
   test("fromObject then toObject reproduces every key of a v3 file", () => {
-    const original = { map: "auth", task: "login", slice: "login-form", schema_version: 3 };
+    const original = {
+      map: "auth",
+      task: "login",
+      slice: "login-form",
+      schema_version: 3,
+    };
     const state = fromObject(original);
     const obj = toObject(state);
     // Same key set, same values. Key order is an internal choice.
@@ -115,13 +133,24 @@ describe("round-trip fidelity", () => {
   });
 
   test("multiple unknown keys survive one write", () => {
-    const original = { schema_version: 3, map: "auth", task: null, future_key: "keep me", another: { nested: true } };
+    const original = {
+      schema_version: 3,
+      map: "auth",
+      task: null,
+      future_key: "keep me",
+      another: { nested: true },
+    };
     const obj = toObject(fromObject(original));
     expect(obj).toEqual(original);
   });
 
   test("preservation holds across two consecutive writes", () => {
-    const original = { schema_version: 3, slice: "legacy", map: "auth", task: null };
+    const original = {
+      schema_version: 3,
+      slice: "legacy",
+      map: "auth",
+      task: null,
+    };
     let state = fromObject(original);
     state.task = "login"; // first write
     let obj = toObject(state);
@@ -130,11 +159,20 @@ describe("round-trip fidelity", () => {
     state = fromObject(obj);
     state.task = null; // second write
     obj = toObject(state);
-    expect(obj).toEqual({ schema_version: 3, slice: "legacy", map: "auth", task: null });
+    expect(obj).toEqual({
+      schema_version: 3,
+      slice: "legacy",
+      map: "auth",
+      task: null,
+    });
   });
 
   test("v1 nested file round-trips with active preserved", () => {
-    const original = { active: { map: "auth", task: "login" }, last_action: "x", next_action: "y" };
+    const original = {
+      active: { map: "auth", task: "login" },
+      last_action: "x",
+      next_action: "y",
+    };
     const state = fromObject(original);
     state.task = "logout";
     const obj = toObject(state);
@@ -146,14 +184,30 @@ describe("round-trip fidelity", () => {
     expect(obj.map).toBe("auth");
     expect(obj.task).toBe("logout");
     // The preserved keys are all still there alongside the appended pointers.
-    expect(Object.keys(obj).sort()).toEqual(["active", "last_action", "map", "next_action", "task"]);
+    expect(Object.keys(obj).sort()).toEqual([
+      "active",
+      "last_action",
+      "map",
+      "next_action",
+      "task",
+    ]);
   });
 
   test("round-trip of a YAML parse-then-stringify cycle keeps nulls real", async () => {
     const YAML = (await import("yaml")).default;
-    const state = fromObject(YAML.parse("map: null\ntask: login\nschema_version: 3\n"));
-    const text = YAML.stringify(toObject(state), { sortMapEntries: false, indentSeq: false, lineWidth: 0 });
+    const state = fromObject(
+      YAML.parse("map: null\ntask: login\nschema_version: 3\n"),
+    );
+    const text = YAML.stringify(toObject(state), {
+      sortMapEntries: false,
+      indentSeq: false,
+      lineWidth: 0,
+    });
     expect(text).not.toContain("None");
-    expect(YAML.parse(text)).toEqual({ map: null, task: "login", schema_version: 3 });
+    expect(YAML.parse(text)).toEqual({
+      map: null,
+      task: "login",
+      schema_version: 3,
+    });
   });
 });

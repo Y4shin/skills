@@ -35,16 +35,28 @@ function writeEffort(
       : join(repo, "docs", "tasks", slug);
     const path = join(base, name);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, dump({ data: doc.data, body: doc.body ?? "\n" }), "utf-8");
+    writeFileSync(
+      path,
+      dump({ data: doc.data, body: doc.body ?? "\n" }),
+      "utf-8",
+    );
   }
 }
 
-const map = () => ({ data: { type: "map", title: "Map", ready_for_spec: true, status: "stable" } });
-const spec = () => ({ data: { type: "spec", title: "Spec", status: "stable" } });
+const map = () => ({
+  data: { type: "map", title: "Map", ready_for_spec: true, status: "stable" },
+});
+const spec = () => ({
+  data: { type: "spec", title: "Spec", status: "stable" },
+});
 const architecture = (status = "stable") => ({
   data: { type: "architecture", title: "Architecture", status },
 });
-const ticket = (slug: string, workflowState: string, extra: Record<string, unknown> = {}) => ({
+const ticket = (
+  slug: string,
+  workflowState: string,
+  extra: Record<string, unknown> = {},
+) => ({
   data: {
     type: "ticket",
     subtype: "feature",
@@ -65,7 +77,10 @@ function rootOf(schemaVersion: number | null = 5) {
 }
 
 beforeAll(() => {
-  repo = join(tmpdir(), `loop-state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  repo = join(
+    tmpdir(),
+    `loop-state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(repo, "docs", "tasks"), { recursive: true });
   writeFileSync(
     join(repo, "docs", "tasks", "state.yaml"),
@@ -78,7 +93,9 @@ beforeAll(() => {
     "map.md": map(),
     "spec.md": spec(),
     "architecture.md": architecture(),
-    "review.md": { data: { type: "review", title: "Review", dispositioned: true } },
+    "review.md": {
+      data: { type: "review", title: "Review", dispositioned: true },
+    },
     "tickets/one/ticket.md": ticket("one", "done"),
   });
 
@@ -104,8 +121,12 @@ beforeAll(() => {
     "map.md": map(),
     "spec.md": spec(),
     "architecture.md": architecture(),
-    "end-of-effort-review.md": { data: { type: "review", title: "Advisory", pass: "end-of-effort" } },
-    "review.md": { data: { type: "review", title: "Review", dispositioned: true } },
+    "end-of-effort-review.md": {
+      data: { type: "review", title: "Advisory", pass: "end-of-effort" },
+    },
+    "review.md": {
+      data: { type: "review", title: "Review", dispositioned: true },
+    },
     "tickets/one/ticket.md": ticket("one", "done"),
   });
 
@@ -123,7 +144,9 @@ beforeAll(() => {
     "spec.md": spec(),
     "architecture.md": architecture(),
     "tickets/one/ticket.md": ticket("one", "done", { status: "deprecated" }),
-    "review.md": { data: { type: "review", title: "Review", accepted_for_archival: true } },
+    "review.md": {
+      data: { type: "review", title: "Review", accepted_for_archival: true },
+    },
   });
 
   // Preflight: a healthy feature effort with a ready ticket.
@@ -175,12 +198,16 @@ beforeAll(() => {
     "spec.md": spec(),
     "tickets/fix/ticket.md": ticket("fix", "ready", { subtype: "bug" }),
   });
-  writeEffort("archived-effort", {
-    "map.md": map(),
-    "spec.md": spec(),
-    "architecture.md": architecture(),
-    "tickets/one/ticket.md": ticket("one", "ready"),
-  }, { archived: true });
+  writeEffort(
+    "archived-effort",
+    {
+      "map.md": map(),
+      "spec.md": spec(),
+      "architecture.md": architecture(),
+      "tickets/one/ticket.md": ticket("one", "ready"),
+    },
+    { archived: true },
+  );
 
   // Level selection: two ready tickets in level 0.
   writeEffort("two-ready", {
@@ -199,7 +226,9 @@ beforeAll(() => {
     "architecture.md": architecture(),
     "tickets/alpha/ticket.md": ticket("alpha", "ready"),
     "tickets/beta/ticket.md": ticket("beta", "done"),
-    "tickets/gamma/ticket.md": ticket("gamma", "ready", { blocked_by: ["beta"] }),
+    "tickets/gamma/ticket.md": ticket("gamma", "ready", {
+      blocked_by: ["beta"],
+    }),
   });
 
   // Level barrier passes once level 0 is done.
@@ -209,7 +238,9 @@ beforeAll(() => {
     "architecture.md": architecture(),
     "tickets/alpha/ticket.md": ticket("alpha", "done"),
     "tickets/beta/ticket.md": ticket("beta", "done"),
-    "tickets/gamma/ticket.md": ticket("gamma", "ready", { blocked_by: ["beta"] }),
+    "tickets/gamma/ticket.md": ticket("gamma", "ready", {
+      blocked_by: ["beta"],
+    }),
   });
 
   // An in-progress ticket in level 0 is resumed before a ready sibling.
@@ -228,7 +259,12 @@ beforeAll(() => {
     "spec.md": spec(),
     "architecture.md": architecture(),
     "end-of-effort-review.md": {
-      data: { type: "review", title: "Advisory", pass: "end-of-effort", dispositioned: true },
+      data: {
+        type: "review",
+        title: "Advisory",
+        pass: "end-of-effort",
+        dispositioned: true,
+      },
       body: "\n## Dispositions\n\n- advisory: informational (accepted)\n",
     },
     "review.md": {
@@ -253,7 +289,9 @@ beforeAll(() => {
     "spec.md": spec(),
     "architecture.md": architecture(),
     "tickets/original/ticket.md": ticket("original", "done"),
-    "tickets/created/ticket.md": ticket("created", "ready", { review_created: true }),
+    "tickets/created/ticket.md": ticket("created", "ready", {
+      review_created: true,
+    }),
   });
 });
 
@@ -295,7 +333,9 @@ describe("the three loop states derive from the artifact tree alone", () => {
   });
 
   test("a deprecated ticket counts as done", () => {
-    expect(loopStateOf(factsOf("deprecated-done"))).toBe("accepted-for-archival");
+    expect(loopStateOf(factsOf("deprecated-done"))).toBe(
+      "accepted-for-archival",
+    );
   });
 
   test("resuming in each state derives the same state and writes nothing", () => {
@@ -322,36 +362,54 @@ describe("the mechanical preflight holds", () => {
   });
 
   test("a missing ticket is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "healthy", "nope")).toContain("ticket-missing");
+    expect(preflightHolds(rootOf(5), "healthy", "nope")).toContain(
+      "ticket-missing",
+    );
   });
 
   test("a done ticket is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "done-ticket", "one")).toContain("ticket-done");
+    expect(preflightHolds(rootOf(5), "done-ticket", "one")).toContain(
+      "ticket-done",
+    );
   });
 
   test("a blocked ticket is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "blocked-ticket", "one")).toContain("ticket-blocked");
+    expect(preflightHolds(rootOf(5), "blocked-ticket", "one")).toContain(
+      "ticket-blocked",
+    );
   });
 
   test("a human-owned ticket is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "human-ticket", "one")).toContain("ticket-human-owned");
+    expect(preflightHolds(rootOf(5), "human-ticket", "one")).toContain(
+      "ticket-human-owned",
+    );
   });
 
   test("a subtype mismatch is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "wrong-subtype", "one")).toContain("subtype-mismatch");
+    expect(preflightHolds(rootOf(5), "wrong-subtype", "one")).toContain(
+      "subtype-mismatch",
+    );
   });
 
   test("a missing architecture document is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "no-arch", "one")).toContain("no-architecture");
+    expect(preflightHolds(rootOf(5), "no-arch", "one")).toContain(
+      "no-architecture",
+    );
   });
 
   test("an unstable architecture document is refused by name", () => {
-    expect(preflightHolds(rootOf(5), "draft-arch", "one")).toContain("architecture-unstable");
+    expect(preflightHolds(rootOf(5), "draft-arch", "one")).toContain(
+      "architecture-unstable",
+    );
   });
 
   test("a non-schema-5 tree is refused by name", () => {
-    expect(preflightHolds(rootOf(4), "healthy", "one")).toContain("tree-not-schema-5");
-    expect(preflightHolds(rootOf(null), "healthy", "one")).toContain("tree-not-schema-5");
+    expect(preflightHolds(rootOf(4), "healthy", "one")).toContain(
+      "tree-not-schema-5",
+    );
+    expect(preflightHolds(rootOf(null), "healthy", "one")).toContain(
+      "tree-not-schema-5",
+    );
   });
 
   test("the bug-only effort passes without an architecture document", () => {
@@ -359,11 +417,15 @@ describe("the mechanical preflight holds", () => {
   });
 
   test("an archived effort is not live", () => {
-    expect(preflightHolds(rootOf(5), "archived-effort", "one")).toContain("effort-not-live");
+    expect(preflightHolds(rootOf(5), "archived-effort", "one")).toContain(
+      "effort-not-live",
+    );
   });
 
   test("an unknown effort is not live", () => {
-    expect(preflightHolds(rootOf(5), "does-not-exist")).toContain("effort-not-live");
+    expect(preflightHolds(rootOf(5), "does-not-exist")).toContain(
+      "effort-not-live",
+    );
   });
 
   test("without a target ticket the effort-level checks still run", () => {
@@ -404,7 +466,9 @@ describe("tickets created after the first review", () => {
   });
 
   test("counts the first review's own created tickets before any review artifact exists", () => {
-    expect(ticketsCreatedAfterFirstReview(factsOf("budget-first-round"))).toBe(1);
+    expect(ticketsCreatedAfterFirstReview(factsOf("budget-first-round"))).toBe(
+      1,
+    );
   });
 
   test("there is no count before any review exists", () => {

@@ -19,7 +19,12 @@ import {
   stopHandOff,
   type EffortLoopEntryData,
 } from "../src/loop/handback.js";
-import { emptyReport, refuseReport, type LoopReport } from "../src/loop/report.js";
+import type { DeviationRow } from "../src/loop/journal.js";
+import {
+  emptyReport,
+  refuseReport,
+  type LoopReport,
+} from "../src/loop/report.js";
 import type { ReviewLoopResult } from "../src/loop/review-loop.js";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -58,13 +63,19 @@ function summaryText(lines: {
   ran: string;
   worked: string;
   created: string;
+  deviations?: string[];
   needsOperator: string;
 }): string {
+  const deviations =
+    lines.deviations === undefined || lines.deviations.length === 0
+      ? ["deviations: none"]
+      : ["deviations:", ...lines.deviations.map((line) => `- ${line}`)];
   return [
     "effort-loop: demo reached accepted-for-archival.",
     `ran: ${lines.ran}.`,
     `worked: ${lines.worked}.`,
     `created: ${lines.created}.`,
+    ...deviations,
     `needs the operator: ${lines.needsOperator}`,
   ].join("\n");
 }
@@ -72,6 +83,11 @@ function summaryText(lines: {
 const NEEDS_YES =
   "your yes: write the changesets, archive the effort with tw_archive_effort, and land the " +
   "effort branch (archival, changesets, and landing stay with your yes)";
+
+const NEEDS_YES_WITH_DEVIATIONS =
+  "your yes: write the changesets, archive the effort with tw_archive_effort, land the " +
+  "effort branch, and reconcile the recorded deviations (archival, changesets, landing, and " +
+  "deviations stay with your yes)";
 
 // ─── Print mode ──────────────────────────────────────────────────────────────
 
@@ -144,6 +160,7 @@ describe("the hand-back in a live session", () => {
       ran: ["worked 2 ticket(s): one, two"],
       worked: ["one", "two"],
       created: [],
+      deviations: [],
       needsOperator: NEEDS_YES,
       accepted: true,
     });
@@ -154,19 +171,30 @@ describe("the hand-back in a live session", () => {
       content: text,
       display: true,
     });
-    expect(messages[0]!.message).toMatchObject({ customType: "task-workflow.effort-loop-summary" });
+    expect(messages[0]!.message).toMatchObject({
+      customType: "task-workflow.effort-loop-summary",
+    });
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
   });
 
   test("names the tickets the review rounds created, once each, and how many rounds ran", async () => {
     const report = acceptedReport();
     report.reviewLoops = [
-      { outcome: "loopback", ticketsCreated: ["fix-a", "fix-b"] } as unknown as ReviewLoopResult,
-      { outcome: "loopback", ticketsCreated: ["fix-b"] } as unknown as ReviewLoopResult,
+      {
+        outcome: "loopback",
+        ticketsCreated: ["fix-a", "fix-b"],
+      } as unknown as ReviewLoopResult,
+      {
+        outcome: "loopback",
+        ticketsCreated: ["fix-b"],
+      } as unknown as ReviewLoopResult,
     ];
     const entries: EffortLoopEntryData[] = [];
     const text = await handBack(
-      { appendEntry: (_customType, data) => entries.push(data as EffortLoopEntryData) },
+      {
+        appendEntry: (_customType, data) =>
+          entries.push(data as EffortLoopEntryData),
+      },
       report,
       true,
     );
@@ -177,6 +205,52 @@ describe("the hand-back in a live session", () => {
       "2 effort review round(s)",
     ]);
     expect(text).toContain("created: fix-a, fix-b.");
+  });
+
+  test("renders the deviations section in the text and timeline entry and names the deviations decision in the operator list", async () => {
+    const report = acceptedReport();
+    const row: DeviationRow = {
+      kind: "deviation",
+      timestamp: "2024-01-01T00:00:00.000Z",
+      effort: "demo",
+      ticket: "one",
+      level: 0,
+      rung: 1,
+      report_path: "docs/tasks/demo/tickets/one/deviation-reports/one.md",
+      categories: ["scope"],
+      divergences: ["added src/extra.ts"],
+      out_of_scope: true,
+      api_surface_changed: false,
+      disposition: "recorded",
+    };
+    report.deviations = [row];
+    const entries: EffortLoopEntryData[] = [];
+
+    const text = await handBack(
+      {
+        appendEntry: (_customType, data) =>
+          entries.push(data as EffortLoopEntryData),
+      },
+      report,
+      true,
+    );
+
+    const line =
+      "ticket one: recorded; [scope]; added src/extra.ts; report: docs/tasks/demo/tickets/one/deviation-reports/one.md";
+    expect(text).toBe(
+      summaryText({
+        ran: "worked 2 ticket(s): one, two",
+        worked: "one, two",
+        created: "nothing",
+        deviations: [line],
+        needsOperator: NEEDS_YES_WITH_DEVIATIONS,
+      }),
+    );
+    expect(text).toContain(`- ${line}`);
+    expect(entries[0]!.deviations).toEqual([line]);
+    expect(entries[0]!.needsOperator).toContain("deviation");
+    expect(NEEDS_YES_WITH_DEVIATIONS).toContain("deviations");
+    expect(NEEDS_YES).not.toContain("deviation");
   });
 });
 
@@ -230,7 +304,9 @@ describe("the stop hand-off in a live session", () => {
       content: text,
       display: true,
     });
-    expect(messages[0]!.message).toMatchObject({ customType: "task-workflow.effort-loop-stop" });
+    expect(messages[0]!.message).toMatchObject({
+      customType: "task-workflow.effort-loop-stop",
+    });
     expect(text).toContain(report.text);
     expect(text).toContain("verification refused");
     expect(text).toContain("tests/one.test.ts failed");
@@ -243,7 +319,9 @@ describe("the stop hand-off in a live session", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]!.customType).toBe(EFFORT_LOOP_ENTRY);
     expect((entries[0]!.data as EffortLoopEntryData).accepted).toBe(false);
-    expect((entries[0]!.data as EffortLoopEntryData).needsOperator).toContain("verification refused");
+    expect((entries[0]!.data as EffortLoopEntryData).needsOperator).toContain(
+      "verification refused",
+    );
   });
 });
 
@@ -263,7 +341,9 @@ describe("the close-tool activation", () => {
       expect(after).toContain(tool);
     }
     // No duplicates: the changeset writer was already active.
-    expect(after.filter((name) => name === "tw_write_changesets")).toHaveLength(1);
+    expect(after.filter((name) => name === "tw_write_changesets")).toHaveLength(
+      1,
+    );
     expect(activations).toEqual([after]);
   });
 

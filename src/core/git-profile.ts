@@ -23,7 +23,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readGitSettings, trunkName, type GitSettings, type ReadGateConfigDeps, type TrunkMergeMode } from "./repo-gate.js";
+import {
+  readGitSettings,
+  trunkName,
+  type GitSettings,
+  type ReadGateConfigDeps,
+  type TrunkMergeMode,
+} from "./repo-gate.js";
 import { isObject, text } from "./shape.js";
 
 /** The profiles the package ships, selected by `taskWorkflow.git.profile`. */
@@ -68,7 +74,11 @@ export interface GitProfile {
  * every phase and every agent resolves unguarded. It is only ever reached with
  * a diagnostic, never silently.
  */
-export const EMPTY_PROFILE: GitProfile = { name: "none", phases: {}, agents: {} };
+export const EMPTY_PROFILE: GitProfile = {
+  name: "none",
+  phases: {},
+  agents: {},
+};
 
 /** The directory the package's own profiles live in. */
 export function bundledProfilesDir(): string {
@@ -96,7 +106,10 @@ export interface LoadedProfile {
  * itself cannot be read, the empty profile answers with a diagnostic, so a
  * broken install degrades to "nothing required" instead of a crash.
  */
-export function loadProfile(name: string, deps: ProfileDeps = {}): LoadedProfile {
+export function loadProfile(
+  name: string,
+  deps: ProfileDeps = {},
+): LoadedProfile {
   const dir = deps.profilesDir ?? bundledProfilesDir();
   const diagnostics: string[] = [];
   const clean = text(name);
@@ -113,10 +126,16 @@ export function loadProfile(name: string, deps: ProfileDeps = {}): LoadedProfile
 }
 
 /** Load `default` after a failed read, or the empty profile when that fails too. */
-function fallbackProfile(dir: string, deps: ProfileDeps, diagnostics: string[]): LoadedProfile {
+function fallbackProfile(
+  dir: string,
+  deps: ProfileDeps,
+  diagnostics: string[],
+): LoadedProfile {
   const profile = readProfile(FALLBACK_PROFILE, dir, deps, diagnostics);
   if (profile !== null) return { profile, diagnostics };
-  diagnostics.push(`no git profile could be read from ${dir}; every phase and agent resolves unguarded`);
+  diagnostics.push(
+    `no git profile could be read from ${dir}; every phase and agent resolves unguarded`,
+  );
   return { profile: EMPTY_PROFILE, diagnostics };
 }
 
@@ -133,14 +152,18 @@ function readProfile(
   try {
     body = read(path, "utf-8");
   } catch (e) {
-    diagnostics.push(`git profile '${name}' is not installed at ${path}: ${(e as Error).message}`);
+    diagnostics.push(
+      `git profile '${name}' is not installed at ${path}: ${(e as Error).message}`,
+    );
     return null;
   }
   let raw: unknown;
   try {
     raw = JSON.parse(body);
   } catch (e) {
-    diagnostics.push(`git profile '${name}' at ${path} is not valid JSON: ${(e as Error).message}`);
+    diagnostics.push(
+      `git profile '${name}' at ${path} is not valid JSON: ${(e as Error).message}`,
+    );
     return null;
   }
   return normalizeProfile(name, raw, diagnostics);
@@ -152,24 +175,66 @@ function readProfile(
  * profile whose shape is wrong must never resolve as "nothing required",
  * because that would quietly switch every gate off.
  */
-function normalizeProfile(name: string, raw: unknown, diagnostics: string[]): GitProfile | null {
+function normalizeProfile(
+  name: string,
+  raw: unknown,
+  diagnostics: string[],
+): GitProfile | null {
   if (!isObject(raw)) {
-    diagnostics.push(`git profile '${name}' is not a JSON object; falling back to '${FALLBACK_PROFILE}'`);
+    diagnostics.push(
+      `git profile '${name}' is not a JSON object; falling back to '${FALLBACK_PROFILE}'`,
+    );
     return null;
   }
   const before = diagnostics.length;
   const phases: Record<string, PhaseProfile> = {};
-  for (const [phase, entry] of Object.entries(entriesOf(raw.phases, "phases", name, diagnostics))) {
+  for (const [phase, entry] of Object.entries(
+    entriesOf(raw.phases, "phases", name, diagnostics),
+  )) {
     phases[phase] = {
-      branch: stringField(entry, "branch", `phases.${phase}`, name, diagnostics),
-      openInstructions: stringField(entry, "openInstructions", `phases.${phase}`, name, diagnostics),
-      closeInstructions: stringField(entry, "closeInstructions", `phases.${phase}`, name, diagnostics),
-      closeGate: stringField(entry, "closeGate", `phases.${phase}`, name, diagnostics),
+      branch: stringField(
+        entry,
+        "branch",
+        `phases.${phase}`,
+        name,
+        diagnostics,
+      ),
+      openInstructions: stringField(
+        entry,
+        "openInstructions",
+        `phases.${phase}`,
+        name,
+        diagnostics,
+      ),
+      closeInstructions: stringField(
+        entry,
+        "closeInstructions",
+        `phases.${phase}`,
+        name,
+        diagnostics,
+      ),
+      closeGate: stringField(
+        entry,
+        "closeGate",
+        `phases.${phase}`,
+        name,
+        diagnostics,
+      ),
     };
   }
   const agents: Record<string, AgentProfile> = {};
-  for (const [agent, entry] of Object.entries(entriesOf(raw.agents, "agents", name, diagnostics))) {
-    agents[agent] = { branch: stringField(entry, "branch", `agents.${agent}`, name, diagnostics) };
+  for (const [agent, entry] of Object.entries(
+    entriesOf(raw.agents, "agents", name, diagnostics),
+  )) {
+    agents[agent] = {
+      branch: stringField(
+        entry,
+        "branch",
+        `agents.${agent}`,
+        name,
+        diagnostics,
+      ),
+    };
   }
   const profile: GitProfile = {
     name: stringField(raw, "name", "", name, diagnostics) ?? name,
@@ -179,7 +244,9 @@ function normalizeProfile(name: string, raw: unknown, diagnostics: string[]): Gi
     agents,
   };
   if (diagnostics.length > before) {
-    diagnostics.push(`git profile '${name}' does not match the schema; falling back to '${FALLBACK_PROFILE}'`);
+    diagnostics.push(
+      `git profile '${name}' does not match the schema; falling back to '${FALLBACK_PROFILE}'`,
+    );
     return null;
   }
   return profile;
@@ -194,13 +261,17 @@ function entriesOf(
 ): Record<string, Record<string, unknown>> {
   if (raw === undefined) return {};
   if (!isObject(raw)) {
-    diagnostics.push(`git profile '${name}': '${key}' is not an object, ignored`);
+    diagnostics.push(
+      `git profile '${name}': '${key}' is not an object, ignored`,
+    );
     return {};
   }
   const out: Record<string, Record<string, unknown>> = {};
   for (const [entryName, entry] of Object.entries(raw)) {
     if (!isObject(entry)) {
-      diagnostics.push(`git profile '${name}': '${key}.${entryName}' is not an object, ignored`);
+      diagnostics.push(
+        `git profile '${name}': '${key}.${entryName}' is not an object, ignored`,
+      );
       continue;
     }
     out[entryName] = entry;
@@ -219,7 +290,9 @@ function stringField(
   const value = source[key];
   if (value === undefined) return undefined;
   if (typeof value === "string") return value;
-  diagnostics.push(`git profile '${name}': '${where === "" ? key : `${where}.${key}`}' is not a string, ignored`);
+  diagnostics.push(
+    `git profile '${name}': '${where === "" ? key : `${where}.${key}`}' is not a string, ignored`,
+  );
   return undefined;
 }
 
@@ -281,7 +354,11 @@ export interface PhaseBrief {
  * does not mention, or a profile that carries no branch for it, resolves
  * nothing: `branch` and `step` are null and the phase simply opens.
  */
-export function phaseBrief(cwd: string, request: BriefRequest, deps: BriefDeps = {}): PhaseBrief {
+export function phaseBrief(
+  cwd: string,
+  request: BriefRequest,
+  deps: BriefDeps = {},
+): PhaseBrief {
   const diagnostics: string[] = [];
   const settings = readGitSettings(cwd, deps);
   diagnostics.push(...settings.diagnostics);
@@ -292,14 +369,19 @@ export function phaseBrief(cwd: string, request: BriefRequest, deps: BriefDeps =
   const phase = profile.phases[request.name];
   const agent = phase === undefined ? profile.agents[request.name] : undefined;
   const row = phase ?? agent;
-  const kind: PhaseBrief["kind"] = phase !== undefined ? "phase" : agent !== undefined ? "agent" : "unknown";
+  const kind: PhaseBrief["kind"] =
+    phase !== undefined ? "phase" : agent !== undefined ? "agent" : "unknown";
   const branch = resolveTemplate(row?.branch, request, diagnostics);
-  const base = branch === null ? null : branchBase(row!.branch!, request, settings, profile);
+  const base =
+    branch === null
+      ? null
+      : branchBase(row!.branch!, request, settings, profile);
   // The step names who performs it. A phase creates its own branch and then
   // opens; an agent's row carries the step the phase performs before it
   // dispatches that agent, because the agent itself expects the branch to be
   // checked out already.
-  const step = branch === null ? null : branchStep(branch, base, kind, request.name);
+  const step =
+    branch === null ? null : branchStep(branch, base, kind, request.name);
 
   return {
     profile: profile.name,
@@ -309,7 +391,10 @@ export function phaseBrief(cwd: string, request: BriefRequest, deps: BriefDeps =
     base,
     openInstructions: phase?.openInstructions ?? "",
     closeInstructions: phase?.closeInstructions ?? "",
-    closeGate: phase === undefined ? null : resolveTemplate(phase.closeGate, request, diagnostics),
+    closeGate:
+      phase === undefined
+        ? null
+        : resolveTemplate(phase.closeGate, request, diagnostics),
     merge: profile.merge ?? null,
     push: profile.push ?? null,
     trunk: trunkName(settings.trunk),
@@ -323,9 +408,19 @@ export function phaseBrief(cwd: string, request: BriefRequest, deps: BriefDeps =
  * phase creates its branch and then opens, while a sub-agent's branch is
  * created by the phase that dispatches it.
  */
-function branchStep(branch: string, base: string | null, kind: PhaseBrief["kind"], name: string): string {
-  const create = base === null ? `create and check out ${branch}` : `create and check out ${branch} off ${base}`;
-  return kind === "agent" ? `${create}, then dispatch ${name}` : `${create}, then open ${name}`;
+function branchStep(
+  branch: string,
+  base: string | null,
+  kind: PhaseBrief["kind"],
+  name: string,
+): string {
+  const create =
+    base === null
+      ? `create and check out ${branch}`
+      : `create and check out ${branch} off ${base}`;
+  return kind === "agent"
+    ? `${create}, then dispatch ${name}`
+    : `${create}, then open ${name}`;
 }
 
 /**
@@ -340,7 +435,7 @@ function branchBase(
   profile: GitProfile,
 ): string {
   return isTicketTemplate(template)
-    ? effortBranchOf(profile, request) ?? "the effort branch"
+    ? (effortBranchOf(profile, request) ?? "the effort branch")
     : `the trunk (${trunkName(settings.trunk)})`;
 }
 
@@ -355,12 +450,20 @@ function isTicketTemplate(template: string): boolean {
  * ticket) resolves nothing, so the base reads as "the effort branch" instead
  * of a branch named `effort/`.
  */
-function effortBranchOf(profile: GitProfile, request: BriefRequest): string | null {
+function effortBranchOf(
+  profile: GitProfile,
+  request: BriefRequest,
+): string | null {
   if (request.effort.trim() === "") return null;
   const template = Object.values(profile.phases).find(
-    (row) => row.branch !== undefined && row.branch.includes("{effort}") && !isTicketTemplate(row.branch),
+    (row) =>
+      row.branch !== undefined &&
+      row.branch.includes("{effort}") &&
+      !isTicketTemplate(row.branch),
   )?.branch;
-  return template === undefined ? null : resolveTemplate(template, { ...request, ticket: "" }, []);
+  return template === undefined
+    ? null
+    : resolveTemplate(template, { ...request, ticket: "" }, []);
 }
 
 /**
@@ -402,23 +505,31 @@ function resolveTemplate(
  * answers, because a ticket's work happens on one branch; the answer rides the
  * `PhaseBrief` shape so the guard's predicate is one function, not two.
  */
-export function ticketBrief(cwd: string, request: BriefRequest, deps: BriefDeps = {}): PhaseBrief {
+export function ticketBrief(
+  cwd: string,
+  request: BriefRequest,
+  deps: BriefDeps = {},
+): PhaseBrief {
   const diagnostics: string[] = [];
   const settings = readGitSettings(cwd, deps);
   diagnostics.push(...settings.diagnostics);
   const loaded = loadProfile(settings.profile, deps);
   diagnostics.push(...loaded.diagnostics);
   const profile = loaded.profile;
-  const template = Object.values(profile.agents).find((row) => row.branch?.includes("{ticket}"))?.branch;
+  const template = Object.values(profile.agents).find((row) =>
+    row.branch?.includes("{ticket}"),
+  )?.branch;
   const branch = resolveTemplate(template, request, diagnostics);
-  const base = branch === null ? null : branchBase(template!, request, settings, profile);
+  const base =
+    branch === null ? null : branchBase(template!, request, settings, profile);
   return {
     profile: profile.name,
     kind: "agent",
     branch,
     // A sub-agent never creates its own branch: the phase it is dispatched
     // from already checked it out, so the step names that phase's action.
-    step: branch === null ? null : branchStep(branch, base, "agent", request.name),
+    step:
+      branch === null ? null : branchStep(branch, base, "agent", request.name),
     base,
     openInstructions: "",
     closeInstructions: "",
@@ -464,8 +575,16 @@ export interface GateDecision {
  * checkout is on and the branch to create, so the caller can perform the step
  * and retry. Nothing is latched.
  */
-export function gateDecision(cwd: string, request: GateRequest, deps: BriefDeps = {}): GateDecision {
-  return decideFromBrief(phaseBrief(cwd, request, deps), request.name, request.currentBranch);
+export function gateDecision(
+  cwd: string,
+  request: GateRequest,
+  deps: BriefDeps = {},
+): GateDecision {
+  return decideFromBrief(
+    phaseBrief(cwd, request, deps),
+    request.name,
+    request.currentBranch,
+  );
 }
 
 /**
@@ -561,7 +680,11 @@ export interface CloseGateDecision {
  * its template and resolves no branch, so the caller can refuse rather than
  * pass on a gate it could not evaluate.
  */
-export function closeBrief(cwd: string, request: BriefRequest, deps: BriefDeps = {}): CloseBrief {
+export function closeBrief(
+  cwd: string,
+  request: BriefRequest,
+  deps: BriefDeps = {},
+): CloseBrief {
   const diagnostics: string[] = [];
   const settings = readGitSettings(cwd, deps);
   diagnostics.push(...settings.diagnostics);
@@ -575,7 +698,8 @@ export function closeBrief(cwd: string, request: BriefRequest, deps: BriefDeps =
   const branch = resolveTemplate(template, request, diagnostics);
   // The branch already exists: the phase's own open created it, so the close
   // asks the checkout to move onto it rather than to create it.
-  const step = branch === null ? null : `check out ${branch}, then close ${request.name}`;
+  const step =
+    branch === null ? null : `check out ${branch}, then close ${request.name}`;
   return { profile, template, branch, step, diagnostics };
 }
 
@@ -600,7 +724,11 @@ export function decideFromClose(
   if (brief.branch === null || current === brief.branch) {
     return { pass: true, reason: "", ...shared };
   }
-  return { pass: false, reason: checkoutRefusal(name, current, brief.branch, "closes on"), ...shared };
+  return {
+    pass: false,
+    reason: checkoutRefusal(name, current, brief.branch, "closes on"),
+    ...shared,
+  };
 }
 
 // ─── The git seam, and the text an open or close reports ─────────────────────
@@ -634,7 +762,9 @@ const CHECKOUT_READ = `git ${CHECKOUT_COMMAND.join(" ")}`;
  * be read: the caller refuses on it, because a guard that cannot read the
  * checkout cannot clear the condition it guards.
  */
-export async function readCheckout(git: GitRun | undefined): Promise<CheckoutRead> {
+export async function readCheckout(
+  git: GitRun | undefined,
+): Promise<CheckoutRead> {
   if (git === undefined) {
     return {
       branch: null,
@@ -643,7 +773,10 @@ export async function readCheckout(git: GitRun | undefined): Promise<CheckoutRea
   }
   try {
     const out = (await git([...CHECKOUT_COMMAND])).trim();
-    return { branch: out === "" || out === "HEAD" ? null : out, diagnostic: null };
+    return {
+      branch: out === "" || out === "HEAD" ? null : out,
+      diagnostic: null,
+    };
   } catch (e) {
     return {
       branch: null,
@@ -686,7 +819,11 @@ export interface PhaseText {
  * from the profile alone, and the close's gate is the one read that judges the
  * checkout, so a phase the profile gives no gate reads none.
  */
-export function phaseText(cwd: string, name: string, deps: BriefDeps = {}): PhaseText {
+export function phaseText(
+  cwd: string,
+  name: string,
+  deps: BriefDeps = {},
+): PhaseText {
   const diagnostics: string[] = [];
   const settings = readGitSettings(cwd, deps);
   diagnostics.push(...settings.diagnostics);

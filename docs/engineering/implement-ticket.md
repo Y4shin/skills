@@ -39,8 +39,9 @@ it dispatches the chain. No branch name is written in the skill, and the spawn
 guard blocks an implementation spawn from anywhere else. The same profile row
 gates the close: `tw_close` takes the effort, and a phase whose row carries a
 closing gate refuses to close from any other checkout, naming the branch to
-check out. There is no ticket landing branch: the chain merges the finished
-ticket's branch into the effort branch and deletes it. `docs/git-workflows.md`
+check out. There is no ticket landing branch: the chain squash-lands the
+finished ticket's branch onto the effort branch as one semantic commit and
+deletes the ticket branch only on success. `docs/git-workflows.md`
 has the profiles and the settings keys.
 
 **The ticket frontier and the level loop:** the ready edge comes from
@@ -72,7 +73,7 @@ not exist, is human-owned, or does not match the dispatched subtype.
   slice-verifier, land-worker) following the `diagnosing-bugs` discipline.
 
 **The inlined per-ticket close-out** runs right after a chain lands: the CI
-gate (a red branch is never merged; fix forward instead), the knowledge
+gate (a red branch is never landed; fix forward instead), the knowledge
 harvest that folds durable findings into the docs, the changelog entry
 written through `tw_write_changelog` (the only writer of
 `docs/tasks/CHANGELOG.md`), the ticket marked done through `tw_mark_done`
@@ -82,17 +83,30 @@ anomalies), the state pointer cleared with `tw_state_set task null` and
 committed with the ticket note (a dirty `state.yaml` would otherwise travel
 into the next chain's checkout), and the effort branch pushed exactly as the
 push step the phase's brief renders for it from the profile's push policy (the
-chain already merged the ticket's branch into it). A profile whose policy is
-`never` renders no push step, so nothing leaves the machine. A bug ticket has no
-closure step: `docs/bugs/` is a static archive in schema 5, and the
-implementation ticket is the defect's record.
+chain already squash-landed the ticket's branch onto it). A profile whose
+policy is `never` renders no push step, so nothing leaves the machine. A bug
+ticket has no closure step: `docs/bugs/` is a static archive in schema 5, and
+the implementation ticket is the defect's record.
+
+At the close of each dependency level whose tickets recorded a deviation, the
+loop reconciles the living architecture and the specification against what
+landed: the read-only reconciler returns corrected architecture sections (or a
+whole body) and specification sections, and the loop's code writes each
+through the architecture and specification writers in one commit. The chain
+records a deviation row for every judgment that names a divergence, while a
+clean report that names none is recorded only in its committed deviation
+report, so a level whose tickets all reported clean skips the reconcile and
+only a level with a recorded divergence reconciles. On an effort whose
+tickets recorded no deviation the reconcile is skipped, and on an effort with
+an architecture and no specification the reconcile names no specification and
+commits the architecture alone.
 
 After the last ticket, the **end-of-effort pass** runs as a second shipped
 workflow, `scripts/end-of-effort.js`: the advisory whole-effort review, the
-architecture reconcile, the coherence refactor (driven by an explicit list
-of inconsistencies the model composes from the deviation reports), and the
-suite gate. The model composes inputs and handles the structured result; it
-never refactors or runs the suite itself.
+architecture and specification reconcile, the coherence refactor (driven by an
+explicit list of inconsistencies the model composes from the deviation
+reports), and the suite gate. The model composes inputs and handles the
+structured result; it never refactors or runs the suite itself.
 
 Two results become artifacts, because a child cannot write `docs/tasks/`:
 the reconciled architecture document comes back as `result.refs.spec` and
@@ -159,9 +173,10 @@ CONTEXT.md, docs/standards.md, docs/testing.md), which keeps each ticket
 independent of the last one's conversation.
 
 **Where does the close-out end?**
-With the ticket's branch merged into the effort branch, the effort branch
-pushed exactly as the brief's push step renders it (no step at all under a
-`never` policy), and the ticket done. The effort-level holistic
+With the ticket's branch squash-landed onto the effort branch as one
+`ticket(<ticket-slug>): <title>` commit and deleted, the effort branch pushed
+exactly as the brief's push step renders it (no step at all under a `never`
+policy), and the ticket done. The effort-level holistic
 review, the archive, and the landing of the effort branch into the trunk are
 `finalize-effort`'s.
 

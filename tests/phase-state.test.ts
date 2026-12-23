@@ -34,11 +34,18 @@ import { createTools } from "../src/pi.js";
 let repo: string;
 
 /** Write one effort's artifacts, keyed by their path under the effort dir. */
-function writeEffort(slug: string, files: Record<string, { data: Record<string, unknown>; body?: string }>): void {
+function writeEffort(
+  slug: string,
+  files: Record<string, { data: Record<string, unknown>; body?: string }>,
+): void {
   for (const [name, doc] of Object.entries(files)) {
     const path = join(repo, "docs", "tasks", slug, name);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, dump({ data: doc.data, body: doc.body ?? "\n" }), "utf-8");
+    writeFileSync(
+      path,
+      dump({ data: doc.data, body: doc.body ?? "\n" }),
+      "utf-8",
+    );
   }
 }
 
@@ -50,37 +57,67 @@ function factsOf(slug: string, archived = false) {
   return effortFacts(scanMemo(repo)(), dir, archived);
 }
 
-const map = (ready: boolean) => ({ data: { type: "map", title: "Map", ready_for_spec: ready } });
-const ticket = (slug: string, workflowState: string, extra: Record<string, unknown> = {}) => ({
+const map = (ready: boolean) => ({
+  data: { type: "map", title: "Map", ready_for_spec: ready },
+});
+const ticket = (
+  slug: string,
+  workflowState: string,
+  extra: Record<string, unknown> = {},
+) => ({
   data: {
-    type: "ticket", subtype: "feature", title: slug, status: "stable",
-    workflow_state: workflowState, blocked_by: [], ...extra,
+    type: "ticket",
+    subtype: "feature",
+    title: slug,
+    status: "stable",
+    workflow_state: workflowState,
+    blocked_by: [],
+    ...extra,
   },
 });
 const doneTickets = (slugs: string[]) =>
-  Object.fromEntries(slugs.map((slug, i) => [
-    `tickets/${slug}/ticket.md`,
-    ticket(slug, "done", { blocked_by: i === 0 ? [] : [slugs[i - 1]!] }),
-  ]));
+  Object.fromEntries(
+    slugs.map((slug, i) => [
+      `tickets/${slug}/ticket.md`,
+      ticket(slug, "done", { blocked_by: i === 0 ? [] : [slugs[i - 1]!] }),
+    ]),
+  );
 
 beforeAll(() => {
-  repo = join(tmpdir(), `phase-state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  repo = join(
+    tmpdir(),
+    `phase-state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(repo, "docs", "tasks"), { recursive: true });
 
   // Every phase through, the archive move aside.
   writeEffort("finished", {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
-    "architecture.md": { data: { type: "architecture", title: "Architecture", status: "stable" } },
+    "architecture.md": {
+      data: { type: "architecture", title: "Architecture", status: "stable" },
+    },
     "review.md": {
-      data: { type: "review", title: "Review", dispositioned: true, reconcile: "none: fixtures have no architecture" },
+      data: {
+        type: "review",
+        title: "Review",
+        dispositioned: true,
+        reconcile: "none: fixtures have no architecture",
+      },
     },
     ...doneTickets(["first", "second"]),
   });
 
   // The same effort after the archive move: nothing is re-proved from the tree.
   writeEffort("archive/finished", {
-    "map.md": { data: { type: "map", title: "Map", status: "deprecated", ready_for_spec: true } },
+    "map.md": {
+      data: {
+        type: "map",
+        title: "Map",
+        status: "deprecated",
+        ready_for_spec: true,
+      },
+    },
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
     "review.md": { data: { type: "review", title: "Review" } },
     ...doneTickets(["first", "second"]),
@@ -115,7 +152,9 @@ beforeAll(() => {
   writeEffort("draft-arch", {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
-    "arch-spec.md": { data: { type: "arch spec", title: "Architecture", status: "draft" } },
+    "arch-spec.md": {
+      data: { type: "arch spec", title: "Architecture", status: "draft" },
+    },
     "tickets/only/ticket.md": ticket("only", "ready"),
   });
 
@@ -124,24 +163,35 @@ beforeAll(() => {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
     "tickets/fix-one/ticket.md": ticket("fix-one", "ready", { subtype: "bug" }),
-    "tickets/fix-two/ticket.md": ticket("fix-two", "done", { subtype: "bug", blocked_by: ["fix-one"] }),
+    "tickets/fix-two/ticket.md": ticket("fix-two", "done", {
+      subtype: "bug",
+      blocked_by: ["fix-one"],
+    }),
   });
 
   // Implementation in flight: one ticket in progress, one ready, one done.
   writeEffort("implementing", {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
-    "architecture.md": { data: { type: "architecture", title: "Architecture", status: "stable" } },
+    "architecture.md": {
+      data: { type: "architecture", title: "Architecture", status: "stable" },
+    },
     "tickets/landed/ticket.md": ticket("landed", "done"),
-    "tickets/current/ticket.md": ticket("current", "in-progress", { blocked_by: ["landed"] }),
-    "tickets/next/ticket.md": ticket("next", "ready", { blocked_by: ["landed"] }),
+    "tickets/current/ticket.md": ticket("current", "in-progress", {
+      blocked_by: ["landed"],
+    }),
+    "tickets/next/ticket.md": ticket("next", "ready", {
+      blocked_by: ["landed"],
+    }),
   });
 
   // Every ticket done, the review still untriaged.
   writeEffort("review-pending", {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
-    "architecture.md": { data: { type: "architecture", title: "Architecture", status: "stable" } },
+    "architecture.md": {
+      data: { type: "architecture", title: "Architecture", status: "stable" },
+    },
     "review.md": { data: { type: "review", title: "Review" } },
     ...doneTickets(["first"]),
   });
@@ -150,9 +200,15 @@ beforeAll(() => {
   writeEffort("review-advisory", {
     "map.md": map(true),
     "spec.md": { data: { type: "spec", title: "Spec", status: "stable" } },
-    "architecture.md": { data: { type: "architecture", title: "Architecture", status: "stable" } },
-    "end-of-effort-review.md": { data: { type: "review", title: "Advisory", pass: "end-of-effort" } },
-    "review.md": { data: { type: "review", title: "Superseded", status: "deprecated" } },
+    "architecture.md": {
+      data: { type: "architecture", title: "Architecture", status: "stable" },
+    },
+    "end-of-effort-review.md": {
+      data: { type: "review", title: "Advisory", pass: "end-of-effort" },
+    },
+    "review.md": {
+      data: { type: "review", title: "Superseded", status: "deprecated" },
+    },
     ...doneTickets(["first"]),
   });
 });
@@ -167,15 +223,22 @@ describe("the phase-state module decides a phase from artifacts alone", () => {
   test("every phase of a finished effort is through except the archive move", () => {
     const facts = factsOf("finished");
     for (const phase of PHASES) {
-      expect(phaseThrough(facts, phase), `${phase} through`).toBe(phase !== "archive");
+      expect(phaseThrough(facts, phase), `${phase} through`).toBe(
+        phase !== "archive",
+      );
     }
   });
 
   test("an archived effort is through every phase, the module's own answer", () => {
     const facts = factsOf("finished", true);
     for (const phase of PHASES) {
-      expect(phaseThrough(facts, phase), `${phase} through once archived`).toBe(true);
-      expect(phaseHolds(facts, phase), `${phase} holds nothing once archived`).toEqual([]);
+      expect(phaseThrough(facts, phase), `${phase} through once archived`).toBe(
+        true,
+      );
+      expect(
+        phaseHolds(facts, phase),
+        `${phase} holds nothing once archived`,
+      ).toEqual([]);
     }
   });
 
@@ -196,7 +259,10 @@ describe("the phase-state module decides a phase from artifacts alone", () => {
       // The first hold is the diagnosis the opener renders; a later one is
       // behind it in the same phase's order.
       expect(phaseHolds(facts, phase)[0], `${slug}/${phase}`).toBe(hold);
-      expect(phaseThrough(facts, phase), `${slug}/${phase} is not through`).toBe(false);
+      expect(
+        phaseThrough(facts, phase),
+        `${slug}/${phase} is not through`,
+      ).toBe(false);
     }
   });
 
@@ -216,8 +282,12 @@ describe("the phase-state module decides a phase from artifacts alone", () => {
   });
 
   test("the advisory review is not a gate and a superseded review no longer blocks", () => {
-    expect(phaseThrough(factsOf("review-advisory"), "finalize-effort")).toBe(true);
-    expect(phaseThrough(factsOf("review-pending"), "finalize-effort")).toBe(false);
+    expect(phaseThrough(factsOf("review-advisory"), "finalize-effort")).toBe(
+      true,
+    );
+    expect(phaseThrough(factsOf("review-pending"), "finalize-effort")).toBe(
+      false,
+    );
   });
 });
 
@@ -228,7 +298,13 @@ describe("the whole effort's phase state", () => {
     const state = phaseState(factsOf("implementing"));
     expect(state.phases.map((p) => p.phase)).toEqual([...PHASES]);
     expect(state.phases.map((p) => p.status)).toEqual([
-      "through", "through", "through", "through", "current", "not-started", "not-started",
+      "through",
+      "through",
+      "through",
+      "through",
+      "current",
+      "not-started",
+      "not-started",
     ]);
     expect(state.through).toBe(false);
     expect(state.effort).toBe("implementing");
@@ -250,22 +326,38 @@ describe("the whole effort's phase state", () => {
       ["landed", true],
     ]);
     // A row carries where the artifact sits and the state it was read with.
-    expect(current.artifacts[0]!.path).toBe(join(repo, "docs", "tasks", "implementing", "tickets", "current", "ticket.md"));
+    expect(current.artifacts[0]!.path).toBe(
+      join(
+        repo,
+        "docs",
+        "tasks",
+        "implementing",
+        "tickets",
+        "current",
+        "ticket.md",
+      ),
+    );
     expect(current.artifacts[0]!.type).toBe("ticket");
     expect(current.artifacts[0]!.workflowState).toBe("in-progress");
   });
 
   test("a phase whose required document is missing counts it in the total", () => {
-    const toTickets = phaseState(factsOf("no-arch")).phases.find((p) => p.phase === "to-tickets")!;
+    const toTickets = phaseState(factsOf("no-arch")).phases.find(
+      (p) => p.phase === "to-tickets",
+    )!;
     // One ticket produced, the architecture document still to write.
     expect([toTickets.done, toTickets.total]).toEqual([1, 2]);
-    const intake = phaseState(factsOf("empty-dir")).phases.find((p) => p.phase === "intake")!;
+    const intake = phaseState(factsOf("empty-dir")).phases.find(
+      (p) => p.phase === "intake",
+    )!;
     expect([intake.done, intake.total, intake.inFlight]).toEqual([0, 1, null]);
   });
 
   test("a finished effort has no current phase and the archive move is the one left", () => {
     const state = phaseState(factsOf("finished"));
-    expect(state.phases.filter((p) => p.status === "current").map((p) => p.phase)).toEqual(["archive"]);
+    expect(
+      state.phases.filter((p) => p.status === "current").map((p) => p.phase),
+    ).toEqual(["archive"]);
     expect(state.through).toBe(false);
   });
 
@@ -280,7 +372,10 @@ describe("the whole effort's phase state", () => {
     // The purity is the contract: a phase question is answered from the scanned
     // artifacts, never from the in-process phase and never from a file read of
     // the module's own.
-    const source = readFileSync(join(process.cwd(), "src", "core", "phase-state.ts"), "utf-8");
+    const source = readFileSync(
+      join(process.cwd(), "src", "core", "phase-state.ts"),
+      "utf-8",
+    );
     expect(source).not.toMatch(/from "node:fs"/);
     expect(source).not.toMatch(/from "\.\.\/tools\//);
   });
@@ -295,7 +390,11 @@ describe("the facts the module is handed", () => {
     expect(facts.graph.map?.slug).toBe("implementing");
     expect(facts.graph.spec).not.toBeNull();
     expect(facts.architecture?.type).toBe("architecture");
-    expect(facts.graph.tickets.map((t) => t.slug).sort()).toEqual(["current", "landed", "next"]);
+    expect(facts.graph.tickets.map((t) => t.slug).sort()).toEqual([
+      "current",
+      "landed",
+      "next",
+    ]);
   });
 
   test("an archived effort's facts come from the archived directory", () => {
@@ -333,7 +432,11 @@ function checkoutOn(effort: string) {
 }
 
 /** Drive tw_open on a fresh session, and report what the gate decided. */
-async function openPhase(skill: string, effort: string, target?: string): Promise<{ opened: boolean; reason: string }> {
+async function openPhase(
+  skill: string,
+  effort: string,
+  target?: string,
+): Promise<{ opened: boolean; reason: string }> {
   const active: string[] = [...ALWAYS_DECLARED];
   const args: Record<string, unknown> = { skill, effort };
   if (target !== undefined) args.target = target;
@@ -345,13 +448,19 @@ async function openPhase(skill: string, effort: string, target?: string): Promis
     },
     git: checkoutOn(effort),
   })) as { text: string; details: { opened?: boolean; reason?: string } };
-  return { opened: result.details.opened === true, reason: result.details.reason ?? result.text };
+  return {
+    opened: result.details.opened === true,
+    reason: result.details.reason ?? result.text,
+  };
 }
 
 /** Drive tw_archive_effort and report its refusal text, or "" when it archived. */
 async function archiveRefusal(slug: string): Promise<string> {
   try {
-    await createTools().tw_archive_effort!.execute({ selector: slug }, { directory: repo });
+    await createTools().tw_archive_effort!.execute(
+      { selector: slug },
+      { directory: repo },
+    );
     return "";
   } catch (error) {
     return (error as Error).message;
@@ -372,7 +481,11 @@ const EVERY_TICKET_DONE = /every ticket of '.*' is done/;
  * implementation gate's own "no work left" answer for that phase, and the
  * archive tool for finalize-effort. The archive move has no successor at all.
  */
-async function openerLeaves(phase: PhaseKind, slug: string, target?: string): Promise<Leaving> {
+async function openerLeaves(
+  phase: PhaseKind,
+  slug: string,
+  target?: string,
+): Promise<Leaving> {
   switch (phase) {
     case "intake":
       return asLeaving(await openPhase("wayfinder", slug));
@@ -385,12 +498,17 @@ async function openerLeaves(phase: PhaseKind, slug: string, target?: string): Pr
       // after this one ("every ticket is done"): that refusal is implement-ticket
       // speaking, so it does not contradict to-tickets being through.
       const result = await openPhase("implement-ticket", slug, target);
-      return EVERY_TICKET_DONE.test(result.reason) ? { allowed: true, reason: result.reason } : asLeaving(result);
+      return EVERY_TICKET_DONE.test(result.reason)
+        ? { allowed: true, reason: result.reason }
+        : asLeaving(result);
     }
     case "implement-ticket": {
       // The phase is over exactly when the opener says no work is left behind.
       const result = await openPhase("implement-ticket", slug, target);
-      return { allowed: !result.opened && EVERY_TICKET_DONE.test(result.reason), reason: result.reason };
+      return {
+        allowed: !result.opened && EVERY_TICKET_DONE.test(result.reason),
+        reason: result.reason,
+      };
     }
     case "finalize-effort": {
       // The archive precondition is the phase's own gate, and it names the one
@@ -402,12 +520,20 @@ async function openerLeaves(phase: PhaseKind, slug: string, target?: string): Pr
       // Nothing opens behind the archive move. Its answer is pinned by the
       // state tests above (the archived effort reads through; a live one does
       // not), so there is no opener to compare against here.
-      return { allowed: phaseThrough(factsOf(slug), "archive"), reason: "no successor phase" };
+      return {
+        allowed: phaseThrough(factsOf(slug), "archive"),
+        reason: "no successor phase",
+      };
   }
 }
 
 describe("the module and the opener agree about leaving a phase", () => {
-  const CASES: Array<{ phase: PhaseKind; slug: string; through: boolean; target?: string }> = [
+  const CASES: Array<{
+    phase: PhaseKind;
+    slug: string;
+    through: boolean;
+    target?: string;
+  }> = [
     // intake: the created effort is through, an uncreated one never gets here
     // (the opener refuses at resolution, which is the resolver's question).
     { phase: "intake", slug: "finished", through: true },
@@ -425,12 +551,32 @@ describe("the module and the opener agree about leaving a phase", () => {
     { phase: "to-tickets", slug: "no-arch", through: false, target: "only" },
     { phase: "to-tickets", slug: "draft-arch", through: false, target: "only" },
     { phase: "to-tickets", slug: "bug-only", through: true, target: "fix-one" },
-    { phase: "to-tickets", slug: "implementing", through: true, target: "current" },
+    {
+      phase: "to-tickets",
+      slug: "implementing",
+      through: true,
+      target: "current",
+    },
     { phase: "to-tickets", slug: "finished", through: true, target: "first" },
     // implement-ticket: every ticket done, deprecated counting as done.
-    { phase: "implement-ticket", slug: "implementing", through: false, target: "current" },
-    { phase: "implement-ticket", slug: "bug-only", through: false, target: "fix-one" },
-    { phase: "implement-ticket", slug: "finished", through: true, target: "first" },
+    {
+      phase: "implement-ticket",
+      slug: "implementing",
+      through: false,
+      target: "current",
+    },
+    {
+      phase: "implement-ticket",
+      slug: "bug-only",
+      through: false,
+      target: "fix-one",
+    },
+    {
+      phase: "implement-ticket",
+      slug: "finished",
+      through: true,
+      target: "first",
+    },
     // finalize-effort: every finding dispositioned.
     { phase: "finalize-effort", slug: "review-pending", through: false },
     { phase: "finalize-effort", slug: "review-advisory", through: true },

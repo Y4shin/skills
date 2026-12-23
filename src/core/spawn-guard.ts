@@ -62,13 +62,24 @@ export function ticketFromKey(key: unknown): string {
  * all. A field the call leaves out is "", never a guess: the caller decides
  * whether an empty identity is enough to gate on.
  */
-export function spawnIdentity(toolName: string, input: Record<string, unknown>): SpawnIdentity | null {
+export function spawnIdentity(
+  toolName: string,
+  input: Record<string, unknown>,
+): SpawnIdentity | null {
   if (toolName === "subagent") {
     const args = isObject(input.args) ? input.args : {};
-    return { agent: text(input.agent), effort: text(args.effort), ticket: text(args.ticket) };
+    return {
+      agent: text(input.agent),
+      effort: text(args.effort),
+      ticket: text(args.ticket),
+    };
   }
   if (toolName === "subagent_launch") {
-    return { agent: text(input.agent), effort: "", ticket: ticketFromKey(input.key) };
+    return {
+      agent: text(input.agent),
+      effort: "",
+      ticket: ticketFromKey(input.key),
+    };
   }
   return null;
 }
@@ -153,7 +164,11 @@ export async function spawnVerdict(
     };
   }
 
-  const decision = decideFromBrief(brief, identity.agent === "" ? "the chain" : identity.agent, checkout.branch);
+  const decision = decideFromBrief(
+    brief,
+    identity.agent === "" ? "the chain" : identity.agent,
+    checkout.branch,
+  );
   if (decision.pass) return { pass: true, diagnostics: decision.diagnostics };
   return {
     pass: false,
@@ -173,7 +188,11 @@ export async function spawnVerdict(
  * identity a row can be resolved from. An agent the profile does not name
  * resolves an empty branch, so it passes with the rest of the ungated.
  */
-function requiredBrief(cwd: string, identity: SpawnIdentity, deps: SpawnGuardDeps): PhaseBrief | null {
+function requiredBrief(
+  cwd: string,
+  identity: SpawnIdentity,
+  deps: SpawnGuardDeps,
+): PhaseBrief | null {
   if (identity.agent !== "") {
     return phaseBrief(
       cwd,
@@ -186,7 +205,11 @@ function requiredBrief(cwd: string, identity: SpawnIdentity, deps: SpawnGuardDep
     );
   }
   if (identity.ticket !== "") {
-    return ticketBrief(cwd, { name: "the chain", effort: identity.effort, ticket: identity.ticket }, deps);
+    return ticketBrief(
+      cwd,
+      { name: "the chain", effort: identity.effort, ticket: identity.ticket },
+      deps,
+    );
   }
   return null;
 }

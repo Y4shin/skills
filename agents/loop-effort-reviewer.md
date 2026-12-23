@@ -146,8 +146,10 @@ decides what each finding becomes.
 
 1. Read the pointers the task carries: `map` (the effort's success test and
    non-goals), `spec`, `architecture` when the effort has one, `base` (the
-   fixed point of the whole-effort diff), `review` (the advisory
-   end-of-effort review, when present), and anything under `context`.
+   fixed point of the whole-effort diff), `deviations` (one summary line and
+   the report path for each deviation the loop recorded in the ledger), `review`
+   (the advisory end-of-effort review, when present), and anything under
+   `context`.
 2. Review the effort's claim: does the map's success test still describe what
    landed, and do the non-goals still hold? Give the verdict `holds` or
    `drifted` with concrete evidence.

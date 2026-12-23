@@ -30,8 +30,8 @@
 //                          out, resolved from the git profile; absent when the
 //                          profile requires no branch
 //   effortBranch optional  the effort branch the phase is on, resolved the
-//                          same way; the land step merges branch into it
-//   merge       optional   the profile's merge flag for the land step
+//                          same way; the land step squash-lands branch onto it
+//   merge       optional   the profile's merge flag for the final landing
 //   bugPath     optional   path to a separate bug doc, only when one exists
 //                          (schema 5 retires docs/bugs as a live substrate)
 //   reproPath   optional   path to a separate reproduction, only when one
@@ -80,16 +80,20 @@ const subtype = args.subtype === "bug" ? "bug" : "feature";
 // no branch passes neither, and the branch steps then assert nothing rather
 // than a name this script invented.
 const ticketBranch = typeof args.branch === "string" ? args.branch.trim() : "";
-const effortBranch = typeof args.effortBranch === "string" ? args.effortBranch.trim() : "";
+const effortBranch =
+  typeof args.effortBranch === "string" ? args.effortBranch.trim() : "";
 const mergeFlag = typeof args.merge === "string" ? args.merge.trim() : "";
 // The tdd step's host gate: the work leaves the ticket branch behind, and the
 // uncertainty stop leaves the file. Both halves only apply when the profile
 // requires a branch.
 const tddBranchGate =
-  ticketBranch === "" ? "" : " && git rev-parse --verify refs/heads/" + ticketBranch;
-// The land step's host gate: the deliverable is the merge into the effort
-// branch, so that branch must exist afterwards. Without a branch requirement
-// the gate falls back to the ticket doc, which the chain already proved.
+  ticketBranch === ""
+    ? ""
+    : " && git rev-parse --verify refs/heads/" + ticketBranch;
+// The land step's host gate: the deliverable is the squash landing on the
+// effort branch, so that branch must exist afterwards. Without a branch
+// requirement the gate falls back to the ticket doc, which the chain already
+// proved.
 const landBranchGate =
   effortBranch === ""
     ? "test -f " + args.ticketPath
@@ -107,18 +111,25 @@ if (missing.length > 0) {
   return {
     ok: false,
     failed: "args",
-    error: "ticket-chain.js missing required args: " + missing.join(", ")
+    error: "ticket-chain.js missing required args: " + missing.join(", "),
   };
 }
 
 function gateTask() {
   const lines = [
-    'Verify the preconditions for ticket "' + args.ticket + '" of effort "' + args.effort + '" (subtype ' + subtype + ").",
+    'Verify the preconditions for ticket "' +
+      args.ticket +
+      '" of effort "' +
+      args.effort +
+      '" (subtype ' +
+      subtype +
+      ").",
     "",
-    "Ticket doc: " + args.ticketPath
+    "Ticket doc: " + args.ticketPath,
   ];
   if (subtype === "bug" && args.bugPath) lines.push("Bug doc: " + args.bugPath);
-  if (subtype === "bug" && args.reproPath) lines.push("Reproduction: " + args.reproPath);
+  if (subtype === "bug" && args.reproPath)
+    lines.push("Reproduction: " + args.reproPath);
   return lines.join("\n");
 }
 
@@ -139,21 +150,31 @@ function featureTddTask() {
     "Ticket doc: " + args.ticketPath,
     "Architecture: docs/tasks/" + args.effort + "/architecture.md",
     "",
-    "If uncertain, write docs/tasks/" + args.effort + "/tickets/" + args.ticket + "/.work/uncertainty.md and stop."
+    "If uncertain, write docs/tasks/" +
+      args.effort +
+      "/tickets/" +
+      args.ticket +
+      "/.work/uncertainty.md and stop.",
   ];
-  if (args.extra) lines.push("", "Additional context, read before starting: " + args.extra);
+  if (args.extra)
+    lines.push("", "Additional context, read before starting: " + args.extra);
   return lines.join("\n");
 }
 
 function bugTddTask() {
   const lines = [
-    'Implement ticket "' + args.ticket + '" for bug effort "' + args.effort + '".',
+    'Implement ticket "' +
+      args.ticket +
+      '" for bug effort "' +
+      args.effort +
+      '".',
     "",
-    "Ticket doc: " + args.ticketPath
+    "Ticket doc: " + args.ticketPath,
   ];
   if (args.bugPath) lines.push("Bug doc: " + args.bugPath);
   if (args.reproPath) lines.push("Reproduction: " + args.reproPath);
-  if (args.extra) lines.push("", "Additional context, read before starting: " + args.extra);
+  if (args.extra)
+    lines.push("", "Additional context, read before starting: " + args.extra);
   return lines.join("\n");
 }
 
@@ -161,17 +182,21 @@ function verifyTask(tddRef) {
   return [
     'Verify ticket "' + args.ticket + '".',
     "Ticket doc: " + args.ticketPath,
-    "Implementation: " + tddRef
+    "Implementation: " + tddRef,
   ].join("\n");
 }
 
 function deviationTask(tddRef) {
   const lines = [
-    'Report deviations for ticket "' + args.ticket + '" of effort "' + args.effort + '".',
+    'Report deviations for ticket "' +
+      args.ticket +
+      '" of effort "' +
+      args.effort +
+      '".',
     "",
     "Ticket doc: " + args.ticketPath,
     "Architecture: docs/tasks/" + args.effort + "/architecture.md",
-    "Implementation: " + tddRef
+    "Implementation: " + tddRef,
   ];
   // The diff's base, when the profile requires a branch: the reporter is on
   // the ticket branch and needs the branch it was created off.
@@ -184,15 +209,16 @@ function landTask(tddRef, verifyRef) {
     'Land ticket "' + args.ticket + '" for effort "' + args.effort + '".',
     "Ticket doc: " + args.ticketPath,
     "TDD output: " + tddRef,
-    "Verify output: " + verifyRef
+    "Verify output: " + verifyRef,
   ];
-  // Identity and the merge target only: the procedure for the merge lives in
-  // the land-worker's definition.
-  if (ticketBranch !== "") lines.push("Your branch (already checked out): " + ticketBranch);
+  // Identity and the landing target only: the squash procedure lives in the
+  // land-worker's definition.
+  if (ticketBranch !== "")
+    lines.push("Your branch (already checked out): " + ticketBranch);
   if (effortBranch !== "") lines.push("Merge target: " + effortBranch);
   if (mergeFlag !== "") lines.push("Merge flag: " + mergeFlag);
   if (ticketBranch !== "" && effortBranch !== "") {
-    lines.push("Delete: " + ticketBranch + ", after the merge lands");
+    lines.push("Delete: " + ticketBranch + ", after the squash landing");
   }
   return lines.join("\n");
 }
@@ -223,10 +249,14 @@ const gate = await runs.run(stepKey("gate"), {
   label: "Check " + args.ticket + " preconditions",
   timeoutMs: 300000,
   gate: "test -f " + args.ticketPath,
-  task: gateTask()
+  task: gateTask(),
 });
 let gateReceipt = gate;
-if (gate.ok === true && !verdict(gate, "VERDICT: PASS") && !verdict(gate, "VERDICT: REFUSE")) {
+if (
+  gate.ok === true &&
+  !verdict(gate, "VERDICT: PASS") &&
+  !verdict(gate, "VERDICT: REFUSE")
+) {
   // The child finished and stated no verdict at all. One re-dispatch is the
   // designed move (a gate refusal is not a worker failure and the failure
   // toolbelt never applies), and it keeps a single stray completion from
@@ -237,11 +267,18 @@ if (gate.ok === true && !verdict(gate, "VERDICT: PASS") && !verdict(gate, "VERDI
     label: "Re-check " + args.ticket + " preconditions",
     timeoutMs: 300000,
     gate: "test -f " + args.ticketPath,
-    task: gateTask()
+    task: gateTask(),
   });
 }
 if (!verdict(gateReceipt, "VERDICT: PASS")) {
-  return { ok: false, ticket: args.ticket, subtype, failed: "gate", step: gateReceipt, refs: {} };
+  return {
+    ok: false,
+    ticket: args.ticket,
+    subtype,
+    failed: "gate",
+    step: gateReceipt,
+    refs: {},
+  };
 }
 
 // Step 1: tdd-worker implements the ticket on the ticket branch the phase
@@ -251,21 +288,31 @@ if (!verdict(gateReceipt, "VERDICT: PASS")) {
 // behind (the designed escape now fails the run, aborting the chain
 // before verify), and real work leaves the resolved ticket branch behind
 // (no branch means nothing happened).
+const tddUncertaintyGate =
+  "test ! -f " + args.ticketPath.replace(/ticket\.md$/, "");
 const tdd = await runs.run(stepKey("tdd"), {
   agent: "tdd-worker",
   skill: subtype === "bug" ? "diagnosing-bugs" : "tdd",
   label: subtype === "bug" ? "Fix " + args.ticket : "Implement " + args.ticket,
   output: "tdd-" + args.ticket + "/result.md",
-  gate: "test ! -f " + args.ticketPath.replace(/ticket\.md$/, "") + ".work/uncertainty.md" + tddBranchGate,
-  task: subtype === "bug" ? bugTddTask() : featureTddTask()
+  gate: tddUncertaintyGate + ".work/uncertainty.md" + tddBranchGate,
+  task: subtype === "bug" ? bugTddTask() : featureTddTask(),
 });
 const refs = { tdd: tdd.outputReference || tdd.output };
 if (!tdd.ok) {
-  return { ok: false, ticket: args.ticket, subtype, failed: "tdd", step: tdd, refs };
+  return {
+    ok: false,
+    ticket: args.ticket,
+    subtype,
+    failed: "tdd",
+    step: tdd,
+    refs,
+  };
 }
 
 // Step 2: verification. Features verify and report deviations in parallel;
 // bugs run the lean verify alone. The ok-gate blocks landing on the outcome.
+const deviationReportPath = "deviation-reports/" + args.ticket;
 if (subtype === "feature") {
   const pair = await runs.all([
     {
@@ -275,7 +322,7 @@ if (subtype === "feature") {
       // A hung child must fail its own step, not eat the ticket's whole budget.
       timeoutMs: 900000,
       output: "verify-" + args.ticket + "/result.md",
-      task: verifyTask(refs.tdd)
+      task: verifyTask(refs.tdd),
     },
     {
       key: stepKey("deviation"),
@@ -283,17 +330,35 @@ if (subtype === "feature") {
       label: "Report " + args.ticket + " deviations",
       timeoutMs: 900000,
       output: "deviation-" + args.ticket + "/result.md",
-      gate: "test -f " + args.ticketPath.replace(/ticket\.md$/, "") + "deviation-reports/" + args.ticket + ".md",
-      task: deviationTask(refs.tdd)
-    }
+      gate:
+        "test -f " +
+        args.ticketPath.replace(/ticket\.md$/, "") +
+        deviationReportPath +
+        ".md",
+      task: deviationTask(refs.tdd),
+    },
   ]);
   refs.verify = pair[0].outputReference || pair[0].output;
   refs.deviation = pair[1].outputReference || pair[1].output;
   if (!pair[0].ok) {
-    return { ok: false, ticket: args.ticket, subtype, failed: "verify", step: pair[0], refs };
+    return {
+      ok: false,
+      ticket: args.ticket,
+      subtype,
+      failed: "verify",
+      step: pair[0],
+      refs,
+    };
   }
   if (!pair[1].ok) {
-    return { ok: false, ticket: args.ticket, subtype, failed: "deviation", step: pair[1], refs };
+    return {
+      ok: false,
+      ticket: args.ticket,
+      subtype,
+      failed: "deviation",
+      step: pair[1],
+      refs,
+    };
   }
 } else {
   const verify = await runs.run(stepKey("verify"), {
@@ -301,18 +366,26 @@ if (subtype === "feature") {
     label: "Verify " + args.ticket,
     timeoutMs: 900000,
     output: "verify-" + args.ticket + "/result.md",
-    task: verifyTask(refs.tdd)
+    task: verifyTask(refs.tdd),
   });
   refs.verify = verify.outputReference || verify.output;
   if (!verify.ok) {
-    return { ok: false, ticket: args.ticket, subtype, failed: "verify", step: verify, refs };
+    return {
+      ok: false,
+      ticket: args.ticket,
+      subtype,
+      failed: "verify",
+      step: verify,
+      refs,
+    };
   }
 }
 
-// Step 3: land-worker merges the ticket branch into the effort branch and
-// deletes the ticket branch, and appends the implementation note. There is no
-// landing branch. The host gate enforces the deliverable: the resolved effort
-// branch must exist after landing. The ticket is NOT marked done here:
+// Step 3: land-worker squash-lands the ticket branch onto the effort branch as
+// one semantic commit and deletes the ticket branch only on success, and
+// appends the implementation note. There is no landing branch. The host gate
+// enforces the deliverable: the resolved effort branch must exist after
+// landing. The ticket is NOT marked done here:
 // implement-ticket's inlined close-out owns that marking, one owner.
 const land = await runs.run(stepKey("land"), {
   agent: "land-worker",
@@ -320,11 +393,18 @@ const land = await runs.run(stepKey("land"), {
   timeoutMs: 900000,
   output: "land-" + args.ticket + "/result.md",
   gate: landBranchGate,
-  task: landTask(refs.tdd, refs.verify)
+  task: landTask(refs.tdd, refs.verify),
 });
 refs.land = land.outputReference || land.output;
 if (!land.ok) {
-  return { ok: false, ticket: args.ticket, subtype, failed: "land", step: land, refs };
+  return {
+    ok: false,
+    ticket: args.ticket,
+    subtype,
+    failed: "land",
+    step: land,
+    refs,
+  };
 }
 
 return { ok: true, ticket: args.ticket, subtype, landed: true, refs };

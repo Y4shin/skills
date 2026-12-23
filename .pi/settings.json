@@ -1,0 +1,14 @@
+{
+  "taskWorkflow": {
+    "commands": {
+      "typecheck": "npm run typecheck",
+      "typecheck:tests": "npm run typecheck:tests",
+      "test": {
+        "command": "npm test",
+        "timeout": 600
+      },
+      "lint": null,
+      "format": "npm run format:check"
+    }
+  }
+}

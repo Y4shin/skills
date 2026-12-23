@@ -85,12 +85,21 @@ interface FixtureOptions {
 /** A fixture repository: a manifest, a changeset config, and pending entries. */
 function fixtureRepository(options: FixtureOptions = {}): string {
   const dir = tempDir("release");
-  writeFileSync(join(dir, "package.json"), `${JSON.stringify(options.manifest ?? MANIFEST, null, 2)}\n`, "utf-8");
+  writeFileSync(
+    join(dir, "package.json"),
+    `${JSON.stringify(options.manifest ?? MANIFEST, null, 2)}\n`,
+    "utf-8",
+  );
   const config = options.config === undefined ? CONFIG : options.config;
   const entries = Object.entries(options.changesets ?? {});
-  if (config !== null || entries.length > 0) mkdirSync(join(dir, ".changeset"), { recursive: true });
+  if (config !== null || entries.length > 0)
+    mkdirSync(join(dir, ".changeset"), { recursive: true });
   if (config !== null) {
-    writeFileSync(join(dir, ".changeset", "config.json"), `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "config.json"),
+      `${JSON.stringify(config, null, 2)}\n`,
+      "utf-8",
+    );
   }
   for (const [name, body] of entries) {
     writeFileSync(join(dir, ".changeset", name), body, "utf-8");
@@ -104,7 +113,13 @@ function fixtureRepository(options: FixtureOptions = {}): string {
 /** A fixture with one pending minor entry, the common case. */
 function oneEntryFixture(options: FixtureOptions = {}): string {
   return fixtureRepository({
-    changesets: { "a-change.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill.") },
+    changesets: {
+      "a-change.md": changeset(
+        "@scope/fixture-pkg",
+        "minor",
+        "Add the release skill.",
+      ),
+    },
     ...options,
   });
 }
@@ -112,7 +127,12 @@ function oneEntryFixture(options: FixtureOptions = {}): string {
 /** A fixture workspace: a private root package and two member packages. */
 function fixtureWorkspace(): string {
   const dir = fixtureRepository({
-    manifest: { name: "@scope/root", version: "1.0.0", private: true, workspaces: ["packages/*"] },
+    manifest: {
+      name: "@scope/root",
+      version: "1.0.0",
+      private: true,
+      workspaces: ["packages/*"],
+    },
   });
   // The workspace reader recognises an npm monorepo by its workspaces field
   // and its lockfile, so a two-member workspace carries both.
@@ -127,7 +147,11 @@ function fixtureWorkspace(): string {
   ]) {
     const memberDir = join(dir, "packages", name.replace("@scope/", ""));
     mkdirSync(memberDir, { recursive: true });
-    writeFileSync(join(memberDir, "package.json"), `${JSON.stringify({ name, version }, null, 2)}\n`, "utf-8");
+    writeFileSync(
+      join(memberDir, "package.json"),
+      `${JSON.stringify({ name, version }, null, 2)}\n`,
+      "utf-8",
+    );
   }
   return dir;
 }
@@ -147,10 +171,19 @@ function bytes(path: string): string | null {
 // ─── Driving the tools ──────────────────────────────────────────────────────
 
 /** One tool as the extension registers it, driven with a bare directory context. */
-async function tool(name: string, args: Record<string, unknown>, directory: string) {
-  const tools = createTools() as unknown as Record<string, { execute: Function }>;
+async function tool(
+  name: string,
+  args: Record<string, unknown>,
+  directory: string,
+) {
+  const tools = createTools() as unknown as Record<
+    string,
+    { execute: Function }
+  >;
   const result = await tools[name].execute(args, { directory });
-  expect(typeof result, `${name} answers with text plus details`).toBe("object");
+  expect(typeof result, `${name} answers with text plus details`).toBe(
+    "object",
+  );
   return result as { text: string; details: any };
 }
 
@@ -178,32 +211,46 @@ const RELEASE_LIBRARIES = [
 
 describe("the release dependency set", () => {
   test("the changesets library set and the workspace reader are runtime dependencies", () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf-8"));
+    const manifest = JSON.parse(
+      readFileSync(join(process.cwd(), "package.json"), "utf-8"),
+    );
 
     // A consumer installs dependencies, not devDependencies: a library the
     // seam drives at runtime but declares as a devDependency is missing from
     // every installed copy of the extension.
     for (const name of RELEASE_LIBRARIES) {
-      expect(Object.keys(manifest.dependencies), `${name} is a runtime dependency`).toContain(name);
+      expect(
+        Object.keys(manifest.dependencies),
+        `${name} is a runtime dependency`,
+      ).toContain(name);
     }
   });
 
   test("every changesets library the seam imports is a runtime dependency", () => {
     const root = process.cwd();
-    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
-    const source = readFileSync(join(root, "src/core/changesets.ts"), "utf-8");
-    const imported = [...source.matchAll(/from\s+"(@changesets\/[^"]+|@manypkg\/get-packages)"/g)].map(
-      (match) => match[1],
+    const manifest = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf-8"),
     );
+    const source = readFileSync(join(root, "src/core/changesets.ts"), "utf-8");
+    const imported = [
+      ...source.matchAll(
+        /from\s+"(@changesets\/[^"]+|@manypkg\/get-packages)"/g,
+      ),
+    ].map((match) => match[1]);
 
     expect(imported.length).toBeGreaterThan(0);
     for (const name of new Set(imported)) {
-      expect(Object.keys(manifest.dependencies), `${name} is imported and declared`).toContain(name);
+      expect(
+        Object.keys(manifest.dependencies),
+        `${name} is imported and declared`,
+      ).toContain(name);
     }
   });
 
   test("the command line tool is a dev dependency, never a runtime one", () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf-8"));
+    const manifest = JSON.parse(
+      readFileSync(join(process.cwd(), "package.json"), "utf-8"),
+    );
 
     // Importing @changesets/cli runs its command line and exits the process,
     // so it may only ever be the comparison oracle in the dev tree.
@@ -218,8 +265,16 @@ describe("tw_release_plan", () => {
   test("reports the pending entries, the versions they produce, and the changelog section text", async () => {
     const dir = fixtureRepository({
       changesets: {
-        "small-fix.md": changeset("@scope/fixture-pkg", "patch", "Fix the refusal text."),
-        "new-feature.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill."),
+        "small-fix.md": changeset(
+          "@scope/fixture-pkg",
+          "patch",
+          "Fix the refusal text.",
+        ),
+        "new-feature.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
       },
     });
 
@@ -232,10 +287,19 @@ describe("tw_release_plan", () => {
         summary: "Add the release skill.",
         releases: [{ package: "@scope/fixture-pkg", level: "minor" }],
       },
-      { id: "small-fix", summary: "Fix the refusal text.", releases: [{ package: "@scope/fixture-pkg", level: "patch" }] },
+      {
+        id: "small-fix",
+        summary: "Fix the refusal text.",
+        releases: [{ package: "@scope/fixture-pkg", level: "patch" }],
+      },
     ]);
     expect(details.versions).toEqual([
-      { name: "@scope/fixture-pkg", level: "minor", oldVersion: "1.0.0", newVersion: "1.1.0" },
+      {
+        name: "@scope/fixture-pkg",
+        level: "minor",
+        oldVersion: "1.0.0",
+        newVersion: "1.1.0",
+      },
     ]);
     // The section exactly as the changelog package renders it: the version
     // heading, one heading per level, one bullet per changeset body.
@@ -243,8 +307,7 @@ describe("tw_release_plan", () => {
       {
         package: "@scope/fixture-pkg",
         file: join(dir, "CHANGELOG.md"),
-        text:
-          "## 1.1.0\n\n### Minor Changes\n\n- Add the release skill.\n\n### Patch Changes\n\n- Fix the refusal text.",
+        text: "## 1.1.0\n\n### Minor Changes\n\n- Add the release skill.\n\n### Patch Changes\n\n- Fix the refusal text.",
       },
     ]);
     expect(text).toContain("Add the release skill.");
@@ -272,17 +335,36 @@ describe("tw_release_plan", () => {
       changeset("@scope/alpha", "minor", "Add the alpha reader."),
       "utf-8",
     );
-    writeFileSync(join(dir, ".changeset", "beta.md"), changeset("@scope/beta", "patch", "Fix the beta reader."), "utf-8");
+    writeFileSync(
+      join(dir, ".changeset", "beta.md"),
+      changeset("@scope/beta", "patch", "Fix the beta reader."),
+      "utf-8",
+    );
 
     const { details } = await plan(dir);
 
     expect(details.refusal).toBeNull();
     expect(details.versions).toEqual([
-      { name: "@scope/alpha", level: "minor", oldVersion: "0.1.0", newVersion: "0.2.0" },
-      { name: "@scope/beta", level: "patch", oldVersion: "0.2.0", newVersion: "0.2.1" },
+      {
+        name: "@scope/alpha",
+        level: "minor",
+        oldVersion: "0.1.0",
+        newVersion: "0.2.0",
+      },
+      {
+        name: "@scope/beta",
+        level: "patch",
+        oldVersion: "0.2.0",
+        newVersion: "0.2.1",
+      },
     ]);
-    expect(details.changelog.map((section: any) => section.package)).toEqual(["@scope/alpha", "@scope/beta"]);
-    expect(details.changelog[0].file).toBe(join(dir, "packages", "alpha", "CHANGELOG.md"));
+    expect(details.changelog.map((section: any) => section.package)).toEqual([
+      "@scope/alpha",
+      "@scope/beta",
+    ]);
+    expect(details.changelog[0].file).toBe(
+      join(dir, "packages", "alpha", "CHANGELOG.md"),
+    );
     expect(details.changelog[0].text).toContain("- Add the alpha reader.");
   });
 });
@@ -302,9 +384,17 @@ describe("tw_release_apply", () => {
     );
     expect(changesetFiles(dir)).toEqual([]);
     expect(details.versions).toEqual([
-      { name: "@scope/fixture-pkg", level: "minor", oldVersion: "1.0.0", newVersion: "1.1.0" },
+      {
+        name: "@scope/fixture-pkg",
+        level: "minor",
+        oldVersion: "1.0.0",
+        newVersion: "1.1.0",
+      },
     ]);
-    expect(details.written).toEqual([join(dir, "package.json"), join(dir, "CHANGELOG.md")]);
+    expect(details.written).toEqual([
+      join(dir, "package.json"),
+      join(dir, "CHANGELOG.md"),
+    ]);
     expect(details.removed).toEqual([join(dir, ".changeset", "a-change.md")]);
     expect(text).toContain("1.1.0");
   });
@@ -312,8 +402,16 @@ describe("tw_release_apply", () => {
   test("writes the section the plan reported, byte for byte", async () => {
     const dir = fixtureRepository({
       changesets: {
-        "small-fix.md": changeset("@scope/fixture-pkg", "patch", "Fix the refusal text."),
-        "new-feature.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill."),
+        "small-fix.md": changeset(
+          "@scope/fixture-pkg",
+          "patch",
+          "Fix the refusal text.",
+        ),
+        "new-feature.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
       },
     });
 
@@ -325,13 +423,26 @@ describe("tw_release_apply", () => {
     // compared against the planned one.
     const written = bytes(join(dir, "CHANGELOG.md"))!;
     expect(written).toContain(planned.details.changelog[0].text);
-    expect(written.trimEnd().endsWith(planned.details.changelog[0].text)).toBe(true);
+    expect(written.trimEnd().endsWith(planned.details.changelog[0].text)).toBe(
+      true,
+    );
   });
 
   test("keeps the manifest's own formatting, so the diff is the version line alone", async () => {
     const dir = fixtureRepository({
-      manifest: { name: "@scope/fixture-pkg", version: "1.0.0", description: "A fixture.", keywords: ["fixture"] },
-      changesets: { "a-change.md": changeset("@scope/fixture-pkg", "patch", "Fix the refusal text.") },
+      manifest: {
+        name: "@scope/fixture-pkg",
+        version: "1.0.0",
+        description: "A fixture.",
+        keywords: ["fixture"],
+      },
+      changesets: {
+        "a-change.md": changeset(
+          "@scope/fixture-pkg",
+          "patch",
+          "Fix the refusal text.",
+        ),
+      },
     });
 
     await apply(dir);
@@ -375,7 +486,10 @@ describe("the changelog specifier", () => {
 
   test("reports the same section in the plan, whatever the config names", async () => {
     const sections: Array<string | null> = [];
-    for (const changelog of ["@changesets/cli/changelog", "@scope/not-installed-changelog"]) {
+    for (const changelog of [
+      "@changesets/cli/changelog",
+      "@scope/not-installed-changelog",
+    ]) {
       const dir = oneEntryFixture({ config: { ...CONFIG, changelog } });
       const { details } = await plan(dir);
 
@@ -397,7 +511,10 @@ describe("formatting", () => {
     // changeset file still there. The fixture declares prettier and carries a
     // formatter shim on the local bin path, so a run that let either value
     // through would leave a marker.
-    const configs: Array<Record<string, unknown>> = [{ ...CONFIG }, { ...CONFIG, format: "prettier" }];
+    const configs: Array<Record<string, unknown>> = [
+      { ...CONFIG },
+      { ...CONFIG, format: "prettier" },
+    ];
     for (const config of configs) {
       const dir = oneEntryFixture({
         config,
@@ -406,14 +523,21 @@ describe("formatting", () => {
       });
       const marker = join(dir, "FORMATTER_RAN");
       mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
-      writeFileSync(join(dir, "node_modules", ".bin", "prettier"), `#!/bin/sh\necho "$@" >> '${marker}'\n`, {
-        mode: 0o755,
-      });
+      writeFileSync(
+        join(dir, "node_modules", ".bin", "prettier"),
+        `#!/bin/sh\necho "$@" >> '${marker}'\n`,
+        {
+          mode: 0o755,
+        },
+      );
 
       const { details } = await apply(dir);
 
       expect(details.refusal, JSON.stringify(config.format)).toBeNull();
-      expect(existsSync(marker), "no formatter should run over a released tree").toBe(false);
+      expect(
+        existsSync(marker),
+        "no formatter should run over a released tree",
+      ).toBe(false);
       // And the bytes are the changelog package's own: the headed file, then
       // the section, one trailing newline.
       expect(bytes(join(dir, "CHANGELOG.md"))).toBe(
@@ -432,7 +556,11 @@ describe("a repository the release cannot run in", () => {
     const nothingPending = fixtureRepository({});
     const manifest = bytes(join(nothingPending, "package.json"));
 
-    const results = [await plan(noManifest), await plan(noConfig), await plan(nothingPending)];
+    const results = [
+      await plan(noManifest),
+      await plan(noConfig),
+      await plan(nothingPending),
+    ];
     const codes = results.map((result) => result.details.refusal?.code);
 
     // Three named outcomes, never one silent no-op: the operator's next move
@@ -441,7 +569,9 @@ describe("a repository the release cannot run in", () => {
     expect(new Set(codes).size).toBe(3);
     expect(results[0].text).toContain("Refused:");
     expect(results[0].details.refusal.reason).toContain(noManifest);
-    expect(results[1].details.refusal.reason).toContain(join(noConfig, ".changeset", "config.json"));
+    expect(results[1].details.refusal.reason).toContain(
+      join(noConfig, ".changeset", "config.json"),
+    );
     expect(results[2].details.refusal.reason).toContain("nothing to release");
     // A named outcome reports, it does not write.
     expect(bytes(join(nothingPending, "package.json"))).toBe(manifest);
@@ -451,7 +581,13 @@ describe("a repository the release cannot run in", () => {
   test("the apply refuses the same way, and writes nothing either", async () => {
     const noConfig = fixtureRepository({
       config: null,
-      changesets: { "a-change.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill.") },
+      changesets: {
+        "a-change.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
+      },
     });
 
     const { text, details } = await apply(noConfig);
@@ -461,7 +597,9 @@ describe("a repository the release cannot run in", () => {
     expect(details.removed).toEqual([]);
     expect(text).toContain("Refused:");
     expect(changesetFiles(noConfig)).toEqual(["a-change.md"]);
-    expect(JSON.parse(bytes(join(noConfig, "package.json"))!).version).toBe("1.0.0");
+    expect(JSON.parse(bytes(join(noConfig, "package.json"))!).version).toBe(
+      "1.0.0",
+    );
   });
 });
 
@@ -469,8 +607,14 @@ describe("a repository the release cannot run in", () => {
 
 /** The dev tree's own `changeset version`, run over a fixture copy. */
 function runCliVersion(dir: string): string {
-  const cli = join(dirname(require.resolve("@changesets/cli/package.json")), "bin.js");
-  return execFileSync(process.execPath, [cli, "version"], { cwd: dir, encoding: "utf-8" });
+  const cli = join(
+    dirname(require.resolve("@changesets/cli/package.json")),
+    "bin.js",
+  );
+  return execFileSync(process.execPath, [cli, "version"], {
+    cwd: dir,
+    encoding: "utf-8",
+  });
 }
 
 describe("the fixture comparison against the command line tool", () => {
@@ -480,8 +624,16 @@ describe("the fixture comparison against the command line tool", () => {
     const fixture = (): string =>
       fixtureRepository({
         changesets: {
-          "small-fix.md": changeset("@scope/fixture-pkg", "patch", "Fix the refusal text."),
-          "new-feature.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill."),
+          "small-fix.md": changeset(
+            "@scope/fixture-pkg",
+            "patch",
+            "Fix the refusal text.",
+          ),
+          "new-feature.md": changeset(
+            "@scope/fixture-pkg",
+            "minor",
+            "Add the release skill.",
+          ),
         },
         files: {
           "CHANGELOG.md":
@@ -495,12 +647,18 @@ describe("the fixture comparison against the command line tool", () => {
     await apply(ours);
     runCliVersion(theirs);
 
-    expect(bytes(join(ours, "package.json"))).toBe(bytes(join(theirs, "package.json")));
-    expect(bytes(join(ours, "CHANGELOG.md"))).toBe(bytes(join(theirs, "CHANGELOG.md")));
+    expect(bytes(join(ours, "package.json"))).toBe(
+      bytes(join(theirs, "package.json")),
+    );
+    expect(bytes(join(ours, "CHANGELOG.md"))).toBe(
+      bytes(join(theirs, "CHANGELOG.md")),
+    );
     expect(changesetFiles(ours)).toEqual(changesetFiles(theirs));
     expect(changesetFiles(ours)).toEqual([]);
     // And the section the plan reported is the section both runs inserted.
-    expect(bytes(join(ours, "CHANGELOG.md"))).toContain(planned.details.changelog[0].text);
+    expect(bytes(join(ours, "CHANGELOG.md"))).toContain(
+      planned.details.changelog[0].text,
+    );
   });
 
   test("identical output for a workspace, dependency line included", async () => {
@@ -514,8 +672,16 @@ describe("the fixture comparison against the command line tool", () => {
         `${JSON.stringify({ name: "@scope/alpha", version: "0.1.0", dependencies: { "@scope/beta": "^0.2.0" } }, null, 2)}\n`,
         "utf-8",
       );
-      writeFileSync(join(dir, ".changeset", "alpha.md"), changeset("@scope/alpha", "minor", "Add the alpha reader."), "utf-8");
-      writeFileSync(join(dir, ".changeset", "beta.md"), changeset("@scope/beta", "minor", "Add the beta reader."), "utf-8");
+      writeFileSync(
+        join(dir, ".changeset", "alpha.md"),
+        changeset("@scope/alpha", "minor", "Add the alpha reader."),
+        "utf-8",
+      );
+      writeFileSync(
+        join(dir, ".changeset", "beta.md"),
+        changeset("@scope/beta", "minor", "Add the beta reader."),
+        "utf-8",
+      );
       return dir;
     };
     const ours = fixture();
@@ -532,14 +698,20 @@ describe("the fixture comparison against the command line tool", () => {
       ["packages", "alpha", "CHANGELOG.md"],
       ["packages", "beta", "CHANGELOG.md"],
     ]) {
-      expect(bytes(join(ours, ...path)), path.join("/")).toBe(bytes(join(theirs, ...path)));
+      expect(bytes(join(ours, ...path)), path.join("/")).toBe(
+        bytes(join(theirs, ...path)),
+      );
     }
     expect(changesetFiles(ours)).toEqual([]);
     expect(changesetFiles(theirs)).toEqual([]);
     // The plan's alpha section is what both runs wrote, dependency line and all.
-    const alpha = planned.details.changelog.find((section: any) => section.package === "@scope/alpha");
+    const alpha = planned.details.changelog.find(
+      (section: any) => section.package === "@scope/alpha",
+    );
     expect(alpha.text).toContain("Updated dependencies");
-    expect(bytes(join(ours, "packages", "alpha", "CHANGELOG.md"))).toContain(alpha.text);
+    expect(bytes(join(ours, "packages", "alpha", "CHANGELOG.md"))).toContain(
+      alpha.text,
+    );
   });
 });
 
@@ -549,7 +721,13 @@ describe("the failure paths the prototype found", () => {
   test("a manifest without a version is refused, not silently met with an empty plan", async () => {
     const dir = fixtureRepository({
       manifest: { name: "@scope/fixture-pkg" },
-      changesets: { "a-change.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill.") },
+      changesets: {
+        "a-change.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
+      },
     });
 
     const { text, details } = await plan(dir);
@@ -568,13 +746,21 @@ describe("the failure paths the prototype found", () => {
     expect(applied.details.refusal.code).toBe("no-version");
     expect(changesetFiles(dir)).toEqual(["a-change.md"]);
     expect(bytes(join(dir, "CHANGELOG.md"))).toBeNull();
-    expect(bytes(join(dir, "package.json"))).toBe('{\n  "name": "@scope/fixture-pkg"\n}\n');
+    expect(bytes(join(dir, "package.json"))).toBe(
+      '{\n  "name": "@scope/fixture-pkg"\n}\n',
+    );
   });
 
   test("a private package the config does not version is an empty plan naming it", async () => {
     const dir = fixtureRepository({
       manifest: { ...MANIFEST, private: true },
-      changesets: { "a-change.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill.") },
+      changesets: {
+        "a-change.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
+      },
     });
 
     const { text, details } = await plan(dir);
@@ -594,7 +780,13 @@ describe("the failure paths the prototype found", () => {
     const dir = fixtureRepository({
       manifest: { ...MANIFEST, private: true },
       config: { ...CONFIG, privatePackages: { version: true, tag: true } },
-      changesets: { "a-change.md": changeset("@scope/fixture-pkg", "minor", "Add the release skill.") },
+      changesets: {
+        "a-change.md": changeset(
+          "@scope/fixture-pkg",
+          "minor",
+          "Add the release skill.",
+        ),
+      },
     });
 
     const { details } = await apply(dir);
@@ -605,7 +797,9 @@ describe("the failure paths the prototype found", () => {
   });
 
   test("a malformed entry is refused, naming the changeset files to fix", async () => {
-    const dir = fixtureRepository({ changesets: { "broken-entry.md": "not a changeset at all\n" } });
+    const dir = fixtureRepository({
+      changesets: { "broken-entry.md": "not a changeset at all\n" },
+    });
 
     const { text, details } = await plan(dir);
 
@@ -619,7 +813,13 @@ describe("the failure paths the prototype found", () => {
 
   test("an unknown package name is refused, naming the workspace's packages", async () => {
     const dir = fixtureRepository({
-      changesets: { "unknown.md": changeset("@scope/not-a-package", "patch", "A change to nothing.") },
+      changesets: {
+        "unknown.md": changeset(
+          "@scope/not-a-package",
+          "patch",
+          "A change to nothing.",
+        ),
+      },
     });
 
     const { text, details } = await apply(dir);
@@ -642,7 +842,11 @@ describe("a changeset naming a package the release cannot version", () => {
     const dir = fixtureWorkspace();
     writeFileSync(
       join(dir, ".changeset", "generic.md"),
-      changeset("@scope/root", "patch", "Performance and stability improvements."),
+      changeset(
+        "@scope/root",
+        "patch",
+        "Performance and stability improvements.",
+      ),
       "utf-8",
     );
 

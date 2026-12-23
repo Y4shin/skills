@@ -18,10 +18,13 @@ export const REPO_ROOT = join(EVALS_DIR, "..");
  * holds transcripts, and this repo runs hygiene checks over its own files.
  * Override with `--out`, or with `EVAL_OUT_DIR` for the whole run.
  */
-export const AGENT_DIR = process.env.PI_AGENT_DIR ?? join(homedir(), ".pi", "agent");
+export const AGENT_DIR =
+  process.env.PI_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 export const OUT_DIR = process.env.EVAL_OUT_DIR ?? join(AGENT_DIR, "evals");
-export const SESSIONS_DIR = process.env.PI_SESSIONS_DIR ?? join(AGENT_DIR, "sessions");
-export const TELEMETRY_DB = process.env.PI_TELEMETRY_DB ?? join(homedir(), ".pi", "telemetry.db");
+export const SESSIONS_DIR =
+  process.env.PI_SESSIONS_DIR ?? join(AGENT_DIR, "sessions");
+export const TELEMETRY_DB =
+  process.env.PI_TELEMETRY_DB ?? join(homedir(), ".pi", "telemetry.db");
 export const MODELS_STORE = join(AGENT_DIR, "models-store.json");
 export const AUTH_FILE = join(AGENT_DIR, "auth.json");
 
@@ -34,7 +37,10 @@ export const GUIDE_PATH = join(
   "SKILL.md",
 );
 
-export function parseArgs(argv: string[]): { flags: Map<string, string | true>; rest: string[] } {
+export function parseArgs(argv: string[]): {
+  flags: Map<string, string | true>;
+  rest: string[];
+} {
   const flags = new Map<string, string | true>();
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -55,19 +61,29 @@ export function parseArgs(argv: string[]): { flags: Map<string, string | true>; 
   return { flags, rest };
 }
 
-export function flagString(flags: Map<string, string | true>, name: string): string | undefined {
+export function flagString(
+  flags: Map<string, string | true>,
+  name: string,
+): string | undefined {
   const value = flags.get(name);
   return typeof value === "string" ? value : undefined;
 }
 
-export function flagNumber(flags: Map<string, string | true>, name: string, fallback: number): number {
+export function flagNumber(
+  flags: Map<string, string | true>,
+  name: string,
+  fallback: number,
+): number {
   const raw = flagString(flags, name);
   if (raw === undefined) return fallback;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function flagBool(flags: Map<string, string | true>, name: string): boolean {
+export function flagBool(
+  flags: Map<string, string | true>,
+  name: string,
+): boolean {
   return flags.has(name);
 }
 
@@ -96,13 +112,16 @@ export async function mapLimit<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let cursor = 0;
-  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (true) {
-      const index = cursor++;
-      if (index >= items.length) return;
-      results[index] = await fn(items[index], index);
-    }
-  });
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(limit, items.length)) },
+    async () => {
+      while (true) {
+        const index = cursor++;
+        if (index >= items.length) return;
+        results[index] = await fn(items[index], index);
+      }
+    },
+  );
   await Promise.all(workers);
   return results;
 }
@@ -122,5 +141,7 @@ export function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid];
 }

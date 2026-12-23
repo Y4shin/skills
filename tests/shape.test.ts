@@ -23,7 +23,9 @@ describe("oneLine", () => {
   });
 
   test("folds a multi-line value into one line and trims its ends", () => {
-    expect(oneLine("  first line\nsecond line\r\n  third  ")).toBe("first line second line third");
+    expect(oneLine("  first line\nsecond line\r\n  third  ")).toBe(
+      "first line second line third",
+    );
   });
 
   test("leaves an already single-line value unchanged", () => {

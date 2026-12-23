@@ -24,7 +24,8 @@ export function tempDir(prefix: string): string {
 
 /** Remove every scratch directory created through tempDir in this module instance. */
 export function cleanupTempDirs(): void {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 }
 
 function write(path: string, content: string): void {
@@ -86,6 +87,8 @@ export interface LoopRepoOptions {
   tickets?: LoopTicketSeed[];
   /** False omits architecture.md (the bug-only effort shape). */
   architecture?: boolean;
+  /** False omits spec.md (an effort holding an architecture without a specification). */
+  spec?: boolean;
   /** False omits package.json (no CI command is detected). */
   packageJson?: boolean;
   /** An existing review artifact written before the loop runs. */
@@ -107,9 +110,10 @@ const TICKET_BODY =
   "## What to build\n\nOne change.\n\n## Acceptance criteria\n\n- [ ] The one change works.\n";
 
 /** A scratch git repository holding one schema-5 effort tree on effort/demo. */
-export function makeLoopRepo(
-  options: LoopRepoOptions = {},
-): { repo: string; origin: string | null } {
+export function makeLoopRepo(options: LoopRepoOptions = {}): {
+  repo: string;
+  origin: string | null;
+} {
   const prefix = options.prefix ?? "loop-fixture";
   const repo = tempDir(`${prefix}-repo`);
   const profile = options.profile ?? "default";
@@ -120,21 +124,39 @@ export function makeLoopRepo(
     JSON.stringify({
       taskWorkflow: {
         git: { profile },
-        ...(options.budget !== undefined ? { loop: { ticketBudget: options.budget } } : {}),
-        ...(options.commands !== undefined ? { commands: options.commands } : {}),
+        ...(options.budget !== undefined
+          ? { loop: { ticketBudget: options.budget } }
+          : {}),
+        ...(options.commands !== undefined
+          ? { commands: options.commands }
+          : {}),
       },
     }),
   );
-  write(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: demo\ntask: null\n");
+  write(
+    join(repo, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: demo\ntask: null\n",
+  );
   const dir = join(repo, "docs", "tasks", "demo");
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  if (options.spec !== false) {
+    write(
+      join(dir, "spec.md"),
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+    );
+  }
   if (options.architecture !== false) {
     write(join(dir, "architecture.md"), ARCHITECTURE_BODY);
   }
   for (const ticket of tickets) {
     const blocked = ticket.blocked_by ?? [];
-    const blockedYaml = blocked.length === 0 ? "[]" : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
+    const blockedYaml =
+      blocked.length === 0
+        ? "[]"
+        : `\n${blocked.map((b) => `  - ${b}`).join("\n")}`;
     const size = ticket.size === undefined ? "m" : ticket.size;
     const sizeLine = size === null ? "" : `size: ${size}\n`;
     const extra = Object.entries(ticket.extra ?? {})
@@ -157,7 +179,11 @@ export function makeLoopRepo(
   if (options.packageJson !== false) {
     write(
       join(repo, "package.json"),
-      JSON.stringify({ name: "fixture", version: "1.0.0", scripts: { test: "node ci.js" } }),
+      JSON.stringify({
+        name: "fixture",
+        version: "1.0.0",
+        scripts: { test: "node ci.js" },
+      }),
     );
   }
   write(join(repo, "README.md"), "# fixture\n");

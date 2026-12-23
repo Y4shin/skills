@@ -7,17 +7,71 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import { type Artifact } from "../core/art.js";
-import { ALWAYS_DECLARED, CLOSER, GATED_SKILL_NAMES, PHASE_GRANTED_TOOLS, SKILL_REGISTRY, buildOpenParameters, conflictReason, duplicateReason, gatedReason, openSkillsIn, openableWhenGated, skillEntry, validateOpenArgs, type SkillEntry } from "../disclosure.js";
+import {
+  ALWAYS_DECLARED,
+  CLOSER,
+  GATED_SKILL_NAMES,
+  PHASE_GRANTED_TOOLS,
+  SKILL_REGISTRY,
+  buildOpenParameters,
+  conflictReason,
+  duplicateReason,
+  gatedReason,
+  openSkillsIn,
+  openableWhenGated,
+  skillEntry,
+  validateOpenArgs,
+  type SkillEntry,
+} from "../disclosure.js";
 import { effortFacts, phaseHolds, phaseThrough } from "../core/phase-state.js";
-import { effortFrontier, itemFinalizable, type EffortGraph } from "../core/graph.js";
+import {
+  effortFrontier,
+  itemFinalizable,
+  type EffortGraph,
+} from "../core/graph.js";
 import { migrate } from "../core/migrate.js";
 import { FsPort } from "../core/fs-port.js";
 import { renderMigrationReport } from "../migrate-report.js";
-import { closeBrief, decideFromBrief, decideFromClose, phaseBrief, phaseText, readCheckout, unreadableCheckout, type CloseBrief, type PhaseBrief } from "../core/git-profile.js";
+import {
+  closeBrief,
+  decideFromBrief,
+  decideFromClose,
+  phaseBrief,
+  phaseText,
+  readCheckout,
+  unreadableCheckout,
+  type CloseBrief,
+  type PhaseBrief,
+} from "../core/git-profile.js";
 import { openPhase } from "../live-line.js";
 import { clearStatusNote } from "../status-note.js";
-import { deprecationAnswerFor, deprecationFeedbackRow, deprecationQuestion, rememberDeprecationAnswer, type DeprecationOutcome, type DeprecationQuestion } from "./deprecation.js";
-import { Tool, ToolContext, defStructured, findRoot, isDir, isFile, isInside, listSubdirs, liveEffortDir, outcome, parseArtifactFile, refusedOuttext, relPosix, resolveArt, scanMemo, sendWorkflowFeedback, taskRoot } from "./support.js";
+import {
+  deprecationAnswerFor,
+  deprecationFeedbackRow,
+  deprecationQuestion,
+  rememberDeprecationAnswer,
+  type DeprecationOutcome,
+  type DeprecationQuestion,
+} from "./deprecation.js";
+import {
+  Tool,
+  ToolContext,
+  defStructured,
+  findRoot,
+  isDir,
+  isFile,
+  isInside,
+  listSubdirs,
+  liveEffortDir,
+  outcome,
+  parseArtifactFile,
+  refusedOuttext,
+  relPosix,
+  resolveArt,
+  scanMemo,
+  sendWorkflowFeedback,
+  taskRoot,
+} from "./support.js";
 import { warn } from "../warning.js";
 // The one import that points back at the entry: tw_request_tool refuses a tool this package
 // does not register, so the gate family reads the factory's own record. The binding is a
@@ -35,11 +89,19 @@ function currentOpenSkills(ctx: ToolContext): Set<string> {
   return openSkillsIn(ctx.getActiveTools?.() ?? []);
 }
 
-function requireActiveSet(ctx: ToolContext): { get: () => string[]; set: (names: string[]) => void } {
+function requireActiveSet(ctx: ToolContext): {
+  get: () => string[];
+  set: (names: string[]) => void;
+} {
   if (!ctx.getActiveTools || !ctx.setActiveTools) {
-    throw new Error("tw_open and tw_close need a session-bound active tool set");
+    throw new Error(
+      "tw_open and tw_close need a session-bound active tool set",
+    );
   }
-  return { get: () => ctx.getActiveTools!(), set: (names) => ctx.setActiveTools!(names) };
+  return {
+    get: () => ctx.getActiveTools!(),
+    set: (names) => ctx.setActiveTools!(names),
+  };
 }
 
 /**
@@ -50,7 +112,11 @@ function requireActiveSet(ctx: ToolContext): { get: () => string[]; set: (names:
  * for it. Tools from other extensions (feedback, telemetry, browser) are never
  * in a registry toolset, so they are left alone.
  */
-function activeAfterClose(active: string[], closing: SkillEntry, remaining: Set<string>): string[] {
+function activeAfterClose(
+  active: string[],
+  closing: SkillEntry,
+  remaining: Set<string>,
+): string[] {
   const stillNeeded = new Set<string>();
   for (const name of remaining) {
     for (const tool of skillEntry(name)?.toolset ?? []) stillNeeded.add(tool);
@@ -60,9 +126,15 @@ function activeAfterClose(active: string[], closing: SkillEntry, remaining: Set<
   // tool, and a toolset-only rule would drop it when a *nested* discipline
   // closes under a phase that stays open. It rides any open phase: present
   // while a skill remains open, released with the last one.
-  if (remaining.size > 0) for (const tool of PHASE_GRANTED_TOOLS) stillNeeded.add(tool);
-  const workflow = new Set([...SKILL_REGISTRY.flatMap((entry) => entry.toolset), ...PHASE_GRANTED_TOOLS]);
-  return active.filter((tool) => (workflow.has(tool) ? stillNeeded.has(tool) : true));
+  if (remaining.size > 0)
+    for (const tool of PHASE_GRANTED_TOOLS) stillNeeded.add(tool);
+  const workflow = new Set([
+    ...SKILL_REGISTRY.flatMap((entry) => entry.toolset),
+    ...PHASE_GRANTED_TOOLS,
+  ]);
+  return active.filter((tool) =>
+    workflow.has(tool) ? stillNeeded.has(tool) : true,
+  );
 }
 
 /**
@@ -258,26 +330,46 @@ async function branchGate(
   const request = {
     name: entry.name,
     effort: String(args.effort ?? ""),
-    ticket: typeof args.target === "string" && args.target.trim() !== "" ? args.target.trim() : undefined,
+    ticket:
+      typeof args.target === "string" && args.target.trim() !== ""
+        ? args.target.trim()
+        : undefined,
   };
-  const deps = ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir };
+  const deps =
+    ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir };
   const brief = phaseBrief(ctx.directory, request, deps);
   if (brief.branch === null) return { brief, refusal: null };
   const checkout = await readCheckout(ctx.git);
   if (checkout.diagnostic !== null) {
     // The checkout was never read, so the branch was never confirmed: the open
     // is refused, in the same shape as a wrong branch, and the cause reports.
-    const unreadable = unreadableCheckout(entry.name, brief.branch, checkout.diagnostic);
+    const unreadable = unreadableCheckout(
+      entry.name,
+      brief.branch,
+      checkout.diagnostic,
+    );
     return {
-      brief: { ...brief, diagnostics: [...brief.diagnostics, checkout.diagnostic] },
-      refusal: { reason: unreadable.reason, legalNext: [`${unreadable.recovery}, then open ${entry.name}`] },
+      brief: {
+        ...brief,
+        diagnostics: [...brief.diagnostics, checkout.diagnostic],
+      },
+      refusal: {
+        reason: unreadable.reason,
+        legalNext: [`${unreadable.recovery}, then open ${entry.name}`],
+      },
     };
   }
   const decision = decideFromBrief(brief, entry.name, checkout.branch);
   if (decision.pass) return { brief, refusal: null };
   // The legal next call is the step that produces the branch, so a model that
   // performs it and retries lands on the same open.
-  return { brief, refusal: { reason: decision.reason, legalNext: decision.step === null ? [] : [decision.step] } };
+  return {
+    brief,
+    refusal: {
+      reason: decision.reason,
+      legalNext: decision.step === null ? [] : [decision.step],
+    },
+  };
 }
 
 /**
@@ -300,9 +392,13 @@ async function closeBranchGate(
   const request = {
     name: entry.name,
     effort: String(args.effort ?? ""),
-    ticket: typeof args.ticket === "string" && args.ticket.trim() !== "" ? args.ticket.trim() : undefined,
+    ticket:
+      typeof args.ticket === "string" && args.ticket.trim() !== ""
+        ? args.ticket.trim()
+        : undefined,
   };
-  const deps = ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir };
+  const deps =
+    ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir };
   const gate = closeBrief(ctx.directory, request, deps);
   if (gate.template === null) return { gate, refusal: null };
   if (gate.branch === null) {
@@ -322,15 +418,31 @@ async function closeBranchGate(
   }
   const checkout = await readCheckout(ctx.git);
   if (checkout.diagnostic !== null) {
-    const unreadable = unreadableCheckout(entry.name, gate.branch, checkout.diagnostic);
+    const unreadable = unreadableCheckout(
+      entry.name,
+      gate.branch,
+      checkout.diagnostic,
+    );
     return {
-      gate: { ...gate, diagnostics: [...gate.diagnostics, checkout.diagnostic] },
-      refusal: { reason: unreadable.reason, legalNext: [`${unreadable.recovery}, then close ${entry.name}`] },
+      gate: {
+        ...gate,
+        diagnostics: [...gate.diagnostics, checkout.diagnostic],
+      },
+      refusal: {
+        reason: unreadable.reason,
+        legalNext: [`${unreadable.recovery}, then close ${entry.name}`],
+      },
     };
   }
   const decision = decideFromClose(gate, entry.name, checkout.branch);
   if (decision.pass) return { gate, refusal: null };
-  return { gate, refusal: { reason: decision.reason, legalNext: decision.step === null ? [] : [decision.step] } };
+  return {
+    gate,
+    refusal: {
+      reason: decision.reason,
+      legalNext: decision.step === null ? [] : [decision.step],
+    },
+  };
 }
 
 /**
@@ -385,13 +497,21 @@ function deprecationRefusal(question: DeprecationQuestion): GateRefusal {
  * skill route. Returns the refusal when the operator declined, and null when
  * the open may proceed.
  */
-async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<GateRefusal | null> {
+async function deprecationGate(
+  entry: SkillEntry,
+  ctx: ToolContext,
+): Promise<GateRefusal | null> {
   const question = deprecationQuestion(entry.name);
   if (question === null) return null;
   // The `/wayfinder` command opens the wayfinder phase in process with no ui,
   // hasUI, confirm or executeTool: that is the command route, not a skill-route
   // open, so it asks nothing, records nothing and consumes no session answer.
-  if (ctx.hasUI !== true && ctx.confirm === undefined && ctx.executeTool === undefined) return null;
+  if (
+    ctx.hasUI !== true &&
+    ctx.confirm === undefined &&
+    ctx.executeTool === undefined
+  )
+    return null;
   const known = deprecationAnswerFor(question.skill);
   if (known !== undefined) {
     return known === "refused" ? deprecationRefusal(question) : null;
@@ -404,7 +524,12 @@ async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<Gat
     } catch {
       approved = undefined;
     }
-    outcome = approved === true ? "continued" : approved === false ? "refused" : "unanswered";
+    outcome =
+      approved === true
+        ? "continued"
+        : approved === false
+          ? "refused"
+          : "unanswered";
   } else {
     outcome = "unanswered";
   }
@@ -418,7 +543,10 @@ async function deprecationGate(entry: SkillEntry, ctx: ToolContext): Promise<Gat
 function requireLiveEffort(root: string, effort: string): GateRefusal | null {
   if (liveEffortDir(root, effort) !== null) return null;
   const live = liveEffortSlugs(root);
-  const hint = live.length > 0 ? `; live efforts: ${live.join(", ")}` : "; no efforts exist yet";
+  const hint =
+    live.length > 0
+      ? `; live efforts: ${live.join(", ")}`
+      : "; no efforts exist yet";
   return {
     reason: `no live effort '${effort}'${hint}`,
     legalNext: ["run intake"],
@@ -433,7 +561,9 @@ function unfinishedBlockers(graph: EffortGraph, target: Artifact): string[] {
   const items = [...graph.tasks, ...graph.tickets, ...graph.deprecated];
   return target.blocked_by
     .map((slug) => items.find((a) => a.slug === slug))
-    .filter((a): a is Artifact => a !== undefined && itemFinalizable(a) !== null)
+    .filter(
+      (a): a is Artifact => a !== undefined && itemFinalizable(a) !== null,
+    )
     .map((a) => a.slug);
 }
 
@@ -530,7 +660,9 @@ function requireTicketTarget(
  */
 function readyTicketsOrRetry(graph: EffortGraph): string[] {
   const ready = readyTicketSlugs(graph);
-  return ready.length > 0 ? ready.map((slug) => `implement-ticket: ${slug}`) : ["retry tw_open with the target ticket slug"];
+  return ready.length > 0
+    ? ready.map((slug) => `implement-ticket: ${slug}`)
+    : ["retry tw_open with the target ticket slug"];
 }
 
 /**
@@ -551,7 +683,10 @@ function workflowToolNames(): Set<string> {
  * failing the request itself: a missing telemetry store must not undo a grant
  * the operator just approved. Returns the sentence to append to the result.
  */
-async function recordRequestFeedback(ctx: ToolContext, data: Record<string, unknown>): Promise<string> {
+async function recordRequestFeedback(
+  ctx: ToolContext,
+  data: Record<string, unknown>,
+): Promise<string> {
   try {
     await sendWorkflowFeedback(ctx, "friction", data);
     return " Recorded as workflow feedback.";
@@ -567,7 +702,6 @@ async function recordRequestFeedback(ctx: ToolContext, data: Record<string, unkn
  */
 export function gateTools(gated: boolean): Record<string, Tool> {
   return {
-
     // ── disclosure core: the opener, the closer, and the router ──
 
     tw_open: defStructured(
@@ -594,7 +728,9 @@ export function gateTools(gated: boolean): Record<string, Tool> {
           await warn(
             {
               ...(ctx.notify !== undefined ? { notify: ctx.notify } : {}),
-              ...(ctx.sendMessage !== undefined ? { sendMessage: ctx.sendMessage } : {}),
+              ...(ctx.sendMessage !== undefined
+                ? { sendMessage: ctx.sendMessage }
+                : {}),
               live: ctx.hasUI === true,
             },
             `task-workflow is gated in this work repo; not opening ${skill}`,
@@ -616,13 +752,18 @@ export function gateTools(gated: boolean): Record<string, Tool> {
           const reason = duplicateReason(entry.name);
           // The work is already open: nothing further is legal through the
           // opener, so the legal-next list is empty.
-          return outcome(refusedOuttext(reason, []), { opened: false, reason, legal_next: [] });
+          return outcome(refusedOuttext(reason, []), {
+            opened: false,
+            reason,
+            legal_next: [],
+          });
         }
         // Exclusivity is a symmetric data table, so the check is
         // order-independent; both directions are consulted for safety.
         const conflicting = [...open].find(
           (name) =>
-            entry.conflicts.includes(name) || (skillEntry(name)?.conflicts.includes(entry.name) ?? false),
+            entry.conflicts.includes(name) ||
+            (skillEntry(name)?.conflicts.includes(entry.name) ?? false),
         );
         if (conflicting !== undefined) {
           const reason = conflictReason(entry.name, conflicting);
@@ -647,27 +788,40 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         }
         const gate = await branchGate(ctx, entry, p);
         if (gate.refusal !== null) {
-          return outcome(refusedOuttext(gate.refusal.reason, gate.refusal.legalNext), {
-            opened: false,
-            reason: gate.refusal.reason,
-            legal_next: gate.refusal.legalNext,
-            required_branch: gate.brief.branch,
-            profile: gate.brief.profile,
-            diagnostics: gate.brief.diagnostics,
-          });
+          return outcome(
+            refusedOuttext(gate.refusal.reason, gate.refusal.legalNext),
+            {
+              opened: false,
+              reason: gate.refusal.reason,
+              legal_next: gate.refusal.legalNext,
+              required_branch: gate.brief.branch,
+              profile: gate.brief.profile,
+              diagnostics: gate.brief.diagnostics,
+            },
+          );
         }
         const deprecated = await deprecationGate(entry, ctx);
         if (deprecated !== null) {
-          return outcome(refusedOuttext(deprecated.reason, deprecated.legalNext), {
-            opened: false,
-            reason: deprecated.reason,
-            legal_next: deprecated.legalNext,
-          });
+          return outcome(
+            refusedOuttext(deprecated.reason, deprecated.legalNext),
+            {
+              opened: false,
+              reason: deprecated.reason,
+              legal_next: deprecated.legalNext,
+            },
+          );
         }
         // The phase's toolset plus the closer and the tools every phase is
         // granted: the manual note rides every open, so a workflow skill can
         // call it directly instead of asking for it.
-        const next = [...new Set([...active, ...entry.toolset, CLOSER, ...PHASE_GRANTED_TOOLS])].sort();
+        const next = [
+          ...new Set([
+            ...active,
+            ...entry.toolset,
+            CLOSER,
+            ...PHASE_GRANTED_TOOLS,
+          ]),
+        ].sort();
         activeSet.set(next);
         // A fresh phase starts with no note: a note describes the work in
         // flight, so a stale one would describe the phase that just ended. A
@@ -677,26 +831,32 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // whether it changed.
         if (openPhase(next) !== openPhase(active)) clearStatusNote();
         const disclosed = next.filter((tool) => !active.includes(tool));
-        await recordSkillTelemetry(ctx, entry.name, p.effort as string, p.target as string | undefined);
-        const opened = [`Opened ${entry.name}: now active ${disclosed.join(", ")}.`];
+        await recordSkillTelemetry(
+          ctx,
+          entry.name,
+          p.effort as string,
+          p.target as string | undefined,
+        );
+        const opened = [
+          `Opened ${entry.name}: now active ${disclosed.join(", ")}.`,
+        ];
         // The profile's opening instructions ride the open's result: the one
         // channel that reaches the model at the point the phase starts.
-        if (gate.brief.openInstructions !== "") opened.push(gate.brief.openInstructions);
-        if (gate.brief.diagnostics.length > 0) opened.push(`Diagnostics: ${gate.brief.diagnostics.join("; ")}`);
-        return outcome(
-          opened.join("\n"),
-          {
-            opened: true,
-            skill: entry.name,
-            effort: p.effort,
-            target: p.target,
-            disclosed,
-            active: next,
-            required_branch: gate.brief.branch,
-            profile: gate.brief.profile,
-            diagnostics: gate.brief.diagnostics,
-          },
-        );
+        if (gate.brief.openInstructions !== "")
+          opened.push(gate.brief.openInstructions);
+        if (gate.brief.diagnostics.length > 0)
+          opened.push(`Diagnostics: ${gate.brief.diagnostics.join("; ")}`);
+        return outcome(opened.join("\n"), {
+          opened: true,
+          skill: entry.name,
+          effort: p.effort,
+          target: p.target,
+          disclosed,
+          active: next,
+          required_branch: gate.brief.branch,
+          profile: gate.brief.profile,
+          diagnostics: gate.brief.diagnostics,
+        });
       },
       { activeByDefault: true, executionMode: "sequential" },
     ),
@@ -711,19 +871,29 @@ export function gateTools(gated: boolean): Record<string, Tool> {
       Type.Object({
         skill: Type.String({ description: "The workflow skill to close" }),
         effort: Type.Optional(
-          Type.String({ description: "The effort the closing phase works in, for a phase whose profile row gates the close on a branch" }),
+          Type.String({
+            description:
+              "The effort the closing phase works in, for a phase whose profile row gates the close on a branch",
+          }),
         ),
         ticket: Type.Optional(
-          Type.String({ description: "The ticket slug, for a phase whose profile row gates the close on one" }),
+          Type.String({
+            description:
+              "The ticket slug, for a phase whose profile row gates the close on one",
+          }),
         ),
       }),
       async (p, ctx) => {
-        const entry = typeof p.skill === "string" ? skillEntry(p.skill) : undefined;
+        const entry =
+          typeof p.skill === "string" ? skillEntry(p.skill) : undefined;
         if (!entry) {
-          return outcome(`Refused: '${String(p.skill)}' is not an openable skill.`, {
-            closed: false,
-            reason: `'${String(p.skill)}' is not an openable skill`,
-          });
+          return outcome(
+            `Refused: '${String(p.skill)}' is not an openable skill.`,
+            {
+              closed: false,
+              reason: `'${String(p.skill)}' is not an openable skill`,
+            },
+          );
         }
         const activeSet = requireActiveSet(ctx);
         const active = activeSet.get();
@@ -733,31 +903,48 @@ export function gateTools(gated: boolean): Record<string, Tool> {
             return outcome(
               `Refused: '${entry.name}' is not open; no workflow skill is open now, so close has nothing to ` +
                 `release. Legal next: open a phase with tw_open.`,
-              { closed: false, reason: `'${entry.name}' is not open`, open: [], legal_next: ["tw_open"] },
+              {
+                closed: false,
+                reason: `'${entry.name}' is not open`,
+                open: [],
+                legal_next: ["tw_open"],
+              },
             );
           }
           const still = [...open].sort().join(", ");
           return outcome(
             `Refused: '${entry.name}' is not open; open skills: ${still}. Legal next: close one of those.`,
-            { closed: false, reason: `'${entry.name}' is not open`, open: [...open] },
+            {
+              closed: false,
+              reason: `'${entry.name}' is not open`,
+              open: [...open],
+            },
           );
         }
         // The closing gate: the row may carry the branch this phase closes on,
         // so a checkout that drifted off it cannot release the phase. A phase
         // whose row carries no gate reads no checkout and closes as before.
-        const gate = await closeBranchGate(ctx, entry, { effort: p.effort, ticket: p.ticket });
+        const gate = await closeBranchGate(ctx, entry, {
+          effort: p.effort,
+          ticket: p.ticket,
+        });
         if (gate.refusal !== null) {
-          return outcome(refusedOuttext(gate.refusal.reason, gate.refusal.legalNext), {
-            closed: false,
-            reason: gate.refusal.reason,
-            legal_next: gate.refusal.legalNext,
-            close_gate: gate.gate.branch,
-            profile: gate.gate.profile,
-            open: [...open],
-            diagnostics: gate.gate.diagnostics,
-          });
+          return outcome(
+            refusedOuttext(gate.refusal.reason, gate.refusal.legalNext),
+            {
+              closed: false,
+              reason: gate.refusal.reason,
+              legal_next: gate.refusal.legalNext,
+              close_gate: gate.gate.branch,
+              profile: gate.gate.profile,
+              open: [...open],
+              diagnostics: gate.gate.diagnostics,
+            },
+          );
         }
-        const remaining = new Set([...open].filter((name) => name !== entry.name));
+        const remaining = new Set(
+          [...open].filter((name) => name !== entry.name),
+        );
         const next = activeAfterClose(active, entry, remaining);
         activeSet.set(next);
         // The phase is over, so its note goes with it: what the operator sees
@@ -765,7 +952,8 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // last open skill, or one that changes the derived phase, is a phase
         // change; a nested discipline closing under a phase that stays open
         // releases nothing but its own tools, so the note survives.
-        if (remaining.size === 0 || openPhase(next) !== openPhase(active)) clearStatusNote();
+        if (remaining.size === 0 || openPhase(next) !== openPhase(active))
+          clearStatusNote();
         const removed = active.filter((tool) => !next.includes(tool));
         // The profile's closing instructions ride the close's result, the
         // channel that reaches the model as the phase ends. They come from the
@@ -776,9 +964,12 @@ export function gateTools(gated: boolean): Record<string, Tool> {
           entry.name,
           ctx.profilesDir === undefined ? {} : { profilesDir: ctx.profilesDir },
         );
-        const lines = [`Closed ${entry.name}: removed ${removed.length > 0 ? removed.join(", ") : "nothing"}.`];
+        const lines = [
+          `Closed ${entry.name}: removed ${removed.length > 0 ? removed.join(", ") : "nothing"}.`,
+        ];
         if (text.close !== "") lines.push(text.close);
-        if (text.diagnostics.length > 0) lines.push(`Diagnostics: ${text.diagnostics.join("; ")}`);
+        if (text.diagnostics.length > 0)
+          lines.push(`Diagnostics: ${text.diagnostics.join("; ")}`);
         return outcome(lines.join("\n"), {
           closed: true,
           skill: entry.name,
@@ -835,7 +1026,9 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         }),
         effort: Type.String({ description: "The effort the phase works in" }),
         ticket: Type.Optional(
-          Type.String({ description: "The ticket slug, for a phase that works one ticket" }),
+          Type.String({
+            description: "The ticket slug, for a phase that works one ticket",
+          }),
         ),
       }),
       async (p, ctx) => {
@@ -843,14 +1036,23 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const skill = typeof p.skill === "string" ? p.skill.trim() : "";
         if (skill === "") {
           const reason = `no name was given: pass a workflow phase or an implementation agent`;
-          return outcome(refusedOuttext(reason, [`retry tw_phase_brief with one of the phases`]), {
-            reason,
-            legal_next: phases,
-          });
+          return outcome(
+            refusedOuttext(reason, [
+              `retry tw_phase_brief with one of the phases`,
+            ]),
+            {
+              reason,
+              legal_next: phases,
+            },
+          );
         }
         const effort = typeof p.effort === "string" ? p.effort.trim() : "";
-        if (effort === "") throw new Error("tw_phase_brief needs a non-empty effort");
-        const ticket = typeof p.ticket === "string" && p.ticket.trim() !== "" ? p.ticket.trim() : undefined;
+        if (effort === "")
+          throw new Error("tw_phase_brief needs a non-empty effort");
+        const ticket =
+          typeof p.ticket === "string" && p.ticket.trim() !== ""
+            ? p.ticket.trim()
+            : undefined;
         const brief = phaseBrief(
           ctx.directory,
           { name: skill, effort, ticket },
@@ -864,21 +1066,31 @@ export function gateTools(gated: boolean): Record<string, Tool> {
           const reason =
             `'${skill}' is neither a workflow phase nor an implementation agent the git profile names: ` +
             `the phases are ${phases.join(", ")}`;
-          return outcome(refusedOuttext(reason, [`retry tw_phase_brief with one of the phases`]), {
-            reason,
-            legal_next: phases,
-          });
+          return outcome(
+            refusedOuttext(reason, [
+              `retry tw_phase_brief with one of the phases`,
+            ]),
+            {
+              reason,
+              legal_next: phases,
+            },
+          );
         }
 
-        const lines = [`Brief for ${skill} in effort '${effort}' (profile: ${brief.profile}).`];
+        const lines = [
+          `Brief for ${skill} in effort '${effort}' (profile: ${brief.profile}).`,
+        ];
         if (brief.branch === null) {
           lines.push(`Required branch: none; '${skill}' requires no branch.`);
         } else {
           lines.push(`Required branch: ${brief.branch}.`);
           if (brief.step !== null) lines.push(`Step: ${brief.step}.`);
         }
-        lines.push(`Instructions: ${brief.openInstructions === "" ? "none" : brief.openInstructions}`);
-        if (brief.closeInstructions !== "") lines.push(`Closing instructions: ${brief.closeInstructions}`);
+        lines.push(
+          `Instructions: ${brief.openInstructions === "" ? "none" : brief.openInstructions}`,
+        );
+        if (brief.closeInstructions !== "")
+          lines.push(`Closing instructions: ${brief.closeInstructions}`);
         if (brief.merge !== null) {
           lines.push(
             `Merge step: '${brief.merge}' into the trunk (${brief.trunk}), ` +
@@ -888,7 +1100,8 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // The push is a step, not a command the phase's prose fixes: the
         // policy renders it, so a profile that forbids a push renders none.
         if (brief.kind === "phase") lines.push(pushStepLine(brief, skill));
-        if (brief.diagnostics.length > 0) lines.push(`Diagnostics: ${brief.diagnostics.join("; ")}`);
+        if (brief.diagnostics.length > 0)
+          lines.push(`Diagnostics: ${brief.diagnostics.join("; ")}`);
 
         return outcome(lines.join("\n"), {
           skill,
@@ -921,7 +1134,9 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         "answer. Read and surface the report; every rewrite is verified, a failure leaves the tree " +
         "untouched, and a re-run is a no-op.",
       Type.Object({
-        dryRun: Type.Optional(Type.Boolean({ description: "Compute the report and write nothing" })),
+        dryRun: Type.Optional(
+          Type.Boolean({ description: "Compute the report and write nothing" }),
+        ),
       }),
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
@@ -950,8 +1165,14 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         "the tool is unknown or already active, when granting it would make another skill look open, and when " +
         "the session has no interactive UI to ask. The outcome is recorded as workflow feedback.",
       Type.Object({
-        tool: Type.String({ description: "The workflow tool to request, for example tw_add_ticket" }),
-        reason: Type.String({ description: "One sentence on why this phase needs it, shown to the operator" }),
+        tool: Type.String({
+          description:
+            "The workflow tool to request, for example tw_add_ticket",
+        }),
+        reason: Type.String({
+          description:
+            "One sentence on why this phase needs it, shown to the operator",
+        }),
       }),
       async (p, ctx) => {
         const requested = typeof p.tool === "string" ? p.tool.trim() : "";
@@ -963,14 +1184,24 @@ export function gateTools(gated: boolean): Record<string, Tool> {
           return outcome(
             `Refused: no workflow skill is open, so there is no phase to grant ${named} to. ` +
               `Legal next: open a phase with tw_open.`,
-            { granted: false, reason: "no open skill", open: [], legal_next: ["tw_open"] },
+            {
+              granted: false,
+              reason: "no open skill",
+              open: [],
+              legal_next: ["tw_open"],
+            },
           );
         }
         if (!workflowToolNames().has(requested)) {
           return outcome(
             `Refused: '${requested}' is not a tool this package registers, so it cannot be granted here. ` +
               `Request one of its tw_* tools instead.`,
-            { granted: false, reason: "unknown tool", open, legal_next: ["tw_next"] },
+            {
+              granted: false,
+              reason: "unknown tool",
+              open,
+              legal_next: ["tw_next"],
+            },
           );
         }
         if ([...ALWAYS_DECLARED, CLOSER].includes(requested)) {
@@ -982,12 +1213,15 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         const activeSet = requireActiveSet(ctx);
         const active = activeSet.get();
         if (active.includes(requested)) {
-          return outcome(`Refused: ${requested} is already active. Legal next: use it.`, {
-            granted: false,
-            reason: "already active",
-            open,
-            active,
-          });
+          return outcome(
+            `Refused: ${requested} is already active. Legal next: use it.`,
+            {
+              granted: false,
+              reason: "already active",
+              open,
+              active,
+            },
+          );
         }
 
         const phase = open.join(" and ");
@@ -996,7 +1230,9 @@ export function gateTools(gated: boolean): Record<string, Tool> {
         // The open set is derived from whole toolsets, so a grant that completes
         // another skill's toolset would make that skill look open without an
         // opener. Refuse it and name the skill to open instead.
-        const wouldOpen = [...openSkillsIn([...active, requested])].filter((name) => !open.includes(name));
+        const wouldOpen = [...openSkillsIn([...active, requested])].filter(
+          (name) => !open.includes(name),
+        );
         if (wouldOpen.length > 0) {
           const note = await recordRequestFeedback(ctx, {
             skill: open,
@@ -1009,7 +1245,12 @@ export function gateTools(gated: boolean): Record<string, Tool> {
             `Refused: granting ${requested} to ${phase} would also make ${wouldOpen.join(" and ")} look open, ` +
               `because the opener derives the open set from whole toolsets. Legal next: open ${wouldOpen[0]} ` +
               `when it is the phase you need, or ask for a different tool.${note}`,
-            { granted: false, reason: "would open another skill", open, consequence: wouldOpen },
+            {
+              granted: false,
+              reason: "would open another skill",
+              open,
+              consequence: wouldOpen,
+            },
           );
         }
 

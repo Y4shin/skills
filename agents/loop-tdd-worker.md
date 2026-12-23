@@ -170,6 +170,10 @@ The TDD procedure lives in the shared block below. It is the same block
   `diagnosing-bugs` discipline.
 - Stay inside the ticket's scope: do not write under `docs/tasks/` except the
   uncertainty file named in the shared block.
+- The task's `deviations` pointer, when it names one, carries a summary line and
+  the report path for each deviation the loop recorded for an earlier ticket of
+  this effort: read it before implementing, so an earlier ticket's recorded
+  deviation is not repeated.
 
 ## Structured output
 

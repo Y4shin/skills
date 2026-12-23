@@ -23,7 +23,10 @@ export interface StopFeedbackData {
   stopped: boolean;
   refusal: string | null;
   chain: Pick<ChainResult, "ticket" | "step" | "outcome" | "reason"> | null;
-  closeout: Pick<CloseoutResult, "ticket" | "step" | "outcome" | "reason"> | null;
+  closeout: Pick<
+    CloseoutResult,
+    "ticket" | "step" | "outcome" | "reason"
+  > | null;
   effortPass: Pick<EffortPassResult, "step" | "outcome" | "reason"> | null;
   reviewLoop: { outcome: ReviewLoopResult["outcome"]; reason: string } | null;
   worked: string[];
@@ -96,7 +99,11 @@ export function recordStopFeedback(
   if (bus === null || bus === undefined) return false;
   const row = stopFeedbackRow(report);
   try {
-    bus.emit(STOP_FEEDBACK_EVENT, { source: "workflow", kind: row.kind, data: row.data });
+    bus.emit(STOP_FEEDBACK_EVENT, {
+      source: "workflow",
+      kind: row.kind,
+      data: row.data,
+    });
   } catch {
     return false;
   }

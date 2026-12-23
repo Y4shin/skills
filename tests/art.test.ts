@@ -14,6 +14,8 @@ import {
   MAP_SECTION_NON_GOALS,
   MAP_SECTION_NON_NEGOTIABLE_FACTS,
   readMapSection,
+  writeMapSection,
+  writeSection,
   type Artifact,
   type WorkItemInfo,
 } from "../src/core/art.js";
@@ -43,7 +45,12 @@ describe("fromFrontmatter v4 shape", () => {
   });
 
   test("parses a ticket artifact with no size", () => {
-    const art = fromFrontmatter({ type: "ticket", subtype: "bug", status: "stable", workflow_state: "ready" });
+    const art = fromFrontmatter({
+      type: "ticket",
+      subtype: "bug",
+      status: "stable",
+      workflow_state: "ready",
+    });
     expect(art.type).toBe("ticket");
     expect(art.subtype).toBe("bug");
     expect(art.size).toBeNull();
@@ -51,20 +58,32 @@ describe("fromFrontmatter v4 shape", () => {
   });
 
   test("parses a map artifact", () => {
-    const art = fromFrontmatter({ type: "map", title: "Auth", status: "draft" });
+    const art = fromFrontmatter({
+      type: "map",
+      title: "Auth",
+      status: "draft",
+    });
     expect(art.type).toBe("map");
     expect(art.subtype).toBeNull();
     expect(art.workflow_state).toBeNull();
   });
 
   test("parses a spec artifact", () => {
-    const art = fromFrontmatter({ type: "spec", title: "Spec", status: "draft" });
+    const art = fromFrontmatter({
+      type: "spec",
+      title: "Spec",
+      status: "draft",
+    });
     expect(art.type).toBe("spec");
     expect(art.workflow_state).toBeNull();
   });
 
   test("parses an aux file", () => {
-    const art = fromFrontmatter({ type: "findings", title: "Findings", status: "stable" });
+    const art = fromFrontmatter({
+      type: "findings",
+      title: "Findings",
+      status: "stable",
+    });
     expect(art.type).toBe("findings");
     expect(art.status).toBe("stable");
   });
@@ -77,7 +96,9 @@ describe("fromFrontmatter v4 shape", () => {
   test("reads a v4 subtype verbatim, even when it equals the type", () => {
     // In v4 `subtype` is its own key, so an equal value is real data, not the
     // v3 `kind`/`type` collision.
-    expect(fromFrontmatter({ type: "task", subtype: "task" }).subtype).toBe("task");
+    expect(fromFrontmatter({ type: "task", subtype: "task" }).subtype).toBe(
+      "task",
+    );
   });
 });
 
@@ -122,7 +143,9 @@ describe("schema 5 types", () => {
     wrong.path = "/repo/docs/tasks/eff/architecture.md";
     const anomalies = findAnomalies([map, wrong]);
     expect(anomalies.map((a) => a.kind)).toContain("orphan");
-    expect(anomalies.find((a) => a.kind === "orphan")!.detail).toMatch(/not 'architecture'/);
+    expect(anomalies.find((a) => a.kind === "orphan")!.detail).toMatch(
+      /not 'architecture'/,
+    );
   });
 });
 
@@ -141,7 +164,10 @@ describe("legacy arch spec shape", () => {
     // keeps parsing with no anomaly raised against its arch spec.
     const map = fromFrontmatter({ type: "map", status: "stable" }, "eff");
     map.path = "/repo/docs/tasks/eff/map.md";
-    const arch = fromFrontmatter({ type: "arch spec", status: "stable" }, "eff");
+    const arch = fromFrontmatter(
+      { type: "arch spec", status: "stable" },
+      "eff",
+    );
     arch.path = "/repo/docs/tasks/eff/arch-spec.md";
     expect(findAnomalies([map, arch])).toEqual([]);
   });
@@ -149,13 +175,25 @@ describe("legacy arch spec shape", () => {
   test("a v4 tree with both the legacy and the schema-5 shape parses cleanly", () => {
     // The migration renames arch-spec.md to architecture.md; before it runs,
     // a tree can hold either (or, mid-effort, both in different efforts).
-    const legacyMap = fromFrontmatter({ type: "map", status: "stable" }, "old-eff");
+    const legacyMap = fromFrontmatter(
+      { type: "map", status: "stable" },
+      "old-eff",
+    );
     legacyMap.path = "/repo/docs/tasks/old-eff/map.md";
-    const legacy = fromFrontmatter({ type: "arch spec", status: "stable" }, "old-eff");
+    const legacy = fromFrontmatter(
+      { type: "arch spec", status: "stable" },
+      "old-eff",
+    );
     legacy.path = "/repo/docs/tasks/old-eff/arch-spec.md";
-    const newMap = fromFrontmatter({ type: "map", status: "stable" }, "new-eff");
+    const newMap = fromFrontmatter(
+      { type: "map", status: "stable" },
+      "new-eff",
+    );
     newMap.path = "/repo/docs/tasks/new-eff/map.md";
-    const modern = fromFrontmatter({ type: "architecture", status: "stable" }, "new-eff");
+    const modern = fromFrontmatter(
+      { type: "architecture", status: "stable" },
+      "new-eff",
+    );
     modern.path = "/repo/docs/tasks/new-eff/architecture.md";
     expect(findAnomalies([legacyMap, legacy, newMap, modern])).toEqual([]);
   });
@@ -169,26 +207,41 @@ describe("map frontmatter, schema 5", () => {
   test("ready_for_spec reads as false when explicitly false", () => {
     // The user amendment: an explicit false is allowed, and absent and false
     // are treated identically by every consumer.
-    expect(fromFrontmatter({ type: "map", ready_for_spec: false }).ready_for_spec).toBe(false);
+    expect(
+      fromFrontmatter({ type: "map", ready_for_spec: false }).ready_for_spec,
+    ).toBe(false);
   });
 
   test("ready_for_spec reads as true only when the boolean is set", () => {
-    expect(fromFrontmatter({ type: "map", ready_for_spec: true }).ready_for_spec).toBe(true);
+    expect(
+      fromFrontmatter({ type: "map", ready_for_spec: true }).ready_for_spec,
+    ).toBe(true);
   });
 
   test("a non-boolean ready_for_spec reads as false, never truthy", () => {
-    expect(fromFrontmatter({ type: "map", ready_for_spec: "true" }).ready_for_spec).toBe(false);
+    expect(
+      fromFrontmatter({ type: "map", ready_for_spec: "true" }).ready_for_spec,
+    ).toBe(false);
   });
 
   test("origin_effort round-trips when present and is null when absent", () => {
-    expect(fromFrontmatter({ type: "map", origin_effort: "auth" }).origin_effort).toBe("auth");
+    expect(
+      fromFrontmatter({ type: "map", origin_effort: "auth" }).origin_effort,
+    ).toBe("auth");
     expect(fromFrontmatter({ type: "map" }).origin_effort).toBeNull();
-    expect(fromFrontmatter({ type: "map", origin_effort: "  " }).origin_effort).toBeNull();
+    expect(
+      fromFrontmatter({ type: "map", origin_effort: "  " }).origin_effort,
+    ).toBeNull();
   });
 
   test("the schema-5 map fields survive a full frontmatter round-trip", () => {
     const text = dump({
-      data: { type: "map", title: "Follow-up", ready_for_spec: true, origin_effort: "auth" },
+      data: {
+        type: "map",
+        title: "Follow-up",
+        ready_for_spec: true,
+        origin_effort: "auth",
+      },
       body: "# Follow-up\n",
     });
     const doc = parse(text);
@@ -225,7 +278,9 @@ describe("map sections", () => {
   });
 
   test("reads ## Non-goals and ## Non-negotiable facts", () => {
-    expect(readMapSection(body, MAP_SECTION_NON_GOALS)).toEqual(["- Nothing about billing."]);
+    expect(readMapSection(body, MAP_SECTION_NON_GOALS)).toEqual([
+      "- Nothing about billing.",
+    ]);
     expect(readMapSection(body, MAP_SECTION_NON_NEGOTIABLE_FACTS)).toEqual([
       "**Success test:** the fresh effort reaches archive.",
       "- The schema delta stays additive.",
@@ -237,16 +292,27 @@ describe("map sections", () => {
 
   test("## Out of scope is tolerated as Non-goals", () => {
     // The v4 name stays readable until the migration rewrites it.
-    const legacy = ["# Effort", "", "## Out of scope", "- Nothing about billing."].join("\n");
-    expect(readMapSection(legacy, MAP_SECTION_NON_GOALS)).toEqual(["- Nothing about billing."]);
-    expect(readMapSection(legacy, "Out of scope")).toEqual(["- Nothing about billing."]);
+    const legacy = [
+      "# Effort",
+      "",
+      "## Out of scope",
+      "- Nothing about billing.",
+    ].join("\n");
+    expect(readMapSection(legacy, MAP_SECTION_NON_GOALS)).toEqual([
+      "- Nothing about billing.",
+    ]);
+    expect(readMapSection(legacy, "Out of scope")).toEqual([
+      "- Nothing about billing.",
+    ]);
   });
 
   test("an absent section reads as null and an empty placeholder as empty", () => {
     // Intake seeds the sections as empty placeholders, so a gate refusal
     // names missing content, not a missing section.
     expect(readMapSection(body, "Fog")).toBeNull();
-    const placeholder = ["# Effort", "", "## Non-goals", "", "## Fog", ""].join("\n");
+    const placeholder = ["# Effort", "", "## Non-goals", "", "## Fog", ""].join(
+      "\n",
+    );
     expect(readMapSection(placeholder, MAP_SECTION_NON_GOALS)).toEqual([]);
   });
 
@@ -262,17 +328,58 @@ describe("map sections", () => {
 
   test("when both names appear, the first section wins", () => {
     const both = [
-      "# Effort", "",
-      "## Out of scope", "- Legacy list.", "",
-      "## Non-goals", "- Modern list.",
+      "# Effort",
+      "",
+      "## Out of scope",
+      "- Legacy list.",
+      "",
+      "## Non-goals",
+      "- Modern list.",
     ].join("\n");
-    expect(readMapSection(both, MAP_SECTION_NON_GOALS)).toEqual(["- Legacy list."]);
+    expect(readMapSection(both, MAP_SECTION_NON_GOALS)).toEqual([
+      "- Legacy list.",
+    ]);
+  });
+
+  test("the section writers differ only on the map's Out of scope alias", () => {
+    // The map's v4 rename is map-only, so `writeSection` (the architecture and
+    // specification writer) takes every heading name literally.
+    const doc = ["# Doc", "", "## Out of scope", "", "- Old."].join("\n");
+    expect(writeSection(doc, "Out of scope", "- New.")).toContain(
+      "## Out of scope\n\n- New.",
+    );
+    expect(writeSection(doc, "Out of scope", "- New.")).not.toContain(
+      "Non-goals",
+    );
+    // A literal write of `Non-goals` appends its own section.
+    expect(writeSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Out of scope\n\n- Old.",
+    );
+    expect(writeSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Non-goals\n\n- Modern.",
+    );
+    // The map writer still answers to either name, in both directions.
+    expect(writeMapSection(doc, MAP_SECTION_NON_GOALS, "- Modern.")).toContain(
+      "## Out of scope\n\n- Modern.",
+    );
+    expect(
+      writeMapSection(doc, MAP_SECTION_NON_GOALS, "- Modern."),
+    ).not.toContain("## Non-goals");
+    expect(writeMapSection(doc, "Out of scope", "- Modern.")).toContain(
+      "## Out of scope\n\n- Modern.",
+    );
   });
 });
 
 describe("fromFrontmatter v3 shape", () => {
   test("maps kind to type and type to subtype", () => {
-    const art = fromFrontmatter({ kind: "task", type: "feature", slug: "login", map: "auth", status: "draft" });
+    const art = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "login",
+      map: "auth",
+      status: "draft",
+    });
     expect(art.type).toBe("task");
     expect(art.subtype).toBe("feature");
     expect(art.slug).toBe("login");
@@ -287,7 +394,12 @@ describe("fromFrontmatter v3 shape", () => {
   });
 
   test("maps a v3 slice", () => {
-    const art = fromFrontmatter({ kind: "slice", slug: "do-thing", status: "todo", size: "m" });
+    const art = fromFrontmatter({
+      kind: "slice",
+      slug: "do-thing",
+      status: "todo",
+      size: "m",
+    });
     expect(art.type).toBe("slice");
     expect(art.slug).toBe("do-thing");
     expect(art.size).toBe("m");
@@ -357,12 +469,20 @@ describe("validateCombination", () => {
 
 describe("validateArtifact", () => {
   test("returns no anomaly for an allowed combination", () => {
-    const art = fromFrontmatter({ type: "task", status: "draft", workflow_state: "todo" });
+    const art = fromFrontmatter({
+      type: "task",
+      status: "draft",
+      workflow_state: "todo",
+    });
     expect(validateArtifact(art)).toEqual([]);
   });
 
   test("reports an invalid combination", () => {
-    const art = fromFrontmatter({ type: "task", status: "draft", workflow_state: "done" });
+    const art = fromFrontmatter({
+      type: "task",
+      status: "draft",
+      workflow_state: "done",
+    });
     const anomalies = validateArtifact(art);
     expect(anomalies).toHaveLength(1);
     expect(anomalies[0].kind).toBe("invalid-combination");
@@ -374,7 +494,15 @@ describe("findAnomalies", () => {
   test("returns nothing for a consistent set", () => {
     const arts = [
       fromFrontmatter({ type: "map", title: "Eff", status: "draft" }, "eff"),
-      fromFrontmatter({ type: "task", subtype: "research", status: "stable", workflow_state: "todo" }, "decide"),
+      fromFrontmatter(
+        {
+          type: "task",
+          subtype: "research",
+          status: "stable",
+          workflow_state: "todo",
+        },
+        "decide",
+      ),
     ];
     arts[1].path = "/repo/docs/tasks/eff/tasks/decide/task.md";
     arts[0].path = "/repo/docs/tasks/eff/map.md";
@@ -382,7 +510,10 @@ describe("findAnomalies", () => {
   });
 
   test("reports a type that disagrees with its location", () => {
-    const art = fromFrontmatter({ type: "task", status: "stable", workflow_state: "todo" }, "login");
+    const art = fromFrontmatter(
+      { type: "task", status: "stable", workflow_state: "todo" },
+      "login",
+    );
     art.path = "/repo/docs/tasks/eff/tickets/login/ticket.md";
     const map = fromFrontmatter({ type: "map", status: "draft" }, "eff");
     map.path = "/repo/docs/tasks/eff/map.md";
@@ -392,7 +523,10 @@ describe("findAnomalies", () => {
   });
 
   test("reports a task in an effort directory with neither map nor spec", () => {
-    const art = fromFrontmatter({ type: "task", status: "stable", workflow_state: "todo" }, "decide");
+    const art = fromFrontmatter(
+      { type: "task", status: "stable", workflow_state: "todo" },
+      "decide",
+    );
     art.path = "/repo/docs/tasks/eff/tasks/decide/task.md";
     const anomalies = findAnomalies([art]);
     expect(anomalies.map((a) => a.kind)).toContain("orphan");
@@ -400,7 +534,12 @@ describe("findAnomalies", () => {
 
   test("reports a blocked_by target that does not exist", () => {
     const art = fromFrontmatter(
-      { type: "task", status: "stable", workflow_state: "todo", blocked_by: ["ghost"] },
+      {
+        type: "task",
+        status: "stable",
+        workflow_state: "todo",
+        blocked_by: ["ghost"],
+      },
       "decide",
     );
     art.path = "/repo/docs/tasks/eff/tasks/decide/task.md";
@@ -408,14 +547,24 @@ describe("findAnomalies", () => {
     map.path = "/repo/docs/tasks/eff/map.md";
     const anomalies = findAnomalies([map, art]);
     expect(anomalies.map((a) => a.kind)).toContain("missing-blocked-by-target");
-    expect(anomalies.find((a) => a.kind === "missing-blocked-by-target")!.detail).toContain("ghost");
+    expect(
+      anomalies.find((a) => a.kind === "missing-blocked-by-target")!.detail,
+    ).toContain("ghost");
   });
 
   test("does not report a blocked_by target that exists in the same effort", () => {
-    const a = fromFrontmatter({ type: "task", status: "stable", workflow_state: "todo" }, "first");
+    const a = fromFrontmatter(
+      { type: "task", status: "stable", workflow_state: "todo" },
+      "first",
+    );
     a.path = "/repo/docs/tasks/eff/tasks/first/task.md";
     const b = fromFrontmatter(
-      { type: "task", status: "stable", workflow_state: "todo", blocked_by: ["first"] },
+      {
+        type: "task",
+        status: "stable",
+        workflow_state: "todo",
+        blocked_by: ["first"],
+      },
       "second",
     );
     b.path = "/repo/docs/tasks/eff/tasks/second/task.md";
@@ -427,7 +576,10 @@ describe("findAnomalies", () => {
   test("reports a v4 task.md that declares type ticket (both orphan directions)", () => {
     const map = fromFrontmatter({ type: "map", status: "draft" }, "eff");
     map.path = "/repo/docs/tasks/eff/map.md";
-    const asTicket = fromFrontmatter({ type: "ticket", status: "stable", workflow_state: "todo" }, "decide");
+    const asTicket = fromFrontmatter(
+      { type: "ticket", status: "stable", workflow_state: "todo" },
+      "decide",
+    );
     asTicket.path = "/repo/docs/tasks/eff/tasks/decide/task.md";
     const anomalies = findAnomalies([map, asTicket]);
     expect(anomalies.map((a) => a.kind)).toContain("orphan");
@@ -435,19 +587,35 @@ describe("findAnomalies", () => {
   });
 
   test("does not flag a v3 flat task.md as an orphan (task.md is v3-neutral)", () => {
-    const art = fromFrontmatter({ kind: "task", type: "feature", slug: "legacy", status: "done" });
+    const art = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "legacy",
+      status: "done",
+    });
     art.path = "/repo/docs/tasks/legacy/task.md";
     expect(findAnomalies([art])).toEqual([]);
   });
 
   test("does not flag a v3 flat task for lacking a map or spec anchor", () => {
-    const art = fromFrontmatter({ kind: "task", type: "feature", slug: "legacy", status: "done" });
+    const art = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "legacy",
+      status: "done",
+    });
     art.path = "/repo/docs/tasks/legacy/task.md";
     expect(findAnomalies([art]).filter((a) => a.kind === "orphan")).toEqual([]);
   });
 
   test("scopes v3 tasks by their map field, so a sibling dependency resolves", () => {
-    const a = fromFrontmatter({ kind: "task", type: "feature", slug: "first", map: "eff", status: "done" });
+    const a = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "first",
+      map: "eff",
+      status: "done",
+    });
     a.path = "/repo/docs/tasks/first/task.md";
     const b = fromFrontmatter({
       kind: "task",
@@ -462,7 +630,13 @@ describe("findAnomalies", () => {
   });
 
   test("reports a v3 blocked_by edge across two different maps", () => {
-    const a = fromFrontmatter({ kind: "task", type: "feature", slug: "first", map: "eff-a", status: "done" });
+    const a = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "first",
+      map: "eff-a",
+      status: "done",
+    });
     a.path = "/repo/docs/tasks/archive/first/task.md";
     const b = fromFrontmatter({
       kind: "task",
@@ -478,7 +652,12 @@ describe("findAnomalies", () => {
   });
 
   test("keeps archived efforts distinct instead of collapsing them into one bucket", () => {
-    const a = fromFrontmatter({ kind: "task", type: "feature", slug: "first", status: "done" });
+    const a = fromFrontmatter({
+      kind: "task",
+      type: "feature",
+      slug: "first",
+      status: "done",
+    });
     a.path = "/repo/docs/tasks/archive/eff-a/task.md";
     const b = fromFrontmatter({
       kind: "task",
@@ -488,7 +667,9 @@ describe("findAnomalies", () => {
       blocked_by: ["first"],
     });
     b.path = "/repo/docs/tasks/archive/eff-b/task.md";
-    expect(findAnomalies([a, b]).map((x) => x.kind)).toContain("missing-blocked-by-target");
+    expect(findAnomalies([a, b]).map((x) => x.kind)).toContain(
+      "missing-blocked-by-target",
+    );
   });
 
   test("accepts a map's feature-to-feature edge to another effort's map", () => {
@@ -497,19 +678,30 @@ describe("findAnomalies", () => {
     // edge a false positive.
     const a = fromFrontmatter({ type: "map", status: "stable" }, "eff-a");
     a.path = "/repo/docs/tasks/eff-a/map.md";
-    const b = fromFrontmatter({ type: "map", status: "stable", blocked_by: ["eff-a"] }, "eff-b");
+    const b = fromFrontmatter(
+      { type: "map", status: "stable", blocked_by: ["eff-a"] },
+      "eff-b",
+    );
     b.path = "/repo/docs/tasks/eff-b/map.md";
     expect(findAnomalies([a, b])).toEqual([]);
   });
 
   test("still reports a map edge whose target map does not exist", () => {
-    const b = fromFrontmatter({ type: "map", status: "stable", blocked_by: ["ghost-effort"] }, "eff-b");
+    const b = fromFrontmatter(
+      { type: "map", status: "stable", blocked_by: ["ghost-effort"] },
+      "eff-b",
+    );
     b.path = "/repo/docs/tasks/eff-b/map.md";
-    expect(findAnomalies([b]).map((x) => x.kind)).toContain("missing-blocked-by-target");
+    expect(findAnomalies([b]).map((x) => x.kind)).toContain(
+      "missing-blocked-by-target",
+    );
   });
 
   test("catches a v4 task.md in a task directory literally named 'tasks'", () => {
-    const art = fromFrontmatter({ type: "ticket", status: "stable", workflow_state: "todo" }, "x");
+    const art = fromFrontmatter(
+      { type: "ticket", status: "stable", workflow_state: "todo" },
+      "x",
+    );
     art.path = "/repo/docs/tasks/eff/tasks/tasks/task.md";
     const map = fromFrontmatter({ type: "map", status: "draft" }, "eff");
     map.path = "/repo/docs/tasks/eff/map.md";
@@ -538,7 +730,13 @@ describe("dependencyLevels", () => {
     const items: WorkItemInfo[] = [
       { slug: "a", status: "todo", type: null, size: "m", blocked_by: [] },
       { slug: "b", status: "todo", type: null, size: "m", blocked_by: [] },
-      { slug: "c", status: "todo", type: null, size: "m", blocked_by: ["a", "b"] },
+      {
+        slug: "c",
+        status: "todo",
+        type: null,
+        size: "m",
+        blocked_by: ["a", "b"],
+      },
     ];
     const levels = dependencyLevels(items);
     expect(levels[0]).toEqual(expect.arrayContaining(["a", "b"]));
@@ -550,7 +748,13 @@ describe("dependencyLevels", () => {
       { slug: "a", status: "todo", type: null, size: "m", blocked_by: [] },
       { slug: "b", status: "todo", type: null, size: "m", blocked_by: ["a"] },
       { slug: "c", status: "todo", type: null, size: "m", blocked_by: ["a"] },
-      { slug: "d", status: "todo", type: null, size: "m", blocked_by: ["b", "c"] },
+      {
+        slug: "d",
+        status: "todo",
+        type: null,
+        size: "m",
+        blocked_by: ["b", "c"],
+      },
     ];
     const levels = dependencyLevels(items);
     expect(levels[0]).toEqual(["a"]);

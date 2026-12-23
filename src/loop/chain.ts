@@ -16,9 +16,45 @@
  * three outcomes are redeploy (one more run at a clamped 100 to 150 percent of
  * the original budget, escalating automatically on failure), escalate, or
  * split (carried out by the separate split agent). A failed implementation,
- * deviation or landing step and an exhausted budget climb; a verifier refusal
- * and a scope stop do not. Each attempt writes its start and end journal `rung`
+ * deviation or landing step, an exhausted budget, an infeasible or unjustified
+ * spirit contradiction, a refresh or landing conflict, and a verifier refusal
+ * whose recovery allowance or remaining budget is spent climb; a blocked or
+ * cancelled verification does not. A deviation naming a divergence is recorded
+ * in the ledger and the loop continues, while a clean report lands without a
+ * ledger row; a spirit contradiction with a feasible in-scope fix is recorded
+ * and sent back
+ * to the implementation worker with guidance through the same recovery
+ * allowance. A verifier refusal feeds its findings back to the implementation
+ * worker while the rung's shared recovery allowance (two actions per rung
+ * attempt) and remaining wall-clock budget last, repeating implementation,
+ * command gate, and verification. The deviation step runs for feature and bug
+ * tickets alike, and each attempt writes its start and end journal `rung`
  * rows.
+ *
+ * Every implementation cycle starts by checking the ticket branch out, so a
+ * failed landing or a landing conflict repair that left the effort branch checked
+ * out is recovered before the worker runs again. Before verification
+ * and before landing, a stale ticket branch is rebased onto the current local
+ * effort branch; a current branch is a no-op and nothing is ever fetched from
+ * origin. A refresh or landing conflict dispatches the bounded repairer on the
+ * conflicted paths through the shared recovery allowance: the accepted paths
+ * are committed, an in-progress rebase is continued, a further conflict the
+ * continue reports goes back through the repairer, the gate and verification
+ * run again when source changed, and landing is retried. A landing-conflict
+ * repair commits the whole staged squash under the semantic
+ * `ticket(<slug>): <title>` subject and records every committed path in its
+ * repair row, so the effort branch keeps a ticket commit for the repaired
+ * landing; mechanical gate, refresh, and post-landing repairs keep their
+ * `fix(repair)` subject. A verifier refusal on the repaired, already-committed
+ * landing is fed back to the repairer against the effort-branch content while
+ * the shared allowance and rung budget last, then climbs with the findings;
+ * the implementation worker is never dispatched again for a diff that already
+ * landed. A conflict repair that exhausts the allowance or is unrepairable
+ * aborts cleanly and climbs with its failure detail. The land worker
+ * squash-lands the ticket diff as one semantic commit on the effort branch and
+ * deletes the ticket branch only on success; a landing retry that finds the
+ * ticket diff already applied treats it as merged. The final landing of the
+ * effort branch into the trunk keeps the profile's merge mode and merge flag.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -34,7 +70,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import type { GitRun } from "../core/git-profile.js";
 import {
@@ -44,13 +80,22 @@ import {
   type ReadGateConfigDeps,
 } from "../core/repo-gate.js";
 import { messageOf } from "../core/err.js";
+import { oneLine } from "../core/shape.js";
 import {
   loopRoot,
   preflightHolds,
   type LoopRoot,
   type PreflightHold,
 } from "../core/loop-state.js";
-import { findRoot, loadState, scanMemo, uncertaintyPathOf } from "../tools/support.js";
+import {
+  STATE_POINTER_REL,
+  TASK_ROOT_REL,
+  findRoot,
+  loadState,
+  readArtifactTitle,
+  scanMemo,
+  uncertaintyPathOf,
+} from "../tools/support.js";
 import { ticketTools } from "../tools/tickets.js";
 import {
   dispatchStep,
@@ -83,16 +128,34 @@ import {
   type EscalationSummary,
 } from "./ladder.js";
 import type { LoopProgress } from "./progress.js";
+import { createRecoveryAllowance } from "./recovery.js";
+import {
+  appendDeviationRow,
+  cleanDeviationJudgment,
+  deviationAction,
+  deviationBrief,
+  type DeviationCategory,
+  type DeviationDisposition,
+  type DeviationJudgment,
+} from "./deviations.js";
+import {
+  appendRepairRow,
+  type RepairOutcome,
+  type RepairResult,
+  type RepairTrigger,
+} from "./repair.js";
 import {
   DEVIATION_FIELDS_SCHEMA,
   DIAGNOSTIC_FIELDS_SCHEMA,
   LAND_FIELDS_SCHEMA,
+  REPAIR_FIELDS_SCHEMA,
   SPLIT_FIELDS_SCHEMA,
   TDD_FIELDS_SCHEMA,
   VERIFY_FIELDS_SCHEMA,
   deviationRequest,
   diagnosticRequest,
   landRequest,
+  repairRequest,
   splitRequest,
   tddRequest,
   verifyRequest,
@@ -112,7 +175,8 @@ export function ticketBudgetMs(
 ): number {
   const key = typeof size === "string" ? size.trim() : "";
   const minutes =
-    (settings.sizeMinutes as Record<string, number>)[key] ?? settings.sizeMinutes.m;
+    (settings.sizeMinutes as Record<string, number>)[key] ??
+    settings.sizeMinutes.m;
   return Math.round(minutes * 60 * 1000);
 }
 
@@ -149,6 +213,7 @@ export type OperatorResolution = (
 export interface ChainRefs {
   tdd?: string;
   verify?: string;
+  repair?: string;
   deviation?: string;
   land?: string;
 }
@@ -163,6 +228,7 @@ export type ChainStepName =
   | "uncertainty"
   | "planning-work"
   | "verify"
+  | "repair"
   | "diagnostic"
   | "deviation"
   | "split"
@@ -173,7 +239,6 @@ export type ChainOutcomeKind =
   | "landed"
   | "uncertainty"
   | "planning-work"
-  | "scope-stop"
   | "gate-refusal"
   | "command-config"
   | "refused"
@@ -218,11 +283,17 @@ export interface ChainResult {
   /** Present on a landed ticket: what the land step reported. */
   merged?: boolean;
   branch_deleted?: boolean;
-  /** Present on a feature ticket whose deviation report ran. */
+  /** Present once the ticket's deviation report ran: its flags and feasibility judgment. */
   deviation?: {
     divergences: string[];
     out_of_scope: boolean;
     api_surface_changed: boolean;
+    categories: DeviationCategory[];
+    spirit_divergence: boolean;
+    fix_feasible: boolean;
+    feasibility_reason: string;
+    send_back: string;
+    disposition?: DeviationDisposition;
   };
 }
 
@@ -275,17 +346,23 @@ interface TddFields {
 interface VerifyFields {
   verdict: "pass" | "refuse";
   findings: string[];
+  spirit_divergence?: boolean;
+  fix_feasible?: boolean;
+  feasibility_reason?: string;
+  send_back?: string;
 }
 
-interface DeviationFields {
+interface DeviationFields extends DeviationJudgment {
   divergences: string[];
   out_of_scope: boolean;
   api_surface_changed: boolean;
+  categories: DeviationCategory[];
 }
 
 interface LandFields {
   merged: boolean;
   branch_deleted: boolean;
+  conflict_paths: string[];
 }
 
 type DiagnosticFields =
@@ -306,8 +383,7 @@ interface SplitFields {
 type Attempt<T> = DispatchResult<T>;
 
 type StepOutcome<T> =
-  | { ok: true; nodeId: string; fields: T }
-  | { ok: false; stop: ChainResult };
+  { ok: true; nodeId: string; fields: T } | { ok: false; stop: ChainResult };
 
 interface ClimbFailure {
   step: string;
@@ -325,11 +401,16 @@ type ChainAttemptResult =
 
 function contextList(extra: string | readonly string[] | undefined): string[] {
   if (extra === undefined) return [];
-  return (typeof extra === "string" ? [extra] : [...extra]).filter((item) => item.trim() !== "");
+  return (typeof extra === "string" ? [extra] : [...extra]).filter(
+    (item) => item.trim() !== "",
+  );
 }
 
 /** Merge the extra pointers onto a step's pointers without dropping existing context. */
-function withContext(pointers: StepPointers, extra: readonly string[]): StepPointers {
+function withContext(
+  pointers: StepPointers,
+  extra: readonly string[],
+): StepPointers {
   if (extra.length === 0) return pointers;
   const existing = pointers.context;
   const merged =
@@ -359,22 +440,23 @@ function planningWorkReason(ticket: string, detail: string): string {
   return `ticket ${ticket} needs planning work: ${detail}; open the planning phase with /wayfinder`;
 }
 
-/** The scope stop's reason: what changed, where it changed, and the boundary it crossed. */
-function scopeStopReason(
-  fields: DeviationFields,
-  ticket: string,
-  branch: string | null,
-  reportPath: string,
-): string {
-  const boundaries: string[] = [];
-  if (fields.out_of_scope) boundaries.push("out-of-scope code");
-  if (fields.api_surface_changed) boundaries.push("an API surface the architecture did not name");
-  const detail =
-    fields.divergences.length === 0
-      ? "the deviation reporter named no divergence"
-      : fields.divergences.join("; ");
-  const where = branch === null ? `ticket ${ticket}` : `ticket ${ticket} on branch ${branch}`;
-  return `${where} changed ${boundaries.join(" and ")}: ${detail} (deviation report: ${reportPath})`;
+/** Normalize one repository-relative path, or null when it escapes the repository. */
+function normalizedRepoPath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  let path = value.trim().replaceAll("\\", "/");
+  while (path.startsWith("./")) path = path.slice(2);
+  if (path === "" || path.startsWith("/") || /^[A-Za-z]:\//.test(path))
+    return null;
+  if (path.split("/").includes("..")) return null;
+  const normalized = posix.normalize(path);
+  if (normalized === "." || normalized === ".." || normalized.startsWith("../"))
+    return null;
+  return normalized;
+}
+
+/** Whether a path sits under the task tree the repairer must never write. */
+function isTaskTreePath(path: string): boolean {
+  return path === TASK_ROOT_REL || path.startsWith(`${TASK_ROOT_REL}/`);
 }
 
 function normalizeStartRung(rung: number | null | undefined): number {
@@ -396,10 +478,16 @@ interface PreflightRequest {
 }
 
 /** Read the ticket and the tree fresh and compose the gate's preflight request. */
-function buildPreflightRequest(root: string, effort: string, ticket: string): PreflightRequest {
+function buildPreflightRequest(
+  root: string,
+  effort: string,
+  ticket: string,
+): PreflightRequest {
   const state = loadState(root);
   const schemaVersion =
-    typeof state.rest.schema_version === "number" ? state.rest.schema_version : null;
+    typeof state.rest.schema_version === "number"
+      ? state.rest.schema_version
+      : null;
   const index = scanMemo(root)();
   return { effort, ticket, root: loopRoot(index, schemaVersion) };
 }
@@ -456,22 +544,31 @@ export async function runTicketChain(
   const git: LoopGit = createLoopGit(deps.git);
   const refs: ChainRefs = {};
   const brief = input.brief;
-  const { effort, ticket, subtype } = input;
-  const ladderSettings: LadderSettings = readLoopSettings(root, deps.settingsDeps ?? {}).ladder;
+  const { effort, ticket } = input;
+  const ladderSettings: LadderSettings = readLoopSettings(
+    root,
+    deps.settingsDeps ?? {},
+  ).ladder;
   const originalBudgetMs = input.budgetMs;
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
+  const ticketTitle = readArtifactTitle(join(root, ticketDocRel)) ?? ticket;
   const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
   const architectureRel = `docs/tasks/${effort}/architecture.md`;
   const uncertaintyRel = uncertaintyPathOf(root, join(root, ticketDocRel));
   const uncertaintyAbs = join(root, uncertaintyRel);
 
   let resolutionPath: string | undefined;
+  // Deviation send-back guidance stays in the implementation worker's context
+  // for the rest of the chain, across implementation cycles and rung climbs.
+  const sendBackContext: string[] = [];
   let gateRecord: GateRecord | undefined;
   let gateWarnings: string[] = [];
   let gateDiagnostics: string[] = [];
   const config = readCommandConfig(root, deps.settingsDeps ?? {});
 
-  const attributionFor = (rung: number): { level?: number | null; rung?: number | null } => ({
+  const attributionFor = (
+    rung: number,
+  ): { level?: number | null; rung?: number | null } => ({
     ...(input.level !== undefined ? { level: input.level } : {}),
     rung,
   });
@@ -497,10 +594,14 @@ export async function runTicketChain(
     step,
     refs: { ...refs },
     reason,
-    ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
+    ...(resolutionPath !== undefined
+      ? { resolution_path: resolutionPath }
+      : {}),
     ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
     ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
-    ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
+    ...(gateDiagnostics.length > 0
+      ? { gate_diagnostics: [...gateDiagnostics] }
+      : {}),
     ...extra,
   });
 
@@ -512,7 +613,9 @@ export async function runTicketChain(
     gateDiagnostics = [...config.diagnostics];
     position("command-gate");
     return stop("command-config", "command-gate", absentCommandConfigReason(), {
-      recommended_commands: recommendedCommands().map(({ name, command }) => `${name}: ${command}`),
+      recommended_commands: recommendedCommands().map(
+        ({ name, command }) => `${name}: ${command}`,
+      ),
     });
   }
 
@@ -571,19 +674,32 @@ export async function runTicketChain(
       { directory: root },
     );
   } catch (error) {
-    return stop("failed", "state", `state pointer refused: ${messageOf(error)}`);
+    return stop(
+      "failed",
+      "state",
+      `state pointer refused: ${messageOf(error)}`,
+    );
   }
   position("state");
 
-  const basePointers: StepPointers = {
+  // The task-layer base pointers are rebuilt at every dispatch so the
+  // `deviations` brief reads the ledger as it stands at that moment: a deviation
+  // recorded mid-chain or by an earlier ticket reaches every later dispatch.
+  const basePointers = (): StepPointers => ({
     ticket_doc: ticketDocRel,
-    ...(existsSync(join(root, architectureRel)) ? { architecture: architectureRel } : {}),
+    ...(existsSync(join(root, architectureRel))
+      ? { architecture: architectureRel }
+      : {}),
     ...(brief.ticketBranch !== null ? { branch: brief.ticketBranch } : {}),
-  };
+    deviations: deviationBrief(effort, root),
+  });
   const initialContext = contextList(input.extraContext);
   gateWarnings = [...config.warnings];
   gateDiagnostics = [...config.diagnostics];
-  const gateWarningsList = (): string[] => [...gateWarnings, ...gateDiagnostics];
+  const gateWarningsList = (): string[] => [
+    ...gateWarnings,
+    ...gateDiagnostics,
+  ];
 
   const planningStop = (detail: string): ChainResult => {
     position("planning-work");
@@ -591,8 +707,7 @@ export async function runTicketChain(
   };
 
   type UncertaintyAnswer =
-    | { ok: true; resolutionPath: string }
-    | { ok: false; stop: ChainResult };
+    { ok: true; resolutionPath: string } | { ok: false; stop: ChainResult };
 
   /**
    * One uncertainty stop: read the file the worker left, put its contents to the
@@ -610,7 +725,10 @@ export async function runTicketChain(
     };
     const decline = (why: string): UncertaintyAnswer => {
       position("uncertainty");
-      return { ok: false, stop: stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields) };
+      return {
+        ok: false,
+        stop: stop("uncertainty", "tdd", `${uncertaintyRel}; ${why}`, fields),
+      };
     };
     if (!hasFile) {
       return decline(
@@ -624,7 +742,12 @@ export async function runTicketChain(
     }
     let answer: string | null | undefined;
     try {
-      answer = await deps.operatorResolution({ effort, ticket, path: uncertaintyRel, contents });
+      answer = await deps.operatorResolution({
+        effort,
+        ticket,
+        path: uncertaintyRel,
+        contents,
+      });
     } catch (error) {
       return decline(`asking the operator failed: ${messageOf(error)}`);
     }
@@ -645,14 +768,24 @@ export async function runTicketChain(
       position("uncertainty");
       return {
         ok: false,
-        stop: stop("failed", "uncertainty", `uncertainty resolution refused: ${messageOf(error)}`, fields),
+        stop: stop(
+          "failed",
+          "uncertainty",
+          `uncertainty resolution refused: ${messageOf(error)}`,
+          fields,
+        ),
       };
     }
     if (recorded === "") {
       position("uncertainty");
       return {
         ok: false,
-        stop: stop("failed", "uncertainty", "uncertainty resolution returned no path", fields),
+        stop: stop(
+          "failed",
+          "uncertainty",
+          "uncertainty resolution returned no path",
+          fields,
+        ),
       };
     }
     resolutionPath = recorded;
@@ -661,24 +794,32 @@ export async function runTicketChain(
 
   /**
    * Run one rung's attempt: the tdd worker and command gate under one mutable
-   * remaining budget, then verify, the feature-only deviation report, and the
-   * land step. A failed tdd, deviation or land dispatch and an exhausted
-   * budget come back as a climb; a verifier refusal, a scope stop, an
-   * uncertainty stop, planning work and a preflight or config stop are named
-   * stops that do not climb.
+   * remaining budget, then verify, the deviation report, and the land step. A
+   * failed tdd, deviation or land dispatch, an exhausted budget, an infeasible
+   * or unjustified spirit contradiction, and a verifier refusal whose recovery
+   * allowance or remaining budget is spent come back as a climb; a blocked or
+   * cancelled verification, an uncertainty stop, planning work and a preflight
+   * or config stop are named stops that do not climb. A deviation naming a
+   * divergence is recorded and the chain continues, while a clean report writes
+   * no ledger row; a feasible spirit contradiction is recorded and sent back to
+   * the implementation worker with guidance through the same recovery allowance.
    */
   const runAttempt = async (
     rung: number,
     attemptBudgetMs: number,
   ): Promise<ChainAttemptResult> => {
-    for (const key of Object.keys(refs) as Array<keyof ChainRefs>) delete refs[key];
+    for (const key of Object.keys(refs) as Array<keyof ChainRefs>)
+      delete refs[key];
     gateRecord = undefined;
     let remainingMs = Math.max(0, attemptBudgetMs);
-    // A recorded uncertainty resolution stays in the worker's context on every
-    // later attempt, including the attempts of a rung the ladder climbs to.
-    let tddContext: string[] =
-      resolutionPath !== undefined ? [...initialContext, resolutionPath] : [...initialContext];
-    let gateFailureBrief: string | undefined;
+    // A recorded uncertainty resolution and any deviation send-back guidance
+    // stay in the worker's context on every later attempt, including the
+    // attempts of a rung the ladder climbs to.
+    let tddContext: string[] = [
+      ...initialContext,
+      ...(resolutionPath !== undefined ? [resolutionPath] : []),
+      ...sendBackContext,
+    ];
     const attribution = attributionFor(rung);
 
     const climb = (
@@ -693,15 +834,26 @@ export async function runTicketChain(
       const carried = gate ?? gateRecord;
       return {
         kind: "climb",
-        failure: { step, reason, detail, ...(carried !== undefined ? { gate: carried } : {}) },
+        failure: {
+          step,
+          reason,
+          detail,
+          ...(carried !== undefined ? { gate: carried } : {}),
+        },
       };
     };
 
     const spendSince = (startedAt: number): void => {
-      remainingMs = Math.max(0, remainingMs - Math.max(0, Date.now() - startedAt));
+      remainingMs = Math.max(
+        0,
+        remainingMs - Math.max(0, Date.now() - startedAt),
+      );
     };
 
-    const refusedDispatch = (step: ChainStepName, first: Extract<Attempt<unknown>, { ok: false }>) =>
+    const refusedDispatch = (
+      step: ChainStepName,
+      first: Extract<Attempt<unknown>, { ok: false }>,
+    ) =>
       ({
         kind: "stop",
         result: stop("refused", step, first.detail),
@@ -709,22 +861,833 @@ export async function runTicketChain(
 
     const uncertaintyNow = (fields: TddFields | null): boolean =>
       existsSync(uncertaintyAbs) || fields?.uncertainty_stop === true;
-    const planningNow = (fields: TddFields | null): string => (fields?.planning_work ?? "").trim();
+    const planningNow = (fields: TddFields | null): string =>
+      (fields?.planning_work ?? "").trim();
 
-    let landed: ChainResult | null = null;
+    const allowance = createRecoveryAllowance();
+    // A refusal's findings are kept for the rest of the attempt so the climbs
+    // that call `withVerifierFindings` carry them (the gate climbs, the verify
+    // climb for a spent wall-clock budget, and every repair-gateway climb),
+    // while the `findings` pointer handed to the next implementation dispatch
+    // holds only a refusal no green verification has answered yet.
+    let verifierFindings: string[] | undefined;
+    let pendingFindings: string[] | undefined;
+    const recordRefusal = (findings: readonly string[]): void => {
+      verifierFindings = [...findings];
+      pendingFindings = [...findings];
+    };
+    // A climb after a refusal suffixes the findings onto its detail so the
+    // diagnostic rung still sees what the verifier said.
+    const withVerifierFindings = (detail: string): string =>
+      verifierFindings === undefined || verifierFindings.length === 0
+        ? detail
+        : `${detail}; verifier findings: ${verifierFindings.join("; ")}`;
+    const refusalDetail = (
+      findings: readonly string[],
+      exhaustion: string,
+    ): string => {
+      const listed =
+        findings.length === 0
+          ? "the verifier named no findings"
+          : findings.join("; ");
+      return `verification refused: ${listed} (${exhaustion})`;
+    };
 
-    // ── tdd and the command gate, inside the remaining rung budget ──────────
-    let tdd: StepOutcome<TddFields> | null = null;
-    for (;;) {
+    const judgmentFrom = (fields: {
+      spirit_divergence?: boolean;
+      fix_feasible?: boolean;
+      feasibility_reason?: string;
+      send_back?: string;
+    }): DeviationJudgment => ({
+      spirit_divergence: fields.spirit_divergence === true,
+      fix_feasible: fields.fix_feasible === true,
+      feasibility_reason:
+        typeof fields.feasibility_reason === "string"
+          ? fields.feasibility_reason
+          : "",
+      send_back: typeof fields.send_back === "string" ? fields.send_back : "",
+    });
+    const sendBackGuidance = (
+      judgment: DeviationJudgment,
+      divergences: readonly string[],
+    ): string => {
+      const advice =
+        oneLine(judgment.send_back) || oneLine(judgment.feasibility_reason);
+      const items = divergences
+        .map((item) => oneLine(item))
+        .filter((item) => item !== "");
+      return items.length === 0
+        ? `deviation send-back: ${advice}`
+        : `deviation send-back: ${advice}: ${items.join("; ")}`;
+    };
+    const deviationDetail = (
+      judgment: DeviationJudgment,
+      divergences: readonly string[],
+      why?: string,
+    ): string => {
+      const items = divergences
+        .map((item) => oneLine(item))
+        .filter((item) => item !== "");
+      const divergenceText =
+        items.length === 0 ? "no divergence named" : items.join("; ");
+      const justification =
+        oneLine(judgment.feasibility_reason) || "no feasibility justification";
+      const fix = judgment.fix_feasible ? "feasible fix" : "no feasible fix";
+      const base = `deviation: ${divergenceText}; ${fix}; justification: ${justification}`;
+      return why === undefined || why === "" ? base : `${base} (${why})`;
+    };
+    const addSendBackContext = (guidance: string): void => {
+      if (!sendBackContext.includes(guidance)) sendBackContext.push(guidance);
+      if (!tddContext.includes(guidance)) tddContext.push(guidance);
+    };
+    const recordDeviation = (args: {
+      categories: readonly DeviationCategory[];
+      divergences: readonly string[];
+      out_of_scope: boolean;
+      api_surface_changed: boolean;
+      report_path: string | null;
+      disposition: DeviationDisposition;
+      decision?: string;
+      reason?: string;
+    }): void => {
+      appendDeviationRow(
+        effort,
+        {
+          ticket,
+          level: input.level ?? null,
+          rung,
+          report_path: args.report_path,
+          categories: args.categories,
+          divergences: args.divergences,
+          out_of_scope: args.out_of_scope,
+          api_surface_changed: args.api_surface_changed,
+          disposition: args.disposition,
+          ...(args.decision !== undefined ? { decision: args.decision } : {}),
+          ...(args.reason !== undefined ? { reason: args.reason } : {}),
+        },
+        root,
+      );
+    };
+    type DeviationPolicyResult =
+      | { kind: "continue"; disposition: "recorded" }
+      | { kind: "send-back"; disposition: "sent-back"; guidance: string }
+      | { kind: "climb"; disposition: "escalated"; detail: string };
+    const applyDeviationPolicy = (args: {
+      judgment: DeviationJudgment;
+      divergences: readonly string[];
+      categories: readonly DeviationCategory[];
+      out_of_scope: boolean;
+      api_surface_changed: boolean;
+      report_path: string | null;
+      /**
+       * False when no implementation worker runs again on this path, so a
+       * send-back would carry guidance nobody reads.
+       */
+      sendBackAvailable?: boolean;
+    }): DeviationPolicyResult => {
+      const action = deviationAction(args.judgment);
+      if (action === "continue") {
+        // A clean report names no divergence: the committed report stays the
+        // evidence and the chain result still carries the judgment, but the
+        // ledger holds no row, so a clean ticket is not a recorded deviation.
+        const clean = cleanDeviationJudgment({
+          spirit_divergence: args.judgment.spirit_divergence,
+          divergences: args.divergences,
+          out_of_scope: args.out_of_scope,
+          api_surface_changed: args.api_surface_changed,
+        });
+        if (!clean) {
+          recordDeviation({ ...args, disposition: "recorded" });
+        }
+        return { kind: "continue", disposition: "recorded" };
+      }
+      if (action === "climb") {
+        const detail = deviationDetail(args.judgment, args.divergences);
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      if (args.sendBackAvailable === false) {
+        // No implementation worker will receive guidance on this path: a
+        // verifier refusal over an already-committed landing goes to the
+        // repairer, so the divergence is recorded without a send-back
+        // decision and without spending the send-back's recovery unit.
+        recordDeviation({ ...args, disposition: "recorded" });
+        return { kind: "continue", disposition: "recorded" };
+      }
+      const guidance = sendBackGuidance(args.judgment, args.divergences);
+      if (remainingMs <= 0) {
+        const detail = deviationDetail(
+          args.judgment,
+          args.divergences,
+          "the ticket's wall-clock budget was spent before the send-back could run",
+        );
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      if (allowance.remaining <= 0) {
+        const detail = deviationDetail(
+          args.judgment,
+          args.divergences,
+          "the rung's recovery allowance was spent",
+        );
+        recordDeviation({ ...args, disposition: "escalated", reason: detail });
+        return { kind: "climb", disposition: "escalated", detail };
+      }
+      recordDeviation({
+        ...args,
+        disposition: "sent-back",
+        decision: guidance,
+      });
+      allowance.take("deviation-send-back");
+      return { kind: "send-back", disposition: "sent-back", guidance };
+    };
+
+    const appendRepair = (input: {
+      trigger: RepairTrigger;
+      outcome: RepairOutcome;
+      changed_paths?: readonly string[];
+      reason: string;
+      detail?: string;
+      deviation?: string;
+    }): void => {
+      appendRepairRow(effort, { ticket, rung, ...input }, root);
+    };
+
+    const validateRepairPaths = async (
+      reported: readonly string[],
+    ): Promise<
+      { ok: true; paths: string[] } | { ok: false; reason: string }
+    > => {
+      const normalized: string[] = [];
+      for (const raw of reported) {
+        const path = normalizedRepoPath(raw);
+        if (path === null) {
+          return {
+            ok: false,
+            reason: `reported changed path '${String(raw)}' is not a repository-relative path`,
+          };
+        }
+        if (isTaskTreePath(path)) {
+          return {
+            ok: false,
+            reason: `a change under the task tree: ${path}`,
+          };
+        }
+        normalized.push(path);
+      }
+      const unique = [...new Set(normalized)];
+      let changed: string[];
+      try {
+        changed = (await git.changedPaths())
+          .map((path) => normalizedRepoPath(path) ?? path)
+          .filter((path) => path !== STATE_POINTER_REL);
+      } catch (error) {
+        return {
+          ok: false,
+          reason: `the working tree changes could not be read: ${messageOf(error)}`,
+        };
+      }
+      const working = new Set(changed);
+      for (const path of unique) {
+        if (!working.has(path)) {
+          return {
+            ok: false,
+            reason: `reported changed path '${path}' is not changed in the working tree`,
+          };
+        }
+      }
+      return { ok: true, paths: unique };
+    };
+
+    /**
+     * The gate record reaches every later step in the task layer. It is
+     * declared before the closures below that call it, so the repair gateway
+     * and the branch refresh never depend on their call order.
+     */
+    const withGate = (pointers: StepPointers): StepPointers => {
+      const gatePointer =
+        gateRecord !== undefined
+          ? gateBrief(gateRecord, gateWarningsList())
+          : undefined;
+      return gatePointer === undefined
+        ? pointers
+        : { ...pointers, gate: gatePointer };
+    };
+
+    /**
+     * The bounded repair gateway: consumes one unit of the attempt's shared
+     * recovery allowance, dispatches the mechanical repairer with the
+     * remaining wall-clock budget as its timeout, validates the reported paths
+     * against the working tree, commits accepted paths, and writes one repair
+     * row. The `landing` option marks the repair of a conflicted squash merge:
+     * its commit carries the semantic ticket landing subject and its row names
+     * every staged path the commit carried. A contract-change result records a
+     * deviation and never applies the change. The caller re-runs the gate and
+     * verification on `repaired`.
+     */
+    const repairGateway = async (
+      trigger: RepairTrigger,
+      failureDetail: string,
+      options: { conflictPaths?: readonly string[]; landing?: boolean } = {},
+    ): Promise<{ kind: "repaired"; changed: boolean } | ChainAttemptResult> => {
+      if (remainingMs <= 0) {
+        const detail = withVerifierFindings(
+          `${trigger} repair unavailable: the ticket's wall-clock budget was spent`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (!allowance.take("repair")) {
+        const detail = withVerifierFindings(
+          `${trigger} repair unavailable: the rung's recovery allowance was spent`,
+        );
+        return climb("repair", detail, detail);
+      }
+      const timeoutMs = remainingMs;
+      const compose = repairRequest({
+        effort,
+        ticket,
+        ...attribution,
+        pointers: withContext(
+          withGate({
+            ...basePointers(),
+            ...(brief.effortBranch !== null
+              ? { effort_branch: brief.effortBranch }
+              : {}),
+            ...(options.conflictPaths !== undefined &&
+            options.conflictPaths.length > 0
+              ? { conflict_paths: options.conflictPaths }
+              : {}),
+            last_failure: failureDetail,
+          }),
+          initialContext,
+        ),
+      });
+      const started = Date.now();
+      const dispatched = await dispatchStep<RepairResult>(
+        deps,
+        compose,
+        REPAIR_FIELDS_SCHEMA,
+        timeoutMs,
+      );
+      spendSince(started);
+      if (!dispatched.ok) {
+        const failedDetail = `step ${dispatched.nodeId} failed (${dispatched.reason}): ${dispatched.detail}`;
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: failedDetail,
+          detail: failureDetail,
+        });
+        if (
+          dispatched.reason === "blocked" ||
+          dispatched.reason === "cancelled"
+        ) {
+          return refusedDispatch("repair", dispatched);
+        }
+        const detail = withVerifierFindings(failedDetail);
+        return climb("repair", detail, detail);
+      }
+      refs.repair = dispatched.nodeId;
+      position("repair");
+      const fields = dispatched.fields;
+      const reason =
+        typeof fields.reason === "string" ? fields.reason.trim() : "";
+      const reported = Array.isArray(fields.changed_paths)
+        ? fields.changed_paths
+        : [];
+      if (fields.outcome === "contract-change") {
+        const proposed =
+          (typeof fields.contract_change === "string"
+            ? fields.contract_change.trim()
+            : "") ||
+          reason ||
+          "the ticket contract needs a change";
+        recordDeviation({
+          categories: ["spec"],
+          divergences: [proposed],
+          out_of_scope: false,
+          api_surface_changed: false,
+          report_path: null,
+          disposition: "recorded",
+        });
+        appendRepair({
+          trigger,
+          outcome: "contract-change",
+          changed_paths: [],
+          reason: reason || proposed,
+          detail: failureDetail,
+          deviation: proposed,
+        });
+        const detail = withVerifierFindings(
+          `${trigger} repair contract change: ${proposed}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (fields.outcome === "unrepairable") {
+        const why = reason || "the repairer could not repair the failure";
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(
+          `${trigger} repair unrepairable: ${why}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      if (fields.outcome !== "repaired") {
+        const why = `the repairer returned an unknown outcome: ${String(fields.outcome)}`;
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: why,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(`repair rejected: ${why}`);
+        return climb("repair", detail, detail);
+      }
+      const validated = await validateRepairPaths(reported);
+      if (!validated.ok) {
+        appendRepair({
+          trigger,
+          outcome: "unrepairable",
+          changed_paths: [],
+          reason: validated.reason,
+          detail: failureDetail,
+        });
+        const detail = withVerifierFindings(
+          `repair rejected: ${validated.reason}`,
+        );
+        return climb("repair", detail, detail);
+      }
+      const accepted = validated.paths;
+      const landingCommit = options.landing === true;
+      const commitSubject = landingCommit
+        ? `ticket(${ticket}): ${ticketTitle}`
+        : `fix(repair): repair the ${trigger} failure for ${ticket}`;
+      let committed = accepted;
+      if (accepted.length > 0) {
+        try {
+          await git.add(accepted);
+          if (landingCommit) {
+            // The land worker's squash merge staged the ticket's whole diff;
+            // the commit carries all of it, so the repair row names every
+            // committed path rather than only the repaired conflict path.
+            const staged = (await git.stagedPaths())
+              .map((path) => normalizedRepoPath(path) ?? path)
+              .filter((path) => path !== STATE_POINTER_REL);
+            committed = [...new Set([...staged, ...accepted])].sort();
+          }
+          await git.commit(commitSubject);
+        } catch (error) {
+          const why = `the repair could not be committed: ${messageOf(error)}`;
+          appendRepair({
+            trigger,
+            outcome: "unrepairable",
+            changed_paths: [],
+            reason: why,
+            detail: failureDetail,
+          });
+          const detail = withVerifierFindings(why);
+          return climb("repair", detail, detail);
+        }
+      }
+      appendRepair({
+        trigger,
+        outcome: "repaired",
+        changed_paths: committed,
+        reason: reason || "repaired",
+        detail: failureDetail,
+      });
+      return { kind: "repaired", changed: accepted.length > 0 };
+    };
+
+    type RefreshOutcome =
+      | { kind: "ok" }
+      | { kind: "rebased" }
+      | { kind: "repaired"; changed: boolean }
+      | { kind: "fail"; result: ChainAttemptResult };
+
+    const abortRebaseNote = async (): Promise<string> => {
+      try {
+        await git.rebaseAbort();
+        return "";
+      } catch (error) {
+        return `; aborting the rebase failed: ${messageOf(error)}`;
+      }
+    };
+
+    const abortMergeNote = async (): Promise<string> => {
+      try {
+        await git.mergeAbort();
+        return "";
+      } catch (error) {
+        return `; aborting the conflicted merge failed: ${messageOf(error)}`;
+      }
+    };
+
+    const withFailureNote = (
+      result: ChainAttemptResult,
+      note: string,
+    ): ChainAttemptResult => {
+      if (note === "" || result.kind !== "climb") return result;
+      return climb(
+        result.failure.step,
+        `${result.failure.reason}${note}`,
+        `${result.failure.detail}${note}`,
+        result.failure.gate,
+      );
+    };
+
+    // The private branch refresh: check the ticket branch out and rebase it
+    // onto the current local effort branch before verification and before
+    // landing. A current branch is a no-op; no fetch ever runs from origin. A
+    // conflict is dispatched to the bounded repairer; the accepted paths are
+    // committed, the rebase continues, and a further conflict on a later
+    // commit goes back through the repair gateway while the allowance lasts.
+    // A clean stale rebase re-runs the gate and verification as well; a
+    // repaired conflict does so when source changed. A failed repair aborts the
+    // rebase cleanly before the chain climbs.
+    const refreshTicketBranch = async (
+      step: "verify" | "land",
+    ): Promise<RefreshOutcome> => {
+      if (brief.ticketBranch === null || brief.effortBranch === null)
+        return { kind: "ok" };
+      try {
+        await git.checkout(brief.ticketBranch);
+      } catch (error) {
+        const detail =
+          `the ticket branch '${brief.ticketBranch}' could not be checked out for the branch refresh: ` +
+          messageOf(error);
+        return { kind: "fail", result: climb(step, detail, detail) };
+      }
+      let outcome;
+      try {
+        outcome = await git.rebaseOnto(brief.effortBranch);
+      } catch (error) {
+        const detail =
+          `the branch refresh of '${brief.ticketBranch}' onto '${brief.effortBranch}' failed: ` +
+          messageOf(error);
+        return { kind: "fail", result: climb(step, detail, detail) };
+      }
+      if (outcome.status === "rebased") return { kind: "rebased" };
+      if (outcome.status !== "conflict") return { kind: "ok" };
+      let paths = outcome.paths;
+      let changed = false;
+      for (;;) {
+        const detail = `branch refresh conflict: ${paths.join(", ")}`;
+        const repaired = await repairGateway("refresh", detail, {
+          conflictPaths: paths,
+        });
+        if (repaired.kind !== "repaired") {
+          const note = await abortRebaseNote();
+          return { kind: "fail", result: withFailureNote(repaired, note) };
+        }
+        if (repaired.changed) changed = true;
+        let continued;
+        try {
+          continued = await git.rebaseContinue();
+        } catch (error) {
+          const note = await abortRebaseNote();
+          const message =
+            `the branch refresh could not continue after the repair: ${messageOf(error)}` +
+            note;
+          return { kind: "fail", result: climb(step, message, message) };
+        }
+        if (continued.status === "completed") {
+          return { kind: "repaired", changed };
+        }
+        // A multi-commit rebase can conflict again on the next commit: route
+        // its conflicted paths back through the same repair gateway while the
+        // shared allowance and remaining budget last.
+        paths = continued.paths;
+      }
+    };
+
+    let deviation: ChainResult["deviation"];
+
+    // The command gate, with bounded mechanical repair on failure: a failing
+    // gate consumes one unit of the shared allowance, the repairer fixes it,
+    // the chain commits accepted paths, and the gate runs again.
+    const runGateCycle = async (): Promise<ChainAttemptResult | null> => {
+      if (deps.runCommand === undefined) {
+        position("command-gate");
+        return {
+          kind: "stop",
+          result: stop(
+            "failed",
+            "command-gate",
+            "the command gate has no command runner seam to run the declared commands through",
+          ),
+        };
+      }
+      for (;;) {
+        if (remainingMs <= 0) {
+          position("command-gate");
+          const detail = withVerifierFindings(
+            "the ticket's wall-clock budget was spent before the command gate ran",
+          );
+          return climb("command-gate", detail, detail);
+        }
+        const gate = await runCommandGate({
+          effort,
+          ticket,
+          config,
+          run: deps.runCommand,
+          remainingMs,
+        });
+        remainingMs = gate.remainingMs;
+        gateRecord = gate.record;
+        position("command-gate");
+        if (gate.ok) return null;
+        const failureBrief = gateBrief(gate.record, gateWarningsList());
+        if (remainingMs <= 0) {
+          const detail = withVerifierFindings(`command gate: ${failureBrief}`);
+          return climb("command-gate", detail, detail, gate.record);
+        }
+        const repaired = await repairGateway("gate", failureBrief);
+        if (repaired.kind !== "repaired") return repaired;
+      }
+    };
+
+    type VerifyPhaseOutcome =
+      | { kind: "passed"; verified: StepOutcome<VerifyFields> }
+      | { kind: "refused"; findings: string[]; sentBack: boolean }
+      | { kind: "result"; result: ChainAttemptResult };
+
+    // The verification phase: the optional stale-branch refresh (with conflict
+    // repair), the verifier dispatch with its one missing-verdict retry, and
+    // the deviation policy a stated refusal's spirit divergence runs through.
+    // A refusal comes back as `refused`; `sentBack` is true when the deviation
+    // policy already sent the findings back with guidance and spent the
+    // send-back's recovery unit, so the caller's feedback rule takes no second
+    // unit. On `landed` state the ticket diff is already committed on the
+    // effort branch: no recovery unit is spent here, a spirit divergence is
+    // recorded without send-back guidance, and the caller feeds the refusal to
+    // the repair path instead of re-entering implementation.
+    const runVerifyPhase = async (options: {
+      refresh: boolean;
+      landed?: boolean;
+    }): Promise<VerifyPhaseOutcome> => {
+      if (options.refresh) {
+        const refresh = await refreshTicketBranch("verify");
+        if (refresh.kind === "fail")
+          return { kind: "result", result: refresh.result };
+        if (
+          refresh.kind === "rebased" ||
+          (refresh.kind === "repaired" && refresh.changed)
+        ) {
+          const gated = await runGateCycle();
+          if (gated !== null) return { kind: "result", result: gated };
+        }
+      }
+      // The gate record reaches every reviewing step after the gate in the task
+      // layer, so the agent knows the commands already ran and does not re-run
+      // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
+      const composeVerify = (extra: readonly string[]): StepRequest =>
+        verifyRequest({
+          effort,
+          ticket,
+          ...attribution,
+          pointers: withContext(withGate(basePointers()), extra),
+        });
+      let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null =
+        null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (remainingMs <= 0) {
+          position("verify");
+          const detail = withVerifierFindings(
+            "the ticket's wall-clock budget was spent before the verify step ran",
+          );
+          return { kind: "result", result: climb("verify", detail, detail) };
+        }
+        const verifyStarted = Date.now();
+        const result = await dispatchStep<VerifyFields>(
+          deps,
+          composeVerify(initialContext),
+          VERIFY_FIELDS_SCHEMA,
+          remainingMs,
+        );
+        spendSince(verifyStarted);
+        if (result.ok) {
+          if (result.fields.verdict === "pass") {
+            refs.verify = result.nodeId;
+            // The refusal the last cycle fed back is answered: a send-back or a
+            // landing conflict that re-enters the implementation cycle must not
+            // hand the worker the stale findings.
+            pendingFindings = undefined;
+            position("verify");
+            return { kind: "passed", verified: result };
+          }
+          // A stated refusal is handed back to the caller as `refused`: the
+          // ordinary feedback rule spends a recovery unit and re-enters
+          // implementation, while the landed recheck sends the findings to the
+          // repairer instead. A refusal that also raises a spirit divergence
+          // goes through the deviation policy first.
+          position("verify");
+          const findings = result.fields.findings;
+          const judgment = judgmentFrom(result.fields);
+          if (judgment.spirit_divergence) {
+            const policy = applyDeviationPolicy({
+              judgment,
+              divergences: findings,
+              categories: ["spec"],
+              out_of_scope: false,
+              api_surface_changed: false,
+              report_path: deviationReportRel,
+              // A landed refusal never reaches an implementation worker, so
+              // its send-back records the divergence without guidance or a
+              // unit of the rung allowance.
+              sendBackAvailable: options.landed !== true,
+            });
+            if (policy.kind === "climb") {
+              return {
+                kind: "result",
+                result: climb("verify", policy.detail, policy.detail),
+              };
+            }
+            if (policy.kind === "send-back") {
+              recordRefusal(findings);
+              addSendBackContext(policy.guidance);
+              return { kind: "refused", findings, sentBack: true };
+            }
+          }
+          recordRefusal(findings);
+          return { kind: "refused", findings, sentBack: false };
+        }
+        lastVerify = result;
+        if (result.reason === "blocked" || result.reason === "cancelled") {
+          position("verify");
+          return {
+            kind: "result",
+            result: {
+              kind: "stop",
+              result: stop("refused", "verify", result.detail),
+            },
+          };
+        }
+        // A missing verdict marker gets one retry; the loop runs at most twice.
+      }
+      position("verify");
+      return {
+        kind: "result",
+        result: {
+          kind: "stop",
+          result: stop(
+            "failed",
+            "verify",
+            `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
+          ),
+        },
+      };
+    };
+
+    // The ordinary verifier-feedback rule for a non-landed refusal: the
+    // findings go back to the implementation worker while the shared rung
+    // allowance and the remaining budget last, and the chain climbs with them
+    // once either is spent. A deviation send-back already wrote its row and
+    // spent the send-back's unit, so it re-enters implementation without a
+    // second unit.
+    const feedBackRefusal = (refusal: {
+      findings: readonly string[];
+      sentBack: boolean;
+    }): ChainAttemptResult | null => {
+      if (refusal.sentBack) return null;
+      if (remainingMs <= 0) {
+        const detail = refusalDetail(
+          refusal.findings,
+          "the ticket's wall-clock budget was spent before verifier feedback could run",
+        );
+        return climb("verify", detail, detail);
+      }
+      if (!allowance.take("verifier-feedback")) {
+        const detail = refusalDetail(
+          refusal.findings,
+          "the rung's recovery allowance was spent",
+        );
+        return climb("verify", detail, detail);
+      }
+      return null;
+    };
+
+    // Re-check the gate and verification on a repaired landing that is already
+    // committed on the effort branch. A verifier refusal here is fed to the
+    // bounded repairer against the effort-branch content while the shared
+    // allowance and the rung budget last, and climbs with the findings once
+    // either is spent. The implementation worker is never dispatched again
+    // for a diff that already landed.
+    const recheckLandedState = async (): Promise<ChainAttemptResult | null> => {
+      for (;;) {
+        const gated = await runGateCycle();
+        if (gated !== null) return gated;
+        const rechecked = await runVerifyPhase({
+          refresh: false,
+          landed: true,
+        });
+        if (rechecked.kind === "result") return rechecked.result;
+        if (rechecked.kind === "passed") return null;
+        const findings = rechecked.findings;
+        if (remainingMs <= 0) {
+          const detail = refusalDetail(
+            findings,
+            "the ticket's wall-clock budget was spent before verifier feedback could run",
+          );
+          return climb("verify", detail, detail);
+        }
+        if (allowance.remaining <= 0) {
+          const detail = refusalDetail(
+            findings,
+            "the rung's recovery allowance was spent",
+          );
+          return climb("verify", detail, detail);
+        }
+        const listed =
+          findings.length === 0
+            ? "the verifier named no findings"
+            : findings.join("; ");
+        const repaired = await repairGateway(
+          "landing",
+          `verification refused: ${listed}`,
+        );
+        if (repaired.kind !== "repaired") return repaired;
+      }
+    };
+
+    const branchRequired =
+      brief.ticketBranch !== null && brief.effortBranch !== null;
+
+    // Each verifier refusal or deviation send-back feeds into one fresh
+    // implementation, gate, and verification cycle while the allowance and
+    // remaining budget hold. A refusal on an already-landed repair is handled
+    // by the landing path's recheck instead, never by dispatching tdd again.
+    implementationCycle: for (;;) {
+      // The ticket branch is checked out before any implementation worker runs.
+      // A failed landing or a landing conflict repair can leave the effort
+      // branch checked out, so the checkout is recovered at the top of every
+      // cycle, not only at attempt start.
+      if (brief.ticketBranch !== null) {
+        try {
+          await git.checkout(brief.ticketBranch);
+        } catch (error) {
+          const detail = `the ticket branch '${brief.ticketBranch}' could not be checked out for the implementation cycle: ${messageOf(error)}`;
+          return climb("branch", detail, detail);
+        }
+      }
+
+      // ── tdd, inside the remaining rung budget ─────────────────────────────
+      let tdd: StepOutcome<TddFields> | null = null;
       while (tdd === null) {
         const attemptBudget = remainingMs;
         const gatePointer =
-          gateFailureBrief ??
-          (gateWarningsList().length > 0
+          gateWarningsList().length > 0
             ? gateWarningsList()
                 .map((warning) => `warning: ${warning}`)
                 .join("; ")
-            : undefined);
+            : undefined;
         const composeTdd = (extra: readonly string[]): StepRequest =>
           tddRequest({
             effort,
@@ -732,8 +1695,11 @@ export async function runTicketChain(
             ...attribution,
             pointers: withContext(
               {
-                ...basePointers,
+                ...basePointers(),
                 budget: attemptBudget,
+                ...(pendingFindings !== undefined
+                  ? { findings: pendingFindings }
+                  : {}),
                 ...(gatePointer !== undefined ? { gate: gatePointer } : {}),
               },
               extra,
@@ -761,7 +1727,10 @@ export async function runTicketChain(
         }
         if (!first.ok) {
           if (first.reason === "blocked" || first.reason === "cancelled") {
-            return { kind: "stop", result: stop("refused", "tdd", first.detail) };
+            return {
+              kind: "stop",
+              result: stop("refused", "tdd", first.detail),
+            };
           }
           const detail = `step ${first.nodeId} failed (${first.reason}): ${first.detail}`;
           return climb("tdd", detail, detail);
@@ -771,119 +1740,24 @@ export async function runTicketChain(
       refs.tdd = tdd.nodeId;
       position("tdd");
 
-      // The command gate: declared commands in config order, then either
-      // verify or another implementation pass inside the remaining budget.
-      if (deps.runCommand === undefined) {
-        position("command-gate");
-        return {
-          kind: "stop",
-          result: stop(
-            "failed",
-            "command-gate",
-            "the command gate has no command runner seam to run the declared commands through",
-          ),
-        };
-      }
-      if (remainingMs <= 0) {
-        position("command-gate");
-        const detail = "the ticket's wall-clock budget was spent before the command gate ran";
-        return climb("command-gate", detail, detail);
-      }
-      const gate = await runCommandGate({
-        effort,
-        ticket,
-        config,
-        run: deps.runCommand,
-        remainingMs,
-      });
-      remainingMs = gate.remainingMs;
-      gateRecord = gate.record;
-      position("command-gate");
-      if (gate.ok) break;
-      if (remainingMs <= 0) {
-        const detail = `command gate: ${gateBrief(gate.record, gateWarningsList())}`;
-        return climb("command-gate", detail, detail, gate.record);
-      }
-      gateFailureBrief = gateBrief(gate.record, gateWarningsList());
-      tdd = null;
-    }
+      // ── the command gate, with bounded mechanical repair on failure ───────
+      const gateFailure = await runGateCycle();
+      if (gateFailure !== null) return gateFailure;
 
-    // The gate record reaches every reviewing step after the gate in the task
-    // layer, so the agent knows the commands already ran and does not re-run
-    // them. The one rendering is `gateBrief`, the same one the tdd brief uses.
-    const gatePointer =
-      gateRecord !== undefined ? gateBrief(gateRecord, gateWarningsList()) : undefined;
-    const withGate = (pointers: StepPointers): StepPointers =>
-      gatePointer === undefined ? pointers : { ...pointers, gate: gatePointer };
+      // ── verification, after the branch refresh and any conflict repair ────
+      const verification = await runVerifyPhase({ refresh: true });
+      if (verification.kind === "result") return verification.result;
+      if (verification.kind === "refused") {
+        const answered = feedBackRefusal(verification);
+        if (answered !== null) return answered;
+        continue implementationCycle;
+      }
 
-    // ── Verification (every ticket), verdict-gated fail-closed ───────────────
-    const composeVerify = (extra: readonly string[]): StepRequest =>
-      verifyRequest({
-        effort,
-        ticket,
-        ...attribution,
-        pointers: withContext(withGate(basePointers), extra),
-      });
-    let verified: StepOutcome<VerifyFields> | null = null;
-    let lastVerify: Extract<Attempt<VerifyFields>, { ok: false }> | null = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (remainingMs <= 0) {
-        position("verify");
-        const detail = "the ticket's wall-clock budget was spent before the verify step ran";
-        return climb("verify", detail, detail);
-      }
-      const verifyStarted = Date.now();
-      const result = await dispatchStep<VerifyFields>(
-        deps,
-        composeVerify(initialContext),
-        VERIFY_FIELDS_SCHEMA,
-        remainingMs,
-      );
-      spendSince(verifyStarted);
-      if (result.ok) {
-        if (result.fields.verdict === "pass") {
-          verified = result;
-          break;
-        }
-        // A stated refusal is never retried and does not climb.
-        position("verify");
-        return {
-          kind: "stop",
-          result: stop("refused", "verify", "verification refused", {
-            findings: result.fields.findings,
-          }),
-        };
-      }
-      lastVerify = result;
-      if (result.reason === "blocked" || result.reason === "cancelled") {
-        position("verify");
-        return {
-          kind: "stop",
-          result: stop("refused", "verify", result.detail),
-        };
-      }
-      // A missing verdict marker gets one retry; the loop runs at most twice.
-    }
-    if (verified === null) {
-      position("verify");
-      return {
-        kind: "stop",
-        result: stop(
-          "failed",
-          "verify",
-          `verification returned no verdict: ${lastVerify?.detail ?? "missing verdict"}`,
-        ),
-      };
-    }
-    refs.verify = verified.nodeId;
-    position("verify");
-
-    // ── The feature-only deviation report ──────────────────────────────────
-    let deviation: ChainResult["deviation"];
-    if (subtype === "feature") {
+      // ── The deviation report, run for both ticket subtypes ────────────────
       if (remainingMs <= 0) {
         position("deviation");
-        const detail = "the ticket's wall-clock budget was spent before the deviation step ran";
+        const detail =
+          "the ticket's wall-clock budget was spent before the deviation step ran";
         return climb("deviation", detail, detail);
       }
       const deviationStarted = Date.now();
@@ -895,8 +1769,10 @@ export async function runTicketChain(
           ...attribution,
           pointers: withContext(
             withGate({
-              ...basePointers,
-              ...(brief.effortBranch !== null ? { base: brief.effortBranch } : {}),
+              ...basePointers(),
+              ...(brief.effortBranch !== null
+                ? { base: brief.effortBranch }
+                : {}),
             }),
             initialContext,
           ),
@@ -906,7 +1782,10 @@ export async function runTicketChain(
       );
       spendSince(deviationStarted);
       if (!deviationFirst.ok) {
-        if (deviationFirst.reason === "blocked" || deviationFirst.reason === "cancelled") {
+        if (
+          deviationFirst.reason === "blocked" ||
+          deviationFirst.reason === "cancelled"
+        ) {
           return refusedDispatch("deviation", deviationFirst);
         }
         return climb(
@@ -916,89 +1795,176 @@ export async function runTicketChain(
         );
       }
       refs.deviation = deviationFirst.nodeId;
+      position("deviation");
+      const deviationJudgment = judgmentFrom(deviationFirst.fields);
+      const deviationCategories = Array.isArray(
+        deviationFirst.fields.categories,
+      )
+        ? [...deviationFirst.fields.categories]
+        : [];
+      const deviationPolicy = applyDeviationPolicy({
+        judgment: deviationJudgment,
+        divergences: deviationFirst.fields.divergences,
+        categories: deviationCategories,
+        out_of_scope: deviationFirst.fields.out_of_scope,
+        api_surface_changed: deviationFirst.fields.api_surface_changed,
+        report_path: deviationReportRel,
+      });
       deviation = {
         divergences: deviationFirst.fields.divergences,
         out_of_scope: deviationFirst.fields.out_of_scope,
         api_surface_changed: deviationFirst.fields.api_surface_changed,
+        categories: deviationCategories,
+        spirit_divergence: deviationJudgment.spirit_divergence,
+        fix_feasible: deviationJudgment.fix_feasible,
+        feasibility_reason: deviationJudgment.feasibility_reason,
+        send_back: deviationJudgment.send_back,
+        disposition: deviationPolicy.disposition,
       };
-      position("deviation");
-      if (deviationFirst.fields.out_of_scope || deviationFirst.fields.api_surface_changed) {
-        return {
-          kind: "stop",
-          result: stop(
-            "scope-stop",
-            "deviation",
-            scopeStopReason(deviationFirst.fields, ticket, brief.ticketBranch, deviationReportRel),
-            { deviation },
-          ),
-        };
+      if (deviationPolicy.kind === "climb") {
+        return climb(
+          "deviation",
+          deviationPolicy.detail,
+          deviationPolicy.detail,
+        );
       }
-    }
+      if (deviationPolicy.kind === "send-back") {
+        addSendBackContext(deviationPolicy.guidance);
+        continue implementationCycle;
+      }
 
-    // ── The land step merges the ticket branch and deletes it ──────────────
-    if (remainingMs <= 0) {
-      position("land");
-      const detail = "the ticket's wall-clock budget was spent before the land step ran";
-      return climb("land", detail, detail);
-    }
-    const landStarted = Date.now();
-    const landFirst = await dispatchStep<LandFields>(
-      deps,
-      landRequest({
-        effort,
-        ticket,
-        ...attribution,
-        pointers: withContext(
-          withGate({
-            ...basePointers,
-            ...(brief.effortBranch !== null ? { effort_branch: brief.effortBranch } : {}),
-            ...(brief.mergeFlag !== null ? { merge_flag: brief.mergeFlag } : {}),
-          }),
-          initialContext,
-        ),
-      }),
-      LAND_FIELDS_SCHEMA,
-      remainingMs,
-    );
-    spendSince(landStarted);
-    if (!landFirst.ok) {
-      if (landFirst.reason === "blocked" || landFirst.reason === "cancelled") {
-        return refusedDispatch("land", landFirst);
+      // ── The land step squash-lands the ticket branch and deletes it ───────
+      if (remainingMs <= 0) {
+        position("land");
+        const detail =
+          "the ticket's wall-clock budget was spent before the land step ran";
+        return climb("land", detail, detail);
       }
-      return climb(
-        "land",
-        `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
-        `step ${landFirst.nodeId} failed (${landFirst.reason}): ${landFirst.detail}`,
-      );
+      // Before landing the stale ticket branch is rebased onto the current
+      // local effort branch again; a current branch is a no-op.
+      const landRefresh = await refreshTicketBranch("land");
+      if (landRefresh.kind === "fail") return landRefresh.result;
+      if (
+        landRefresh.kind === "rebased" ||
+        (landRefresh.kind === "repaired" && landRefresh.changed)
+      ) {
+        const gated = await runGateCycle();
+        if (gated !== null) return gated;
+        const rechecked = await runVerifyPhase({ refresh: false });
+        if (rechecked.kind === "result") return rechecked.result;
+        if (rechecked.kind === "refused") {
+          const answered = feedBackRefusal(rechecked);
+          if (answered !== null) return answered;
+          continue implementationCycle;
+        }
+      }
+      for (;;) {
+        if (remainingMs <= 0) {
+          position("land");
+          const detail =
+            "the ticket's wall-clock budget was spent before the land step ran";
+          return climb("land", detail, detail);
+        }
+        const landStarted = Date.now();
+        const landAttempt = await dispatchStep<LandFields>(
+          deps,
+          landRequest({
+            effort,
+            ticket,
+            ...attribution,
+            pointers: withContext(
+              withGate({
+                ...basePointers(),
+                ...(brief.effortBranch !== null
+                  ? { effort_branch: brief.effortBranch }
+                  : {}),
+                ...(brief.mergeFlag !== null
+                  ? { merge_flag: brief.mergeFlag }
+                  : {}),
+              }),
+              initialContext,
+            ),
+          }),
+          LAND_FIELDS_SCHEMA,
+          remainingMs,
+        );
+        spendSince(landStarted);
+        if (!landAttempt.ok) {
+          if (
+            landAttempt.reason === "blocked" ||
+            landAttempt.reason === "cancelled"
+          ) {
+            return refusedDispatch("land", landAttempt);
+          }
+          return climb(
+            "land",
+            `step ${landAttempt.nodeId} failed (${landAttempt.reason}): ${landAttempt.detail}`,
+            `step ${landAttempt.nodeId} failed (${landAttempt.reason}): ${landAttempt.detail}`,
+          );
+        }
+        const landFields = landAttempt.fields;
+        const conflictPaths = Array.isArray(landFields.conflict_paths)
+          ? landFields.conflict_paths.filter(
+              (path) => typeof path === "string" && path.trim() !== "",
+            )
+          : [];
+        if (conflictPaths.length > 0) {
+          // The land worker left a conflicted squash merge in progress with
+          // the paths it reported. The bounded repairer resolves it; the
+          // resolved squash is committed as the ticket's semantic landing
+          // commit, the gate and verification run again when source changed
+          // (a refusal going to the repairer, not tdd), and landing is retried
+          // within the allowance.
+          const detail = `landing conflict: ${conflictPaths.join(", ")}`;
+          const repaired = await repairGateway("landing", detail, {
+            conflictPaths,
+            landing: true,
+          });
+          if (repaired.kind !== "repaired") {
+            const note = branchRequired ? await abortMergeNote() : "";
+            return withFailureNote(repaired, note);
+          }
+          if (repaired.changed) {
+            const landedCheck = await recheckLandedState();
+            if (landedCheck !== null) return landedCheck;
+          }
+          continue;
+        }
+        if (
+          branchRequired &&
+          !(landFields.merged === true && landFields.branch_deleted === true)
+        ) {
+          const detail =
+            `the land step did not land the ticket: merged=${String(landFields.merged)}, ` +
+            `branch_deleted=${String(landFields.branch_deleted)}`;
+          return climb("land", detail, detail);
+        }
+        refs.land = landAttempt.nodeId;
+        position("land");
+        const landed: ChainResult = {
+          ok: true,
+          outcome: "landed",
+          ticket,
+          step: "land",
+          refs: { ...refs },
+          reason: "",
+          ...(resolutionPath !== undefined
+            ? { resolution_path: resolutionPath }
+            : {}),
+          ...(deviation !== undefined ? { deviation } : {}),
+          ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
+          ...(gateWarnings.length > 0
+            ? { gate_warnings: [...gateWarnings] }
+            : {}),
+          ...(gateDiagnostics.length > 0
+            ? { gate_diagnostics: [...gateDiagnostics] }
+            : {}),
+          merged: landFields.merged === true,
+          branch_deleted: landFields.branch_deleted === true,
+        };
+        return { kind: "landed", result: landed };
+      }
     }
-    const branchRequired = brief.ticketBranch !== null && brief.effortBranch !== null;
-    if (
-      branchRequired &&
-      !(landFirst.fields.merged === true && landFirst.fields.branch_deleted === true)
-    ) {
-      const detail =
-        `the land step did not land the ticket: merged=${String(landFirst.fields.merged)}, ` +
-        `branch_deleted=${String(landFirst.fields.branch_deleted)}`;
-      return climb("land", detail, detail);
-    }
-    refs.land = landFirst.nodeId;
-    position("land");
-    landed = {
-      ok: true,
-      outcome: "landed",
-      ticket,
-      step: "land",
-      refs: { ...refs },
-      reason: "",
-      ...(resolutionPath !== undefined ? { resolution_path: resolutionPath } : {}),
-      ...(deviation !== undefined ? { deviation } : {}),
-      ...(gateRecord !== undefined ? { gate: gateRecord } : {}),
-      ...(gateWarnings.length > 0 ? { gate_warnings: [...gateWarnings] } : {}),
-      ...(gateDiagnostics.length > 0 ? { gate_diagnostics: [...gateDiagnostics] } : {}),
-      merged: landFirst.fields.merged === true,
-      branch_deleted: landFirst.fields.branch_deleted === true,
-    };
-    return { kind: "landed", result: landed };
   };
 
   // ── 4. The escalation ladder around the attempts ──────────────────────────
@@ -1009,10 +1975,7 @@ export async function runTicketChain(
   let lastGateRecord: GateRecord | undefined;
   let redeployBudget: number | undefined;
 
-  const escalate = (
-    step: string,
-    diagnosis: string,
-  ): ChainResult => {
+  const escalate = (step: string, diagnosis: string): ChainResult => {
     const question = escalationQuestion(ticket);
     const escalation = escalationSummary({
       effort,
@@ -1039,9 +2002,14 @@ export async function runTicketChain(
   // ticket's rung rows is what re-enables a fresh attempt.
   if (rung > DIAGNOSTIC_RUNG) {
     const lastDiagnostic = lastDiagnosticEndRow(effort, ticket, root);
-    const outcome = typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
-    if (typeof lastDiagnostic?.proposal === "string") proposal = lastDiagnostic.proposal;
-    if (rung === REDEPLOY_RUNG && (outcome === "redeploy" || outcome === "escalated")) {
+    const outcome =
+      typeof lastDiagnostic?.outcome === "string" ? lastDiagnostic.outcome : "";
+    if (typeof lastDiagnostic?.proposal === "string")
+      proposal = lastDiagnostic.proposal;
+    if (
+      rung === REDEPLOY_RUNG &&
+      (outcome === "redeploy" || outcome === "escalated")
+    ) {
       const next = lastDiagnostic?.nextBudgetMs;
       redeployBudget =
         typeof next === "number" && Number.isFinite(next)
@@ -1057,7 +2025,9 @@ export async function runTicketChain(
 
   for (;;) {
     if (rung === DIAGNOSTIC_RUNG) {
-      writeRungStart(effort, ticket, rung, root, { budgetMs: originalBudgetMs });
+      writeRungStart(effort, ticket, rung, root, {
+        budgetMs: originalBudgetMs,
+      });
       position("diagnostic");
       const attempts = ladderAttempts(effort, ticket, root).filter(
         (attempt) => attempt.outcome !== "running",
@@ -1072,7 +2042,7 @@ export async function runTicketChain(
           ...attributionFor(DIAGNOSTIC_RUNG),
           pointers: withContext(
             {
-              ...basePointers,
+              ...basePointers(),
               attempts: history,
               last_failure: evidenceFailure,
               ...(lastGateRecord !== undefined
@@ -1116,7 +2086,9 @@ export async function runTicketChain(
         return escalate(
           "diagnostic",
           `diagnostic proposal: ${diagnostic.fields.proposal}` +
-            (evidenceFailure === "" ? "" : `; last failure: ${evidenceFailure}`),
+            (evidenceFailure === ""
+              ? ""
+              : `; last failure: ${evidenceFailure}`),
         );
       }
       if (diagnostic.fields.outcome === "split") {
@@ -1128,7 +2100,7 @@ export async function runTicketChain(
             ...attributionFor(DIAGNOSTIC_RUNG),
             pointers: withContext(
               {
-                ...basePointers,
+                ...basePointers(),
                 attempts: history,
                 last_failure: evidenceFailure,
                 proposal,
@@ -1164,8 +2136,13 @@ export async function runTicketChain(
             { selector: ticket, subtickets: splitSeedsOf(split.fields) },
             { directory: root },
           );
-          const details = typeof out === "string" ? {} : (out.details as Record<string, unknown>);
-          const created = Array.isArray(details.created) ? (details.created as string[]) : [];
+          const details =
+            typeof out === "string"
+              ? {}
+              : (out.details as Record<string, unknown>);
+          const created = Array.isArray(details.created)
+            ? (details.created as string[])
+            : [];
           const reason = `ticket ${ticket} split into ${created.join(", ")}`;
           writeRungEnd(effort, ticket, rung, root, {
             outcome: "split",
@@ -1176,7 +2153,10 @@ export async function runTicketChain(
             proposal,
           });
           position("split");
-          return stop("split", "split", reason, { created, diagnosis: proposal });
+          return stop("split", "split", reason, {
+            created,
+            diagnosis: proposal,
+          });
         } catch (error) {
           const detail = `ticket split refused: ${messageOf(error)}`;
           lastFailure = detail;
@@ -1211,7 +2191,8 @@ export async function runTicketChain(
 
     const attemptBudgetMs =
       rung === REDEPLOY_RUNG
-        ? redeployBudget ?? redeployBudgetMs(100, originalBudgetMs, ladderSettings)
+        ? (redeployBudget ??
+          redeployBudgetMs(100, originalBudgetMs, ladderSettings))
         : rungBudgetMs(originalBudgetMs, rung, ladderSettings);
     writeRungStart(effort, ticket, rung, root, { budgetMs: attemptBudgetMs });
     const attempt = await runAttempt(rung, attemptBudgetMs);
@@ -1229,7 +2210,10 @@ export async function runTicketChain(
       // gate with no runner seam) ends the rung as `stopped`, so the resume
       // rule restarts this same rung instead of climbing past it.
       writeRungEnd(effort, ticket, rung, root, {
-        outcome: attempt.result.outcome === "failed" ? "stopped" : attempt.result.outcome,
+        outcome:
+          attempt.result.outcome === "failed"
+            ? "stopped"
+            : attempt.result.outcome,
         step: attempt.result.step,
         reason: attempt.result.reason,
       });
@@ -1262,4 +2246,3 @@ export async function runTicketChain(
     rung += 1;
   }
 }
-

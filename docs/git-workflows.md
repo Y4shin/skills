@@ -69,9 +69,11 @@ branch before it closes, so a gate on that branch could never pass.
 
 It carries the merge flag `--no-ff` and the push policy `always`, so the effort
 close merges the effort branch into the trunk with a merge commit and pushes.
-The flag is stored with its dashes, so the merge step the profile renders and
-the land task the chain composes both name a flag `git merge` accepts as it
-stands.
+The flag is stored with its dashes, so the merge step the profile renders names
+a flag `git merge` accepts as it stands. The land task the chain composes also
+receives the flag as a pointer, but it never applies to ticket landing, which
+is always one squash commit: the flag governs only the landing of the effort
+branch into the trunk.
 
 **`flat`** carries nothing anywhere: no branch requirement for any phase or
 agent, no instructions, no opening or closing gate, no merge flag, no push
@@ -84,7 +86,32 @@ the guards can read no branch.
 There are three branch levels in a repository with a develop branch, and two
 without one: the trunk, one **effort branch** per effort, and one **ticket
 branch** per ticket. There is no ticket landing branch: a finished ticket's
-branch is merged into the effort branch and deleted.
+branch is squash-landed onto the effort branch as one semantic commit,
+`ticket(<ticket-slug>): <title>`, and deleted only after that commit
+succeeded. No merge commit and no WIP commit from the ticket branch enters the
+effort branch history. The final landing of the effort branch into the trunk
+keeps the profile's merge mode and merge flag.
+
+The loop keeps ticket history linear without touching origin. Before
+verification and again before landing it checks the ticket branch out and
+rebases it onto the current local effort branch only when the branch is stale;
+a current branch is a no-op and no fetch ever runs. A clean stale rebase
+re-runs the command gate before verification and before landing; a current
+branch does not re-run the gate. Every implementation cycle
+also checks the ticket branch out at its top, so a verifier refusal or a
+deviation send-back that re-enters the cycle after a failed landing or a
+landing-conflict repair dispatches the worker on the ticket branch. When the
+land worker's squash merge stops on a conflict, the landing contract reports
+the conflicted paths explicitly and the worker leaves the merge in progress.
+The loop dispatches the bounded
+mechanical repairer on the conflicted paths within the shared recovery
+allowance, commits the accepted paths, re-runs the command gate and
+verification when source changed, and retries the landing; a retry that finds
+the ticket diff already applied treats it as merged and deletes the ticket
+branch only on success. A refresh conflict routes through the same repairer,
+the in-progress rebase continues after the repair, and an exhausted or
+unrepairable conflict aborts cleanly and climbs the escalation ladder with its
+failure detail.
 
 ## What a branch step means
 

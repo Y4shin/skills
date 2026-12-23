@@ -11,19 +11,34 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { createTools, notifyConfigPath } from "../src/pi.js";
-import { decodeText, normalizeNewlines, stripBom } from "../src/core/encoding.js";
+import {
+  decodeText,
+  normalizeNewlines,
+  stripBom,
+} from "../src/core/encoding.js";
 import { FsPort } from "../src/core/fs-port.js";
 import { migrate } from "../src/core/migrate.js";
 import { parse } from "../src/core/frontmatter.js";
 import { repoRel } from "./lib/repo-paths.js";
-import { MAX_SLUG_LENGTH, WINDOWS_RESERVED_SLUGS, slugRejection } from "../src/core/slug.js";
+import {
+  MAX_SLUG_LENGTH,
+  WINDOWS_RESERVED_SLUGS,
+  slugRejection,
+} from "../src/core/slug.js";
 
 const REPO_ROOT = process.cwd();
 
@@ -37,7 +52,8 @@ function mkTmp(prefix: string): string {
 }
 
 afterEach(() => {
-  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of created.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 /** The non-empty segments of a path, whichever separator it uses. */
@@ -89,7 +105,9 @@ describe("notify config path", () => {
       // absolute-path and basename assertions only mean something for the
       // flavour that matches the running host.
       expect(resolved).toBe(join(desktop.home, ...CONFIG_TAIL));
-      expect(segments(resolved).slice(-CONFIG_TAIL.length)).toEqual(CONFIG_TAIL);
+      expect(segments(resolved).slice(-CONFIG_TAIL.length)).toEqual(
+        CONFIG_TAIL,
+      );
       expect(segments(resolved)).not.toContain("~");
       if (HOST_PATH === desktop.path) {
         expect(desktop.path.isAbsolute(resolved)).toBe(true);
@@ -127,17 +145,24 @@ function utf16beWithBom(text: string): Buffer {
  * How each OS writes a fresh markdown file. Linux and macOS write UTF-8 with
  * no mark; Notepad can write UTF-8 with a BOM; PowerShell 5.1 writes UTF-16LE.
  */
-const OS_DEFAULT_WRITERS: Array<{ os: string; write: (text: string) => Buffer }> = [
+const OS_DEFAULT_WRITERS: Array<{
+  os: string;
+  write: (text: string) => Buffer;
+}> = [
   { os: "linux", write: (text) => Buffer.from(text, "utf8") },
   { os: "macos", write: (text) => Buffer.from(text, "utf8") },
   { os: "windows (Notepad)", write: (text) => utf8WithBom(text) },
-  { os: "windows (Notepad, CRLF)", write: (text) => Buffer.from(text.replace(/\n/g, "\r\n"), "utf8") },
+  {
+    os: "windows (Notepad, CRLF)",
+    write: (text) => Buffer.from(text.replace(/\n/g, "\r\n"), "utf8"),
+  },
   { os: "windows (PowerShell 5.1)", write: (text) => utf16leWithBom(text) },
   { os: "windows (UTF-16BE editor)", write: (text) => utf16beWithBom(text) },
 ];
 
 describe("decoding a file each OS writes by default", () => {
-  const SAMPLE = "---\ntype: map\ntitle: Entwurf\n---\n\n# Grüße, Übersicht ✓\n";
+  const SAMPLE =
+    "---\ntype: map\ntitle: Entwurf\n---\n\n# Grüße, Übersicht ✓\n";
 
   for (const { os, write } of OS_DEFAULT_WRITERS) {
     test(`${os}: decodes to exactly the authored text`, () => {
@@ -155,12 +180,16 @@ describe("decoding a file each OS writes by default", () => {
   });
 
   test("stripBom removes a mark a string port already decoded", () => {
-    expect(stripBom("\uFEFF---\ntype: map\n---\n")).toBe("---\ntype: map\n---\n");
+    expect(stripBom("\uFEFF---\ntype: map\n---\n")).toBe(
+      "---\ntype: map\n---\n",
+    );
     expect(stripBom("---\ntype: map\n---\n")).toBe("---\ntype: map\n---\n");
   });
 
   test("CRLF frontmatter parses with no stray carriage return in any value", () => {
-    const doc = parse("---\r\ntype: map\r\ntitle: Entwurf\r\nstatus: stable\r\n---\r\n\r\nBody.\r\n");
+    const doc = parse(
+      "---\r\ntype: map\r\ntitle: Entwurf\r\nstatus: stable\r\n---\r\n\r\nBody.\r\n",
+    );
     // The last frontmatter line has no newline after it, so a naive split on
     // "\n" leaves the carriage return inside the value.
     expect(doc.data.status).toBe("stable");
@@ -192,9 +221,18 @@ const V3_TASK =
 function seedWindowsAuthoredV3(root: string): void {
   mkdirSync(join(root, "docs/tasks/maps/effort"), { recursive: true });
   mkdirSync(join(root, "docs/tasks/my-task"), { recursive: true });
-  writeFileSync(join(root, "docs/tasks/maps/effort/map.md"), utf8WithBom(V3_MAP));
-  writeFileSync(join(root, "docs/tasks/my-task/task.md"), utf16leWithBom(V3_TASK));
-  writeFileSync(join(root, "docs/tasks/state.yaml"), "task: null\nslice: null\nschema_version: 3\n");
+  writeFileSync(
+    join(root, "docs/tasks/maps/effort/map.md"),
+    utf8WithBom(V3_MAP),
+  );
+  writeFileSync(
+    join(root, "docs/tasks/my-task/task.md"),
+    utf16leWithBom(V3_TASK),
+  );
+  writeFileSync(
+    join(root, "docs/tasks/state.yaml"),
+    "task: null\nslice: null\nschema_version: 3\n",
+  );
 }
 
 describe("Windows-authored artifacts survive read and migration", () => {
@@ -217,7 +255,9 @@ describe("Windows-authored artifacts survive read and migration", () => {
     seedWindowsAuthoredV3(dir);
 
     const report = migrate(new FsPort(dir));
-    expect(report.needsHuman.filter((item) => item.kind === "unparseable")).toEqual([]);
+    expect(
+      report.needsHuman.filter((item) => item.kind === "unparseable"),
+    ).toEqual([]);
 
     const port = new FsPort(dir);
     const markdown = port.list().filter((p) => p.endsWith(".md"));
@@ -230,12 +270,16 @@ describe("Windows-authored artifacts survive read and migration", () => {
       // The corruption this guards against: decoded as plain UTF-8, a UTF-16
       // document becomes replacement characters, and the rewrite persists them.
       expect(content, `${path} was decoded lossily`).not.toContain("\uFFFD");
-      expect(content.charCodeAt(0), `${path} still starts with a byte-order mark`).not.toBe(0xfeff);
+      expect(
+        content.charCodeAt(0),
+        `${path} still starts with a byte-order mark`,
+      ).not.toBe(0xfeff);
       const doc = parse(content);
       types.add(String(doc.data.type));
       for (const [key, value] of Object.entries(doc.data)) {
         // A CRLF document would leave the carriage return inside its last value.
-        if (typeof value === "string") expect(value, `${path} ${key}`).not.toContain("\r");
+        if (typeof value === "string")
+          expect(value, `${path} ${key}`).not.toContain("\r");
       }
       expect(doc.body, `${path} body`).not.toContain("\r");
       text += content;
@@ -254,11 +298,19 @@ describe("Windows-authored artifacts survive read and migration", () => {
     seedWindowsAuthoredV3(dir);
     const taskPath = join(dir, "docs/tasks/my-task/task.md");
     const before = readFileSync(taskPath);
-    expect(before.equals(utf16leWithBom(V3_TASK)), "fixture starts as UTF-16LE").toBe(true);
+    expect(
+      before.equals(utf16leWithBom(V3_TASK)),
+      "fixture starts as UTF-16LE",
+    ).toBe(true);
 
     // Fail after the first applied change, so the journal has to restore.
-    expect(() => migrate(new FsPort(dir), { failAfterWrites: 1 })).toThrow(/injected failure/);
-    expect(readFileSync(taskPath).equals(before), "the rollback re-encoded the file").toBe(true);
+    expect(() => migrate(new FsPort(dir), { failAfterWrites: 1 })).toThrow(
+      /injected failure/,
+    );
+    expect(
+      readFileSync(taskPath).equals(before),
+      "the rollback re-encoded the file",
+    ).toBe(true);
   });
 
   test("a byte-order mark never hides an artifact from the scan or the tools", async () => {
@@ -267,7 +319,9 @@ describe("Windows-authored artifacts survive read and migration", () => {
     mkdirSync(join(base, "tickets/bom-ticket"), { recursive: true });
     writeFileSync(
       join(base, "map.md"),
-      utf8WithBom("---\ntype: map\ntitle: Bom effort\nstatus: stable\n---\n\n## Destination\n\nShip.\n"),
+      utf8WithBom(
+        "---\ntype: map\ntitle: Bom effort\nstatus: stable\n---\n\n## Destination\n\nShip.\n",
+      ),
     );
     writeFileSync(
       join(base, "tickets/bom-ticket/ticket.md"),
@@ -276,13 +330,21 @@ describe("Windows-authored artifacts survive read and migration", () => {
       ),
     );
 
-    const tools: Record<string, { description: string; execute: Function }> = createTools();
+    const tools: Record<string, { description: string; execute: Function }> =
+      createTools();
     const ctx = { directory: dir } as any;
 
-    const frontier = JSON.parse(await tools.tw_frontier.execute({ selector: "bom", json: true }, ctx));
-    expect(frontier.frontier.map((item: any) => item.slug)).toContain("bom-ticket");
+    const frontier = JSON.parse(
+      await tools.tw_frontier.execute({ selector: "bom", json: true }, ctx),
+    );
+    expect(frontier.frontier.map((item: any) => item.slug)).toContain(
+      "bom-ticket",
+    );
 
-    const shown = await tools.tw_show.execute({ selector: "bom-ticket", json: true }, ctx);
+    const shown = await tools.tw_show.execute(
+      { selector: "bom-ticket", json: true },
+      ctx,
+    );
     expect(shown).toContain("Bom ticket");
   });
 });
@@ -307,14 +369,31 @@ describe("slug rules are legal directory names on every desktop OS", () => {
       expect(slugRejection(name), name).toMatch(/reserves/);
     }
     // Near-misses stay legal, so the rule does not creep past the device list.
-    for (const name of ["console", "auxiliary", "com10", "com0", "lpt10", "null", "con-1"]) {
+    for (const name of [
+      "console",
+      "auxiliary",
+      "com10",
+      "com0",
+      "lpt10",
+      "null",
+      "con-1",
+    ]) {
       expect(slugRejection(name), name).toBeNull();
     }
   });
 
   test("shape refusals are unchanged and name the reason", () => {
-    for (const slug of ["Land It", "land/it", "../escape", "-lead", "", "Upper"]) {
-      expect(slugRejection(slug), slug).toMatch(/lowercase letters, digits, and hyphens/);
+    for (const slug of [
+      "Land It",
+      "land/it",
+      "../escape",
+      "-lead",
+      "",
+      "Upper",
+    ]) {
+      expect(slugRejection(slug), slug).toMatch(
+        /lowercase letters, digits, and hyphens/,
+      );
     }
   });
 
@@ -324,7 +403,15 @@ describe("slug rules are legal directory names on every desktop OS", () => {
     // Windows MAX_PATH limit before long-path support is switched on; whatever
     // this suffix costs is what is left for the checkout root.
     const slug = "a".repeat(MAX_SLUG_LENGTH);
-    const deepest = join("docs", "tasks", slug, "tickets", slug, "deviation-reports", `${slug}.md`);
+    const deepest = join(
+      "docs",
+      "tasks",
+      slug,
+      "tickets",
+      slug,
+      "deviation-reports",
+      `${slug}.md`,
+    );
     const suffix = segments(deepest).join("/").length;
     expect(suffix).toBeLessThanOrEqual(234);
     expect(260 - suffix).toBeGreaterThanOrEqual(26);
@@ -350,22 +437,31 @@ describe("slug rules are legal directory names on every desktop OS", () => {
       "---\ntype: map\ntitle: Rules\nstatus: stable\n---\n\n## Destination\n\nShip.\n\n## Non-goals\n\n## Non-negotiable facts\n",
     );
 
-    const tools: Record<string, { description: string; execute: Function }> = createTools();
+    const tools: Record<string, { description: string; execute: Function }> =
+      createTools();
     const ctx = { directory: dir } as any;
 
     await expect(
-      tools.tw_add_ticket.execute({ effort: "rules", slug: "con", title: "T", subtype: "feature" }, ctx),
+      tools.tw_add_ticket.execute(
+        { effort: "rules", slug: "con", title: "T", subtype: "feature" },
+        ctx,
+      ),
     ).rejects.toThrow(/invalid slug 'con': .*reserves/);
     expect(existsSync(join(dir, "docs/tasks/rules/tickets/con"))).toBe(false);
 
-    await expect(tools.tw_create_effort.execute({ effort: "aux", title: "T" }, ctx)).rejects.toThrow(
-      /invalid effort slug 'aux': .*reserves/,
-    );
+    await expect(
+      tools.tw_create_effort.execute({ effort: "aux", title: "T" }, ctx),
+    ).rejects.toThrow(/invalid effort slug 'aux': .*reserves/);
     expect(existsSync(join(dir, "docs/tasks/aux"))).toBe(false);
 
     await expect(
       tools.tw_add_ticket.execute(
-        { effort: "rules", slug: "a".repeat(MAX_SLUG_LENGTH + 1), title: "T", subtype: "feature" },
+        {
+          effort: "rules",
+          slug: "a".repeat(MAX_SLUG_LENGTH + 1),
+          title: "T",
+          subtype: "feature",
+        },
         ctx,
       ),
     ).rejects.toThrow(/cap is 64/);
@@ -373,7 +469,12 @@ describe("slug rules are legal directory names on every desktop OS", () => {
     // The boundary itself is usable, so the cap refuses only what it must.
     await expect(
       tools.tw_add_ticket.execute(
-        { effort: "rules", slug: "a".repeat(MAX_SLUG_LENGTH), title: "T", subtype: "feature" },
+        {
+          effort: "rules",
+          slug: "a".repeat(MAX_SLUG_LENGTH),
+          title: "T",
+          subtype: "feature",
+        },
         ctx,
       ),
     ).resolves.toContain("created");
@@ -382,7 +483,8 @@ describe("slug rules are legal directory names on every desktop OS", () => {
 
 // ─── Tool results carry POSIX paths on every host ────────────────────────────
 
-const TOOLS: Record<string, { description: string; execute: Function }> = createTools();
+const TOOLS: Record<string, { description: string; execute: Function }> =
+  createTools();
 const ctxFor = (directory: string): any => ({ directory });
 
 /** Write a frontmattered artifact, creating its directory. */
@@ -395,7 +497,9 @@ describe("tool results carry POSIX artifact paths on every host", () => {
   test("the repo-relative helper returns POSIX form for a host-joined path", () => {
     // Every corpus sweep compares against POSIX literals, so this is the
     // invariant that keeps the guards enforcing on Windows.
-    expect(repoRel(join(REPO_ROOT, "docs", "tasks", "CHANGELOG.md"))).toBe("docs/tasks/CHANGELOG.md");
+    expect(repoRel(join(REPO_ROOT, "docs", "tasks", "CHANGELOG.md"))).toBe(
+      "docs/tasks/CHANGELOG.md",
+    );
     expect(repoRel(join(REPO_ROOT, "skills"))).toBe("skills");
   });
 
@@ -403,7 +507,10 @@ describe("tool results carry POSIX artifact paths on every host", () => {
     const dir = mkTmp("posix-create");
     const ctx = ctxFor(dir);
 
-    const effort = await TOOLS.tw_create_effort.execute({ effort: "posix", title: "Posix" }, ctx);
+    const effort = await TOOLS.tw_create_effort.execute(
+      { effort: "posix", title: "Posix" },
+      ctx,
+    );
     expect(effort).toContain("created docs/tasks/posix/map.md");
     expect(effort).not.toContain("\\");
 
@@ -411,30 +518,47 @@ describe("tool results carry POSIX artifact paths on every host", () => {
       { effort: "posix", slug: "posix-ticket", title: "T", subtype: "feature" },
       ctx,
     );
-    expect(ticket).toContain("created docs/tasks/posix/tickets/posix-ticket/ticket.md");
+    expect(ticket).toContain(
+      "created docs/tasks/posix/tickets/posix-ticket/ticket.md",
+    );
     expect(ticket).not.toContain("\\");
   });
 
   test("tw_resolve_uncertainty returns a POSIX path", async () => {
     const dir = mkTmp("posix-uncertainty");
-    seedArtifact(join(dir, "docs/tasks/posix/map.md"), "type: map\ntitle: Posix\nstatus: stable\n");
+    seedArtifact(
+      join(dir, "docs/tasks/posix/map.md"),
+      "type: map\ntitle: Posix\nstatus: stable\n",
+    );
     seedArtifact(
       join(dir, "docs/tasks/posix/tickets/posix-ticket/ticket.md"),
       "type: ticket\nsubtype: feature\ntitle: Posix ticket\nstatus: stable\nworkflow_state: ready\nblocked_by: []\n",
     );
-    seedArtifact(join(dir, "docs/tasks/posix/tickets/posix-ticket/.work/uncertainty.md"), "", "Which font?\n");
+    seedArtifact(
+      join(dir, "docs/tasks/posix/tickets/posix-ticket/.work/uncertainty.md"),
+      "",
+      "Which font?\n",
+    );
 
     const out = await TOOLS.tw_resolve_uncertainty.execute(
       { selector: "posix-ticket", resolution: "The sans one." },
       ctxFor(dir),
     );
-    expect(out).toBe("docs/tasks/posix/tickets/posix-ticket/.work/resolution.md");
+    expect(out).toBe(
+      "docs/tasks/posix/tickets/posix-ticket/.work/resolution.md",
+    );
   });
 
   test("tw_archive_effort names the archive and the index in POSIX form", async () => {
     const dir = mkTmp("posix-archive");
-    seedArtifact(join(dir, "docs/tasks/winding/map.md"), "type: map\ntitle: Winding\nstatus: stable\n");
-    seedArtifact(join(dir, "docs/tasks/winding/spec.md"), "type: spec\ntitle: Winding spec\nstatus: stable\n");
+    seedArtifact(
+      join(dir, "docs/tasks/winding/map.md"),
+      "type: map\ntitle: Winding\nstatus: stable\n",
+    );
+    seedArtifact(
+      join(dir, "docs/tasks/winding/spec.md"),
+      "type: spec\ntitle: Winding spec\nstatus: stable\n",
+    );
     seedArtifact(
       join(dir, "docs/tasks/winding/tickets/land/ticket.md"),
       "type: ticket\nsubtype: feature\ntitle: Land\nstatus: stable\nworkflow_state: done\nblocked_by: []\n",
@@ -445,7 +569,10 @@ describe("tool results carry POSIX artifact paths on every host", () => {
       "\n# docs/tasks\n\n## Live\n\n- winding\n\n## Archived\n",
     );
 
-    const out = await TOOLS.tw_archive_effort.execute({ selector: "winding" }, ctxFor(dir));
+    const out = await TOOLS.tw_archive_effort.execute(
+      { selector: "winding" },
+      ctxFor(dir),
+    );
     expect(out).toContain("archived 'winding' to docs/tasks/archive/winding");
     expect(out).toContain("docs/tasks/index.md");
     expect(out).not.toContain("\\");
@@ -458,45 +585,71 @@ const HAS_GIT = existsSync(join(REPO_ROOT, ".git"));
 
 /** The paths git tracks, as repo-relative POSIX strings. */
 function trackedFiles(): string[] {
-  const result = spawnSync("git", ["ls-files", "-z"], { cwd: REPO_ROOT, encoding: "buffer" });
+  const result = spawnSync("git", ["ls-files", "-z"], {
+    cwd: REPO_ROOT,
+    encoding: "buffer",
+  });
   if (result.error !== undefined || result.status !== 0) return [];
-  return (result.stdout as Buffer).toString("utf-8").split("\0").filter((p) => p !== "");
+  return (result.stdout as Buffer)
+    .toString("utf-8")
+    .split("\0")
+    .filter((p) => p !== "");
 }
 
 describe(".gitattributes keeps every checkout on LF", () => {
   test("declares LF for all text and for the file kinds the package ships", () => {
     const text = readFileSync(join(REPO_ROOT, ".gitattributes"), "utf-8");
     expect(text).toMatch(/^\* text=auto eol=lf$/m);
-    for (const pattern of ["*.md", "*.sh", "*.ts", "*.mjs", "*.js", "*.json", "*.yaml"]) {
+    for (const pattern of [
+      "*.md",
+      "*.sh",
+      "*.ts",
+      "*.mjs",
+      "*.js",
+      "*.json",
+      "*.yaml",
+    ]) {
       expect(text, pattern).toContain(`${pattern} text eol=lf`);
     }
   });
 
-  test.skipIf(!HAS_GIT)("every tracked file is LF, whatever the checkout did", () => {
-    const files = trackedFiles();
-    expect(files.length).toBeGreaterThan(0);
-    for (const file of files) {
-      // Declared `-text` in .gitattributes: the rule does not apply to them.
-      if (file.endsWith(".min.js")) continue;
-      // A tracked symlink has no bytes of its own.
-      if (lstatSync(join(REPO_ROOT, file)).isSymbolicLink()) continue;
-      const bytes = readFileSync(join(REPO_ROOT, file));
-      expect(bytes.indexOf("\r\n"), `${file} carries CRLF`).toBe(-1);
-    }
-  });
+  test.skipIf(!HAS_GIT)(
+    "every tracked file is LF, whatever the checkout did",
+    () => {
+      const files = trackedFiles();
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        // Declared `-text` in .gitattributes: the rule does not apply to them.
+        if (file.endsWith(".min.js")) continue;
+        // A tracked symlink has no bytes of its own.
+        if (lstatSync(join(REPO_ROOT, file)).isSymbolicLink()) continue;
+        const bytes = readFileSync(join(REPO_ROOT, file));
+        expect(bytes.indexOf("\r\n"), `${file} carries CRLF`).toBe(-1);
+      }
+    },
+  );
 
-  test.skipIf(!HAS_GIT)("git resolves eol=lf for the files an agent reads", () => {
-    const files = [
-      "README.md",
-      "scripts/release.sh",
-      "skills/engineering/wizard/template.sh",
-      "src/pi.ts",
-      "package.json",
-    ];
-    for (const file of files) {
-      const result = spawnSync("git", ["check-attr", "eol", "--", file], { cwd: REPO_ROOT, encoding: "utf-8" });
-      expect(result.error, `git check-attr failed for ${file}`).toBeUndefined();
-      expect(result.stdout, file).toContain("eol: lf");
-    }
-  });
+  test.skipIf(!HAS_GIT)(
+    "git resolves eol=lf for the files an agent reads",
+    () => {
+      const files = [
+        "README.md",
+        "scripts/release.sh",
+        "skills/engineering/wizard/template.sh",
+        "src/pi.ts",
+        "package.json",
+      ];
+      for (const file of files) {
+        const result = spawnSync("git", ["check-attr", "eol", "--", file], {
+          cwd: REPO_ROOT,
+          encoding: "utf-8",
+        });
+        expect(
+          result.error,
+          `git check-attr failed for ${file}`,
+        ).toBeUndefined();
+        expect(result.stdout, file).toContain("eol: lf");
+      }
+    },
+  );
 });

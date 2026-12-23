@@ -18,7 +18,8 @@ const UTF16BE_BOM = [0xfe, 0xff];
 
 function startsWith(bytes: Uint8Array, prefix: number[]): boolean {
   if (bytes.length < prefix.length) return false;
-  for (let i = 0; i < prefix.length; i++) if (bytes[i] !== prefix[i]) return false;
+  for (let i = 0; i < prefix.length; i++)
+    if (bytes[i] !== prefix[i]) return false;
   return true;
 }
 
@@ -51,9 +52,12 @@ export function decodeText(bytes: Uint8Array): string {
     ? bytes
     : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  if (startsWith(buf, UTF8_BOM)) return stripBom(buf.toString("utf8", UTF8_BOM.length));
-  if (startsWith(buf, UTF16LE_BOM)) return stripBom(buf.toString("utf16le", UTF16LE_BOM.length));
-  if (startsWith(buf, UTF16BE_BOM)) return stripBom(decodeUtf16Be(buf.subarray(UTF16BE_BOM.length)));
+  if (startsWith(buf, UTF8_BOM))
+    return stripBom(buf.toString("utf8", UTF8_BOM.length));
+  if (startsWith(buf, UTF16LE_BOM))
+    return stripBom(buf.toString("utf16le", UTF16LE_BOM.length));
+  if (startsWith(buf, UTF16BE_BOM))
+    return stripBom(decodeUtf16Be(buf.subarray(UTF16BE_BOM.length)));
 
   return stripBom(buf.toString("utf8"));
 }

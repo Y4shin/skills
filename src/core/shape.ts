@@ -29,8 +29,10 @@
  * prompt builder's pointer lines, the end-of-effort
  * pass's inconsistency list, the review loop's disposition mapping, the
  * pull-request body file's title, the command gate's brief, the ladder's
- * attempt history, the loop's progress line, and the wayfinder command's map
- * write-back line. It
+ * attempt history, the loop's progress line, the loop chain's deviation guidance
+ * and details, the deviation ledger's brief and summary lines, the repair
+ * ledger's summary line, and the wayfinder command's
+ * map write-back line. It
  * replaced five hand-rolled copies,
  * so a single-line surface cannot disagree about what one line means. `cutTo` and `ELLIPSIS` are its bounded companion:
  * the effort block, the child goals, the status note, the close-out excerpt,
@@ -73,8 +75,14 @@ export const ELLIPSIS = "…";
  * footer's whole width to itself and a marker there would eat one character of
  * text for no information.
  */
-export function cutTo(value: string, limit: number, marker: string = ELLIPSIS): string {
-  return value.length > limit ? `${value.slice(0, Math.max(0, limit))}${marker}` : value;
+export function cutTo(
+  value: string,
+  limit: number,
+  marker: string = ELLIPSIS,
+): string {
+  return value.length > limit
+    ? `${value.slice(0, Math.max(0, limit))}${marker}`
+    : value;
 }
 
 /** Whether a value is a plain object: not null, and not an array. */
@@ -84,7 +92,9 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 
 /** A finite number at or above zero, or null when the value is not one. */
 export function finiteNonNegative(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
 }
 
 /** A finite number, or null when the value is not one. */

@@ -23,7 +23,8 @@ import { resetDeprecationAnswers } from "../src/tools/deprecation.js";
 const roots: string[] = [];
 
 afterAll(() => {
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 function writeFile(path: string, content: string): void {
@@ -35,7 +36,10 @@ function frontmatter(data: Record<string, unknown>): string {
   return (
     "---\n" +
     Object.entries(data)
-      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
+      .map(
+        ([key, value]) =>
+          `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+      )
       .join("\n") +
     "\n---\n"
   );
@@ -50,11 +54,21 @@ function fixtureRepo(): string {
   const root = mkdtempSync(join(tmpdir(), "deprecation-ack-"));
   roots.push(root);
   const base = join(root, "docs", "tasks", "demo");
-  writeFile(join(base, "map.md"), frontmatter({ type: "map", title: "Demo", ready_for_spec: true }));
-  writeFile(join(base, "spec.md"), frontmatter({ type: "spec", title: "Demo spec", status: "stable" }));
+  writeFile(
+    join(base, "map.md"),
+    frontmatter({ type: "map", title: "Demo", ready_for_spec: true }),
+  );
+  writeFile(
+    join(base, "spec.md"),
+    frontmatter({ type: "spec", title: "Demo spec", status: "stable" }),
+  );
   writeFile(
     join(base, "architecture.md"),
-    frontmatter({ type: "architecture", title: "Demo architecture", status: "stable" }),
+    frontmatter({
+      type: "architecture",
+      title: "Demo architecture",
+      status: "stable",
+    }),
   );
   writeFile(
     join(base, "tickets", "one", "ticket.md"),
@@ -90,8 +104,12 @@ interface FakeFeedback {
 }
 
 interface FakeTools {
-  tw_open: { execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult> };
-  tw_close: { execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult> };
+  tw_open: {
+    execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult>;
+  };
+  tw_close: {
+    execute: (args: Record<string, unknown>, ctx: any) => Promise<OpenResult>;
+  };
 }
 
 function tools(): FakeTools {
@@ -100,7 +118,8 @@ function tools(): FakeTools {
 
 /** The git seam: a checkout on the effort branch the fixture resolves. */
 async function effortBranch(gitArgs: string[]): Promise<string> {
-  if (gitArgs.join(" ") === "rev-parse --abbrev-ref HEAD") return "effort/demo\n";
+  if (gitArgs.join(" ") === "rev-parse --abbrev-ref HEAD")
+    return "effort/demo\n";
   throw new Error(`unexpected git command: ${gitArgs.join(" ")}`);
 }
 
@@ -131,7 +150,12 @@ function interactiveCtx(root: string, options: CtxOptions = {}) {
       executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
       return { isError: false };
     },
-    tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+    tools: [
+      {
+        name: "submit_feedback",
+        parameters: { properties: { source: {}, kind: {}, data: {} } },
+      },
+    ],
   };
   return { ctx, active, questions, executed };
 }
@@ -152,7 +176,12 @@ function headlessCtx(root: string, options: CtxOptions = {}) {
       executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
       return { isError: false };
     },
-    tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+    tools: [
+      {
+        name: "submit_feedback",
+        parameters: { properties: { source: {}, kind: {}, data: {} } },
+      },
+    ],
   };
   return { ctx, active, executed };
 }
@@ -173,7 +202,11 @@ function commandCtx(root: string, options: { active?: string[] } = {}) {
 
 const OPEN_ARGS: Record<string, Record<string, unknown>> = {
   wayfinder: { skill: "wayfinder", effort: "demo" },
-  "implement-ticket": { skill: "implement-ticket", effort: "demo", target: "one" },
+  "implement-ticket": {
+    skill: "implement-ticket",
+    effort: "demo",
+    target: "one",
+  },
   "finalize-effort": { skill: "finalize-effort", effort: "demo" },
 };
 
@@ -183,7 +216,9 @@ const EXPECTED_COMMAND: Record<string, string> = {
   "finalize-effort": "/effort-loop",
 };
 
-const DEPRECATED_SKILLS = Object.keys(OPEN_ARGS) as Array<keyof typeof OPEN_ARGS>;
+const DEPRECATED_SKILLS = Object.keys(OPEN_ARGS) as Array<
+  keyof typeof OPEN_ARGS
+>;
 
 beforeEach(() => {
   resetDeprecationAnswers();
@@ -206,7 +241,8 @@ describe("criterion 1: the question is asked for the three skills and names the 
       expect(asked).toContain(EXPECTED_COMMAND[skill]);
       expect(asked).toMatch(/skill route/i);
       expect(asked).toMatch(/continue/i);
-      const otherCommand = skill === "wayfinder" ? "/effort-loop" : "/wayfinder";
+      const otherCommand =
+        skill === "wayfinder" ? "/effort-loop" : "/wayfinder";
       expect(asked).not.toContain(otherCommand);
     });
   }
@@ -215,7 +251,10 @@ describe("criterion 1: the question is asked for the three skills and names the 
     const root = fixtureRepo();
     const { ctx, questions } = interactiveCtx(root, { answer: true });
 
-    const result = await tools().tw_open.execute({ skill: "intake", effort: "demo" }, ctx);
+    const result = await tools().tw_open.execute(
+      { skill: "intake", effort: "demo" },
+      ctx,
+    );
 
     expect(result.details.opened).toBe(true);
     expect(questions).toHaveLength(0);
@@ -235,7 +274,9 @@ describe("criterion 2: yes opens and records; no refuses and names the command a
 
       expect(result.details.opened).toBe(true);
       expect(active).toContain("tw_close");
-      const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+      const rows = feedback.calls.filter(
+        (call) => call.name === "submit_feedback",
+      );
       expect(rows).toHaveLength(1);
       expect(rows[0]!.args.source).toBe("workflow");
       expect(JSON.stringify(rows[0]!.args.data)).toContain(skill);
@@ -254,7 +295,9 @@ describe("criterion 2: yes opens and records; no refuses and names the command a
       expect(result.details.legal_next).toContain(EXPECTED_COMMAND[skill]);
       expect(result.text).toMatch(/^Refused:/);
       expect(result.text).toContain(EXPECTED_COMMAND[skill]);
-      const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+      const rows = feedback.calls.filter(
+        (call) => call.name === "submit_feedback",
+      );
       expect(rows).toHaveLength(1);
       expect(JSON.stringify(rows[0]!.args.data)).toContain(skill);
       expect(JSON.stringify(rows[0]!.args.data)).toContain("refused");
@@ -274,7 +317,9 @@ describe("criterion 3: with no operator able to answer, the open proceeds and th
 
     expect(result.details.opened).toBe(true);
     expect(active).toContain("tw_close");
-    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    const rows = feedback.calls.filter(
+      (call) => call.name === "submit_feedback",
+    );
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows[0]!.args.data)).toContain("wayfinder");
     expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
@@ -296,13 +341,23 @@ describe("criterion 3: with no operator able to answer, the open proceeds and th
         executed.push({ name, args: (args ?? {}) as Record<string, unknown> });
         return { isError: false };
       },
-      tools: [{ name: "submit_feedback", parameters: { properties: { source: {}, kind: {}, data: {} } } }],
+      tools: [
+        {
+          name: "submit_feedback",
+          parameters: { properties: { source: {}, kind: {}, data: {} } },
+        },
+      ],
     };
 
-    const result = await tools().tw_open.execute(OPEN_ARGS["implement-ticket"]!, ctx);
+    const result = await tools().tw_open.execute(
+      OPEN_ARGS["implement-ticket"]!,
+      ctx,
+    );
 
     expect(result.details.opened).toBe(true);
-    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    const rows = feedback.calls.filter(
+      (call) => call.name === "submit_feedback",
+    );
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows[0]!.args.data)).toContain("implement-ticket");
     expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
@@ -311,13 +366,21 @@ describe("criterion 3: with no operator able to answer, the open proceeds and th
   test("a confirm that returns no answer opens and records unanswered instead of refusing", async () => {
     const root = fixtureRepo();
     const feedback: FakeFeedback = { calls: [] };
-    const { ctx, active } = interactiveCtx(root, { answer: undefined, feedback });
+    const { ctx, active } = interactiveCtx(root, {
+      answer: undefined,
+      feedback,
+    });
 
-    const result = await tools().tw_open.execute(OPEN_ARGS["finalize-effort"]!, ctx);
+    const result = await tools().tw_open.execute(
+      OPEN_ARGS["finalize-effort"]!,
+      ctx,
+    );
 
     expect(result.details.opened).toBe(true);
     expect(active).toContain("tw_close");
-    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    const rows = feedback.calls.filter(
+      (call) => call.name === "submit_feedback",
+    );
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows[0]!.args.data)).toContain("finalize-effort");
     expect(JSON.stringify(rows[0]!.args.data)).toContain("unanswered");
@@ -349,7 +412,9 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
 
     expect(reopened.details.opened).toBe(true);
     expect(questions).toHaveLength(1);
-    const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+    const rows = feedback.calls.filter(
+      (call) => call.name === "submit_feedback",
+    );
     expect(rows).toHaveLength(1);
   });
 
@@ -362,11 +427,16 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
     await tools().tw_close.execute({ skill: "wayfinder" }, first.ctx);
     const second = interactiveCtx(root, { answer: true, feedback });
     second.active.splice(0, second.active.length, ...first.active);
-    const other = await tools().tw_open.execute(OPEN_ARGS["implement-ticket"]!, second.ctx);
+    const other = await tools().tw_open.execute(
+      OPEN_ARGS["implement-ticket"]!,
+      second.ctx,
+    );
 
     expect(other.details.opened).toBe(true);
     expect(second.questions).toHaveLength(1);
-    expect(`${second.questions[0]!.title}\n${second.questions[0]!.message}`).toContain("implement-ticket");
+    expect(
+      `${second.questions[0]!.title}\n${second.questions[0]!.message}`,
+    ).toContain("implement-ticket");
   });
 
   test("a fresh session asks again", async () => {
@@ -379,10 +449,15 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
     resetDeprecationAnswers();
 
     const second = interactiveCtx(root, { answer: true, feedback });
-    const reopened = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, second.ctx);
+    const reopened = await tools().tw_open.execute(
+      OPEN_ARGS.wayfinder!,
+      second.ctx,
+    );
     expect(reopened.details.opened).toBe(true);
     expect(second.questions).toHaveLength(1);
-    expect(feedback.calls.filter((call) => call.name === "submit_feedback")).toHaveLength(2);
+    expect(
+      feedback.calls.filter((call) => call.name === "submit_feedback"),
+    ).toHaveLength(2);
   });
 
   test("a command-route open does not consume the session's answer for the skill route", async () => {
@@ -391,7 +466,10 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
     await tools().tw_open.execute(OPEN_ARGS.wayfinder!, route.ctx);
 
     const interactive = interactiveCtx(root, { answer: true });
-    const opened = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, interactive.ctx);
+    const opened = await tools().tw_open.execute(
+      OPEN_ARGS.wayfinder!,
+      interactive.ctx,
+    );
 
     expect(opened.details.opened).toBe(true);
     expect(interactive.questions).toHaveLength(1);
@@ -400,7 +478,10 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
   test("a remembered no refuses again without asking or recording a second row", async () => {
     const root = fixtureRepo();
     const feedback: FakeFeedback = { calls: [] };
-    const { ctx, questions } = interactiveCtx(root, { answer: false, feedback });
+    const { ctx, questions } = interactiveCtx(root, {
+      answer: false,
+      feedback,
+    });
 
     const first = await tools().tw_open.execute(OPEN_ARGS.wayfinder!, ctx);
     expect(first.details.opened).toBe(false);
@@ -409,17 +490,33 @@ describe("criterion 4: a reopened skill in the same session is not asked again; 
     expect(retry.details.opened).toBe(false);
     expect(retry.details.legal_next).toContain("/wayfinder");
     expect(questions).toHaveLength(1);
-    expect(feedback.calls.filter((call) => call.name === "submit_feedback")).toHaveLength(1);
+    expect(
+      feedback.calls.filter((call) => call.name === "submit_feedback"),
+    ).toHaveLength(1);
   });
 });
 
 // ─── Criterion 5: each outcome writes one workflow feedback row ───────────────
 
 describe("criterion 5: each outcome writes one workflow feedback row naming the skill", () => {
-  const OUTCOMES: Array<{ outcome: string; makeCtx: (root: string, feedback: FakeFeedback) => { ctx: any } }> = [
-    { outcome: "continued", makeCtx: (root, feedback) => interactiveCtx(root, { answer: true, feedback }) },
-    { outcome: "refused", makeCtx: (root, feedback) => interactiveCtx(root, { answer: false, feedback }) },
-    { outcome: "unanswered", makeCtx: (root, feedback) => headlessCtx(root, { feedback }) },
+  const OUTCOMES: Array<{
+    outcome: string;
+    makeCtx: (root: string, feedback: FakeFeedback) => { ctx: any };
+  }> = [
+    {
+      outcome: "continued",
+      makeCtx: (root, feedback) =>
+        interactiveCtx(root, { answer: true, feedback }),
+    },
+    {
+      outcome: "refused",
+      makeCtx: (root, feedback) =>
+        interactiveCtx(root, { answer: false, feedback }),
+    },
+    {
+      outcome: "unanswered",
+      makeCtx: (root, feedback) => headlessCtx(root, { feedback }),
+    },
   ];
 
   for (const skill of DEPRECATED_SKILLS) {
@@ -431,7 +528,9 @@ describe("criterion 5: each outcome writes one workflow feedback row naming the 
 
         await tools().tw_open.execute(OPEN_ARGS[skill], ctx);
 
-        const rows = feedback.calls.filter((call) => call.name === "submit_feedback");
+        const rows = feedback.calls.filter(
+          (call) => call.name === "submit_feedback",
+        );
         expect(rows).toHaveLength(1);
         expect(rows[0]!.args.source).toBe("workflow");
         expect(rows[0]!.args.kind).toBe("friction");

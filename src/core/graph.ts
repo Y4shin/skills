@@ -14,7 +14,14 @@
  * - Frontiers and levels are computed per kind within an effort.
  */
 
-import { dependencyLevels, effortDirOf, effortKeyOf, type Anomaly, type Artifact, type WorkItemInfo } from "./art.js";
+import {
+  dependencyLevels,
+  effortDirOf,
+  effortKeyOf,
+  type Anomaly,
+  type Artifact,
+  type WorkItemInfo,
+} from "./art.js";
 
 export interface EffortGraph {
   /** The effort's anchor slug: map slug, else the effort directory name. */
@@ -92,14 +99,22 @@ export function effortGraphs(index: ScanIndexLike): Map<string, EffortGraph> {
   return graphs;
 }
 
-function buildGraph(slug: string, arts: Artifact[], anomalies: Anomaly[]): EffortGraph {
+function buildGraph(
+  slug: string,
+  arts: Artifact[],
+  anomalies: Anomaly[],
+): EffortGraph {
   const map = arts.find((a) => a.type === "map") ?? null;
   const spec = arts.find((a) => a.type === "spec") ?? null;
   const items = arts.filter((a) => a.type === "task" || a.type === "ticket");
 
   const slugs = new Set(arts.map((a) => a.slug));
-  const paths = new Set(arts.map((a) => a.path).filter((p): p is string => typeof p === "string"));
-  const own = anomalies.filter((an) => slugs.has(an.artifact) || paths.has(an.artifact));
+  const paths = new Set(
+    arts.map((a) => a.path).filter((p): p is string => typeof p === "string"),
+  );
+  const own = anomalies.filter(
+    (an) => slugs.has(an.artifact) || paths.has(an.artifact),
+  );
 
   return {
     slug: map?.slug ?? spec?.slug ?? slug,
@@ -124,7 +139,11 @@ function unfinished(graph: EffortGraph): Artifact[] {
 
 /** The slugs of everything the effort counts as done. */
 function doneSlugs(graph: EffortGraph): Set<string> {
-  return new Set(allItems(graph).filter(isDone).map((a) => a.slug));
+  return new Set(
+    allItems(graph)
+      .filter(isDone)
+      .map((a) => a.slug),
+  );
 }
 
 /**
@@ -135,7 +154,9 @@ function doneSlugs(graph: EffortGraph): Set<string> {
 function kindFrontier(items: Artifact[], done: Set<string>): Artifact[] {
   const inKind = new Set(items.map((a) => a.slug));
   return items.filter(
-    (a) => !isDone(a) && a.blocked_by.filter((b) => inKind.has(b)).every((b) => done.has(b)),
+    (a) =>
+      !isDone(a) &&
+      a.blocked_by.filter((b) => inKind.has(b)).every((b) => done.has(b)),
   );
 }
 
@@ -201,7 +222,10 @@ export function effortLevels(graph: EffortGraph): {
 
 /** Every ticket of the effort, deprecated ones included: ticket generation ran. */
 function ticketCount(graph: EffortGraph): number {
-  return graph.tickets.length + graph.deprecated.filter((a) => a.type === "ticket").length;
+  return (
+    graph.tickets.length +
+    graph.deprecated.filter((a) => a.type === "ticket").length
+  );
 }
 
 /** Null when finalizable, else a human-readable reason. */

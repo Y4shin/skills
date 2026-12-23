@@ -64,7 +64,11 @@ export function fromObject(raw: unknown): WorkflowState {
 
   // v1 nested format: { active: { map, task }, last_action, next_action }
   // No top-level map/task keys; pointers read from the active block.
-  if (isPlainObject(raw.active) && raw.map === undefined && raw.task === undefined) {
+  if (
+    isPlainObject(raw.active) &&
+    raw.map === undefined &&
+    raw.task === undefined
+  ) {
     const active = raw.active as Record<string, unknown>;
     return {
       map: pointer(active.map),

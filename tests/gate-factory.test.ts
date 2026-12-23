@@ -17,7 +17,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { ALWAYS_DECLARED, GATED_SKILL_NAMES, SKILL_REGISTRY, openSkillsIn } from "../src/disclosure.js";
+import {
+  ALWAYS_DECLARED,
+  GATED_SKILL_NAMES,
+  SKILL_REGISTRY,
+  openSkillsIn,
+} from "../src/disclosure.js";
 import factory from "../src/pi.js";
 
 // ─── Mock control for fail-open throw scenario ───────────────────────────────
@@ -31,7 +36,8 @@ const mockControl = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/core/repo-gate.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../src/core/repo-gate.js")>();
+  const original =
+    await importOriginal<typeof import("../src/core/repo-gate.js")>();
   return {
     ...original,
     resolveGate: (cwd: string) => {
@@ -205,7 +211,10 @@ function setupPersonalRepo(): string {
   // An initialized tree: the lockdown protects it. The bootstrap exemption
   // (an unstamped tree) has its own test.
   mkdirSync(join(repo, "docs", "tasks"), { recursive: true });
-  writeFileSync(join(repo, "docs", "tasks", "state.yaml"), "schema_version: 5\nmap: null\ntask: null\n");
+  writeFileSync(
+    join(repo, "docs", "tasks", "state.yaml"),
+    "schema_version: 5\nmap: null\ntask: null\n",
+  );
   process.chdir(repo);
   return repo;
 }
@@ -268,7 +277,13 @@ function createStub(): StubExtensionAPI {
 }
 
 function makeRepo(originUrl: string): string {
-  const dir = join(tmpdir(), "gate-factory-repo-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8));
+  const dir = join(
+    tmpdir(),
+    "gate-factory-repo-" +
+      Date.now().toString(36) +
+      "-" +
+      Math.random().toString(36).slice(2, 8),
+  );
   mkdirSync(join(dir, ".git"), { recursive: true });
   writeFileSync(
     join(dir, ".git", "config"),
@@ -278,8 +293,17 @@ function makeRepo(originUrl: string): string {
   return dir;
 }
 
-function makeGlobalSettings(disableOnRepo: string[]): { dir: string; cleanup: () => void } {
-  const dir = join(tmpdir(), "gate-factory-global-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8));
+function makeGlobalSettings(disableOnRepo: string[]): {
+  dir: string;
+  cleanup: () => void;
+} {
+  const dir = join(
+    tmpdir(),
+    "gate-factory-global-" +
+      Date.now().toString(36) +
+      "-" +
+      Math.random().toString(36).slice(2, 8),
+  );
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "settings.json"),
@@ -346,13 +370,31 @@ describe("factory gate", () => {
     // so both ride the same always-declared shape as in an ungated repo. The
     // feedback wrapper and the skill-creator tools register inactive, exactly
     // as in an ungated repo: a phase's disclosure activates them.
-    expect(byName.get("tw_open")?.defaultActive, "tw_open is declared in every state").toBe(true);
-    expect(byName.get("tw_close")?.defaultActive, "tw_close is declared in every state").toBe(true);
-    for (const name of ["tw_feedback", "tw_status_note", "skill_validate", "skill_scaffold", "skill_discover"]) {
-      expect(byName.get(name)?.defaultActive, `${name} is off until an opener activates it`).toBe(false);
+    expect(
+      byName.get("tw_open")?.defaultActive,
+      "tw_open is declared in every state",
+    ).toBe(true);
+    expect(
+      byName.get("tw_close")?.defaultActive,
+      "tw_close is declared in every state",
+    ).toBe(true);
+    for (const name of [
+      "tw_feedback",
+      "tw_status_note",
+      "skill_validate",
+      "skill_scaffold",
+      "skill_discover",
+    ]) {
+      expect(
+        byName.get(name)?.defaultActive,
+        `${name} is off until an opener activates it`,
+      ).toBe(false);
     }
     for (const name of GATED_TOOL_SURFACE.filter((n) => n !== "notify_user")) {
-      expect(byName.get(name)?.exposure, `${name} is direct, never deferred`).toBe("direct");
+      expect(
+        byName.get(name)?.exposure,
+        `${name} is direct, never deferred`,
+      ).toBe("direct");
     }
   });
 
@@ -378,15 +420,24 @@ describe("factory gate", () => {
     expect(sessionStartHandlers).toBeDefined();
     expect(sessionStartHandlers.length).toBe(1);
 
-    await sessionStartHandlers[0]({ type: "session_start", reason: "startup" }, { cwd: repo, ui: stub.ui });
+    await sessionStartHandlers[0](
+      { type: "session_start", reason: "startup" },
+      { cwd: repo, ui: stub.ui },
+    );
 
     const messages = stub.notifications.map((n) => n.message);
-    expect(messages).toContain("task-workflow gate active: work repo matched disableOnRepo pattern");
+    expect(messages).toContain(
+      "task-workflow gate active: work repo matched disableOnRepo pattern",
+    );
     // The peer checks fire in a gated repo too: tw_feedback registers there
     // (claimed by the shipped subagent allowlists) and the subagents launch
     // there, so a missing peer is as diagnosable as in a personal repo.
-    expect(messages).toContain("pi-subagents is not installed. Install it with: pi install npm:pi-subagents");
-    const telemetry = messages.find((m) => m.startsWith("pi-telemetry is not installed."));
+    expect(messages).toContain(
+      "pi-subagents is not installed. Install it with: pi install npm:pi-subagents",
+    );
+    const telemetry = messages.find((m) =>
+      m.startsWith("pi-telemetry is not installed."),
+    );
     expect(telemetry).toBeDefined();
     expect(telemetry).toContain("pi install npm:@y4shin/pi-telemetry");
     expect(telemetry).toMatch(/allowlist/);
@@ -413,7 +464,11 @@ describe("factory gate", () => {
     const setActiveTools = vi.spyOn(stub, "setActiveTools");
     await stub.handlers["session_start"][0](
       { type: "session_start", reason: "resume" },
-      { cwd: repo, ui: stub.ui, sessionManager: { buildSessionProjection: () => ({ messages: [] }) } },
+      {
+        cwd: repo,
+        ui: stub.ui,
+        sessionManager: { buildSessionProjection: () => ({ messages: [] }) },
+      },
     );
     expect(setActiveTools).not.toHaveBeenCalled();
   });
@@ -425,16 +480,23 @@ describe("factory gate", () => {
     factory(stub);
 
     const sessionStartHandlers = stub.handlers["session_start"];
-    await sessionStartHandlers[0]({ type: "session_start", reason: "startup" }, { cwd: repo, ui: stub.ui });
+    await sessionStartHandlers[0](
+      { type: "session_start", reason: "startup" },
+      { cwd: repo, ui: stub.ui },
+    );
 
     const messages = stub.notifications.map((n) => n.message);
-    expect(messages).toContain("pi-subagents is not installed. Install it with: pi install npm:pi-subagents");
+    expect(messages).toContain(
+      "pi-subagents is not installed. Install it with: pi install npm:pi-subagents",
+    );
     // The warning names why the shipped chains cannot run without it: the
     // shipped agents list submit_feedback (a pi-telemetry tool) in their
     // tools allowlist, and on pi-subagents 0.84.0 an allowlisted tool that
     // never registers fails the child's run at agent start, so without
     // pi-telemetry every chain child fails instead of recording feedback.
-    const telemetry = messages.find((m) => m.startsWith("pi-telemetry is not installed."));
+    const telemetry = messages.find((m) =>
+      m.startsWith("pi-telemetry is not installed."),
+    );
     expect(telemetry).toBeDefined();
     expect(telemetry).toContain("pi install npm:@y4shin/pi-telemetry");
     expect(telemetry).toMatch(/allowlist/);
@@ -455,9 +517,16 @@ describe("factory gate", () => {
     }
 
     const sessionStartHandlers = stub.handlers["session_start"];
-    await sessionStartHandlers[0]({ type: "session_start", reason: "startup" }, { cwd: process.cwd(), ui: stub.ui });
+    await sessionStartHandlers[0](
+      { type: "session_start", reason: "startup" },
+      { cwd: process.cwd(), ui: stub.ui },
+    );
 
-    expect(stub.notifications.some((n) => n.message.includes("gate detection failed"))).toBe(true);
+    expect(
+      stub.notifications.some((n) =>
+        n.message.includes("gate detection failed"),
+      ),
+    ).toBe(true);
   });
 
   test("factory re-detects gate when cwd changes between invocations", () => {
@@ -468,7 +537,9 @@ describe("factory gate", () => {
     const workStub = createStub();
     process.chdir(workRepo);
     factory(workStub);
-    expect([...workStub.tools.map((t) => t.name)].sort()).toEqual([...GATED_TOOL_SURFACE].sort());
+    expect([...workStub.tools.map((t) => t.name)].sort()).toEqual(
+      [...GATED_TOOL_SURFACE].sort(),
+    );
 
     const personalStub = createStub();
     process.chdir(personalRepo);
@@ -577,7 +648,9 @@ describe("factory gate", () => {
       expect(content).toMatch(/0\.84\.0/);
       expect(content).toMatch(/requested\s+unavailable\s+child\s+tools/);
       expect(content).toMatch(/agent start/i);
-      expect(content).not.toMatch(/still launches|silently ignores|does not check the allowlist/i);
+      expect(content).not.toMatch(
+        /still launches|silently ignores|does not check the allowlist/i,
+      );
     });
 
     test("carries the version-pinned launch shape in the README and the skill-creator reference", () => {
@@ -595,7 +668,9 @@ describe("factory gate", () => {
       for (const content of [readme, targetPi]) {
         expect(content).toMatch(/0\.84\.0/);
         expect(content).toMatch(/requested\s+unavailable\s+child\s+tools/);
-        expect(content).not.toMatch(/still launches|silently ignores|does not check the allowlist/i);
+        expect(content).not.toMatch(
+          /still launches|silently ignores|does not check the allowlist/i,
+        );
       }
     });
   });
@@ -612,13 +687,18 @@ describe("factory gate", () => {
       expect(inputHandlers.length).toBe(1);
 
       const result = await inputHandlers[0](
-        { type: "input", text: "/skill:implement-ticket", source: "interactive" },
+        {
+          type: "input",
+          text: "/skill:implement-ticket",
+          source: "interactive",
+        },
         { ui: stub.ui },
       );
 
       expect(result).toEqual({ action: "handled" });
       expect(stub.notifications).toContainEqual({
-        message: "task-workflow is gated in this work repo; not loading implement-ticket",
+        message:
+          "task-workflow is gated in this work repo; not loading implement-ticket",
         level: "warning",
       });
     });
@@ -631,13 +711,18 @@ describe("factory gate", () => {
 
       const inputHandlers = stub.handlers["input"];
       const result = await inputHandlers[0](
-        { type: "input", text: "/skill:implement-ticket some args", source: "interactive" },
+        {
+          type: "input",
+          text: "/skill:implement-ticket some args",
+          source: "interactive",
+        },
         { ui: stub.ui },
       );
 
       expect(result).toEqual({ action: "handled" });
       expect(stub.notifications).toContainEqual({
-        message: "task-workflow is gated in this work repo; not loading implement-ticket",
+        message:
+          "task-workflow is gated in this work repo; not loading implement-ticket",
         level: "warning",
       });
     });
@@ -684,13 +769,18 @@ describe("factory gate", () => {
 
       const inputHandlers = stub.handlers["input"];
       const result = await inputHandlers[0](
-        { type: "input", text: "/skill:task-workflow-doctor", source: "interactive" },
+        {
+          type: "input",
+          text: "/skill:task-workflow-doctor",
+          source: "interactive",
+        },
         { ui: stub.ui },
       );
 
       expect(result).toEqual({ action: "handled" });
       expect(stub.notifications).toContainEqual({
-        message: "task-workflow is gated in this work repo; not loading task-workflow-doctor",
+        message:
+          "task-workflow is gated in this work repo; not loading task-workflow-doctor",
         level: "warning",
       });
     });
@@ -782,7 +872,13 @@ describe("factory gate", () => {
       expect(result.systemPrompt).not.toContain("<available_skills>");
       expect(result.systemPrompt).not.toContain("The following skills");
       expect(result.systemPrompt).toBe(
-        ["PREFIX LINE 1", "PREFIX LINE 2", "", "SUFFIX LINE 1", "SUFFIX LINE 2"].join("\n"),
+        [
+          "PREFIX LINE 1",
+          "PREFIX LINE 2",
+          "",
+          "SUFFIX LINE 1",
+          "SUFFIX LINE 2",
+        ].join("\n"),
       );
     });
 
@@ -801,7 +897,9 @@ describe("factory gate", () => {
       expect(result.systemPrompt).toBe(fixture);
       expect(
         stub.notifications.some((n) =>
-          n.message.includes("skill-strip: expected an <available_skills> block"),
+          n.message.includes(
+            "skill-strip: expected an <available_skills> block",
+          ),
         ),
       ).toBe(true);
       expect(stub.notifications.some((n) => n.level === "warning")).toBe(true);
@@ -853,11 +951,17 @@ describe("factory gate", () => {
       const twOpen = registeredTwOpen(stub);
       expect(twOpen).toBeDefined();
       const skill = (twOpen.parameters as any)?.properties?.skill;
-      expect(skill, "tw_open's schema carries the skill parameter").toBeDefined();
+      expect(
+        skill,
+        "tw_open's schema carries the skill parameter",
+      ).toBeDefined();
       // Enumerated narrowing: a gated name never appears in the offered
       // surface, so the model cannot even see a hopeless value.
       for (const name of GATED_SKILL_NAMES) {
-        expect(skill.description, `the gated schema must not offer '${name}'`).not.toContain(name);
+        expect(
+          skill.description,
+          `the gated schema must not offer '${name}'`,
+        ).not.toContain(name);
       }
       expect(skill.description).toContain("skill-creator");
     });
@@ -922,7 +1026,8 @@ describe("factory gate", () => {
       // A notify in the spirit of the skill-invocation gate: same sentence
       // family, warning level.
       expect(stub.notifications).toContainEqual({
-        message: "task-workflow is gated in this work repo; not opening wayfinder",
+        message:
+          "task-workflow is gated in this work repo; not opening wayfinder",
         level: "warning",
       });
     });
@@ -937,7 +1042,10 @@ describe("factory gate", () => {
       // The ungated schema still offers every registry entry.
       const skill = (twOpen.parameters as any)?.properties?.skill;
       for (const entry of SKILL_REGISTRY) {
-        expect(skill.description, `the ungated schema must still offer '${entry.name}'`).toContain(entry.name);
+        expect(
+          skill.description,
+          `the ungated schema must still offer '${entry.name}'`,
+        ).toContain(entry.name);
       }
       // The ungated opener runs the phase gates, not the gated refusal: the
       // refusal here is the phase gate's, and no gated notify fires.
@@ -950,7 +1058,9 @@ describe("factory gate", () => {
       );
       expect(result.details.opened).toBe(false);
       expect(result.details.reason).toContain("no live effort");
-      expect(stub.notifications.some((n) => n.message.includes("not opening"))).toBe(false);
+      expect(
+        stub.notifications.some((n) => n.message.includes("not opening")),
+      ).toBe(false);
     });
   });
 
@@ -968,21 +1078,29 @@ describe("factory gate", () => {
       // and the closer); the only toolset an open there can activate is the
       // non-gated registry entries' (today skill-creator's), since a workflow
       // phase never opens and tw_request_tool never registers to grant more.
-      const declared = stub.tools.filter((t: any) => t.defaultActive).map((t: any) => t.name);
-      const activatable = SKILL_REGISTRY.filter((e) => !GATED_SKILL_NAMES.includes(e.name)).flatMap(
-        (e) => e.toolset,
-      );
+      const declared = stub.tools
+        .filter((t: any) => t.defaultActive)
+        .map((t: any) => t.name);
+      const activatable = SKILL_REGISTRY.filter(
+        (e) => !GATED_SKILL_NAMES.includes(e.name),
+      ).flatMap((e) => e.toolset);
       const passive = [...new Set([...declared, ...activatable])];
 
       // The idle declared set derives nothing.
-      expect(openSkillsIn(declared).size, "the idle declared set opens nothing").toBe(0);
+      expect(
+        openSkillsIn(declared).size,
+        "the idle declared set opens nothing",
+      ).toBe(0);
 
       // The maximal passive set derives exactly the skill that genuinely
       // opened, and never a workflow phase: a transcript replay that restored
       // the whole passive set would still not manufacture an open phase.
       const open = openSkillsIn(passive);
       for (const name of GATED_SKILL_NAMES) {
-        expect(open.has(name), `${name} must not derive as open in a gated repo`).toBe(false);
+        expect(
+          open.has(name),
+          `${name} must not derive as open in a gated repo`,
+        ).toBe(false);
       }
       expect([...open].sort()).toEqual(["skill-creator"]);
     });
@@ -996,7 +1114,9 @@ describe("factory gate", () => {
     const labels = new Map(stub.tools.map((t: any) => [t.name, t.label]));
     for (const name of FULL_TOOL_SURFACE) {
       const suffix = name.replace(/^tw_/, "");
-      const expected = suffix.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      const expected = suffix
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
       expect(labels.get(name)).toBe(expected);
     }
   });
@@ -1007,9 +1127,12 @@ describe("factory gate", () => {
       const stub = createStub();
       factory(stub);
 
-        const byName = new Map(stub.tools.map((t: any) => [t.name, t]));
+      const byName = new Map(stub.tools.map((t: any) => [t.name, t]));
       for (const name of ALWAYS_DECLARED) {
-        expect(byName.get(name)?.defaultActive, `${name} is declared in every state`).toBe(true);
+        expect(
+          byName.get(name)?.defaultActive,
+          `${name} is declared in every state`,
+        ).toBe(true);
         expect(byName.get(name)?.exposure, `${name} is direct`).toBe("direct");
       }
       // The bypass-free combination the prototype proved: direct (never
@@ -1017,10 +1140,18 @@ describe("factory gate", () => {
       // Everything declared in every state (the dispatcher quartet and the
       // phase brief) is the stated exception.
       for (const name of FULL_TOOL_SURFACE.filter(
-        (n) => n.startsWith("tw_") && !(ALWAYS_DECLARED as readonly string[]).includes(n),
+        (n) =>
+          n.startsWith("tw_") &&
+          !(ALWAYS_DECLARED as readonly string[]).includes(n),
       )) {
-        expect(byName.get(name)?.defaultActive, `${name} is off until an opener activates it`).toBe(false);
-        expect(byName.get(name)?.exposure, `${name} is direct, never deferred`).toBe("direct");
+        expect(
+          byName.get(name)?.defaultActive,
+          `${name} is off until an opener activates it`,
+        ).toBe(false);
+        expect(
+          byName.get(name)?.exposure,
+          `${name} is direct, never deferred`,
+        ).toBe("direct");
       }
     });
   });
@@ -1034,7 +1165,10 @@ describe("factory gate", () => {
       input: Record<string, unknown>,
     ): Promise<any> {
       const handlers = stub.handlers["tool_call"];
-      expect(handlers, "the guard must register a tool_call handler").toBeDefined();
+      expect(
+        handlers,
+        "the guard must register a tool_call handler",
+      ).toBeDefined();
       expect(handlers.length).toBe(1);
       return handlers[0](
         { type: "tool_call", toolCallId: "guard-1", toolName, input },
@@ -1059,9 +1193,17 @@ describe("factory gate", () => {
         join(repo, "docs/tasks/effort-one/map.md"),
       ];
       for (const path of blockedPaths) {
-        const result = await fireGuard(stub, repo, "write", { path, content: "x" });
-        expect(result, `write '${path}' must be blocked`).toMatchObject({ block: true });
-        expect(result.reason, `write '${path}' must carry the lockdown reason`).toContain("write lockdown");
+        const result = await fireGuard(stub, repo, "write", {
+          path,
+          content: "x",
+        });
+        expect(result, `write '${path}' must be blocked`).toMatchObject({
+          block: true,
+        });
+        expect(
+          result.reason,
+          `write '${path}' must carry the lockdown reason`,
+        ).toContain("write lockdown");
       }
 
       const editPaths = [
@@ -1070,8 +1212,13 @@ describe("factory gate", () => {
       ];
       for (const path of editPaths) {
         const result = await fireGuard(stub, repo, "edit", { path, edits: [] });
-        expect(result, `edit '${path}' must be blocked`).toMatchObject({ block: true });
-        expect(result.reason, `edit '${path}' must carry the lockdown reason`).toContain("write lockdown");
+        expect(result, `edit '${path}' must be blocked`).toMatchObject({
+          block: true,
+        });
+        expect(
+          result.reason,
+          `edit '${path}' must carry the lockdown reason`,
+        ).toContain("write lockdown");
       }
     });
 
@@ -1122,14 +1269,23 @@ describe("factory gate", () => {
       // scan one: even a mutation-shaped command naming the tree passes. The
       // residual risk is accepted and documented in docs/repo-gating.md.
       const passThrough = [
-        { toolName: "bash", input: { command: "rm -rf docs/tasks/effort-one" } },
-        { toolName: "bash", input: { command: "echo hello > docs/tasks/effort-one/map.md" } },
+        {
+          toolName: "bash",
+          input: { command: "rm -rf docs/tasks/effort-one" },
+        },
+        {
+          toolName: "bash",
+          input: { command: "echo hello > docs/tasks/effort-one/map.md" },
+        },
         // Reading the tree stays allowed.
         { toolName: "read", input: { path: "docs/tasks/effort-one/map.md" } },
       ];
       for (const { toolName, input } of passThrough) {
         const result = await fireGuard(stub, repo, toolName, input);
-        expect(result, `${toolName} ${JSON.stringify(input)} must pass unblocked`).toBeUndefined();
+        expect(
+          result,
+          `${toolName} ${JSON.stringify(input)} must pass unblocked`,
+        ).toBeUndefined();
       }
     });
 
@@ -1154,13 +1310,25 @@ describe("factory gate", () => {
         "docs/tasks/effort-one/tickets/one/.work/resolution.md",
         join(repo, "docs/tasks/effort-one/tickets/one/.work/uncertainty.md"),
         "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
-        join(repo, "docs/tasks/effort-one/tickets/one/deviation-reports/one.md"),
+        join(
+          repo,
+          "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
+        ),
       ];
       for (const path of allowed) {
-        const write = await fireGuard(stub, repo, "write", { path, content: "x" });
-        expect(write, `write '${path}' is scratch or evidence and must pass`).toBeUndefined();
+        const write = await fireGuard(stub, repo, "write", {
+          path,
+          content: "x",
+        });
+        expect(
+          write,
+          `write '${path}' is scratch or evidence and must pass`,
+        ).toBeUndefined();
         const edit = await fireGuard(stub, repo, "edit", { path, edits: [] });
-        expect(edit, `edit '${path}' is scratch or evidence and must pass`).toBeUndefined();
+        expect(
+          edit,
+          `edit '${path}' is scratch or evidence and must pass`,
+        ).toBeUndefined();
       }
 
       // The artifact beside them stays guarded: the exemption is the two
@@ -1170,8 +1338,13 @@ describe("factory gate", () => {
         "docs/tasks/effort-one/tickets/one/.work/../../ticket.md",
         "docs/tasks/effort-one/tickets/one/deviation-reports/../../ticket.md",
       ]) {
-        const result = await fireGuard(stub, repo, "write", { path, content: "x" });
-        expect(result, `write '${path}' must stay blocked`).toMatchObject({ block: true });
+        const result = await fireGuard(stub, repo, "write", {
+          path,
+          content: "x",
+        });
+        expect(result, `write '${path}' must stay blocked`).toMatchObject({
+          block: true,
+        });
       }
     });
 
@@ -1204,15 +1377,22 @@ describe("factory gate", () => {
         { toolName: "write", path: "docs/bugs/login-loop.md" },
         { toolName: "write", path: join(repo, "docs/bugs/login-loop.md") },
         { toolName: "write", path: "README.md" },
-        { toolName: "write", path: join(tmpdir(), "write-lockdown-elsewhere", "notes.md") },
+        {
+          toolName: "write",
+          path: join(tmpdir(), "write-lockdown-elsewhere", "notes.md"),
+        },
         { toolName: "edit", path: "src/index.ts" },
         // A sibling directory is not the tree: the match is not a prefix test.
         { toolName: "edit", path: "docs/tasks-archive/notes.md" },
       ];
       for (const { toolName, path } of allowedCases) {
-        const input = toolName === "write" ? { path, content: "x" } : { path, edits: [] };
+        const input =
+          toolName === "write" ? { path, content: "x" } : { path, edits: [] };
         const result = await fireGuard(stub, repo, toolName, input);
-        expect(result, `${toolName} '${path}' must pass the guard unblocked`).toBeUndefined();
+        expect(
+          result,
+          `${toolName} '${path}' must pass the guard unblocked`,
+        ).toBeUndefined();
       }
     });
   });
@@ -1230,9 +1410,20 @@ describe("write lockdown bootstrap exemption", () => {
     factory(stub);
     const handlers = stub.handlers["tool_call"];
     const result = await handlers[0](
-      { type: "tool_call", toolCallId: "bootstrap-1", toolName: "write", input: { path: "docs/tasks/state.yaml", content: "schema_version: 5\n" } },
+      {
+        type: "tool_call",
+        toolCallId: "bootstrap-1",
+        toolName: "write",
+        input: {
+          path: "docs/tasks/state.yaml",
+          content: "schema_version: 5\n",
+        },
+      },
       { cwd: repo, ui: stub.ui },
     );
-    expect(result, "an onboard write is legal before the stamp exists").toBeUndefined();
+    expect(
+      result,
+      "an onboard write is legal before the stamp exists",
+    ).toBeUndefined();
   });
 });

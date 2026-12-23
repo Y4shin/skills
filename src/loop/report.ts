@@ -9,14 +9,13 @@
  * caller.
  */
 
-import type {
-  LoopHold,
-  LoopState,
-  PreflightHold,
-} from "../core/loop-state.js";
+import type { LoopHold, LoopState, PreflightHold } from "../core/loop-state.js";
 import type { ChainResult } from "./chain.js";
 import type { CloseoutResult, LevelReconcileResult } from "./closeout.js";
+import { deviationSummaryLines } from "./deviations.js";
 import type { EffortPassResult } from "./effort-pass.js";
+import type { DeviationRow, RepairRow } from "./journal.js";
+import { repairSummaryLines } from "./repair.js";
 import type { ReviewLoopResult } from "./review-loop.js";
 
 /** The ticket and rung a resumed run took from the journal. */
@@ -50,6 +49,10 @@ export interface LoopReport {
   effortPass: EffortPassResult | null;
   /** One review-loop result per review round that ran, in the order they ran. */
   reviewLoops: ReviewLoopResult[];
+  /** The recorded deviation ledger read at report time, in journal order. */
+  deviations: DeviationRow[];
+  /** The recorded repair ledger read at report time, in journal order. */
+  repairs: RepairRow[];
   /** True when an operator stop ended the run. */
   stopped: boolean;
   /** The hand-back summary when the loop reached the accepted hand-back. */
@@ -110,6 +113,8 @@ export function emptyReport(base: {
     reconciles: [],
     effortPass: null,
     reviewLoops: [],
+    deviations: [],
+    repairs: [],
     stopped: false,
     summary: "",
     text: "",
@@ -149,21 +154,26 @@ export function markStopped(report: LoopReport): void {
 }
 
 /** The report's text: state, reason codes, eligible ticket, budget, and refusal. */
-export function renderReport(
-  report: Omit<LoopReport, "text">,
-): string {
+export function renderReport(report: Omit<LoopReport, "text">): string {
   const lines: string[] = [];
   if (report.effort === null || report.state === null) {
-    lines.push(`effort-loop: refused: ${report.refusal ?? "no effort resolved"}`);
+    lines.push(
+      `effort-loop: refused: ${report.refusal ?? "no effort resolved"}`,
+    );
   } else {
     lines.push(`effort-loop: effort ${report.effort}`);
-    const holds = report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
+    const holds =
+      report.stateHolds.length === 0 ? "none" : report.stateHolds.join(", ");
     lines.push(`  state: ${report.state} (holds: ${holds})`);
     lines.push(`  next: ${report.eligible ?? "none"}`);
     if (report.resume !== null) {
-      lines.push(`  resume: ${report.resume.ticket} at rung ${report.resume.rung}`);
+      lines.push(
+        `  resume: ${report.resume.ticket} at rung ${report.resume.rung}`,
+      );
     }
-    lines.push(`  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`);
+    lines.push(
+      `  preflight: ${report.preflightHolds.length === 0 ? "ok" : report.preflightHolds.join(", ")}`,
+    );
     if (report.refusal !== null) lines.push(`  refusal: ${report.refusal}`);
   }
   if (report.chain !== null) {
@@ -183,6 +193,16 @@ export function renderReport(
   }
   if (report.worked.length > 0) {
     lines.push(`  worked: ${report.worked.join(", ")}`);
+  }
+  const deviationLines = deviationSummaryLines(report.deviations);
+  if (deviationLines.length > 0) {
+    lines.push("  deviations:");
+    for (const line of deviationLines) {
+      lines.push(`    - ${line}`);
+    }
+  }
+  for (const line of repairSummaryLines(report.repairs)) {
+    lines.push(`  ${line}`);
   }
   lines.push(`  budget: ${report.ticketBudget}`);
   for (const diagnostic of report.budgetDiagnostics) {
@@ -212,9 +232,16 @@ function chainLines(chain: ChainResult): string[] {
       break;
     case "uncertainty":
       lines.push(`  chain: uncertainty stop ${chain.ticket}: ${chain.reason}`);
-      if (chain.uncertainty_contents !== undefined && chain.uncertainty_contents.trim() !== "") {
-        lines.push(`  uncertainty contents (${chain.uncertainty_path ?? "the uncertainty file"}):`);
-        for (const line of chain.uncertainty_contents.replace(/\r\n/g, "\n").split("\n")) {
+      if (
+        chain.uncertainty_contents !== undefined &&
+        chain.uncertainty_contents.trim() !== ""
+      ) {
+        lines.push(
+          `  uncertainty contents (${chain.uncertainty_path ?? "the uncertainty file"}):`,
+        );
+        for (const line of chain.uncertainty_contents
+          .replace(/\r\n/g, "\n")
+          .split("\n")) {
           lines.push(line.trim() === "" ? "" : `    ${line}`);
         }
       }
@@ -236,9 +263,6 @@ function chainLines(chain: ChainResult): string[] {
       );
       break;
     }
-    case "scope-stop":
-      lines.push(`  chain: scope stop ${chain.ticket}: ${chain.reason}`);
-      break;
     case "refused":
       lines.push(`  chain: refused ${chain.ticket}: ${chain.reason}`);
       if (chain.findings !== undefined && chain.findings.length > 0) {
@@ -249,10 +273,14 @@ function chainLines(chain: ChainResult): string[] {
       }
       break;
     case "split":
-      lines.push(`  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`);
+      lines.push(
+        `  chain: split ${chain.ticket} into ${(chain.created ?? []).join(", ")}`,
+      );
       break;
     case "escalated":
-      lines.push(`  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`);
+      lines.push(
+        `  chain: escalated ${chain.ticket}: ${chain.question ?? chain.reason}`,
+      );
       lines.push("  the ticket stays in progress; the loop stops here.");
       lines.push(...escalationLines(chain.escalation));
       break;
@@ -280,14 +308,19 @@ function escalationLines(escalation: ChainResult["escalation"]): string[] {
   if (escalation.attempts.length > 0) {
     lines.push("  ladder attempts:");
     for (const attempt of escalation.attempts) {
-      const budget = attempt.budgetMs === null ? "" : ` (budget ${attempt.budgetMs}ms)`;
+      const budget =
+        attempt.budgetMs === null ? "" : ` (budget ${attempt.budgetMs}ms)`;
       const step = attempt.step === undefined ? "" : ` at ${attempt.step}`;
-      lines.push(`    rung ${attempt.rung}${budget}: ${attempt.outcome}${step}`);
+      lines.push(
+        `    rung ${attempt.rung}${budget}: ${attempt.outcome}${step}`,
+      );
     }
   }
   if (escalation.last_failure !== "") {
     lines.push("  last failure:");
-    for (const line of escalation.last_failure.replace(/\r\n/g, "\n").split("\n")) {
+    for (const line of escalation.last_failure
+      .replace(/\r\n/g, "\n")
+      .split("\n")) {
       lines.push(line.trim() === "" ? "" : `    ${line}`);
     }
   }
@@ -313,10 +346,14 @@ function closeoutLines(closeout: CloseoutResult): string[] {
         `${closeout.ciAttempts} run(s), pushed: ${closeout.pushed ? "yes" : "no"}, tag: ${closeout.tag ?? "none"})`,
     );
     if (closeout.fixForward) {
-      lines.push(`  closeout: fix-forward repaired the CI gate for ${closeout.ticket}`);
+      lines.push(
+        `  closeout: fix-forward repaired the CI gate for ${closeout.ticket}`,
+      );
     }
   } else {
-    lines.push(`  closeout: ${closeout.outcome} ${closeout.ticket} (${closeout.step}): ${closeout.reason}`);
+    lines.push(
+      `  closeout: ${closeout.outcome} ${closeout.ticket} (${closeout.step}): ${closeout.reason}`,
+    );
   }
   for (const anomaly of closeout.anomalies) {
     lines.push(`  anomaly: ${anomaly}`);
@@ -327,30 +364,42 @@ function closeoutLines(closeout: CloseoutResult): string[] {
 /** The report lines for one level-close reconcile. */
 function reconcileLines(reconcile: LevelReconcileResult): string[] {
   if (reconcile.outcome === "reconciled") {
-    const sections = reconcile.wholeBody
-      ? "whole body"
-      : reconcile.sections.length === 0
-        ? "no section corrected"
-        : reconcile.sections.join(", ");
+    const parts: string[] = [];
+    if (reconcile.wholeBody) parts.push("whole body");
+    else if (reconcile.sections.length > 0)
+      parts.push(reconcile.sections.join(", "));
+    if (reconcile.specSections.length > 0)
+      parts.push(`spec: ${reconcile.specSections.join(", ")}`);
+    const sections =
+      parts.length === 0 ? "no section corrected" : parts.join("; ");
     return [
       `  reconcile: level ${reconcile.level} reconciled after ${reconcile.attempts} attempt(s) (${sections})`,
     ];
   }
   if (reconcile.outcome === "skipped") {
-    return [`  reconcile: level ${reconcile.level} skipped: ${reconcile.reason}`];
+    return [
+      `  reconcile: level ${reconcile.level} skipped: ${reconcile.reason}`,
+    ];
   }
-  return [`  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`];
+  return [
+    `  reconcile: level ${reconcile.level} failed after ${reconcile.attempts} attempt(s): ${reconcile.reason}`,
+  ];
 }
 
 /** The report lines for one end-of-effort pass. */
 function effortPassLines(pass: EffortPassResult): string[] {
   const lines: string[] = [];
   if (pass.ok) {
-    const reconcile = pass.reconcile.wholeBody
-      ? "whole body"
-      : pass.reconcile.sections.length === 0
+    const parts: string[] = [];
+    if (pass.reconcile.wholeBody) parts.push("whole body");
+    else if (pass.reconcile.sections.length > 0)
+      parts.push(pass.reconcile.sections.join(", "));
+    if (pass.reconcile.specSections.length > 0)
+      parts.push(`spec: ${pass.reconcile.specSections.join(", ")}`);
+    const reconcile =
+      parts.length === 0
         ? pass.reconcile.outcome
-        : `${pass.reconcile.outcome} (${pass.reconcile.sections.join(", ")})`;
+        : `${pass.reconcile.outcome} (${parts.join("; ")})`;
     lines.push(
       `  effort-pass: passed (review: ${pass.reviewOk ? "recorded" : "failed"}, ` +
         `reconcile: ${reconcile}, coherence: ${pass.coherence.outcome}, suite: ${pass.suite.outcome})`,

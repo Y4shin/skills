@@ -61,7 +61,10 @@ function stubBus() {
   };
 }
 
-function depsOf(bus: ReturnType<typeof stubBus>, ownerRunId = "run-1"): DelegateDeps {
+function depsOf(
+  bus: ReturnType<typeof stubBus>,
+  ownerRunId = "run-1",
+): DelegateDeps {
   return {
     events: bus,
     cwd: "/repo",
@@ -118,9 +121,13 @@ describe("a structured delegation round-trip", () => {
     if (!result.ok) throw new Error(result.detail);
     expect(result.value.answer).toBe("alpha");
 
-    const requests = bus.emitted.filter((event) => event.event === DELEGATION_REQUEST_EVENT);
+    const requests = bus.emitted.filter(
+      (event) => event.event === DELEGATION_REQUEST_EVENT,
+    );
     expect(requests).toHaveLength(1);
-    expect(bus.emitted.filter((event) => event.event === DELEGATION_RESPONSE_EVENT)).toHaveLength(1);
+    expect(
+      bus.emitted.filter((event) => event.event === DELEGATION_RESPONSE_EVENT),
+    ).toHaveLength(1);
     const request = requests[0]!.data as Record<string, unknown>;
     expect(Object.keys(request).sort()).toEqual([
       "agent",
@@ -141,7 +148,10 @@ describe("a structured delegation round-trip", () => {
     expect(request.context).toBe("fresh");
     expect(request.cwd).toBe("/repo");
     expect(request.timeoutMs).toBe(1000);
-    expect(request.result).toEqual({ kind: "structured", schema: ANSWER_SCHEMA });
+    expect(request.result).toEqual({
+      kind: "structured",
+      schema: ANSWER_SCHEMA,
+    });
   });
 
   test("ignores a response addressed to another request", async () => {
@@ -176,11 +186,12 @@ describe("a structured delegation round-trip", () => {
   });
 });
 
-
 // ─── Optional model and skill passthrough ────────────────────────────────────
 
 describe("the optional model and skill passthrough", () => {
-  async function wireRequestFor(extra: Partial<DelegateRequest>): Promise<Record<string, unknown>> {
+  async function wireRequestFor(
+    extra: Partial<DelegateRequest>,
+  ): Promise<Record<string, unknown>> {
     const bus = stubBus();
     bus.on(DELEGATION_REQUEST_EVENT, (payload) => {
       const request = payload as Record<string, unknown>;
@@ -200,12 +211,16 @@ describe("the optional model and skill passthrough", () => {
       timeoutMs: 1000,
       ...extra,
     });
-    return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
-      .data as Record<string, unknown>;
+    return bus.emitted.find(
+      (event) => event.event === DELEGATION_REQUEST_EVENT,
+    )!.data as Record<string, unknown>;
   }
 
   test("forwards model and skill on the wire request when both are set", async () => {
-    const request = await wireRequestFor({ model: "provider/model-x", skill: "pr" });
+    const request = await wireRequestFor({
+      model: "provider/model-x",
+      skill: "pr",
+    });
     expect(request.model).toBe("provider/model-x");
     expect(request.skill).toBe("pr");
   });
@@ -225,7 +240,10 @@ describe("the optional model and skill passthrough", () => {
         ownerRunId: request.ownerRunId,
         nodeId: request.nodeId,
         status: "completed",
-        result: { kind: "structured", value: { status: "ok", fields: { answer: "ok" } } },
+        result: {
+          kind: "structured",
+          value: { status: "ok", fields: { answer: "ok" } },
+        },
       });
     });
     const deps = depsOf(bus);
@@ -243,16 +261,23 @@ describe("the optional model and skill passthrough", () => {
       1000,
     );
     expect(carried.ok).toBe(true);
-    const withFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
-      .data as Record<string, unknown>;
+    const withFields = bus.emitted.find(
+      (event) => event.event === DELEGATION_REQUEST_EVENT,
+    )!.data as Record<string, unknown>;
     expect(withFields.model).toBe("provider/model-y");
     expect(withFields.skill).toBe("pr");
 
     bus.emitted.length = 0;
-    const plain = await dispatchStep<{ answer: string }>(deps, composed, ANSWER_SCHEMA, 1000);
+    const plain = await dispatchStep<{ answer: string }>(
+      deps,
+      composed,
+      ANSWER_SCHEMA,
+      1000,
+    );
     expect(plain.ok).toBe(true);
-    const withoutFields = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
-      .data as Record<string, unknown>;
+    const withoutFields = bus.emitted.find(
+      (event) => event.event === DELEGATION_REQUEST_EVENT,
+    )!.data as Record<string, unknown>;
     expect("model" in withoutFields).toBe(false);
     expect("skill" in withoutFields).toBe(false);
   });
@@ -284,7 +309,10 @@ async function dispatchedRequest(
       ownerRunId: request.ownerRunId,
       nodeId: request.nodeId,
       status: "completed",
-      result: { kind: "structured", value: { status: "ok", fields: { answer: "ok" } } },
+      result: {
+        kind: "structured",
+        value: { status: "ok", fields: { answer: "ok" } },
+      },
     });
   });
   const result = await dispatchStep<{ answer: string }>(
@@ -300,13 +328,11 @@ async function dispatchedRequest(
     1000,
   );
   expect(result.ok).toBe(true);
-  return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!.data as Record<
-    string,
-    unknown
-  >;
+  return bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
+    .data as Record<string, unknown>;
 }
 
-/** The fifteen loop roles the workflow dispatches itself, by agent name. */
+/** The sixteen loop roles the workflow dispatches itself, by agent name. */
 const LOOP_ROLE_NAMES = [
   "loop-tdd-worker",
   "loop-slice-verifier",
@@ -323,6 +349,7 @@ const LOOP_ROLE_NAMES = [
   "loop-pr-writer",
   "loop-diagnostic",
   "loop-split",
+  "loop-repairer",
 ] as const;
 
 describe("the per-role model map", () => {
@@ -333,7 +360,9 @@ describe("the per-role model map", () => {
     );
     const request = await dispatchedRequest(settings, "loop-tdd-worker");
     expect(request.model).toBe("requesty/sonnet@eu");
-    expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBe("requesty/sonnet@eu");
+    expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBe(
+      "requesty/sonnet@eu",
+    );
   });
 
   test("a role with no entry dispatches exactly as today", async () => {
@@ -343,14 +372,18 @@ describe("the per-role model map", () => {
     );
     const request = await dispatchedRequest(settings, "loop-slice-verifier");
     expect("model" in request).toBe(false);
-    expect(roleModelFor("/repo", "loop-slice-verifier", settings)).toBeUndefined();
+    expect(
+      roleModelFor("/repo", "loop-slice-verifier", settings),
+    ).toBeUndefined();
   });
 
   test("a map entry wins over the operator's per-agent override for that role", async () => {
     const settings = modelSettings(
       {},
       {
-        subagents: { agentOverrides: { "loop-tdd-worker": { model: "override/cheap" } } },
+        subagents: {
+          agentOverrides: { "loop-tdd-worker": { model: "override/cheap" } },
+        },
         taskWorkflow: { models: { "loop-tdd-worker": "requesty/sonnet@eu" } },
       },
     );
@@ -400,7 +433,9 @@ describe("the per-role model map", () => {
       },
     );
     expect(roleModelFor("/repo", "loop-tdd-worker", settings)).toBeUndefined();
-    expect(roleModelFor("/repo", "loop-slice-verifier", settings)).toBeUndefined();
+    expect(
+      roleModelFor("/repo", "loop-slice-verifier", settings),
+    ).toBeUndefined();
     expect(roleModelFor("/repo", "loop-land-worker", settings)).toBeUndefined();
   });
 
@@ -409,7 +444,11 @@ describe("the per-role model map", () => {
       {},
       { taskWorkflow: { models: { "loop-tdd-worker": "map/model" } } },
     );
-    const request = await dispatchedRequest(settings, "loop-tdd-worker", "explicit/model");
+    const request = await dispatchedRequest(
+      settings,
+      "loop-tdd-worker",
+      "explicit/model",
+    );
     expect(request.model).toBe("explicit/model");
   });
 
@@ -516,7 +555,10 @@ describe("a delegation that cannot be read", () => {
   });
 
   test("a failed transport status resolves to a named error failure carrying the peer message", async () => {
-    const result = await runWithResponse({ status: "failed", error: "child crashed" });
+    const result = await runWithResponse({
+      status: "failed",
+      error: "child crashed",
+    });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe("error");
@@ -602,10 +644,16 @@ const FIELDS_SCHEMA: JsonSchema = {
 
 describe("the shared envelope check", () => {
   test("an ok envelope returns the typed fields", () => {
-    const checked = checkEnvelope<{ changed_paths: string[]; uncertainty_stop: boolean }>(
+    const checked = checkEnvelope<{
+      changed_paths: string[];
+      uncertainty_stop: boolean;
+    }>(
       {
         status: "ok",
-        fields: { changed_paths: ["src/loop/delegation.ts"], uncertainty_stop: false },
+        fields: {
+          changed_paths: ["src/loop/delegation.ts"],
+          uncertainty_stop: false,
+        },
       },
       FIELDS_SCHEMA,
     );
@@ -617,7 +665,10 @@ describe("the shared envelope check", () => {
 
   test("an ok envelope whose fields fail the schema refuses, naming the failing field", () => {
     const checked = checkEnvelope(
-      { status: "ok", fields: { changed_paths: [42], uncertainty_stop: false } },
+      {
+        status: "ok",
+        fields: { changed_paths: [42], uncertainty_stop: false },
+      },
       FIELDS_SCHEMA,
     );
     expect(checked.ok).toBe(false);
@@ -640,7 +691,10 @@ describe("the shared envelope check", () => {
 
   test("an ok envelope with an extra field refuses, naming the field", () => {
     const checked = checkEnvelope(
-      { status: "ok", fields: { changed_paths: [], uncertainty_stop: false, prose: "x" } },
+      {
+        status: "ok",
+        fields: { changed_paths: [], uncertainty_stop: false, prose: "x" },
+      },
       FIELDS_SCHEMA,
     );
     expect(checked.ok).toBe(false);
@@ -650,7 +704,10 @@ describe("the shared envelope check", () => {
 
   test("a blocked envelope carries the human stop reason without throwing", () => {
     const checked = checkEnvelope(
-      { status: "blocked", fields: { reason: "the operator must choose a branch" } },
+      {
+        status: "blocked",
+        fields: { reason: "the operator must choose a branch" },
+      },
       FIELDS_SCHEMA,
     );
     expect(checked.ok).toBe(false);
@@ -660,7 +717,10 @@ describe("the shared envelope check", () => {
   });
 
   test("a blocked envelope without a reason is refused as a malformed failure", () => {
-    const checked = checkEnvelope({ status: "blocked", fields: {} }, FIELDS_SCHEMA);
+    const checked = checkEnvelope(
+      { status: "blocked", fields: {} },
+      FIELDS_SCHEMA,
+    );
     expect(checked.ok).toBe(false);
     if (checked.ok) return;
     expect(checked.status).toBe("failed");
@@ -679,7 +739,10 @@ describe("the shared envelope check", () => {
   });
 
   test("a failed envelope without a reason is still a named failure", () => {
-    const checked = checkEnvelope({ status: "failed", fields: {} }, FIELDS_SCHEMA);
+    const checked = checkEnvelope(
+      { status: "failed", fields: {} },
+      FIELDS_SCHEMA,
+    );
     expect(checked.ok).toBe(false);
     if (checked.ok) return;
     expect(checked.status).toBe("failed");
@@ -703,7 +766,11 @@ describe("the shared envelope check", () => {
       if (checked.ok) continue;
       expect(checked.status, JSON.stringify(value)).toBe("failed");
       expect(checked.reason.length, JSON.stringify(value)).toBeGreaterThan(0);
-      if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      if (
+        value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
         expect(checked.field, JSON.stringify(value)).not.toBeNull();
       }
     }
@@ -711,7 +778,11 @@ describe("the shared envelope check", () => {
 
   test("an envelope with an extra top-level key refuses, naming the key", () => {
     const checked = checkEnvelope(
-      { status: "ok", fields: { changed_paths: [], uncertainty_stop: false }, extra: true },
+      {
+        status: "ok",
+        fields: { changed_paths: [], uncertainty_stop: false },
+        extra: true,
+      },
       FIELDS_SCHEMA,
     );
     expect(checked.ok).toBe(false);
@@ -719,7 +790,6 @@ describe("the shared envelope check", () => {
     expect(checked.field).toBe("extra");
   });
 });
-
 
 // ─── The node-id builder ─────────────────────────────────────────────────────
 
@@ -771,8 +841,12 @@ describe("the node-id builder", () => {
     expect(delegationNodeId("tdd", "one")).toBe("tdd.one");
     resetDelegationNodeIds("wayfinder");
     expect(delegationNodeId("tdd", "one")).toBe("tdd-2.one");
-    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research.ask-docs");
-    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe("research-2.ask-docs");
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe(
+      "research.ask-docs",
+    );
+    expect(delegationNodeId("research", "ask-docs", "wayfinder")).toBe(
+      "research-2.ask-docs",
+    );
   });
 
   test("every node id uses only letters, digits, dot, underscore, and hyphen", () => {
@@ -791,7 +865,6 @@ describe("the node-id builder", () => {
   });
 });
 
-
 // ─── Cancellation ────────────────────────────────────────────────────────────
 
 describe("cancellation through the delegation AbortSignal", () => {
@@ -807,11 +880,14 @@ describe("cancellation through the delegation AbortSignal", () => {
       timeoutMs: 1000,
     });
 
-    const request = bus.emitted.find((event) => event.event === DELEGATION_REQUEST_EVENT)!
-      .data as Record<string, unknown>;
+    const request = bus.emitted.find(
+      (event) => event.event === DELEGATION_REQUEST_EVENT,
+    )!.data as Record<string, unknown>;
     controller.abort();
 
-    const cancels = bus.emitted.filter((event) => event.event === DELEGATION_CANCEL_EVENT);
+    const cancels = bus.emitted.filter(
+      (event) => event.event === DELEGATION_CANCEL_EVENT,
+    );
     expect(cancels).toHaveLength(1);
     expect(cancels[0]!.data).toEqual({
       requestId: request.requestId,

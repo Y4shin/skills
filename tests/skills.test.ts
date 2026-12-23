@@ -3,14 +3,27 @@
  * Verifies that all files have the expected structure and references.
  */
 
-import { readFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  existsSync,
+  readdirSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { repoRel } from "./lib/repo-paths.js";
 import { parse } from "../src/core/frontmatter.js";
-import { findAnomalies, fromFrontmatter, validateArtifact, type Artifact } from "../src/core/art.js";
+import {
+  findAnomalies,
+  fromFrontmatter,
+  validateArtifact,
+  type Artifact,
+} from "../src/core/art.js";
 import factory, { createTools, notifyConfigPath } from "../src/pi.js";
 import { GATED_SKILL_NAMES, SKILL_REGISTRY } from "../src/disclosure.js";
 
@@ -91,14 +104,22 @@ describe("agent frontmatter", () => {
         // writer of the tree stays out of every allowlist: those writes belong
         // to the phase that owns the writer, so an agent's capability never
         // depends on which packages a child happens to load.
-        const gated = (String(fm["tools"] ?? "").match(/\btw_[a-z_]+/g) ?? []).filter(
-          (tool: string) => tool !== "tw_feedback",
+        const gated = (
+          String(fm["tools"] ?? "").match(/\btw_[a-z_]+/g) ?? []
+        ).filter((tool: string) => tool !== "tw_feedback");
+        expect(gated, `${file} claims a gated tool CI cannot give it`).toEqual(
+          [],
         );
-        expect(gated, `${file} claims a gated tool CI cannot give it`).toEqual([]);
         // A nested call reaches only an active tool, and a child's allowlist is
         // its whole active set: the store has to be named beside the wrapper.
-        if (gated.length === 0 && String(fm["tools"] ?? "").includes("tw_feedback")) {
-          expect(String(fm["tools"]), `${file} can call the wrapper but not the store`).toContain("submit_feedback");
+        if (
+          gated.length === 0 &&
+          String(fm["tools"] ?? "").includes("tw_feedback")
+        ) {
+          expect(
+            String(fm["tools"]),
+            `${file} can call the wrapper but not the store`,
+          ).toContain("submit_feedback");
         }
       });
 
@@ -196,7 +217,9 @@ describe("package.json", () => {
     expect(pkg.pi.skills).toContain("./skills/engineering/codebase-design");
     expect(pkg.pi.skills).toContain("./skills/engineering/status-notes");
     expect(pkg.pi.skills).toContain("./skills/engineering/domain-modeling");
-    expect(pkg.pi.skills).toContain("./skills/engineering/improve-codebase-architecture");
+    expect(pkg.pi.skills).toContain(
+      "./skills/engineering/improve-codebase-architecture",
+    );
     expect(pkg.pi.skills).toContain("./skills/engineering/grilling");
     expect(pkg.pi.skills).toContain("./skills/productivity/wait-what");
     expect(pkg.pi.skills).toContain("./skills/engineering/skill-creator");
@@ -219,13 +242,25 @@ describe("package.json", () => {
   test("skills are organized into promoted buckets", () => {
     // Bucket layout (adopt-mp-skills-way, grilling #1 Q3):
     // engineering/ + productivity/ are promoted; misc/in-progress/deprecated are not.
-    for (const bucket of ["engineering", "productivity", "misc", "in-progress", "deprecated"]) {
+    for (const bucket of [
+      "engineering",
+      "productivity",
+      "misc",
+      "in-progress",
+      "deprecated",
+    ]) {
       expect(existsSync(join(PROJECT, "skills", bucket))).toBe(true);
     }
     // No skill dirs left at the top level except the buckets.
     const top = readdirSync(join(PROJECT, "skills"));
     for (const entry of top) {
-      expect(["engineering", "productivity", "misc", "in-progress", "deprecated"]).toContain(entry);
+      expect([
+        "engineering",
+        "productivity",
+        "misc",
+        "in-progress",
+        "deprecated",
+      ]).toContain(entry);
     }
   });
 });
@@ -330,7 +365,6 @@ describe("grilling skill references", () => {
   });
 });
 
-
 describe("domain-modeling skill references", () => {
   const content = readFile("skills/engineering/domain-modeling/SKILL.md");
 
@@ -354,7 +388,9 @@ describe("domain-modeling skill references", () => {
 });
 
 describe("improve-codebase-architecture skill references", () => {
-  const content = readFile("skills/engineering/improve-codebase-architecture/SKILL.md");
+  const content = readFile(
+    "skills/engineering/improve-codebase-architecture/SKILL.md",
+  );
 
   test("routes the survey through the scout and wayfinder", () => {
     expect(content).toContain("architecture-scout");
@@ -391,7 +427,9 @@ describe("improve-codebase-architecture skill references", () => {
   test("is explicitly user-invoked and has an offline report scaffold", () => {
     const fm = parseFrontmatter(content);
     expect(fm["disable-model-invocation"]).toBe("true");
-    const report = readFile("skills/engineering/improve-codebase-architecture/HTML-REPORT.md");
+    const report = readFile(
+      "skills/engineering/improve-codebase-architecture/HTML-REPORT.md",
+    );
     expect(report.trim().length).toBeGreaterThan(0);
     expect(report).toContain("vendor/tailwind.min.js");
     expect(report).toContain("vendor/mermaid.min.js");
@@ -399,8 +437,16 @@ describe("improve-codebase-architecture skill references", () => {
   });
 
   test("vendors both report dependencies", () => {
-    expect(readFile("skills/engineering/improve-codebase-architecture/vendor/tailwind.min.js").length).toBeGreaterThan(100_000);
-    expect(readFile("skills/engineering/improve-codebase-architecture/vendor/mermaid.min.js").length).toBeGreaterThan(1_000_000);
+    expect(
+      readFile(
+        "skills/engineering/improve-codebase-architecture/vendor/tailwind.min.js",
+      ).length,
+    ).toBeGreaterThan(100_000);
+    expect(
+      readFile(
+        "skills/engineering/improve-codebase-architecture/vendor/mermaid.min.js",
+      ).length,
+    ).toBeGreaterThan(1_000_000);
   });
 });
 
@@ -460,7 +506,8 @@ describe("all referenced agents exist", () => {
     expect(agentNames).toContain("implement-preconditions");
     expect(agentNames).toContain("coherence-refactorer");
     expect(agentNames).toContain("test-runner");
-    expect(agentNames).toContain("spec-reconciler");  });
+    expect(agentNames).toContain("spec-reconciler");
+  });
 
   test("agent names are in package subagents path", () => {
     expect(pkg.pi.subagents.agents).toContain("./agents");
@@ -512,7 +559,9 @@ describe("intake skill (intake-skill)", () => {
     expect(content).toMatch(/actor/i);
     expect(content).toMatch(/classification/i);
     expect(content).toMatch(/three to five/i);
-    expect(content).toMatch(/steps, expected versus actual, and impact|expected versus actual/i);
+    expect(content).toMatch(
+      /steps, expected versus actual, and impact|expected versus actual/i,
+    );
     expect(content).toMatch(/constraints/i);
   });
 
@@ -525,7 +574,9 @@ describe("intake skill (intake-skill)", () => {
   test("every bug report becomes an effort; intake decides no simple-versus-full split", () => {
     expect(content).toMatch(/every bug report becomes an effort/i);
     expect(content).toMatch(/subtype: bug/);
-    expect(content).toMatch(/no simple-versus-full split|does not decide.*simple/i);
+    expect(content).toMatch(
+      /no simple-versus-full split|does not decide.*simple/i,
+    );
     expect(content).toMatch(/wayfinder/i);
   });
 
@@ -576,16 +627,23 @@ describe("triage is retired (intake-skill)", () => {
     expect(pkg.pi.skills).toContain("./skills/engineering/intake");
     expect(pkg.pi.skills).not.toContain("./skills/engineering/triage");
     expect(pkg.pi.skills.length).toBe(34);
-    expect(pkg.pi.skills.filter((s: string) => s.includes("intake") || s.includes("triage"))).toEqual([
-      "./skills/engineering/intake",
-    ]);
+    expect(
+      pkg.pi.skills.filter(
+        (s: string) => s.includes("intake") || s.includes("triage"),
+      ),
+    ).toEqual(["./skills/engineering/intake"]);
   });
 
   test("intake has a docs page and triage has none", () => {
     expect(existsSync(join(PROJECT, "docs/engineering/intake.md"))).toBe(true);
     expect(existsSync(join(PROJECT, "docs/engineering/triage.md"))).toBe(false);
     const page = readFile("docs/engineering/intake.md");
-    for (const section of ["## What it does", "## When to reach for it", "## Common questions", "## It's working if"]) {
+    for (const section of [
+      "## What it does",
+      "## When to reach for it",
+      "## Common questions",
+      "## It's working if",
+    ]) {
       expect(page).toContain(section);
     }
   });
@@ -598,7 +656,9 @@ describe("triage is retired (intake-skill)", () => {
   test("the repo-root docs keep the retired bug queue out of the routing tables", () => {
     // The overview's on-ramp and query table reflect the v5 front door: the
     // triage queue and the docs/bugs grep are gone with triage.
-    const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+    const overview = readFile(
+      "skills/engineering/task-workflow-overview/SKILL.md",
+    );
     expect(overview).toContain("/skill:intake");
     expect(overview).not.toContain("/skill:triage");
     expect(overview).not.toContain('grep -l "status: reported" docs/bugs/*.md');
@@ -629,21 +689,43 @@ describe("implement-ticket skill (implement-ticket-skill)", () => {
 
   test("opens through tw_open with the effort and target, and closes through tw_close", () => {
     expect(content).toMatch(/tw_open/);
-    expect(content).toMatch(/skill: "implement-ticket", effort: "<effort-slug>", target: "<ticket-slug>"/);
+    expect(content).toMatch(
+      /skill: "implement-ticket", effort: "<effort-slug>", target: "<ticket-slug>"/,
+    );
     expect(content).toContain("tw_close implement-ticket");
   });
 
   test("the chain scripts live under the skill; the retired router paths are gone", () => {
-    expect(existsSync(join(PROJECT, "skills/engineering/implement-ticket/scripts/ticket-chain.js"))).toBe(true);
-    expect(existsSync(join(PROJECT, "skills/engineering/implement-ticket/scripts/end-of-effort.js"))).toBe(true);
-    expect(existsSync(join(PROJECT, "skills/engineering/implement-task"))).toBe(false);
-    expect(existsSync(join(PROJECT, "skills/engineering/finalize-task"))).toBe(false);
+    expect(
+      existsSync(
+        join(
+          PROJECT,
+          "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(
+          PROJECT,
+          "skills/engineering/implement-ticket/scripts/end-of-effort.js",
+        ),
+      ),
+    ).toBe(true);
+    expect(existsSync(join(PROJECT, "skills/engineering/implement-task"))).toBe(
+      false,
+    );
+    expect(existsSync(join(PROJECT, "skills/engineering/finalize-task"))).toBe(
+      false,
+    );
   });
 
   test("implement-task and finalize-task are retired with their replacements named", () => {
     for (const retired of ["implement-task", "finalize-task"]) {
       expect(pkg.pi.skills).not.toContain(`./skills/engineering/${retired}`);
-      expect(existsSync(join(PROJECT, `docs/engineering/${retired}.md`))).toBe(false);
+      expect(existsSync(join(PROJECT, `docs/engineering/${retired}.md`))).toBe(
+        false,
+      );
       const deprecated = readFile(`skills/deprecated/${retired}/SKILL.md`);
       expect(deprecated).toMatch(/implement-ticket/);
     }
@@ -656,38 +738,65 @@ describe("implement-ticket skill (implement-ticket-skill)", () => {
 describe("human-mode resource routing", () => {
   const routers = ["feature", "bug"];
 
-  test.each(routers)("%s router is slim and references both mode resources", (kind) => {
-    const content = readFile(`skills/engineering/implement-ticket/resources/${kind}.md`);
-    expect(content).toContain(`resources/${kind}/autonomous.md`);
-    expect(content).toContain(`resources/${kind}/human.md`);
-    expect(content).toMatch(/ambiguous/i);
-    expect(content).toMatch(/ask_user_question/);
-    expect(content.length).toBeLessThan(2500);
-  });
+  test.each(routers)(
+    "%s router is slim and references both mode resources",
+    (kind) => {
+      const content = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}.md`,
+      );
+      expect(content).toContain(`resources/${kind}/autonomous.md`);
+      expect(content).toContain(`resources/${kind}/human.md`);
+      expect(content).toMatch(/ambiguous/i);
+      expect(content).toMatch(/ask_user_question/);
+      expect(content.length).toBeLessThan(2500);
+    },
+  );
 
-  test.each(routers)("%s mode resources exist and autonomous copy is substantial", (kind) => {
-    const autonomous = readFile(`skills/engineering/implement-ticket/resources/${kind}/autonomous.md`);
-    const human = readFile(`skills/engineering/implement-ticket/resources/${kind}/human.md`);
-    expect(autonomous.length).toBeGreaterThan(2500);
-    expect(human.length).toBeGreaterThan(100);
-  });
+  test.each(routers)(
+    "%s mode resources exist and autonomous copy is substantial",
+    (kind) => {
+      const autonomous = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}/autonomous.md`,
+      );
+      const human = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}/human.md`,
+      );
+      expect(autonomous.length).toBeGreaterThan(2500);
+      expect(human.length).toBeGreaterThan(100);
+    },
+  );
 
-  test.each(routers)("%s router documents clear human phrases, variants, and autonomous fallback", (kind) => {
-    const content = readFile(`skills/engineering/implement-ticket/resources/${kind}.md`);
-    expect(content).toMatch(/implement (the task )?(yourself|manually)|human mode|manual mode/i);
-    expect(content).toMatch(/no prose|no trailing prose|fallback|autonomous/i);
-    expect(content).toMatch(/confirmation|confirm/i);
-  });
+  test.each(routers)(
+    "%s router documents clear human phrases, variants, and autonomous fallback",
+    (kind) => {
+      const content = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}.md`,
+      );
+      expect(content).toMatch(
+        /implement (the task )?(yourself|manually)|human mode|manual mode/i,
+      );
+      expect(content).toMatch(
+        /no prose|no trailing prose|fallback|autonomous/i,
+      );
+      expect(content).toMatch(/confirmation|confirm/i);
+    },
+  );
 });
 
 describe("human-mode feature pipeline", () => {
-  const content = readFile("skills/engineering/implement-ticket/resources/feature/human.md");
+  const content = readFile(
+    "skills/engineering/implement-ticket/resources/feature/human.md",
+  );
 
   test("requires collaborative architecture planning and explicit consent before implementation", () => {
     expect(content).toMatch(/architecture[- ]spec/i);
-    expect(content).toMatch(/collaborat(e|ively).*review|review.*architecture/i);
+    expect(content).toMatch(
+      /collaborat(e|ively).*review|review.*architecture/i,
+    );
     expect(content).toMatch(/explicit (user|human) consent|consent.*before/i);
-    expect(content).toMatch(/no ticket (code|implementation).*before.*handoff/i);
+    expect(content).toMatch(
+      /no ticket (code|implementation).*before.*handoff/i,
+    );
     // v5: the architecture document lives at the effort root (to-tickets'
     // output); ordering reads the effort graph.
     expect(content).toMatch(/docs\/tasks\/<effort>\/architecture\.md/);
@@ -699,7 +808,9 @@ describe("human-mode feature pipeline", () => {
     expect(content).toMatch(/non[- ]code context/i);
     expect(content).toMatch(/verification contract/i);
     expect(content).toMatch(/human.*implement/i);
-    expect(content).toMatch(/explicit.*request.*code assistance|code assistance.*explicit/i);
+    expect(content).toMatch(
+      /explicit.*request.*code assistance|code assistance.*explicit/i,
+    );
   });
 
   test("defines read-only verifier-first fast-fail chain", () => {
@@ -723,7 +834,9 @@ describe("human-mode feature pipeline", () => {
 
   test("gates findings, landing, progression, and refactoring on approval", () => {
     expect(content).toMatch(/present.*findings|findings.*present/i);
-    expect(content).toMatch(/explicit.*approval.*landing|approval.*before.*landing/i);
+    expect(content).toMatch(
+      /explicit.*approval.*landing|approval.*before.*landing/i,
+    );
     expect(content).toContain("land-worker");
     expect(content).toMatch(/next ticket.*approval|approval.*next ticket/i);
     expect(content).toMatch(/whole-effort.*refactor|collaborative.*refactor/i);
@@ -732,20 +845,26 @@ describe("human-mode feature pipeline", () => {
 });
 
 describe("human-mode bug pipeline", () => {
-  const content = readFile("skills/engineering/implement-ticket/resources/bug/human.md");
+  const content = readFile(
+    "skills/engineering/implement-ticket/resources/bug/human.md",
+  );
 
   test("requires collaborative reproduction and diagnosis planning with consent", () => {
     expect(content).toMatch(/reproduction|reproduce/i);
     expect(content).toMatch(/diagnos(e|is)/i);
     expect(content).toMatch(/cause|regression seam|acceptance criteria|scope/i);
     expect(content).toMatch(/explicit (user|human) consent|consent.*before/i);
-    expect(content).toMatch(/not.*feature.*architecture|do not.*architecture-spec/i);
+    expect(content).toMatch(
+      /not.*feature.*architecture|do not.*architecture-spec/i,
+    );
   });
 
   test("defines human implementation handoff and forbids unrequested edits", () => {
     expect(content).toMatch(/implementation handoff|hand.*human/i);
     expect(content).toMatch(/do not write.*(fix|code)|no.*code.*before/i);
-    expect(content).toMatch(/explicit.*request.*code assistance|code assistance.*explicit/i);
+    expect(content).toMatch(
+      /explicit.*request.*code assistance|code assistance.*explicit/i,
+    );
   });
 
   test("defines read-only verifier-first fast-fail chain and permissions", () => {
@@ -759,7 +878,9 @@ describe("human-mode bug pipeline", () => {
 
   test("requires findings approval before separate landing and completion", () => {
     expect(content).toMatch(/present.*findings|findings.*present/i);
-    expect(content).toMatch(/explicit.*approval.*landing|approval.*before.*landing/i);
+    expect(content).toMatch(
+      /explicit.*approval.*landing|approval.*before.*landing/i,
+    );
     expect(content).toContain("land-worker");
     expect(content).toMatch(/next slice|task completion|complete/i);
   });
@@ -776,27 +897,35 @@ describe("human-mode integration coverage", () => {
   const modes = ["autonomous", "human"] as const;
   const taskKinds = ["feature", "bug"] as const;
 
-  test.each(taskKinds)("%s router is the sole dispatch entry and discovers both modes", (kind) => {
-    const router = readFile(`skills/engineering/implement-ticket/resources/${kind}.md`);
-    expect(router).toContain(`resources/${kind}/autonomous.md`);
-    expect(router).toContain(`resources/${kind}/human.md`);
-    expect(router).toMatch(/no trailing mode prose|no prose/i);
-    expect(router).toMatch(/ambiguous/i);
-    expect(router).toContain("ask_user_question");
+  test.each(taskKinds)(
+    "%s router is the sole dispatch entry and discovers both modes",
+    (kind) => {
+      const router = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}.md`,
+      );
+      expect(router).toContain(`resources/${kind}/autonomous.md`);
+      expect(router).toContain(`resources/${kind}/human.md`);
+      expect(router).toMatch(/no trailing mode prose|no prose/i);
+      expect(router).toMatch(/ambiguous/i);
+      expect(router).toContain("ask_user_question");
 
-    const phase = readFile("skills/engineering/implement-ticket/SKILL.md");
-    expect(phase).toContain(`resources/${kind}.md`);
-    // The mode-specific pipelines are the routers' own discovery; the phase
-    // never selects one directly.
-    expect(phase).not.toContain(`resources/${kind}/human.md`);
-    expect(phase).not.toContain(`resources/${kind}/autonomous.md`);
+      const phase = readFile("skills/engineering/implement-ticket/SKILL.md");
+      expect(phase).toContain(`resources/${kind}.md`);
+      // The mode-specific pipelines are the routers' own discovery; the phase
+      // never selects one directly.
+      expect(phase).not.toContain(`resources/${kind}/human.md`);
+      expect(phase).not.toContain(`resources/${kind}/autonomous.md`);
+    },
+  );
+
+  test.each(
+    taskKinds.flatMap((kind) => modes.map((mode) => [kind, mode] as const)),
+  )("%s %s resource exists and is non-empty", (kind, mode) => {
+    const content = readFile(
+      `skills/engineering/implement-ticket/resources/${kind}/${mode}.md`,
+    );
+    expect(content.trim().length).toBeGreaterThan(100);
   });
-
-  test.each(taskKinds.flatMap((kind) => modes.map((mode) => [kind, mode] as const)))
-    ("%s %s resource exists and is non-empty", (kind, mode) => {
-      const content = readFile(`skills/engineering/implement-ticket/resources/${kind}/${mode}.md`);
-      expect(content.trim().length).toBeGreaterThan(100);
-    });
 
   test("verification agent permissions are read-only while landing remains separate", () => {
     const verifier = parseFrontmatter(readFile("agents/slice-verifier.md"));
@@ -805,27 +934,42 @@ describe("human-mode integration coverage", () => {
     expect(reviewer.tools).not.toMatch(/edit|write|land-worker/);
 
     for (const kind of taskKinds) {
-      const human = readFile(`skills/engineering/implement-ticket/resources/${kind}/human.md`);
+      const human = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}/human.md`,
+      );
       expect(human).toMatch(/read[- ]only/i);
       expect(human).toMatch(/must not edit|cannot edit/i);
       expect(human).toContain("land-worker");
-      expect(human.indexOf("explicit human approval")).toBeLessThan(human.lastIndexOf("land-worker"));
+      expect(human.indexOf("explicit human approval")).toBeLessThan(
+        human.lastIndexOf("land-worker"),
+      );
     }
   });
 
-  test.each(taskKinds)("%s human protocol covers verifier failure and approval rejection", (kind) => {
-    const human = readFile(`skills/engineering/implement-ticket/resources/${kind}/human.md`);
-    expect(human).toMatch(/verifier[- ]first/i);
-    expect(human).toMatch(/fast[- ]fail/i);
-    expect(human).toMatch(/failure.*return|return.*failure/i);
-    expect(human).toMatch(/rejected|declined|not approved/i);
-    expect(human).toMatch(/next ticket|ticket completion|declaring ticket completion/i);
-  });
+  test.each(taskKinds)(
+    "%s human protocol covers verifier failure and approval rejection",
+    (kind) => {
+      const human = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}/human.md`,
+      );
+      expect(human).toMatch(/verifier[- ]first/i);
+      expect(human).toMatch(/fast[- ]fail/i);
+      expect(human).toMatch(/failure.*return|return.*failure/i);
+      expect(human).toMatch(/rejected|declined|not approved/i);
+      expect(human).toMatch(
+        /next ticket|ticket completion|declaring ticket completion/i,
+      );
+    },
+  );
 
   test("feature human protocol preserves collaborative post-handoff assistance boundary", () => {
-    const human = readFile("skills/engineering/implement-ticket/resources/feature/human.md");
+    const human = readFile(
+      "skills/engineering/implement-ticket/resources/feature/human.md",
+    );
     expect(human).toMatch(/after the per[- ]ticket handoff|after.*handoff/i);
-    expect(human).toMatch(/explicit request.*code assistance|code assistance.*explicit/i);
+    expect(human).toMatch(
+      /explicit request.*code assistance|code assistance.*explicit/i,
+    );
     expect(human).toMatch(/multiple tickets|each ticket|every ticket/i);
     expect(human).toMatch(/whole-effort.*refactor|collaborative.*refactor/i);
   });
@@ -833,7 +977,9 @@ describe("human-mode integration coverage", () => {
 
 describe("skill cross-references", () => {
   test("overview references all core skills", () => {
-    const content = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+    const content = readFile(
+      "skills/engineering/task-workflow-overview/SKILL.md",
+    );
     expect(content).toContain("wayfinder");
     expect(content).toContain("/skill:implement-ticket");
     expect(content).toContain("setup-workflow");
@@ -863,7 +1009,9 @@ describe("skill cross-references", () => {
     expect(content).toMatch(/`type: ticket` with `subtype` `feature` or `bug`/);
     // The planning frontier is Wayfinder's; the phase never dispatches a
     // planning subtype and never restates the grilling method.
-    expect(content).toMatch(/planning subtypes \(research, prototype, grilling, manual\) are/);
+    expect(content).toMatch(
+      /planning subtypes \(research, prototype, grilling, manual\) are/,
+    );
     expect(content).not.toContain("implement-task/resources/research.md");
     expect(content).not.toContain("implement-task/resources/prototype.md");
     expect(content).not.toContain("implement-task/resources/grilling.md");
@@ -875,7 +1023,9 @@ describe("skill cross-references", () => {
     expect(content).toContain("to-tickets");
     expect(content).toMatch(/feature and bug/i);
     expect(content).toContain("blocked_by");
-    expect(content).toMatch(/decisions, not deliverables|hand off, don't build/i);
+    expect(content).toMatch(
+      /decisions, not deliverables|hand off, don't build/i,
+    );
     // The stale "replaces create-task, to-spec, and to-tickets" sentence is
     // gone: wayfinder hands off to to-spec and to-tickets (two-phase model).
     expect(content).not.toContain("create-task");
@@ -892,15 +1042,25 @@ describe("skill cross-references", () => {
 
   test("wayfinder has one planning resource per planning subtype, no feature/bug resources", () => {
     for (const subtype of ["research", "prototype", "grilling", "manual"]) {
-      const content = readFile(`skills/engineering/wayfinder/resources/${subtype}.md`);
+      const content = readFile(
+        `skills/engineering/wayfinder/resources/${subtype}.md`,
+      );
       expect(content).toContain("Wayfinder Planning Resource");
       expect(content).toMatch(new RegExp(`^type: task$`, "m"));
       expect(content).toMatch(new RegExp(`^subtype: ${subtype}$`, "m"));
     }
     // Feature and bug planning resources are deleted: feature and bug
     // creation is to-tickets' job, aligned with its Boundary.
-    expect(existsSync(join(PROJECT, "skills/engineering/wayfinder/resources/feature.md"))).toBe(false);
-    expect(existsSync(join(PROJECT, "skills/engineering/wayfinder/resources/bug.md"))).toBe(false);
+    expect(
+      existsSync(
+        join(PROJECT, "skills/engineering/wayfinder/resources/feature.md"),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        join(PROJECT, "skills/engineering/wayfinder/resources/bug.md"),
+      ),
+    ).toBe(false);
   });
 
   test("implement-ticket sends planning work back to wayfinder", () => {
@@ -912,60 +1072,82 @@ describe("skill cross-references", () => {
   });
 
   test("implement-ticket feature resource references tw_dependency_levels", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("tw_dependency_levels");
   });
 
   test("implement-ticket feature resource references tdd-worker agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("tdd-worker");
   });
 
   test("implement-ticket feature resource references slice-verifier agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("slice-verifier");
   });
 
   test("implement-ticket feature resource references land-worker agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("land-worker");
   });
 
   test("implement-ticket feature resource references deviation-reporter agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("deviation-reporter");
   });
 
   test("implement-ticket feature resource references code-reviewer agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
     expect(content).toContain("code-reviewer");
   });
 
   for (const resource of ["research", "prototype", "grilling", "manual"]) {
     test(`the ${resource} planning resource lives under wayfinder and is non-coding`, () => {
-      const content = readFile(`skills/engineering/wayfinder/resources/${resource}.md`);
+      const content = readFile(
+        `skills/engineering/wayfinder/resources/${resource}.md`,
+      );
       expect(content).toContain("Wayfinder Planning Resource");
       expect(content).toContain("Completion evidence");
     });
   }
 
   test("implement-ticket bug resource references tdd-worker agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     expect(content).toContain("tdd-worker");
   });
 
   test("implement-ticket bug resource references slice-verifier agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     expect(content).toContain("slice-verifier");
   });
 
   test("implement-ticket bug resource references land-worker agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     expect(content).toContain("land-worker");
   });
 
   test("implement-ticket bug resource references code-reviewer agent", () => {
-    const content = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const content = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     expect(content).toContain("code-reviewer");
   });
 
@@ -974,13 +1156,19 @@ describe("skill cross-references", () => {
     // task text never restates it.
     const diagnosing = readFile("skills/engineering/diagnosing-bugs/SKILL.md");
     expect(diagnosing).toMatch(/regression test .{0,40}before the fix/i);
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
     expect(chain).not.toMatch(/regression test/i);
   });
 
   test("feature and bug resources include failure toolbelt in order", () => {
-    const feature = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-    const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const feature = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
+    const bug = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     for (const content of [feature, bug]) {
       const splitIdx = content.indexOf("split");
       const retryIdx = content.indexOf("retry");
@@ -1001,14 +1189,18 @@ describe("skill cross-references", () => {
 
   test("the close-out runs inline in the same run that lands the ticket", () => {
     const content = readFile("skills/engineering/implement-ticket/SKILL.md");
-    expect(content).toMatch(/close-out runs inline, in the same autonomous run that lands the/i);
+    expect(content).toMatch(
+      /close-out runs inline, in the same autonomous run that lands the/i,
+    );
     expect(content).toMatch(/The human never waits to type a close-out skill/i);
   });
 
   test("the changelog entry lands before the done-marking, through the only writer", () => {
     const content = readFile("skills/engineering/implement-ticket/SKILL.md");
     expect(content).toMatch(/tw_write_changelog/);
-    expect(content).toMatch(/the only\n   writer of `docs\/tasks\/CHANGELOG\.md`/);
+    expect(content).toMatch(
+      /the only\n   writer of `docs\/tasks\/CHANGELOG\.md`/,
+    );
     expect(content).toMatch(/changelog step must land first/i);
   });
 
@@ -1016,10 +1208,12 @@ describe("skill cross-references", () => {
     const content = readFile("skills/engineering/implement-ticket/SKILL.md");
     expect(content).toMatch(/CI gate/i);
     const flat = content.replace(/\s+/g, " ");
-    // The chain's land step merges the ticket branch into the effort branch
-    // only after the verify step passed, so the close-out's own gate runs on
+    // The chain's land step squash-lands the ticket branch onto the effort
+    // branch only after the verify step passed, so the close-out's own gate runs on
     // the merged result and stops the frontier before the next dispatch.
-    expect(flat).toMatch(/red effort branch never carries into the next ticket/i);
+    expect(flat).toMatch(
+      /red effort branch never carries into the next ticket/i,
+    );
     expect(flat).toMatch(/before the next chain is dispatched/i);
   });
 
@@ -1040,7 +1234,9 @@ describe("skill cross-references", () => {
     expect(shellBlocks).toBeGreaterThan(0);
     // The Pi tool calls must still appear, clearly marked as tool invocations
     // rather than shell commands.
-    expect(content).toMatch(/Pi tool|tool call|tool invocation|not a shell command/i);
+    expect(content).toMatch(
+      /Pi tool|tool call|tool invocation|not a shell command/i,
+    );
   });
 
   test("the done-marking verifies with tw_finalizable and clears the task pointer", () => {
@@ -1054,7 +1250,9 @@ describe("skill cross-references", () => {
 
   test("no per-ticket git mv: the ticket stays in the live effort", () => {
     const content = readFile("skills/engineering/implement-ticket/SKILL.md");
-    expect(content).toMatch(/no per-ticket move|the ticket stays in the live effort/i);
+    expect(content).toMatch(
+      /no per-ticket move|the ticket stays in the live effort/i,
+    );
     expect(content).toMatch(/the effort archives as a unit/i);
     // Archiving is finalize-effort's; the close-out never moves the ticket.
     expect(content).not.toContain("docs/tasks/archive/<effort>");
@@ -1111,25 +1309,33 @@ describe("skill cross-references", () => {
   });
 
   test("task-overview routes planning to wayfinder", () => {
-    const content = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+    const content = readFile(
+      "skills/engineering/task-workflow-overview/SKILL.md",
+    );
     expect(content).toContain("/skill:wayfinder");
     expect(content).toContain("tw_frontier");
   });
 
   test("task-workflow-doctor references setup-workflow", () => {
-    const content = readFile("skills/engineering/task-workflow-doctor/SKILL.md");
+    const content = readFile(
+      "skills/engineering/task-workflow-doctor/SKILL.md",
+    );
     expect(content).toContain("setup-workflow");
   });
 
   test("task-workflow-doctor has not-a-fixer contract", () => {
-    const content = readFile("skills/engineering/task-workflow-doctor/SKILL.md");
+    const content = readFile(
+      "skills/engineering/task-workflow-doctor/SKILL.md",
+    );
     expect(content).toContain("diagnoses");
     expect(content).toContain("routes");
   });
 
   test("implement-ticket bug chain references diagnosing-bugs skill", () => {
     // The discipline routing moved into the shipped chain script.
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
     expect(chain).toContain("diagnosing-bugs");
   });
 
@@ -1190,7 +1396,9 @@ describe("setup-workflow / migration skill references", () => {
   });
 
   test("upgrade-2-to-3 resource exists and lists 9 steps", () => {
-    const content = readFile("skills/engineering/setup-workflow/resources/upgrade-2-to-3.md");
+    const content = readFile(
+      "skills/engineering/setup-workflow/resources/upgrade-2-to-3.md",
+    );
     for (let i = 1; i <= 9; i++) {
       expect(content).toMatch(new RegExp(`## Step ${i}`));
     }
@@ -1204,7 +1412,10 @@ describe("setup-workflow v5", () => {
   // The migrate branch is the section between its heading and the upgrade
   // resources list; the dry-run/idempotence/corruption subsections live in it.
   const migrateBranch = (text: string): string =>
-    text.slice(text.indexOf("## Migrate (old repo)"), text.indexOf("## Available upgrade resources"));
+    text.slice(
+      text.indexOf("## Migrate (old repo)"),
+      text.indexOf("## Available upgrade resources"),
+    );
 
   test("keys detection on schema_version 5 as current", () => {
     expect(skill).toMatch(/current schema version is \*\*5\*\*/);
@@ -1231,7 +1442,9 @@ describe("setup-workflow v5", () => {
     expect(migrate).toMatch(/tw_open/);
     expect(migrate).toMatch(/tw_migrate/);
     expect(skill).not.toMatch(/scripts\/migrate\.mjs/);
-    expect(skill).not.toMatch(/node skills\/engineering\/setup-workflow\/scripts/);
+    expect(skill).not.toMatch(
+      /node skills\/engineering\/setup-workflow\/scripts/,
+    );
   });
 
   test("the migrate branch carries the six-step branch choreography", () => {
@@ -1330,7 +1543,9 @@ describe("setup-workflow v5", () => {
   });
 
   test("upgrade-3-to-4 resource exists with the ordered step list", () => {
-    const content = readFile("skills/engineering/setup-workflow/resources/upgrade-3-to-4.md");
+    const content = readFile(
+      "skills/engineering/setup-workflow/resources/upgrade-3-to-4.md",
+    );
     expect(content).toMatch(/Migration/);
     expect(content).toMatch(/tw_migrate/);
     for (let i = 1; i <= 9; i++) {
@@ -1339,7 +1554,9 @@ describe("setup-workflow v5", () => {
   });
 
   test("upgrade-4-to-5 resource exists with the established shape", () => {
-    const content = readFile("skills/engineering/setup-workflow/resources/upgrade-4-to-5.md");
+    const content = readFile(
+      "skills/engineering/setup-workflow/resources/upgrade-4-to-5.md",
+    );
     expect(content).toMatch(/tw_migrate/);
     expect(content).toMatch(/## Before you start/);
     expect(content).toMatch(/## After the run/);
@@ -1348,7 +1565,9 @@ describe("setup-workflow v5", () => {
   });
 
   test("upgrade-4-to-5 covers every v4-to-5 rewrite the migration performs", () => {
-    const content = readFile("skills/engineering/setup-workflow/resources/upgrade-4-to-5.md");
+    const content = readFile(
+      "skills/engineering/setup-workflow/resources/upgrade-4-to-5.md",
+    );
     // The type and filename rename, live and archived.
     expect(content).toMatch(/arch-spec\.md/);
     expect(content).toMatch(/architecture\.md/);
@@ -1368,16 +1587,22 @@ describe("setup-workflow v5", () => {
     // No living page instructs the shell command: the resources' executor
     // wording follows the skill's reroute.
     for (const name of ["upgrade-3-to-4.md", "upgrade-4-to-5.md"]) {
-      const content = readFile(`skills/engineering/setup-workflow/resources/${name}`);
+      const content = readFile(
+        `skills/engineering/setup-workflow/resources/${name}`,
+      );
       expect(content, name).toMatch(/tw_migrate/);
       expect(content, name).not.toMatch(/scripts\/migrate\.mjs/);
-      expect(content, name).not.toMatch(/node skills\/engineering\/setup-workflow\/scripts/);
+      expect(content, name).not.toMatch(
+        /node skills\/engineering\/setup-workflow\/scripts/,
+      );
       expect(content, name).not.toMatch(/migration CLI/);
     }
   });
 
   test("upgrade-4-to-5's transcript matches what the tool returns", () => {
-    const content = readFile("skills/engineering/setup-workflow/resources/upgrade-4-to-5.md");
+    const content = readFile(
+      "skills/engineering/setup-workflow/resources/upgrade-4-to-5.md",
+    );
     expect(content).toMatch(/migrated from schema_version 4 to 5/);
     expect(content).toMatch(/already on schema_version 5, nothing to do\./);
     expect(content).toMatch(/rebuilt state\.yaml at schema_version 5/);
@@ -1457,15 +1682,21 @@ describe("skill-review wiring", () => {
 
   test("skill-review fixes the plan up front with no mid-run escalation", () => {
     expect(skill).toMatch(/final once fixed|before any reviewer runs/);
-    expect(skill).toMatch(/no reviewer consumes another axis|no reviewer.*another axis|request another axis later/);
+    expect(skill).toMatch(
+      /no reviewer consumes another axis|no reviewer.*another axis|request another axis later/,
+    );
     expect(skill).toMatch(/at most \*{0,2}5 axes\*{0,2}/);
     expect(skill).toMatch(/parallel sub-agent|parallel.*fresh context/);
   });
 
   test("skill-review defines core and optional axes with triggers", () => {
-    expect(skill).toMatch(/progressive disclosure \/ token budget|progressive disclosure/i);
+    expect(skill).toMatch(
+      /progressive disclosure \/ token budget|progressive disclosure/i,
+    );
     expect(skill).toMatch(/accessibility.*UI|UI.*accessibility/i);
-    expect(skill).toMatch(/safety.*destructive|destructive.*safety|consequential ops/i);
+    expect(skill).toMatch(
+      /safety.*destructive|destructive.*safety|consequential ops/i,
+    );
     expect(skill).toMatch(/reference integrity/i);
   });
 
@@ -1489,7 +1720,9 @@ describe("skill-review wiring", () => {
     expect(reviewer).toMatch(/triage the axis set before spawning/i);
     expect(reviewer).toMatch(/final once fixed/);
     expect(reviewer).toMatch(/at most \*{0,2}5 axes\*{0,2}/);
-    expect(reviewer).toMatch(/Aggregate.*Include the review-plan|review-plan preamble/);
+    expect(reviewer).toMatch(
+      /Aggregate.*Include the review-plan|review-plan preamble/,
+    );
   });
 });
 
@@ -1517,7 +1750,9 @@ const TOOL_SUFFIXES = [
   "state_set",
   "context",
 ];
-const OLD_TOOL_PATTERN = new RegExp(`\\b${OLD_PREFIX}(${TOOL_SUFFIXES.join("|")})\\b`);
+const OLD_TOOL_PATTERN = new RegExp(
+  `\\b${OLD_PREFIX}(${TOOL_SUFFIXES.join("|")})\\b`,
+);
 // The wildcard family reference (`task_*`) is also an old-prefix reference;
 // assembled from parts for the same reason as OLD_PREFIX.
 const OLD_WILDCARD_PATTERN = new RegExp(`${OLD_PREFIX}\\*`);
@@ -1537,7 +1772,17 @@ const OLD_WILDCARD_PATTERN = new RegExp(`${OLD_PREFIX}\\*`);
 // package `files` set ships neither). `.venv` (a checkout-local Python
 // virtualenv) is the same class: its site-packages carry em-dashes and
 // retired tool prefixes that are not ours.
-const CORPUS_SKIP_DIRS = new Set(["node_modules", ".git", "archive", "prototype-bundle", ".pi-subagents", ".work", ".agents", ".venv", "dist"]);
+const CORPUS_SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "archive",
+  "prototype-bundle",
+  ".pi-subagents",
+  ".work",
+  ".agents",
+  ".venv",
+  "dist",
+]);
 function corpusFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
@@ -1640,7 +1885,9 @@ const DELETED_SURFACE_NAMES = [
   "EXT_TO_LANG",
   "SMELL_BASELINE",
 ];
-const DELETED_SURFACE_PATTERN = new RegExp(`\\b(${DELETED_SURFACE_NAMES.join("|")})\\b`);
+const DELETED_SURFACE_PATTERN = new RegExp(
+  `\\b(${DELETED_SURFACE_NAMES.join("|")})\\b`,
+);
 
 // Historical-record exemptions (the arch spec's zero-references contract):
 // documents that record the deleted surface as it was keep the names that
@@ -1708,7 +1955,8 @@ describe("workflow feedback routes through tw_feedback", () => {
     // introduced. It is a record of the implementation, not an instructing
     // surface, so a sentence about how a `kind` field is derived says nothing
     // about the call a phase makes. The bypass check above still sweeps them.
-    const isDeviationReport = (rel: string) => rel.includes("/deviation-reports/");
+    const isDeviationReport = (rel: string) =>
+      rel.includes("/deviation-reports/");
     const offenders = corpus()
       .filter(
         ({ rel, text }) =>
@@ -1921,7 +2169,9 @@ describe("wayfinder v4 (overhaul-planning-skills)", () => {
 
   test("map sits at the effort root and tasks under the effort's tasks/ subtree", () => {
     expect(content).toMatch(/docs\/tasks\/<effort>\/map\.md/);
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tasks\/<task-slug>\/task\.md/);
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tasks\/<task-slug>\/task\.md/,
+    );
     // The maps/ subtree is gone from the target layout.
     expect(content).not.toMatch(/docs\/tasks\/maps/);
   });
@@ -1946,7 +2196,9 @@ describe("wayfinder v4 (overhaul-planning-skills)", () => {
 
   test("frontier prose runs tw_frontier over the effort", () => {
     expect(content).toContain("tw_frontier <effort-slug>");
-    expect(content).toMatch(/ready when every task in its .blocked_by. list is done/);
+    expect(content).toMatch(
+      /ready when every task in its .blocked_by. list is done/,
+    );
   });
 
   test("telemetry names the effort directory, not the maps subtree", () => {
@@ -1974,7 +2226,10 @@ describe("wayfinder planning resources v4", () => {
       // The merged resources may carry other templates (findings); the task
       // template is the one pinned to the subtype.
       const taskTemplate = templates.find((t) => /^type: task$/m.test(t));
-      expect(taskTemplate, `${subtype} resource carries a type: task template`).toBeDefined();
+      expect(
+        taskTemplate,
+        `${subtype} resource carries a type: task template`,
+      ).toBeDefined();
       expect(frontmatterKeys(taskTemplate!)).toContain("subtype");
       expect(taskTemplate).toMatch(new RegExp(`^subtype: ${subtype}$`, "m"));
       assertTemplateConforms(taskTemplate!);
@@ -2034,13 +2289,21 @@ describe("wayfinder v5 (wayfinder-reconcile-and-passes)", () => {
   });
 
   test("every planning task writes its results back before marking itself done", () => {
-    expect(content).toMatch(/writes its own results back to the map through\s+`tw_write_section` as its final step/i);
-    expect(content).toMatch(/before it marks itself done with\s+`tw_mark_done`/i);
+    expect(content).toMatch(
+      /writes its own results back to the map through\s+`tw_write_section` as its final step/i,
+    );
+    expect(content).toMatch(
+      /before it marks itself done with\s+`tw_mark_done`/i,
+    );
   });
 
   test("the write-back pointer convention: the map must reference the task slug", () => {
-    expect(content).toMatch(/referencing the task's slug as a stand-alone token/i);
-    expect(content).toMatch(/`tw_mark_done` refuses the\s+done-marking while the map does not reference the task/i);
+    expect(content).toMatch(
+      /referencing the task's slug as a stand-alone token/i,
+    );
+    expect(content).toMatch(
+      /`tw_mark_done` refuses the\s+done-marking while the map does not reference the task/i,
+    );
   });
 
   test("wayfinder never re-synthesizes decisions from task bodies", () => {
@@ -2054,14 +2317,27 @@ describe("wayfinder v5 (wayfinder-reconcile-and-passes)", () => {
 
   test("planning resources consolidate under wayfinder/resources; the implementation router carries none", () => {
     for (const subtype of ["research", "prototype", "grilling", "manual"]) {
-      expect(existsSync(join(PROJECT, `skills/engineering/wayfinder/resources/${subtype}.md`))).toBe(true);
-      expect(existsSync(join(PROJECT, `skills/engineering/implement-ticket/resources/${subtype}.md`))).toBe(false);
+      expect(
+        existsSync(
+          join(PROJECT, `skills/engineering/wayfinder/resources/${subtype}.md`),
+        ),
+      ).toBe(true);
+      expect(
+        existsSync(
+          join(
+            PROJECT,
+            `skills/engineering/implement-ticket/resources/${subtype}.md`,
+          ),
+        ),
+      ).toBe(false);
     }
   });
 
   test("each planning resource carries the write-back pointer convention and the done-marking order", () => {
     for (const subtype of ["research", "prototype", "grilling", "manual"]) {
-      const content = readFile(`skills/engineering/wayfinder/resources/${subtype}.md`);
+      const content = readFile(
+        `skills/engineering/wayfinder/resources/${subtype}.md`,
+      );
       expect(content).toMatch(/tw_write_section/);
       expect(content).toMatch(/tw_mark_done\b/);
       expect(content).toMatch(/stand-alone token/i);
@@ -2069,7 +2345,9 @@ describe("wayfinder v5 (wayfinder-reconcile-and-passes)", () => {
   });
 
   test("the grilling resource creates the task document and delegates the method to the grilling skill", () => {
-    const content = readFile("skills/engineering/wayfinder/resources/grilling.md");
+    const content = readFile(
+      "skills/engineering/wayfinder/resources/grilling.md",
+    );
     expect(content).toMatch(/`grilling` skill/);
     expect(content).not.toMatch(/one question at a time/i);
     expect(content).not.toMatch(/answer on[\s\S]*behalf/i);
@@ -2080,7 +2358,12 @@ describe("wayfinder v5 (wayfinder-reconcile-and-passes)", () => {
 
 const WAYFINDER_DIR = "skills/engineering/wayfinder";
 
-function writeFm(base: string, rel: string, frontmatter: string, body = "body text\n"): string {
+function writeFm(
+  base: string,
+  rel: string,
+  frontmatter: string,
+  body = "body text\n",
+): string {
   const p = join(base, rel);
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, `${frontmatter.trimEnd()}\n${body}`, "utf-8");
@@ -2089,8 +2372,9 @@ function writeFm(base: string, rel: string, frontmatter: string, body = "body te
 
 /** The wayfinder map template extracted from the skill's prose. */
 function wayfinderMapTemplate(): string {
-  return extractFrontmatterTemplates(readFile(join(WAYFINDER_DIR, "SKILL.md")))
-    .find((tpl) => /^type: map$/m.test(tpl))!;
+  return extractFrontmatterTemplates(
+    readFile(join(WAYFINDER_DIR, "SKILL.md")),
+  ).find((tpl) => /^type: map$/m.test(tpl))!;
 }
 
 /** Assemble a v4 effort on a temp tree from the extracted prose templates. */
@@ -2098,8 +2382,16 @@ function buildFixtureEffort(t: string): string {
   const taskTemplate = extractFrontmatterTemplates(
     wayfinderFile(join("resources", "research.md")),
   )[0]!;
-  writeFm(t, "docs/tasks/demo/map.md", substituteTemplate(wayfinderMapTemplate()));
-  writeFm(t, "docs/tasks/demo/tasks/first-question/task.md", substituteTemplate(taskTemplate));
+  writeFm(
+    t,
+    "docs/tasks/demo/map.md",
+    substituteTemplate(wayfinderMapTemplate()),
+  );
+  writeFm(
+    t,
+    "docs/tasks/demo/tasks/first-question/task.md",
+    substituteTemplate(taskTemplate),
+  );
   return "demo";
 }
 
@@ -2134,7 +2426,10 @@ describe("conformance seam: fixture efforts from the prose templates", () => {
     const t = mkdtempSync(join(tmpdir(), "okf-fixture-"));
     try {
       const effort = buildFixtureEffort(t);
-      const rels = [`docs/tasks/${effort}/map.md`, `docs/tasks/${effort}/tasks/first-question/task.md`];
+      const rels = [
+        `docs/tasks/${effort}/map.md`,
+        `docs/tasks/${effort}/tasks/first-question/task.md`,
+      ];
       for (const rel of rels) expect(existsSync(join(t, rel))).toBe(true);
       const anomalies = findAnomalies(fixtureArtifacts(t, rels));
       expect(anomalies).toEqual([]);
@@ -2150,7 +2445,10 @@ describe("conformance seam: fixture efforts from the prose templates", () => {
       const tools = createTools();
       const ctx = { directory: t } as any;
       await tools.tw_state_set.execute({ field: "map", value: "demo" }, ctx);
-      await tools.tw_state_set.execute({ field: "task", value: "first-question" }, ctx);
+      await tools.tw_state_set.execute(
+        { field: "task", value: "first-question" },
+        ctx,
+      );
       const out = await tools.tw_state.execute({}, ctx);
       expect(out).toMatch(/map:\s+demo/);
       expect(out).toMatch(/task:\s+first-question/);
@@ -2176,13 +2474,19 @@ describe("conformance seam: fixture efforts from the prose templates", () => {
         .replace(/^status: stable$/m, "status: draft")
         .replace(/^workflow_state: ready$/m, "workflow_state: done");
       writeFm(t, `docs/tasks/${effort}/tasks/planted/task.md`, planted);
-      const anomalies = findAnomalies(fixtureArtifacts(t, [
-        `docs/tasks/${effort}/map.md`,
-        `docs/tasks/${effort}/tasks/first-question/task.md`,
-        `docs/tasks/${effort}/tasks/planted/task.md`,
-      ]));
+      const anomalies = findAnomalies(
+        fixtureArtifacts(t, [
+          `docs/tasks/${effort}/map.md`,
+          `docs/tasks/${effort}/tasks/first-question/task.md`,
+          `docs/tasks/${effort}/tasks/planted/task.md`,
+        ]),
+      );
       expect(anomalies.map((a) => a.kind)).toContain("invalid-combination");
-      expect(anomalies.some((a) => a.detail.includes("draft") && a.detail.includes("done"))).toBe(true);
+      expect(
+        anomalies.some(
+          (a) => a.detail.includes("draft") && a.detail.includes("done"),
+        ),
+      ).toBe(true);
     } finally {
       rmSync(t, { recursive: true, force: true });
     }
@@ -2194,10 +2498,29 @@ describe("conformance seam: fixture efforts from the prose templates", () => {
       const effort = buildFixtureEffort(t);
       // Frontmatter present but no type: fromFrontmatter throws, the scan
       // skips the file silently, and the doctor's bash sweep is what finds it.
-      writeFm(t, `docs/tasks/${effort}/tasks/typeless/task.md`, "---\ntitle: Typeless\n---\n");
-      const issues = sweepIssues(readFileSync(join(t, `docs/tasks/${effort}/tasks/typeless/task.md`), "utf-8"));
+      writeFm(
+        t,
+        `docs/tasks/${effort}/tasks/typeless/task.md`,
+        "---\ntitle: Typeless\n---\n",
+      );
+      const issues = sweepIssues(
+        readFileSync(
+          join(t, `docs/tasks/${effort}/tasks/typeless/task.md`),
+          "utf-8",
+        ),
+      );
       expect(issues).toContain("no type");
-      expect(() => fromFrontmatter(parse(readFileSync(join(t, `docs/tasks/${effort}/tasks/typeless/task.md`), "utf-8")).data, "typeless")).toThrow();
+      expect(() =>
+        fromFrontmatter(
+          parse(
+            readFileSync(
+              join(t, `docs/tasks/${effort}/tasks/typeless/task.md`),
+              "utf-8",
+            ),
+          ).data,
+          "typeless",
+        ),
+      ).toThrow();
     } finally {
       rmSync(t, { recursive: true, force: true });
     }
@@ -2244,8 +2567,14 @@ describe("to-spec v4 (overhaul-planning-skills)", () => {
   test("a spec-only effort at planning time produces zero anomalies", () => {
     const t = mkdtempSync(join(tmpdir(), "okf-spec-only-"));
     try {
-      writeFm(t, "docs/tasks/spec-only/spec.md", substituteTemplate(specTemplate));
-      const anomalies = findAnomalies(fixtureArtifacts(t, ["docs/tasks/spec-only/spec.md"]));
+      writeFm(
+        t,
+        "docs/tasks/spec-only/spec.md",
+        substituteTemplate(specTemplate),
+      );
+      const anomalies = findAnomalies(
+        fixtureArtifacts(t, ["docs/tasks/spec-only/spec.md"]),
+      );
       expect(anomalies).toEqual([]);
     } finally {
       rmSync(t, { recursive: true, force: true });
@@ -2263,7 +2592,14 @@ describe("to-tickets v4 (overhaul-planning-skills)", () => {
   test("ticket template carries the v4 fields and no killed keys", () => {
     expect(ticketTemplate).toBeDefined();
     const keys = frontmatterKeys(ticketTemplate);
-    for (const key of ["type", "subtype", "title", "status", "workflow_state", "blocked_by"]) {
+    for (const key of [
+      "type",
+      "subtype",
+      "title",
+      "status",
+      "workflow_state",
+      "blocked_by",
+    ]) {
       expect(keys).toContain(key);
     }
     expect(keys).toContain("size");
@@ -2276,7 +2612,9 @@ describe("to-tickets v4 (overhaul-planning-skills)", () => {
   });
 
   test("tickets live under the effort's tickets/ subtree", () => {
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/);
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/,
+    );
   });
 
   test("no map-array registration language", () => {
@@ -2312,12 +2650,22 @@ describe("to-tickets v4 (overhaul-planning-skills)", () => {
   test("a one-off effort (map with exactly one ticket, empty tasks/) produces zero anomalies", () => {
     const t = mkdtempSync(join(tmpdir(), "okf-one-off-"));
     try {
-      writeFm(t, "docs/tasks/one-off/map.md", substituteTemplate(wayfinderMapTemplate()));
-      writeFm(t, "docs/tasks/one-off/tickets/the-thing/ticket.md", substituteTemplate(ticketTemplate));
-      const anomalies = findAnomalies(fixtureArtifacts(t, [
+      writeFm(
+        t,
         "docs/tasks/one-off/map.md",
+        substituteTemplate(wayfinderMapTemplate()),
+      );
+      writeFm(
+        t,
         "docs/tasks/one-off/tickets/the-thing/ticket.md",
-      ]));
+        substituteTemplate(ticketTemplate),
+      );
+      const anomalies = findAnomalies(
+        fixtureArtifacts(t, [
+          "docs/tasks/one-off/map.md",
+          "docs/tasks/one-off/tickets/the-thing/ticket.md",
+        ]),
+      );
       expect(anomalies).toEqual([]);
     } finally {
       rmSync(t, { recursive: true, force: true });
@@ -2345,11 +2693,15 @@ describe("to-tickets v5 (to-tickets-architecture)", () => {
   test("produces the architecture document plus the ticket graph from a spec", () => {
     expect(content).toMatch(/architecture document/i);
     expect(content).toMatch(/ticket graph/i);
-    expect(content).toMatch(/from the spec|from a spec|produced from the spec/i);
+    expect(content).toMatch(
+      /from the spec|from a spec|produced from the spec/i,
+    );
   });
 
   test("the architecture inlines the spec's architecture content in full", () => {
-    expect(content).toMatch(/inlines? the spec's architecture content in full/i);
+    expect(content).toMatch(
+      /inlines? the spec's architecture content in full/i,
+    );
   });
 
   test("the architecture adds exports, existing abstractions, do-not-reimplement, seams, and per-ticket interface contracts", () => {
@@ -2468,7 +2820,9 @@ describe("to-spec v5 (to-spec-rescope)", () => {
   });
 
   test("the spec's architecture content is what planning settled, and the archival note comes from the architecture writer", () => {
-    expect(content).toMatch(/what planning already settled|the settled record/i);
+    expect(content).toMatch(
+      /what planning already settled|the settled record/i,
+    );
     expect(content).toMatch(/to-tickets/);
   });
 
@@ -2488,7 +2842,8 @@ describe("to-spec v5 (to-spec-rescope)", () => {
 
 describe("task-workflow-doctor v4 (overhaul-planning-skills)", () => {
   const content = readFile("skills/engineering/task-workflow-doctor/SKILL.md");
-  const resourcePath = "skills/engineering/task-workflow-doctor/resources/okf-conformance-failure.md";
+  const resourcePath =
+    "skills/engineering/task-workflow-doctor/resources/okf-conformance-failure.md";
 
   test("gains the OKF conformance symptom row", () => {
     expect(content).toMatch(/OKF conformance/);
@@ -2518,7 +2873,8 @@ describe("task-workflow-doctor v4 (overhaul-planning-skills)", () => {
   });
 
   test("doctor prose references only surviving tools", () => {
-    for (const text of [content, readFile(resourcePath)]) expectOnlySurvivingTools(text);
+    for (const text of [content, readFile(resourcePath)])
+      expectOnlySurvivingTools(text);
   });
 
   test("the missing-scaffolding scope names exactly its two scopes", () => {
@@ -2526,11 +2882,23 @@ describe("task-workflow-doctor v4 (overhaul-planning-skills)", () => {
     // self-diagnose. The scaffold section named the manifest, docs/dev-env.md,
     // docs/testing.md, and docs/adr/ too, and one row said to edit the
     // manifest while the same page says never to edit the tree.
-    const section = content.slice(content.indexOf("## Missing scaffolding"), content.indexOf("\n## ", content.indexOf("## Missing scaffolding") + 1));
+    const section = content.slice(
+      content.indexOf("## Missing scaffolding"),
+      content.indexOf("\n## ", content.indexOf("## Missing scaffolding") + 1),
+    );
     expect(section).toMatch(/`CONTEXT\.md`/);
     expect(section).toMatch(/`docs\/tasks\/`/);
-    for (const out of ["docs\/dev-env\.md", "docs\/testing\.md", "docs\/adr\/", "package\.json", "pi\.skills", "state\.yaml"]) {
-      expect(section, `the scaffold scope still owns ${out}`).not.toMatch(new RegExp(out));
+    for (const out of [
+      "docs\/dev-env\.md",
+      "docs\/testing\.md",
+      "docs\/adr\/",
+      "package\.json",
+      "pi\.skills",
+      "state\.yaml",
+    ]) {
+      expect(section, `the scaffold scope still owns ${out}`).not.toMatch(
+        new RegExp(out),
+      );
     }
     expect(section).not.toMatch(/edit the manifest/i);
     // The out-of-scope resources are gone, not orphaned.
@@ -2541,12 +2909,23 @@ describe("task-workflow-doctor v4 (overhaul-planning-skills)", () => {
       "manifest-misconfigured.md",
       "missing-state-yaml.md",
     ]) {
-      expect(existsSync(join(PROJECT, "skills/engineering/task-workflow-doctor/resources", gone)), gone).toBe(false);
+      expect(
+        existsSync(
+          join(
+            PROJECT,
+            "skills/engineering/task-workflow-doctor/resources",
+            gone,
+          ),
+        ),
+        gone,
+      ).toBe(false);
     }
   });
 
   test("missing-tasks-tree resource describes the v4 tree shape", () => {
-    const resource = readFile("skills/engineering/task-workflow-doctor/resources/missing-tasks-tree.md");
+    const resource = readFile(
+      "skills/engineering/task-workflow-doctor/resources/missing-tasks-tree.md",
+    );
     expect(resource).toMatch(/map\.md/);
     expect(resource).toMatch(/tasks\//);
     expect(resource).toMatch(/tickets\//);
@@ -2560,7 +2939,9 @@ describe("task-workflow-doctor v4 (overhaul-planning-skills)", () => {
 // ─── task-workflow-overview v4 (overhaul-planning-skills) ────────────
 
 describe("task-workflow-overview v4 (overhaul-planning-skills)", () => {
-  const content = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const content = readFile(
+    "skills/engineering/task-workflow-overview/SKILL.md",
+  );
 
   test("describes the effort-grouped OKF bundle", () => {
     expect(content).toMatch(/OKF bundle/i);
@@ -2614,7 +2995,13 @@ describe("planning skills structure facts (overhaul-planning-skills)", () => {
 
   test("the five planning skills are registered in package.json", () => {
     const pkg = JSON.parse(readFile("package.json"));
-    for (const dir of ["wayfinder", "to-spec", "to-tickets", "task-workflow-doctor", "task-workflow-overview"]) {
+    for (const dir of [
+      "wayfinder",
+      "to-spec",
+      "to-tickets",
+      "task-workflow-doctor",
+      "task-workflow-overview",
+    ]) {
       expect(pkg.pi.skills).toContain(`./skills/engineering/${dir}`);
     }
   });
@@ -2633,7 +3020,10 @@ describe("planning skills structure facts (overhaul-planning-skills)", () => {
         templateCount++;
         const keys = frontmatterKeys(template);
         for (const killed of KILLED_KEYS) {
-          expect(keys, `${file} carries the killed key '${killed}'`).not.toContain(killed);
+          expect(
+            keys,
+            `${file} carries the killed key '${killed}'`,
+          ).not.toContain(killed);
         }
         assertTemplateConforms(template);
       }
@@ -2651,7 +3041,9 @@ describe("mode: human refusal (overhaul-execution-skills)", () => {
     expect(content).toMatch(/hard-refuses autonomous dispatch/i);
     // It never dispatches chains for a marked ticket, and it does not fall
     // through to the subtype resource's autonomous pipeline.
-    expect(content).toMatch(/never launches subagent chains|never dispatches chains/i);
+    expect(content).toMatch(
+      /never launches subagent chains|never dispatches chains/i,
+    );
     expect(content).toMatch(/does not fall through/i);
     // The handoff names the skill invocation for the human to run.
     expect(content).toContain("/skill:implement-ticket <slug>");
@@ -2659,22 +3051,31 @@ describe("mode: human refusal (overhaul-execution-skills)", () => {
     expect(content).toMatch(/before any resource is selected/);
   });
 
-  test.each(["feature", "bug"])("the %s router repeats the refusal rule", (kind) => {
-    const content = readFile(`skills/engineering/implement-ticket/resources/${kind}.md`);
-    expect(content).toMatch(/mode: human/);
-    expect(content).toMatch(/hard-refus|refuse/i);
-    expect(content).toContain("/skill:implement-ticket");
-  });
+  test.each(["feature", "bug"])(
+    "the %s router repeats the refusal rule",
+    (kind) => {
+      const content = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}.md`,
+      );
+      expect(content).toMatch(/mode: human/);
+      expect(content).toMatch(/hard-refus|refuse/i);
+      expect(content).toContain("/skill:implement-ticket");
+    },
+  );
 });
 
 // ─── Per-ticket chains v4 (overhaul-execution-skills) ────────────────
 
 describe("feature chain v4 (overhaul-execution-skills)", () => {
-  const content = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
+  const content = readFile(
+    "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+  );
 
   test("step 0 reads the ticket (subtype, mode, size) and works the effort frontier", () => {
     expect(content).toContain("tw_frontier <effort-slug>");
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/);
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/,
+    );
     expect(content).toMatch(/subtype, mode, size/i);
   });
 
@@ -2683,7 +3084,9 @@ describe("feature chain v4 (overhaul-execution-skills)", () => {
     // (stable, architecture.md; the legacy arch-spec.md is tolerated input)
     // and implementation only reads it.
     expect(content).toMatch(/docs\/tasks\/<effort>\/architecture\.md/);
-    expect(content).toMatch(/the legacy\n`arch-spec\.md` is a tolerated input/i);
+    expect(content).toMatch(
+      /the legacy\n`arch-spec\.md` is a tolerated input/i,
+    );
     expect(content).toMatch(/`to-tickets`' output/i);
     expect(content).toMatch(/never a draft step here|never drafted here/i);
     expect(content).toMatch(/the opener has checked/i);
@@ -2709,8 +3112,13 @@ describe("feature chain v4 (overhaul-execution-skills)", () => {
     // exists; every chain shares the repo working directory).
     expect(content).toMatch(/one at a time/i);
     expect(content).toMatch(/strict barriers/i);
-    expect(content).toMatch(/level N\+1 starts only after every ticket in level N has\s+landed/i);
-    expect(content, "the concurrency claim is retired: nothing implements it").not.toMatch(/concurrent/i);
+    expect(content).toMatch(
+      /level N\+1 starts only after every ticket in level N has\s+landed/i,
+    );
+    expect(
+      content,
+      "the concurrency claim is retired: nothing implements it",
+    ).not.toMatch(/concurrent/i);
     // The gap is named, not silent: worktree isolation is the follow-up seed.
     expect(content).toMatch(/worktree/i);
   });
@@ -2730,8 +3138,12 @@ describe("feature chain v4 (overhaul-execution-skills)", () => {
   test("the chain never marks the ticket done; the inlined close-out owns the marking", () => {
     // The dispatch loop, before the close-out section: no chain step sets the
     // field, the marking has one owner (the close-out).
-    const beforeCloseout = content.split("## Step 2b -- The inlined per-ticket close-out")[0];
-    expect(beforeCloseout).not.toMatch(/tw_mark_done|tw_set[^)]*workflow_state/);
+    const beforeCloseout = content.split(
+      "## Step 2b -- The inlined per-ticket close-out",
+    )[0];
+    expect(beforeCloseout).not.toMatch(
+      /tw_mark_done|tw_set[^)]*workflow_state/,
+    );
     expect(beforeCloseout).not.toMatch(/workflow_state.{0,20}done/);
     // The close-out itself marks done (the one-owner rule) and the report
     // hands the effort close to finalize-effort.
@@ -2754,7 +3166,9 @@ describe("feature chain v4 (overhaul-execution-skills)", () => {
   });
 
   test("uncertainty lives in the ticket directory", () => {
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/\.work\/uncertainty\.md/);
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/\.work\/uncertainty\.md/,
+    );
   });
 
   test("the uncertainty resolution goes through the scoped tool", () => {
@@ -2775,7 +3189,9 @@ describe("feature chain v4 (overhaul-execution-skills)", () => {
 });
 
 describe("bug chain v4 (overhaul-execution-skills)", () => {
-  const content = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+  const content = readFile(
+    "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+  );
 
   test("the lean per-ticket chain: tdd, verify, land, gated; no deviation-reporter", () => {
     expect(content).toContain("tdd-worker");
@@ -2807,8 +3223,12 @@ describe("bug chain v4 (overhaul-execution-skills)", () => {
     // discipline via the skill field and never restates it.
     const diagnosing = readFile("skills/engineering/diagnosing-bugs/SKILL.md");
     expect(diagnosing).toMatch(/regression test .{0,40}before the fix/i);
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
-    expect(chain).toMatch(/skill: subtype === "bug" \? "diagnosing-bugs" : "tdd"/);
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
+    expect(chain).toMatch(
+      /skill: subtype === "bug" \? "diagnosing-bugs" : "tdd"/,
+    );
     expect(chain).not.toMatch(/regression test/i);
   });
 
@@ -2826,28 +3246,35 @@ describe("chain call shapes (shipped ticket-chain.js)", () => {
     "skills/engineering/implement-ticket/resources/feature/autonomous.md",
     "skills/engineering/implement-ticket/resources/bug/autonomous.md",
   ];
-  const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+  const chain = readFile(
+    "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+  );
 
-  test.each(resources)("%s launches the shipped chain script, no retired chain API", (file) => {
-    const content = readFile(file);
-    // The chain is real code now, not inline pseudocode: the resources must
-    // launch the shipped script with args instead of composing the chain.
-    expect(content).toMatch(/scripts\/ticket-chain\.js/);
-    expect(content).toMatch(/async: true/);
-    expect(content).toMatch(/args:/);
-    expect(content).not.toMatch(/workflowScript/);  // retired field name
-    expect(content).not.toMatch(/\bas:\s*"/);      // retired chain-API labels
-    expect(content).not.toMatch(/\{outputs\./);     // retired interpolation
-    expect(content).not.toMatch(/\(runs\)\s*=>/);   // retired function-wrapper form
-    expect(content).toMatch(/implement-preconditions/);
-  });
+  test.each(resources)(
+    "%s launches the shipped chain script, no retired chain API",
+    (file) => {
+      const content = readFile(file);
+      // The chain is real code now, not inline pseudocode: the resources must
+      // launch the shipped script with args instead of composing the chain.
+      expect(content).toMatch(/scripts\/ticket-chain\.js/);
+      expect(content).toMatch(/async: true/);
+      expect(content).toMatch(/args:/);
+      expect(content).not.toMatch(/workflowScript/); // retired field name
+      expect(content).not.toMatch(/\bas:\s*"/); // retired chain-API labels
+      expect(content).not.toMatch(/\{outputs\./); // retired interpolation
+      expect(content).not.toMatch(/\(runs\)\s*=>/); // retired function-wrapper form
+      expect(content).toMatch(/implement-preconditions/);
+    },
+  );
 
   test("the chain gates preconditions before any worker launches", () => {
     expect(chain).toMatch(/await runs\.run\(stepKey\("gate"\)/);
     expect(chain).toMatch(/agent: "implement-preconditions"/);
     expect(chain).toMatch(/failed: "gate"/);
     // The gate step precedes the tdd step in the script.
-    expect(chain.indexOf('runs.run(stepKey("gate")')).toBeLessThan(chain.indexOf('runs.run(stepKey("tdd")'));
+    expect(chain.indexOf('runs.run(stepKey("gate")')).toBeLessThan(
+      chain.indexOf('runs.run(stepKey("tdd")'),
+    );
   });
 
   test("refusals are enforced, not trusted: verdicts fail closed and deliverables are host-gated", () => {
@@ -2861,8 +3288,12 @@ describe("chain call shapes (shipped ticket-chain.js)", () => {
     expect(chain).toMatch(/test ! -f " \+ args\.ticketPath\.replace/);
     // The host gates assert the resolved names the phase passes in, never a
     // template of the script's own.
-    expect(chain).toMatch(/git rev-parse --verify refs\/heads\/" \+ ticketBranch/);
-    expect(chain).toMatch(/git rev-parse --verify refs\/heads\/" \+ effortBranch/);
+    expect(chain).toMatch(
+      /git rev-parse --verify refs\/heads\/" \+ ticketBranch/,
+    );
+    expect(chain).toMatch(
+      /git rev-parse --verify refs\/heads\/" \+ effortBranch/,
+    );
     expect(chain).not.toMatch(/refs\/heads\/task\//);
     expect(chain).toMatch(/deviation-reports\/" \+ args\.ticket/);
   });
@@ -2912,7 +3343,9 @@ describe("end-of-effort agents", () => {
   test("coherence-refactorer fixes the listed inconsistencies and stops at boundaries", () => {
     const content = readFile("agents/coherence-refactorer.md");
     const fm = parseFrontmatter(content);
-    expect(String(fm.tools)).toBe("read, write, edit, bash, submit_feedback, tw_feedback");
+    expect(String(fm.tools)).toBe(
+      "read, write, edit, bash, submit_feedback, tw_feedback",
+    );
     expect(content).toMatch(/listed inconsistencies/i);
     expect(content).toMatch(/Do NOT change API surfaces/i);
     expect(content).toMatch(/REFACTORED/);
@@ -2946,7 +3379,9 @@ describe("end-of-effort agents", () => {
 });
 
 describe("end-of-effort workflow (shipped end-of-effort.js)", () => {
-  const script = readFile("skills/engineering/implement-ticket/scripts/end-of-effort.js");
+  const script = readFile(
+    "skills/engineering/implement-ticket/scripts/end-of-effort.js",
+  );
 
   test("runs review, spec, coherence, and the suite gate with keyed awaited runs.run", () => {
     expect(script).toMatch(/await runs\.run\("review"/);
@@ -2959,7 +3394,9 @@ describe("end-of-effort workflow (shipped end-of-effort.js)", () => {
     expect(script).toMatch(/args\.review !== false/);
     expect(script).toMatch(/args\.reconcile !== false/);
     expect(script).toMatch(/inconsistencies\.length > 0/);
-    expect(script.indexOf('runs.run("suite"')).toBeGreaterThan(script.indexOf('runs.run("coherence"'));
+    expect(script.indexOf('runs.run("suite"')).toBeGreaterThan(
+      script.indexOf('runs.run("coherence"'),
+    );
   });
 
   test("optional tests pass to the test-runner task as numbers", () => {
@@ -3007,7 +3444,7 @@ describe("chain agents v4 (overhaul-execution-skills)", () => {
     expect(content).not.toMatch(/slice doc/i);
   });
 
-  test("land-worker merges the ticket branch into the merge target, no archive duty", () => {
+  test("land-worker squash-lands the ticket branch onto the merge target, no archive duty", () => {
     const content = readFile("agents/land-worker.md");
     // The names come from the task the phase composes, never from a literal.
     expect(content).toMatch(/merge target/i);
@@ -3048,7 +3485,9 @@ describe("chain agents v4 (overhaul-execution-skills)", () => {
     expect(content).toMatch(/optional/i);
     // The refusal is the gate's job; submit_feedback is for workflow
     // friction, not the refusal itself.
-    expect(content).toMatch(/not.*for the refusal itself|NOT use it for the refusal itself/i);
+    expect(content).toMatch(
+      /not.*for the refusal itself|NOT use it for the refusal itself/i,
+    );
   });
 
   test("deviation-reporter writes frontmattered reports to the ticket directory", () => {
@@ -3076,14 +3515,23 @@ describe("chain agents v4 (overhaul-execution-skills)", () => {
 });
 
 describe("failure splits v4 (overhaul-execution-skills)", () => {
-  const feature = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-  const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+  const feature = readFile(
+    "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+  );
+  const bug = readFile(
+    "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+  );
 
-  test.each([[feature, "feature"], [bug, "bug"]] as const)(
+  test.each([
+    [feature, "feature"],
+    [bug, "bug"],
+  ] as const)(
     "the %s toolbelt splits into sub-tickets registered in the effort",
     (content, kind) => {
       expect(content).toMatch(/sub-tickets registered in the effort/i);
-      expect(content).toMatch(/docs\/tasks\/<effort>\/tickets\/<sub-ticket-slug>\/ticket\.md/);
+      expect(content).toMatch(
+        /docs\/tasks\/<effort>\/tickets\/<sub-ticket-slug>\/ticket\.md/,
+      );
       // No ad-hoc slice docs: the split never writes a slices/ file or a
       // split status mark.
       expect(content).not.toMatch(/slices\/\d|status: split/);
@@ -3091,10 +3539,14 @@ describe("failure splits v4 (overhaul-execution-skills)", () => {
   );
 
   test("the split protocol specifies the sub-ticket frontmatter and wiring", () => {
-    expect(feature).toMatch(/inherited subtype|inherits the original's subtype/i);
+    expect(feature).toMatch(
+      /inherited subtype|inherits the original's subtype/i,
+    );
     expect(feature).toMatch(/size from the diagnosis/i);
     expect(feature).toMatch(/blocked_by[^.]*inherit|inherit[^.]*blocked_by/i);
-    expect(feature).toMatch(/chain(s|ing)? between the subs|chained between the subs/i);
+    expect(feature).toMatch(
+      /chain(s|ing)? between the subs|chained between the subs/i,
+    );
   });
 
   test("the superseded original leaves the graph as deprecated plus done", () => {
@@ -3106,7 +3558,12 @@ describe("failure splits v4 (overhaul-execution-skills)", () => {
 
 // ─── Standards direct reads (overhaul-execution-skills) ─────────────
 
-const STANDARDS_FILES = ["AGENTS.md", "CONTEXT.md", "docs/standards.md", "docs/testing.md"];
+const STANDARDS_FILES = [
+  "AGENTS.md",
+  "CONTEXT.md",
+  "docs/standards.md",
+  "docs/testing.md",
+];
 
 describe("standards direct reads (overhaul-execution-skills)", () => {
   test("the code-review skill reads standards files directly, no guidelines tool", () => {
@@ -3119,11 +3576,15 @@ describe("standards direct reads (overhaul-execution-skills)", () => {
 
   test("the code-review spec sources go v5", () => {
     const content = readFile("skills/engineering/code-review/SKILL.md");
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/);
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tickets\/<ticket-slug>\/ticket\.md/,
+    );
     expect(content).toMatch(/docs\/tasks\/<effort>\/architecture\.md/);
     expect(content).toMatch(/bug doc/i);
     // The old per-task paths are gone.
-    expect(content).not.toMatch(/docs\/tasks\/\$\{taskSlug\}|docs\/tasks\/<taskSlug>/);
+    expect(content).not.toMatch(
+      /docs\/tasks\/\$\{taskSlug\}|docs\/tasks\/<taskSlug>/,
+    );
   });
 
   test("the code-reviewer agent drops the guidelines tool and reads files directly", () => {
@@ -3148,7 +3609,9 @@ describe("standards direct reads (overhaul-execution-skills)", () => {
     // Procedure lives in the agent definitions and skills (pinned by the
     // agent tests); the composed tasks carry identity, pointers, and the
     // tdd uncertainty anchor only.
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
     expect(chain).toMatch(/Ticket doc: /);
     expect(chain).toMatch(/Architecture: docs\/tasks\//);
     expect(chain).toMatch(/uncertainty\.md and stop/);
@@ -3158,7 +3621,9 @@ describe("standards direct reads (overhaul-execution-skills)", () => {
     expect(chain).not.toMatch(/Run lint and tests/);
     expect(chain).not.toContain("get_guidelines");
     for (const kind of ["feature", "bug"]) {
-      const content = readFile(`skills/engineering/implement-ticket/resources/${kind}/autonomous.md`);
+      const content = readFile(
+        `skills/engineering/implement-ticket/resources/${kind}/autonomous.md`,
+      );
       expect(content).not.toContain("get_guidelines");
     }
   });
@@ -3170,7 +3635,9 @@ describe("planning resources v4 touch (overhaul-execution-skills)", () => {
   test.each(["research", "prototype", "grilling", "manual"])(
     "%s marks the task done via the named done tool after the map write-back",
     (subtype) => {
-      const content = readFile(`skills/engineering/wayfinder/resources/${subtype}.md`);
+      const content = readFile(
+        `skills/engineering/wayfinder/resources/${subtype}.md`,
+      );
       expect(content).toMatch(/tw_write_section/);
       expect(content).toMatch(/tw_mark_done\b/);
       expect(content).not.toContain("tw_set");
@@ -3179,8 +3646,12 @@ describe("planning resources v4 touch (overhaul-execution-skills)", () => {
   );
 
   test("research captures findings in the task directory with frontmatter", () => {
-    const content = readFile("skills/engineering/wayfinder/resources/research.md");
-    expect(content).toMatch(/docs\/tasks\/<effort>\/tasks\/<task-slug>\/findings\.md/);
+    const content = readFile(
+      "skills/engineering/wayfinder/resources/research.md",
+    );
+    expect(content).toMatch(
+      /docs\/tasks\/<effort>\/tasks\/<task-slug>\/findings\.md/,
+    );
     const templates = extractFrontmatterTemplates(content);
     const findings = templates.find((t) => /^type: findings$/m.test(t));
     expect(findings).toBeDefined();
@@ -3217,8 +3688,8 @@ describe("the inlined per-ticket close-out (implement-ticket-skill)", () => {
     expect(skill).toMatch(/writer of `docs\/tasks\/CHANGELOG\.md`/);
     expect(skill).toMatch(/CI gate/i);
     expect(skill).toMatch(/red branch/i);
-    // There is no landing branch: the chain merges the ticket branch into the
-    // effort branch, and the close-out records the note and pushes.
+    // There is no landing branch: the chain squash-lands the ticket branch onto
+    // the effort branch, and the close-out records the note and pushes.
     expect(skill).not.toMatch(/task\/<ticket-slug>/);
     expect(skill).toMatch(/there is no second merge here/i);
     // The source of the harvest notes: the feature copy had dropped it.
@@ -3227,7 +3698,9 @@ describe("the inlined per-ticket close-out (implement-ticket-skill)", () => {
   });
 
   for (const kind of ["feature", "bug"]) {
-    const content = readFile(`skills/engineering/implement-ticket/resources/${kind}/autonomous.md`);
+    const content = readFile(
+      `skills/engineering/implement-ticket/resources/${kind}/autonomous.md`,
+    );
 
     test(`the ${kind} resource points at the one close-out instead of copying it`, () => {
       expect(content).toMatch(/close-out sequence has one home/i);
@@ -3236,19 +3709,30 @@ describe("the inlined per-ticket close-out (implement-ticket-skill)", () => {
       // it does not re-teach them with their own numbered sequence.
       expect(content).not.toMatch(/\*\*CI gate/);
       expect(content).not.toMatch(/task\/<ticket-slug>/);
-      expect(content).not.toMatch(/git add -A && git commit -m "docs\(ticket\): harvest/);
+      expect(content).not.toMatch(
+        /git add -A && git commit -m "docs\(ticket\): harvest/,
+      );
     });
   }
 
   test("neither resource carries a bug-closure step: the bug doc is the spec source", () => {
-    const feature = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-    const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const feature = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
+    const bug = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     for (const [label, text] of [
       ["feature", feature],
       ["bug", bug],
     ] as const) {
-      expect(text, `${label} still closes a bug doc`).not.toMatch(/status: fixed|fix_commit|docs\/bugs\/archive/);
-      expect(text, `${label} never names docs/bugs as a static archive`).toMatch(/docs\/bugs\/` is a static archive/);
+      expect(text, `${label} still closes a bug doc`).not.toMatch(
+        /status: fixed|fix_commit|docs\/bugs\/archive/,
+      );
+      expect(
+        text,
+        `${label} never names docs/bugs as a static archive`,
+      ).toMatch(/docs\/bugs\/` is a static archive/);
     }
     // The bug doc is still the chain's spec source, read from the ticket body.
     expect(bug).toMatch(/ticket body/i);
@@ -3257,13 +3741,21 @@ describe("the inlined per-ticket close-out (implement-ticket-skill)", () => {
 
   test("only this phase sets a ticket's workflow_state: done (the one-owner rule)", () => {
     const skill = readFile("skills/engineering/implement-ticket/SKILL.md");
-    const feature = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-    const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const feature = readFile(
+      "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+    );
+    const bug = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     for (const text of [skill, feature, bug]) {
-      expect(text).toMatch(/one owner|only owner|the one owner of the marking/i);
+      expect(text).toMatch(
+        /one owner|only owner|the one owner of the marking/i,
+      );
     }
     // The chain never marks it.
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
     expect(chain).toMatch(/is NOT marked done/);
   });
 });
@@ -3347,7 +3839,9 @@ describe("human-facing docs pages (backfill-skill-docs-pages)", () => {
     ];
     for (const name of flowPages) {
       const content = readFile(join("docs", "engineering", `${name}.md`));
-      expect(content, `docs/engineering/${name}.md`).toMatch(/docs\/tasks\/<effort>\//);
+      expect(content, `docs/engineering/${name}.md`).toMatch(
+        /docs\/tasks\/<effort>\//,
+      );
     }
   });
 });
@@ -3372,7 +3866,9 @@ const USER_REACHABLE_V5 = [
 ];
 
 describe("task-workflow-overview v5 (overview-doctor-rescope)", () => {
-  const content = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const content = readFile(
+    "skills/engineering/task-workflow-overview/SKILL.md",
+  );
   const page = readFile("docs/engineering/task-workflow-overview.md");
 
   test("names every user-reachable v5 skill by its invocation", () => {
@@ -3402,7 +3898,9 @@ describe("task-workflow-overview v5 (overview-doctor-rescope)", () => {
     expect(fastTrack).toMatch(/tw_next/);
     expect(fastTrack).toMatch(/live answer/i);
     // It is the first layer, above the story.
-    expect(content.indexOf("tw_next")).toBeLessThan(content.indexOf("## The short version"));
+    expect(content.indexOf("tw_next")).toBeLessThan(
+      content.indexOf("## The short version"),
+    );
   });
 
   test("the explainer stays layered and progressively disclosed", () => {
@@ -3485,7 +3983,13 @@ describe("task-workflow-doctor v5 (overview-doctor-rescope)", () => {
     }
     // The refusals the opener returns: unknown effort, missing target,
     // blocked, done, not-ready, and the missing architecture document.
-    for (const shape of ["unknown effort", "missing target", "blocked", "done", "architecture"]) {
+    for (const shape of [
+      "unknown effort",
+      "missing target",
+      "blocked",
+      "done",
+      "architecture",
+    ]) {
       expect(refusal.toLowerCase(), shape).toContain(shape);
     }
     // The archive precondition is a thrown error from tw_archive_effort, not
@@ -3498,7 +4002,9 @@ describe("task-workflow-doctor v5 (overview-doctor-rescope)", () => {
     // `docs/bugs/` retires as a live substrate (it survives only as an
     // archive), and the retired routers and slice vocabulary are not part of
     // the v5 language. A resource that named them is removed or repointed.
-    expect(existsSync(join(PROJECT, `${RESOURCES_DIR}/missing-bugs-dirs.md`))).toBe(false);
+    expect(
+      existsSync(join(PROJECT, `${RESOURCES_DIR}/missing-bugs-dirs.md`)),
+    ).toBe(false);
     for (const entry of readdirSync(join(PROJECT, RESOURCES_DIR))) {
       const text = readFile(`${RESOURCES_DIR}/${entry}`);
       for (const retired of [
@@ -3510,9 +4016,13 @@ describe("task-workflow-doctor v5 (overview-doctor-rescope)", () => {
         "slices/",
         "mode: hitl",
       ]) {
-        expect(text, `${entry} names the retired '${retired}'`).not.toContain(retired);
+        expect(text, `${entry} names the retired '${retired}'`).not.toContain(
+          retired,
+        );
       }
-      expect(text, `${entry} uses the retired 'slice' vocabulary`).not.toMatch(/\bslices?\b/i);
+      expect(text, `${entry} uses the retired 'slice' vocabulary`).not.toMatch(
+        /\bslices?\b/i,
+      );
     }
     // The skill and its docs page carry the same retirement.
     for (const text of [content, page]) {
@@ -3528,7 +4038,8 @@ describe("task-workflow-doctor v5 (overview-doctor-rescope)", () => {
 // that must point at it. Shared by the workflow-failure block below and the
 // reference-coverage-suite further down: one constant names the resource, so
 // a rename or a deleted reference fails with the file named.
-const INTERNALS_RESOURCE = "skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md";
+const INTERNALS_RESOURCE =
+  "skills/engineering/task-workflow-overview/WORKFLOW-INTERNALS.md";
 const INTERNALS_RESOURCE_NAME = "WORKFLOW-INTERNALS.md";
 
 // The one place that owns the workflow escalation ladder. The rung order is
@@ -3539,7 +4050,9 @@ const INTERNALS_RESOURCE_NAME = "WORKFLOW-INTERNALS.md";
 describe("workflow-failure skill (create-workflow-failure-skill)", () => {
   const content = readFile("skills/engineering/workflow-failure/SKILL.md");
   const fm = parseFrontmatter(content);
-  const report = readFile("skills/engineering/workflow-failure/resources/report.md");
+  const report = readFile(
+    "skills/engineering/workflow-failure/resources/report.md",
+  );
 
   test("is model-invoked with a trigger-tuned description", () => {
     expect(fm["name"]).toBe("workflow-failure");
@@ -3561,7 +4074,10 @@ describe("workflow-failure skill (create-workflow-failure-skill)", () => {
     // Rung markers in order, each rung carrying its own contract.
     const rungs = [
       { marker: "1. ", words: ["reason", "legal_next"] },
-      { marker: "2. ", words: [INTERNALS_RESOURCE_NAME, "task-workflow-doctor"] },
+      {
+        marker: "2. ",
+        words: [INTERNALS_RESOURCE_NAME, "task-workflow-doctor"],
+      },
       { marker: "3. ", words: ["tw_feedback"] },
       { marker: "4. ", words: ["resources/report.md", "ends the run"] },
     ];
@@ -3570,7 +4086,9 @@ describe("workflow-failure skill (create-workflow-failure-skill)", () => {
     expect(ats).toEqual([...ats].sort((a, b) => a - b));
     for (const [i, rung] of rungs.entries()) {
       // Prose wraps: squeeze whitespace before matching.
-      const body = ladder.slice(ats[i], i + 1 < rungs.length ? ats[i + 1] : undefined).replace(/\s+/g, " ");
+      const body = ladder
+        .slice(ats[i], i + 1 < rungs.length ? ats[i + 1] : undefined)
+        .replace(/\s+/g, " ");
       for (const word of rung.words) {
         expect(body, `rung ${i + 1} never says '${word}'`).toContain(word);
       }
@@ -3629,7 +4147,9 @@ describe("workflow-failure skill (create-workflow-failure-skill)", () => {
       expect(at, `CONTEXT.md is missing '${term}'`).toBeGreaterThan(-1);
       const next = context.indexOf("\n## ", at);
       const entry = context.slice(at, next === -1 ? context.length : next);
-      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain("_Avoid_:");
+      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain(
+        "_Avoid_:",
+      );
     }
   });
 });
@@ -3654,16 +4174,22 @@ describe("canonical reference coverage (reference-coverage-suite)", () => {
   // The manifest is the promoted set (promoted-set seam): a newly promoted
   // skill enters this loop the moment it ships, so shipping without the
   // sentence fails here by construction.
-  const promoted = (JSON.parse(readFile("package.json")).pi.skills as string[]).map(promotedSkill);
+  const promoted = (
+    JSON.parse(readFile("package.json")).pi.skills as string[]
+  ).map(promotedSkill);
 
   test("every promoted SKILL.md except workflow-failure carries the canonical sentence verbatim", () => {
     const offenders: string[] = [];
     for (const { bucket, name } of promoted) {
       if (name === "workflow-failure") continue; // the one exemption: the ladder never references itself
       const rel = join("skills", bucket, name, "SKILL.md");
-      if (!readFile(rel).includes(CANONICAL_REFERENCE_SENTENCE)) offenders.push(rel);
+      if (!readFile(rel).includes(CANONICAL_REFERENCE_SENTENCE))
+        offenders.push(rel);
     }
-    expect(offenders, "these promoted SKILL.md files lost or paraphrased the canonical reference sentence").toEqual([]);
+    expect(
+      offenders,
+      "these promoted SKILL.md files lost or paraphrased the canonical reference sentence",
+    ).toEqual([]);
   });
 
   test("the one exemption holds: workflow-failure does not carry the sentence", () => {
@@ -3677,12 +4203,18 @@ describe("canonical reference coverage (reference-coverage-suite)", () => {
 
   test("every subagent profile carries the canonical sentence verbatim", () => {
     const offenders: string[] = [];
-    for (const entry of readdirSync(join(PROJECT, "agents"), { withFileTypes: true })) {
+    for (const entry of readdirSync(join(PROJECT, "agents"), {
+      withFileTypes: true,
+    })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       const rel = join("agents", entry.name);
-      if (!readFile(rel).includes(CANONICAL_REFERENCE_SENTENCE)) offenders.push(rel);
+      if (!readFile(rel).includes(CANONICAL_REFERENCE_SENTENCE))
+        offenders.push(rel);
     }
-    expect(offenders, "these agent profiles lost or paraphrased the canonical reference sentence").toEqual([]);
+    expect(
+      offenders,
+      "these agent profiles lost or paraphrased the canonical reference sentence",
+    ).toEqual([]);
   });
 
   test("the internals resource exists under the task-workflow-overview skill", () => {
@@ -3693,7 +4225,10 @@ describe("canonical reference coverage (reference-coverage-suite)", () => {
   });
 
   test("the overview and the ladder reference the internals resource by name", () => {
-    for (const rel of ["skills/engineering/task-workflow-overview/SKILL.md", "skills/engineering/workflow-failure/SKILL.md"]) {
+    for (const rel of [
+      "skills/engineering/task-workflow-overview/SKILL.md",
+      "skills/engineering/workflow-failure/SKILL.md",
+    ]) {
       expect(
         readFile(rel),
         `${rel} no longer references ${INTERNALS_RESOURCE_NAME} by name`,
@@ -3712,7 +4247,9 @@ describe("finalize-effort skill (finalize-effort-skill)", () => {
   const content = readFile("skills/engineering/finalize-effort/SKILL.md");
   const fm = parseFrontmatter(content);
   const page = readFile("docs/engineering/finalize-effort.md");
-  const report = readFile("skills/engineering/finalize-effort/resources/report.md");
+  const report = readFile(
+    "skills/engineering/finalize-effort/resources/report.md",
+  );
   const pkg = JSON.parse(readFile("package.json"));
 
   test("is a model-invoked skill registered in pi.skills and both READMEs", () => {
@@ -3729,7 +4266,9 @@ describe("finalize-effort skill (finalize-effort-skill)", () => {
   });
 
   test("opens through tw_open with the effort and closes through tw_close", () => {
-    expect(content).toMatch(/skill: "finalize-effort", effort: "<effort-slug>"/);
+    expect(content).toMatch(
+      /skill: "finalize-effort", effort: "<effort-slug>"/,
+    );
     expect(content).toContain("tw_close finalize-effort");
   });
 
@@ -3750,7 +4289,9 @@ describe("finalize-effort skill (finalize-effort-skill)", () => {
   });
 
   test("a follow-up exists only after a human yes, linked by origin_effort, with the review moved", () => {
-    expect(content).toMatch(/only after an explicit yes|after the human says yes/i);
+    expect(content).toMatch(
+      /only after an explicit yes|after the human says yes/i,
+    );
     expect(content).toContain("tw_create_effort");
     expect(content).toContain("origin_effort");
     expect(content).toContain("follow_up");
@@ -3778,7 +4319,10 @@ describe("finalize-effort skill (finalize-effort-skill)", () => {
   test("ships its report resource and a docs page with the four sections", () => {
     expect(report).toContain("## 1. What is now true");
     for (const section of DOC_PAGE_SECTIONS) {
-      expect(page, `docs/engineering/finalize-effort.md is missing ${section}`).toContain(section);
+      expect(
+        page,
+        `docs/engineering/finalize-effort.md is missing ${section}`,
+      ).toContain(section);
     }
   });
 
@@ -3816,11 +4360,21 @@ describe("release skill (release-skill)", () => {
     const plan = content.indexOf("tw_release_plan");
     const applied = content.indexOf("tw_release_apply");
     expect(plan, "the skill never calls tw_release_plan").toBeGreaterThan(-1);
-    expect(applied, "the skill never calls tw_release_apply").toBeGreaterThan(plan);
+    expect(applied, "the skill never calls tw_release_apply").toBeGreaterThan(
+      plan,
+    );
     // The plan is a preview that is reported; the write waits for the yes.
-    const confirmed = content.search(/only after the (operator|human) confirms/i);
-    expect(confirmed, "the apply does not wait for a confirmation").toBeGreaterThan(plan);
-    expect(confirmed, "the confirmation must come before the apply call").toBeLessThan(applied);
+    const confirmed = content.search(
+      /only after the (operator|human) confirms/i,
+    );
+    expect(
+      confirmed,
+      "the apply does not wait for a confirmation",
+    ).toBeGreaterThan(plan);
+    expect(
+      confirmed,
+      "the confirmation must come before the apply call",
+    ).toBeLessThan(applied);
     expect(content).toMatch(/report the plan/i);
     // The apply recomputes the plan from the tree it writes, so the report is
     // the apply's own answer, never a claim that the preview is what landed.
@@ -3831,14 +4385,19 @@ describe("release skill (release-skill)", () => {
   test("follows the repository's release document afterwards, as the authority for publishing", () => {
     const applied = content.indexOf("tw_release_apply");
     const document = content.indexOf("docs/releasing.md");
-    expect(document, "the skill never reads the repository's release document").toBeGreaterThan(applied);
+    expect(
+      document,
+      "the skill never reads the repository's release document",
+    ).toBeGreaterThan(applied);
     // The document is the authority, not an optional suggestion besides the
     // defaults the skill already ran.
     expect(content).toMatch(/authority for/i);
     expect(content).toMatch(/read it and follow it|follow it, step by step/i);
     // No document is not a failure: the defaults already ran, and that is the
     // whole release here.
-    expect(content).toMatch(/when the repository has no `docs\/releasing\.md`/i);
+    expect(content).toMatch(
+      /when the repository has no `docs\/releasing\.md`/i,
+    );
   });
 
   test("refuses with the reason when the manifest or the changeset config is missing", () => {
@@ -3872,12 +4431,19 @@ describe("release skill (release-skill)", () => {
     const pkg = JSON.parse(readFile("package.json"));
     expect(pkg.pi.skills).toContain("./skills/engineering/release");
     // User-invoked, so both READMEs list it under that heading.
-    expect(readFile("skills/engineering/README.md")).toContain("[release](./release/SKILL.md)");
-    expect(readFile("README.md")).toContain("[release](./skills/engineering/release/SKILL.md)");
+    expect(readFile("skills/engineering/README.md")).toContain(
+      "[release](./release/SKILL.md)",
+    );
+    expect(readFile("README.md")).toContain(
+      "[release](./skills/engineering/release/SKILL.md)",
+    );
     // A promoted skill's human-facing page, in the one agreed shape.
     const page = readFile("docs/engineering/release.md");
     for (const section of DOC_PAGE_SECTIONS) {
-      expect(page, `docs/engineering/release.md is missing ${section}`).toContain(section);
+      expect(
+        page,
+        `docs/engineering/release.md is missing ${section}`,
+      ).toContain(section);
     }
     expectOnlySurvivingTools(page);
     for (const text of [content, page]) {
@@ -3901,8 +4467,14 @@ function promotedWithInvocation(): PromotedSkill[] {
   const pkg = JSON.parse(readFile("package.json"));
   return (pkg.pi.skills as string[]).map((entry: string) => {
     const { bucket, name } = promotedSkill(entry);
-    const fm = parseFrontmatter(readFile(join("skills", bucket, name, "SKILL.md")));
-    return { bucket, name, userInvoked: fm["disable-model-invocation"] === "true" };
+    const fm = parseFrontmatter(
+      readFile(join("skills", bucket, name, "SKILL.md")),
+    );
+    return {
+      bucket,
+      name,
+      userInvoked: fm["disable-model-invocation"] === "true",
+    };
   });
 }
 
@@ -3923,7 +4495,9 @@ function sectionBody(content: string, heading: string): string {
  */
 function linkedSkills(body: string, bucket?: string): string[] {
   const out: string[] = [];
-  for (const m of body.matchAll(/\[[^\]]+\]\(\.\/(?:skills\/)?([^)]+?)\/SKILL\.md\)/g)) {
+  for (const m of body.matchAll(
+    /\[[^\]]+\]\(\.\/(?:skills\/)?([^)]+?)\/SKILL\.md\)/g,
+  )) {
     out.push(m[1].includes("/") ? m[1] : `${bucket}/${m[1]}`);
   }
   return out;
@@ -3934,7 +4508,10 @@ function languageEntries(content: string): { term: string; body: string }[] {
   return sectionBody(content, "## Language")
     .split(/^(?=\*\*[^*]+\*\*:)/m)
     .filter((block) => /^\*\*[^*]+\*\*:/.test(block))
-    .map((block) => ({ term: block.match(/^\*\*([^*]+)\*\*/)![1], body: block }));
+    .map((block) => ({
+      term: block.match(/^\*\*([^*]+)\*\*/)![1],
+      body: block,
+    }));
 }
 
 describe("documentation re-sync (docs-resync)", () => {
@@ -3957,7 +4534,11 @@ describe("documentation re-sync (docs-resync)", () => {
   const expected = (bucket: string | null, userInvoked: boolean): string[] =>
     dictionaryOrder(
       promoted
-        .filter((s) => s.userInvoked === userInvoked && (bucket === null || s.bucket === bucket))
+        .filter(
+          (s) =>
+            s.userInvoked === userInvoked &&
+            (bucket === null || s.bucket === bucket),
+        )
         .map((s) => `${s.bucket}/${s.name}`),
     );
 
@@ -3966,8 +4547,12 @@ describe("documentation re-sync (docs-resync)", () => {
   // side is compared unsorted, so swapping two adjacent entries fails here.
   test("the top-level README lists exactly the promoted set, ordered by bucket then name", () => {
     const readme = readFile("README.md");
-    expect(linkedSkills(sectionBody(readme, "### User-invoked"))).toEqual(expected(null, true));
-    expect(linkedSkills(sectionBody(readme, "### Model-invoked"))).toEqual(expected(null, false));
+    expect(linkedSkills(sectionBody(readme, "### User-invoked"))).toEqual(
+      expected(null, true),
+    );
+    expect(linkedSkills(sectionBody(readme, "### Model-invoked"))).toEqual(
+      expected(null, false),
+    );
   });
 
   test("the top-level README states the order rule where the lists live", () => {
@@ -3985,12 +4570,16 @@ describe("documentation re-sync (docs-resync)", () => {
   for (const bucket of ["engineering", "productivity"]) {
     test(`skills/${bucket}/README.md lists exactly that bucket's promoted set, grouped by invocation`, () => {
       const readme = readFile(`skills/${bucket}/README.md`);
-      expect(dictionaryOrder(linkedSkills(sectionBody(readme, "## User-invoked"), bucket))).toEqual(
-        expected(bucket, true),
-      );
-      expect(dictionaryOrder(linkedSkills(sectionBody(readme, "## Model-invoked"), bucket))).toEqual(
-        expected(bucket, false),
-      );
+      expect(
+        dictionaryOrder(
+          linkedSkills(sectionBody(readme, "## User-invoked"), bucket),
+        ),
+      ).toEqual(expected(bucket, true));
+      expect(
+        dictionaryOrder(
+          linkedSkills(sectionBody(readme, "## Model-invoked"), bucket),
+        ),
+      ).toEqual(expected(bucket, false));
     });
   }
 
@@ -4004,7 +4593,9 @@ describe("documentation re-sync (docs-resync)", () => {
     for (const [bucket, names] of Object.entries(target.promoted_skills)) {
       for (const name of names) declared.push(`${bucket}/${name}`);
     }
-    expect(declared.sort()).toEqual(promoted.map((s) => `${s.bucket}/${s.name}`).sort());
+    expect(declared.sort()).toEqual(
+      promoted.map((s) => `${s.bucket}/${s.name}`).sort(),
+    );
   });
 
   const context = readFile("CONTEXT.md");
@@ -4037,20 +4628,29 @@ describe("documentation re-sync (docs-resync)", () => {
   ];
 
   test("CONTEXT.md keeps the glossary shape: one entry per term, each with an _Avoid_ line", () => {
-    for (const heading of ["## Language", "## Relationships", "## Flagged ambiguities"]) {
+    for (const heading of [
+      "## Language",
+      "## Relationships",
+      "## Flagged ambiguities",
+    ]) {
       expect(context, `CONTEXT.md is missing ${heading}`).toContain(heading);
     }
     const entries = languageEntries(context);
     expect(entries.length).toBeGreaterThan(10);
     for (const entry of entries) {
-      expect(entry.body, `CONTEXT.md entry '${entry.term}' has no _Avoid_ line`).toContain("_Avoid_:");
+      expect(
+        entry.body,
+        `CONTEXT.md entry '${entry.term}' has no _Avoid_ line`,
+      ).toContain("_Avoid_:");
     }
   });
 
   test("CONTEXT.md defines the v5 vocabulary the spec pins", () => {
     const terms = languageEntries(context).map((e) => e.term);
     for (const required of CONTEXT_TERMS) {
-      expect(terms, `CONTEXT.md is missing the term '${required}'`).toContain(required);
+      expect(terms, `CONTEXT.md is missing the term '${required}'`).toContain(
+        required,
+      );
     }
     expect(context).toContain("schema_version: 5");
   });
@@ -4078,13 +4678,19 @@ describe("documentation re-sync (docs-resync)", () => {
     const live = [
       sectionBody(context, "## Language")
         .split(/^(?=\*\*[^*]+\*\*:)/m)
-        .filter((block) => /^\*\*[^*]+\*\*:/.test(block) && !/^\*\*Migration\*\*:/.test(block))
+        .filter(
+          (block) =>
+            /^\*\*[^*]+\*\*:/.test(block) && !/^\*\*Migration\*\*:/.test(block),
+        )
         .join("\n"),
       sectionBody(context, "## Relationships"),
       sectionBody(context, "## Flagged ambiguities"),
     ].join("\n");
     for (const [label, pattern] of RETIRED_WORDS) {
-      expect(live, `'${label}' is still live vocabulary in CONTEXT.md`).not.toMatch(pattern);
+      expect(
+        live,
+        `'${label}' is still live vocabulary in CONTEXT.md`,
+      ).not.toMatch(pattern);
     }
   });
 
@@ -4098,7 +4704,8 @@ describe("documentation re-sync (docs-resync)", () => {
     const offenders: string[] = [];
     for (const file of corpusFiles(PROJECT)) {
       const rel = repoRel(file);
-      if (CORPUS_EXEMPTIONS.has(rel) || DEAD_SURFACE_EXEMPT_FILES.has(rel)) continue;
+      if (CORPUS_EXEMPTIONS.has(rel) || DEAD_SURFACE_EXEMPT_FILES.has(rel))
+        continue;
       let text = "";
       try {
         text = readFileSync(file, "utf-8");
@@ -4121,7 +4728,9 @@ describe("documentation re-sync (docs-resync)", () => {
       "finalize-effort",
       "setup-workflow",
     ]) {
-      expect(readme, `the README never names /skill:${name}`).toContain(`/skill:${name}`);
+      expect(readme, `the README never names /skill:${name}`).toContain(
+        `/skill:${name}`,
+      );
     }
     // The pre-v5 framing is gone: no v2 title, no retired unit name.
     expect(readme).not.toMatch(/task-workflow v2/i);
@@ -4134,9 +4743,16 @@ describe("documentation re-sync (docs-resync)", () => {
     // name the promoted set, not only the front doors the human must type. It
     // never names itself. Derived, so a newly promoted or re-scoped skill
     // fails here until the router mentions it.
-    const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
-    for (const skill of promoted.filter((s) => s.name !== "task-workflow-overview")) {
-      expect(overview, `the overview never names /skill:${skill.name}`).toContain(`/skill:${skill.name}`);
+    const overview = readFile(
+      "skills/engineering/task-workflow-overview/SKILL.md",
+    );
+    for (const skill of promoted.filter(
+      (s) => s.name !== "task-workflow-overview",
+    )) {
+      expect(
+        overview,
+        `the overview never names /skill:${skill.name}`,
+      ).toContain(`/skill:${skill.name}`);
     }
   });
 });
@@ -4149,18 +4765,29 @@ describe("documentation re-sync (docs-resync)", () => {
 
 describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () => {
   const context = readFile("CONTEXT.md");
-  const entries = new Map(languageEntries(context).map((entry) => [entry.term, entry.body]));
-  const LOOP_TERMS = ["Effort loop", "Loop state", "Ticket budget", "Hand-back", "Accepted for archival"];
+  const entries = new Map(
+    languageEntries(context).map((entry) => [entry.term, entry.body]),
+  );
+  const LOOP_TERMS = [
+    "Effort loop",
+    "Loop state",
+    "Ticket budget",
+    "Hand-back",
+    "Accepted for archival",
+  ];
 
   test("CONTEXT.md defines each loop term, each with an _Avoid_ line", () => {
     for (const term of LOOP_TERMS) {
       const entry = entries.get(term);
       expect(entry, `CONTEXT.md is missing the term '${term}'`).toBeDefined();
-      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain("_Avoid_:");
+      expect(entry, `CONTEXT.md entry '${term}' has no _Avoid_ line`).toContain(
+        "_Avoid_:",
+      );
     }
   });
 
-  const flatOf = (term: string): string => (entries.get(term) ?? "").replace(/\s+/g, " ");
+  const flatOf = (term: string): string =>
+    (entries.get(term) ?? "").replace(/\s+/g, " ");
 
   test("the effort loop entry names the command, the derived state, and what it never performs", () => {
     const flat = flatOf("Effort loop");
@@ -4171,8 +4798,14 @@ describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () 
 
   test("the loop state entry names all three states and their derivation", () => {
     const flat = flatOf("Loop state");
-    for (const state of ["open tickets", "ready for review", "accepted for archival"]) {
-      expect(flat, `the Loop state entry never names '${state}'`).toContain(state);
+    for (const state of [
+      "open tickets",
+      "ready for review",
+      "accepted for archival",
+    ]) {
+      expect(flat, `the Loop state entry never names '${state}'`).toContain(
+        state,
+      );
     }
     expect(flat).toContain("artifact tree");
     expect(flat).toContain("state.yaml");
@@ -4219,7 +4852,10 @@ describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () 
     for (const rel of prose) {
       const content = readFile(rel);
       for (const [label, pattern] of variants) {
-        expect(content, `${rel} says ${label}; use the glossary term`).not.toMatch(pattern);
+        expect(
+          content,
+          `${rel} says ${label}; use the glossary term`,
+        ).not.toMatch(pattern);
       }
     }
   });
@@ -4237,11 +4873,17 @@ describe("the loop's vocabulary in CONTEXT.md (loop-vocabulary-in-context)", () 
 // archives, which is what happened when this effort closed.
 
 describe("end-of-effort reconciliation: the effort documents match the shipped code", () => {
-  const archSpec = readFile("docs/tasks/archive/enforced-workflow-v5/architecture.md");
+  const archSpec = readFile(
+    "docs/tasks/archive/enforced-workflow-v5/architecture.md",
+  );
   const spec = readFile("docs/tasks/archive/enforced-workflow-v5/spec.md");
   const implement = readFile("skills/engineering/implement-ticket/SKILL.md");
-  const featureResource = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-  const bugResource = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+  const featureResource = readFile(
+    "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+  );
+  const bugResource = readFile(
+    "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+  );
 
   test("the ticket loop is documented as serial in the skill and both resources", () => {
     for (const [label, content] of [
@@ -4249,24 +4891,36 @@ describe("end-of-effort reconciliation: the effort documents match the shipped c
       ["the feature resource", featureResource],
       ["the bug resource", bugResource],
     ] as const) {
-      expect(content, `${label} never says tickets run one at a time`).toMatch(/one at a time/i);
-      expect(content, `${label} still claims ticket concurrency`).not.toMatch(/concurrent/i);
+      expect(content, `${label} never says tickets run one at a time`).toMatch(
+        /one at a time/i,
+      );
+      expect(content, `${label} still claims ticket concurrency`).not.toMatch(
+        /concurrent/i,
+      );
     }
   });
 
   test("the arch spec records the serial loop and the worktree gap as a follow-up seed", () => {
     // The settled "Ticket concurrency" bullet is amended, not restated.
-    expect(archSpec).not.toMatch(/Tickets within one dependency level may run\s+concurrently/);
-    expect(archSpec).toMatch(/tickets run one at a time|Tickets run one at a time/i);
+    expect(archSpec).not.toMatch(
+      /Tickets within one dependency level may run\s+concurrently/,
+    );
+    expect(archSpec).toMatch(
+      /tickets run one at a time|Tickets run one at a time/i,
+    );
     // The reconciliation is entry 21, and it carries the follow-up seed.
     expect(archSpec).toMatch(/^21\. \*\*`end-of-effort-reconciliation`\*\*/m);
-    const entry = archSpec.slice(archSpec.indexOf("21. **`end-of-effort-reconciliation`**"));
+    const entry = archSpec.slice(
+      archSpec.indexOf("21. **`end-of-effort-reconciliation`**"),
+    );
     expect(entry).toMatch(/worktree/i);
     expect(entry.slice(0, 4000)).toMatch(/follow-up/i);
   });
 
   test("the spec's concurrency story no longer promises an uncorrupted working directory", () => {
-    expect(spec).not.toMatch(/shared repo working\s+directory is never corrupted/);
+    expect(spec).not.toMatch(
+      /shared repo working\s+directory is never corrupted/,
+    );
     expect(spec).toMatch(/one ticket at a time/i);
   });
 
@@ -4274,23 +4928,33 @@ describe("end-of-effort reconciliation: the effort documents match the shipped c
     // No writer can reopen or un-done anything (tw_mark_done and
     // tw_mark_blocked refuse done items, tw_state_set takes pointers only), and
     // blocked_by edges cannot be repaired after creation.
-    expect(spec).not.toMatch(/auto-clears\*\* when a planning task is added, reopened/);
+    expect(spec).not.toMatch(
+      /auto-clears\*\* when a planning task is added, reopened/,
+    );
     expect(archSpec).not.toMatch(/auto-clear surface is fully landed/);
-    expect(spec).toMatch(/reopen[\s\S]{0,200}follow-up|follow-up[\s\S]{0,200}reopen/i);
+    expect(spec).toMatch(
+      /reopen[\s\S]{0,200}follow-up|follow-up[\s\S]{0,200}reopen/i,
+    );
     expect(archSpec).toMatch(/reopen and edge repair|edge repair/);
     // The amend names the writers that do clear it.
     expect(spec).toMatch(/adding a\s+planning task/i);
     expect(spec).toMatch(/tw_write_section/);
-    expect(spec).toMatch(/planning\s+half\s+of `tw_mark_done`|planning `tw_mark_done`|planning done-marking/i);
+    expect(spec).toMatch(
+      /planning\s+half\s+of `tw_mark_done`|planning `tw_mark_done`|planning done-marking/i,
+    );
   });
 
   test("the one-owner rule names its two sanctioned exceptions", () => {
     // wayfinder's planning-task half of tw_mark_done, and tw_split_ticket's
     // supersede of the original, which the arch spec itself sanctions.
-    const rule = implement.slice(implement.indexOf("**Mark the ticket done through `tw_mark_done`**"));
+    const rule = implement.slice(
+      implement.indexOf("**Mark the ticket done through `tw_mark_done`**"),
+    );
     expect(rule.slice(0, 1200)).toMatch(/wayfinder/i);
     expect(rule.slice(0, 1200)).toMatch(/tw_split_ticket/);
-    const archRule = archSpec.slice(archSpec.indexOf("one-owner rule holds with two sanctioned exceptions"));
+    const archRule = archSpec.slice(
+      archSpec.indexOf("one-owner rule holds with two sanctioned exceptions"),
+    );
     expect(archRule.slice(0, 900)).toMatch(/wayfinder/i);
     expect(archRule.slice(0, 900)).toMatch(/tw_split_ticket/);
   });
@@ -4307,12 +4971,17 @@ describe("end-of-effort reconciliation: the effort documents match the shipped c
       "task-workflow-overview",
       "task-workflow-doctor",
     ];
-    expect(spec).not.toMatch(/Every workflow skill ends its run with one shared completion report/);
-    expect(archSpec).not.toMatch(/\*\*Every workflow skill ends its run with one shared completion report/);
+    expect(spec).not.toMatch(
+      /Every workflow skill ends its run with one shared completion report/,
+    );
+    expect(archSpec).not.toMatch(
+      /\*\*Every workflow skill ends its run with one shared completion report/,
+    );
     for (const skill of runEnding) {
-      expect(spec, `the spec never names ${skill} in the report coverage`).toMatch(
-        new RegExp(`\\b${skill}\\b`),
-      );
+      expect(
+        spec,
+        `the spec never names ${skill} in the report coverage`,
+      ).toMatch(new RegExp(`\\b${skill}\\b`));
     }
     expect(spec).toMatch(/nine/i);
     expect(archSpec).toMatch(/nine/i);
@@ -4320,41 +4989,69 @@ describe("end-of-effort reconciliation: the effort documents match the shipped c
 });
 
 describe("the overview's read-only table routes to owning phases (end-of-effort-reconciliation)", () => {
-  const overview = readFile("skills/engineering/task-workflow-overview/SKILL.md");
+  const overview = readFile(
+    "skills/engineering/task-workflow-overview/SKILL.md",
+  );
   const page = readFile("docs/engineering/task-workflow-overview.md");
 
   /** The rows of the read-only query table, as [label, cell] pairs. */
   function tableRows(content: string): string[][] {
     const start = content.indexOf("## Read-only queries");
-    expect(start, "the overview carries the read-only query section").toBeGreaterThan(-1);
+    expect(
+      start,
+      "the overview carries the read-only query section",
+    ).toBeGreaterThan(-1);
     const section = content.slice(start, content.indexOf("\n## ", start + 1));
     return section
       .split("\n")
-      .filter((line) => line.startsWith("|") && !/^\|\s*-+/.test(line) && !/\| Question \|/.test(line))
-      .map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()))
+      .filter(
+        (line) =>
+          line.startsWith("|") &&
+          !/^\|\s*-+/.test(line) &&
+          !/\| Question \|/.test(line),
+      )
+      .map((line) =>
+        line
+          .split("|")
+          .slice(1, -1)
+          .map((cell) => cell.trim()),
+      )
       .filter((cells) => cells.length >= 2);
   }
 
   test("every row names the phase that declares its tool, and tw_next stays directly callable", () => {
     for (const [question, route] of tableRows(overview)) {
       const tools = [...route.matchAll(/`(tw_[a-z_]+)/g)].map((m) => m[1]);
-      expect(tools.length, `row '${question}' names no tool`).toBeGreaterThan(0);
+      expect(tools.length, `row '${question}' names no tool`).toBeGreaterThan(
+        0,
+      );
       if (tools.every((tool) => tool === "tw_next")) continue;
       for (const tool of tools) {
         if (tool === "tw_next") continue;
-        expect(route, `row '${question}' names ${tool} with no phase to open it`).toMatch(/\/skill:[\w-]+/);
+        expect(
+          route,
+          `row '${question}' names ${tool} with no phase to open it`,
+        ).toMatch(/\/skill:[\w-]+/);
       }
     }
     // The fast track stays the one directly callable answer.
-    expect(tableRows(overview).some(([, route]) => /`tw_next`/.test(route) && !/\/skill:/.test(route))).toBe(true);
+    expect(
+      tableRows(overview).some(
+        ([, route]) => /`tw_next`/.test(route) && !/\/skill:/.test(route),
+      ),
+    ).toBe(true);
   });
 
   test("the table names no tool the reader cannot reach: every named tool is disclosed by a phase", () => {
     const disclosed = new Set(SKILL_REGISTRY.flatMap((e) => e.toolset));
     for (const [question, route] of tableRows(overview)) {
       for (const [, tool] of route.matchAll(/`(tw_[a-z_]+)/g)) {
-        if (tool === "tw_next" || tool === "tw_open" || tool === "tw_close") continue;
-        expect(disclosed.has(tool), `row '${question}' names ${tool}, which no phase discloses`).toBe(true);
+        if (tool === "tw_next" || tool === "tw_open" || tool === "tw_close")
+          continue;
+        expect(
+          disclosed.has(tool),
+          `row '${question}' names ${tool}, which no phase discloses`,
+        ).toBe(true);
       }
     }
   });
@@ -4392,7 +5089,8 @@ describe("the retired bug substrate (end-of-effort-reconciliation)", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) walk(path);
-        else if (entry.isFile() && entry.name.endsWith(".md")) out.push(repoRel(path));
+        else if (entry.isFile() && entry.name.endsWith(".md"))
+          out.push(repoRel(path));
       }
     };
     walk(join(PROJECT, "skills", "engineering"));
@@ -4407,7 +5105,10 @@ describe("the retired bug substrate (end-of-effort-reconciliation)", () => {
     for (const rel of liveProseFiles()) {
       // The upgrade resources are the compatibility layer: they record what the
       // v4 substrate was, and the migration prose owns it.
-      if (rel.startsWith("skills/engineering/setup-workflow/resources/upgrade-")) continue;
+      if (
+        rel.startsWith("skills/engineering/setup-workflow/resources/upgrade-")
+      )
+        continue;
       const content = readFile(rel);
       for (const [label, pattern] of BUG_WRITE_PATTERNS) {
         if (pattern.test(content)) offenders.push(`${rel}: ${label}`);
@@ -4420,15 +5121,19 @@ describe("the retired bug substrate (end-of-effort-reconciliation)", () => {
     const content = readFile("skills/engineering/code-review/SKILL.md");
     expect(content).toMatch(/docs\/bugs\//);
     expect(content).toMatch(/archive/i);
-    for (const [, pattern] of BUG_WRITE_PATTERNS) expect(content).not.toMatch(pattern);
+    for (const [, pattern] of BUG_WRITE_PATTERNS)
+      expect(content).not.toMatch(pattern);
   });
 
   test("the bug doc is the ticket's spec source, not a substrate to close", () => {
-    const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+    const bug = readFile(
+      "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+    );
     // The bug doc still feeds the chain: it is the spec source.
     expect(bug).toMatch(/bug doc/i);
     expect(bug).toMatch(/spec/i);
-    for (const [, pattern] of BUG_WRITE_PATTERNS) expect(bug).not.toMatch(pattern);
+    for (const [, pattern] of BUG_WRITE_PATTERNS)
+      expect(bug).not.toMatch(pattern);
   });
 });
 
@@ -4445,20 +5150,32 @@ const SOURCE_CORPUS = corpusFiles(join(PROJECT, "src")).map((file) => ({
 
 /** How many times a pattern occurs in a text. */
 function countIn(text: string, pattern: RegExp): number {
-  return [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`))]
-    .length;
+  return [
+    ...text.matchAll(
+      new RegExp(
+        pattern.source,
+        pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+      ),
+    ),
+  ].length;
 }
 
 /** How many times a pattern occurs across every file under src/. */
 function countInSource(pattern: RegExp): number {
-  return SOURCE_CORPUS.reduce((total, file) => total + countIn(file.text, pattern), 0);
+  return SOURCE_CORPUS.reduce(
+    (total, file) => total + countIn(file.text, pattern),
+    0,
+  );
 }
 
 /** The source files a pattern occurs in, with the count in each. */
-function sourceFilesWith(pattern: RegExp): Array<{ rel: string; count: number }> {
-  return SOURCE_CORPUS.map((file) => ({ rel: file.rel, count: countIn(file.text, pattern) })).filter(
-    (file) => file.count > 0,
-  );
+function sourceFilesWith(
+  pattern: RegExp,
+): Array<{ rel: string; count: number }> {
+  return SOURCE_CORPUS.map((file) => ({
+    rel: file.rel,
+    count: countIn(file.text, pattern),
+  })).filter((file) => file.count > 0);
 }
 
 // ─── The mechanical single homes (end-of-effort-reconciliation) ──────────────
@@ -4474,27 +5191,47 @@ function sourceFilesWith(pattern: RegExp): Array<{ rel: string; count: number }>
 
 describe("mechanical single homes (end-of-effort-reconciliation)", () => {
   const skill = readFile("skills/engineering/implement-ticket/SKILL.md");
-  const feature = readFile("skills/engineering/implement-ticket/resources/feature/autonomous.md");
-  const bug = readFile("skills/engineering/implement-ticket/resources/bug/autonomous.md");
+  const feature = readFile(
+    "skills/engineering/implement-ticket/resources/feature/autonomous.md",
+  );
+  const bug = readFile(
+    "skills/engineering/implement-ticket/resources/bug/autonomous.md",
+  );
 
   /** How many times a pattern occurs in a text. */
   function count(text: string, pattern: RegExp): number {
-    return [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`))]
-      .length;
+    return [
+      ...text.matchAll(
+        new RegExp(
+          pattern.source,
+          pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+        ),
+      ),
+    ].length;
   }
 
   test("one effort-root writer: the create path's title fallback exists once", () => {
     // tw_write_spec and tw_write_architecture shared the empty-body guard, the
     // create-or-refuse message, and this fallback before the extraction.
-    expect(countInSource(/readArtifactTitle\(join\(effortDir, "map\.md"\)\) \?\? basename\(effortDir\)/)).toBe(1);
-    expect(countInSource(/no live effort '\$\{o\.selector\}': create the effort/)).toBe(1);
+    expect(
+      countInSource(
+        /readArtifactTitle\(join\(effortDir, "map\.md"\)\) \?\? basename\(effortDir\)/,
+      ),
+    ).toBe(1);
+    expect(
+      countInSource(/no live effort '\$\{o\.selector\}': create the effort/),
+    ).toBe(1);
     expect(countInSource(/function writeEffortRootArtifact/)).toBe(1);
     // Both writers call it, and they call it from the writer's own module: the
     // pin that counts call sites is what keeps the three in one file.
     const rootWriters = sourceFilesWith(/function writeEffortRootArtifact/);
     expect(rootWriters).toHaveLength(1);
-    const rootWriterModule = SOURCE_CORPUS.find((file) => file.rel === rootWriters[0].rel)!;
-    expect(count(rootWriterModule.text, /writeEffortRootArtifact\(/)).toBeGreaterThanOrEqual(3);
+    const rootWriterModule = SOURCE_CORPUS.find(
+      (file) => file.rel === rootWriters[0].rel,
+    )!;
+    expect(
+      count(rootWriterModule.text, /writeEffortRootArtifact\(/),
+    ).toBeGreaterThanOrEqual(3);
   });
 
   test("one root-index writer: the Live/Archived rewrite exists once", () => {
@@ -4502,8 +5239,12 @@ describe("mechanical single homes (end-of-effort-reconciliation)", () => {
     // Effort creation and the archive move call it from the writer's module.
     const indexWriters = sourceFilesWith(/function writeTasksIndex/);
     expect(indexWriters).toHaveLength(1);
-    const indexWriterModule = SOURCE_CORPUS.find((file) => file.rel === indexWriters[0].rel)!;
-    expect(count(indexWriterModule.text, /writeTasksIndex\(/)).toBeGreaterThanOrEqual(3);
+    const indexWriterModule = SOURCE_CORPUS.find(
+      (file) => file.rel === indexWriters[0].rel,
+    )!;
+    expect(
+      count(indexWriterModule.text, /writeTasksIndex\(/),
+    ).toBeGreaterThanOrEqual(3);
     // The section rewrite itself lives only inside the helper: no caller
     // builds the index body by hand.
     expect(countInSource(/writeMapSection\([^)]*, "Archived"/)).toBe(1);
@@ -4518,8 +5259,13 @@ describe("mechanical single homes (end-of-effort-reconciliation)", () => {
       ["feature", feature],
       ["bug", bug],
     ] as const) {
-      expect(resource, `${label} duplicates the close-out`).not.toMatch(/\*\*CI gate/);
-      expect(resource, `${label} never points at the canonical close-out`).toMatch(/close-out[\s\S]{0,120}SKILL\.md/);
+      expect(resource, `${label} duplicates the close-out`).not.toMatch(
+        /\*\*CI gate/,
+      );
+      expect(
+        resource,
+        `${label} never points at the canonical close-out`,
+      ).toMatch(/close-out[\s\S]{0,120}SKILL\.md/);
     }
     // The details the feature copy had dropped live in the canonical sequence.
     expect(skill).toMatch(/all deviation reports/);
@@ -4542,8 +5288,12 @@ describe("the review severity vocabulary (loop-shared-severity-values)", () => {
     const holders = sourceFilesWith(LIST_PATTERN);
     expect(holders.map((file) => file.rel)).toEqual([SEVERITY_MODULE]);
     const module = SOURCE_CORPUS.find((file) => file.rel === SEVERITY_MODULE)!;
-    expect(module.text).toMatch(/export const REVIEW_SEVERITIES = \["major", "minor", "nitpick"\] as const;/);
-    expect(module.text).toMatch(/export type ReviewSeverity = \(typeof REVIEW_SEVERITIES\)\[number\];/);
+    expect(module.text).toMatch(
+      /export const REVIEW_SEVERITIES = \["major", "minor", "nitpick"\] as const;/,
+    );
+    expect(module.text).toMatch(
+      /export type ReviewSeverity = \(typeof REVIEW_SEVERITIES\)\[number\];/,
+    );
   });
 
   test("the writer, triage mapping, step schemas, and tool schema all read the one module", () => {
@@ -4593,7 +5343,10 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("each tool family is a module of its own", () => {
     for (const family of FAMILY_MODULES) {
-      expect(existsSync(join(PROJECT, "src", "tools", `${family}.ts`)), `src/tools/${family}.ts`).toBe(true);
+      expect(
+        existsSync(join(PROJECT, "src", "tools", `${family}.ts`)),
+        `src/tools/${family}.ts`,
+      ).toBe(true);
     }
   });
 
@@ -4611,17 +5364,23 @@ describe("the tool families (extract-tool-families)", () => {
       const holders = SOURCE_CORPUS.filter(
         (file) =>
           new RegExp(`\\bexport const ${name}\\b`).test(file.text) ||
-          new RegExp(`^\\s*${name}: def(?:Structured)?\\(`, "m").test(file.text),
+          new RegExp(`^\\s*${name}: def(?:Structured)?\\(`, "m").test(
+            file.text,
+          ),
       ).map((file) => file.rel);
       expect(holders, name).toHaveLength(1);
-      expect(holders, `${name} is defined in the entry`).not.toContain("src/pi.ts");
+      expect(holders, `${name} is defined in the entry`).not.toContain(
+        "src/pi.ts",
+      );
     }
   });
 
   test("the entry still exports the entry point, the tool factory, and the config-path helper", () => {
     // The manifest names the entry, the entry names the factories, and the
     // configuration path stays reachable from the entry the manifest names.
-    expect(JSON.parse(readFile("package.json")).pi.extensions).toContain("./src/pi.ts");
+    expect(JSON.parse(readFile("package.json")).pi.extensions).toContain(
+      "./src/pi.ts",
+    );
     expect(typeof factory).toBe("function");
     expect(typeof createTools).toBe("function");
     expect(notifyConfigPath("/home/operator")).toBe(
@@ -4644,11 +5403,17 @@ describe("the trimmed entry (trim-the-entry)", () => {
   function assertFamilyFactory(family: string, factory: string): void {
     const module = readFile(`src/tools/${family}.ts`);
     expect(module, `${family} exports no factory`).toMatch(
-      new RegExp(`export function ${factory}\\([^)]*\\): Record<string, Tool> \\{`),
+      new RegExp(
+        `export function ${factory}\\([^)]*\\): Record<string, Tool> \\{`,
+      ),
     );
-    expect(module, `${family} still exports a tool const`).not.toMatch(/^export const \w+: Tool = def(?:Structured)?\(/m);
+    expect(module, `${family} still exports a tool const`).not.toMatch(
+      /^export const \w+: Tool = def(?:Structured)?\(/m,
+    );
     const entry = readFile("src/pi.ts");
-    expect(entry, `the entry does not compose ${factory}`).toMatch(new RegExp(`\\.{3}${factory}\\(`));
+    expect(entry, `the entry does not compose ${factory}`).toMatch(
+      new RegExp(`\\.{3}${factory}\\(`),
+    );
     expect(entry, `the entry still re-exports ${family}`).not.toMatch(
       new RegExp(`export \\{[^}]*\\} from "\\./tools/${family}\\.js"`),
     );
@@ -4684,21 +5449,47 @@ describe("the trimmed entry (trim-the-entry)", () => {
 
   test("the entry imports each family's factory and nothing else from it", () => {
     const entry = readFile("src/pi.ts");
-    for (const family of ["artifacts", "effort", "tickets", "skill-creator", "release", "feedback", "gates", "status"]) {
-      const imports = [...entry.matchAll(new RegExp(`import \\{([^}]*)\\} from "\\./tools/${family}\\.js"`, "g"))];
+    for (const family of [
+      "artifacts",
+      "effort",
+      "tickets",
+      "skill-creator",
+      "release",
+      "feedback",
+      "gates",
+      "status",
+    ]) {
+      const imports = [
+        ...entry.matchAll(
+          new RegExp(
+            `import \\{([^}]*)\\} from "\\./tools/${family}\\.js"`,
+            "g",
+          ),
+        ),
+      ];
       expect(imports, `${family} is not imported once`).toHaveLength(1);
-      const names = imports[0][1].split(",").map((name) => name.trim()).filter((name) => name !== "");
+      const names = imports[0][1]
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name !== "");
       // A tool name or a private helper here would mean the entry knows the
       // family's contents instead of its factory.
-      expect(names, `${family}'s import is not its factory alone`).toHaveLength(1);
+      expect(names, `${family}'s import is not its factory alone`).toHaveLength(
+        1,
+      );
       expect(names[0], family).toMatch(/^\w+Tools$/);
     }
   });
 
   test("the composition is one record of spreads and nothing else", () => {
     const entry = readFile("src/pi.ts");
-    const composition = entry.match(/export function createTools\([\s\S]*?return \{([\s\S]*?)\n  \};/);
-    expect(composition, "createTools does not return one object literal").not.toBeNull();
+    const composition = entry.match(
+      /export function createTools\([\s\S]*?return \{([\s\S]*?)\n  \};/,
+    );
+    expect(
+      composition,
+      "createTools does not return one object literal",
+    ).not.toBeNull();
     const spreads = composition![1]
       .split("\n")
       .map((line) => line.trim())
@@ -4706,7 +5497,10 @@ describe("the trimmed entry (trim-the-entry)", () => {
     // Eight families, one spread each: a bare tool name would mean the entry
     // enumerates a definition again.
     expect(spreads).toHaveLength(8);
-    for (const spread of spreads) expect(spread, "the entry enumerates a tool").toMatch(/^\.\.\.\w+\([^)]*\),$/);
+    for (const spread of spreads)
+      expect(spread, "the entry enumerates a tool").toMatch(
+        /^\.\.\.\w+\([^)]*\),$/,
+      );
   });
 
   test("no re-export shim survives anywhere for a tool definition", () => {
@@ -4726,7 +5520,11 @@ describe("the trimmed entry (trim-the-entry)", () => {
   test("the entry still holds the entry point, the handlers, the notification tool, and the name lists", () => {
     const entry = readFile("src/pi.ts");
     // The two tool_call handlers, composed into the one registered hook.
-    for (const handler of ["guardTaskTreeWrites", "guardSpawn", "guardToolCall"]) {
+    for (const handler of [
+      "guardTaskTreeWrites",
+      "guardSpawn",
+      "guardToolCall",
+    ]) {
       expect(entry, handler).toMatch(new RegExp(`function ${handler}\\(`));
     }
     expect([...entry.matchAll(/pi\.on\("tool_call"/g)]).toHaveLength(1);
@@ -4755,14 +5553,20 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
 
   /** The source files that import a module of this name, wherever it sits. */
   function importersOf(moduleName: string): string[] {
-    const pattern = new RegExp(`from "[^"]*${moduleName.replace(/\./g, "\\.")}"`);
-    return SOURCE_CORPUS.filter((file) => file.rel !== SHAPE_MODULE && pattern.test(file.text))
+    const pattern = new RegExp(
+      `from "[^"]*${moduleName.replace(/\./g, "\\.")}"`,
+    );
+    return SOURCE_CORPUS.filter(
+      (file) => file.rel !== SHAPE_MODULE && pattern.test(file.text),
+    )
       .map((file) => file.rel)
       .sort();
   }
 
   test("its consumers are the modules that import it", () => {
-    expect(shape, "the shape module imports something").not.toMatch(/^import /m);
+    expect(shape, "the shape module imports something").not.toMatch(
+      /^import /m,
+    );
     const importers = importersOf("shape.js");
     expect(importers).toEqual([
       "src/core/changesets.ts",
@@ -4771,9 +5575,11 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/core/repo-gate.ts",
       "src/core/spawn-guard.ts",
       "src/core/status-line.ts",
+      "src/loop/chain.ts",
       "src/loop/closeout.ts",
       "src/loop/command-gate.ts",
       "src/loop/delegation.ts",
+      "src/loop/deviations.ts",
       "src/loop/effort-pass.ts",
       "src/loop/journal.ts",
       "src/loop/ladder.ts",
@@ -4781,6 +5587,7 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       "src/loop/progress.ts",
       "src/loop/prompt-layers.ts",
       "src/loop/provider.ts",
+      "src/loop/repair.ts",
       "src/loop/review-loop.ts",
       "src/loop/steps.ts",
       "src/loop/wayfinder-command.ts",
@@ -4803,24 +5610,35 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
       ["src/core/repo-gate.ts", /repo gate's settings reader/],
       ["src/core/spawn-guard.ts", /spawn guard/],
       ["src/core/status-line.ts", /live line's position segment/],
+      ["src/loop/chain.ts", /loop chain's deviation guidance and details/],
       ["src/loop/closeout.ts", /close-out excerpt/],
       ["src/loop/command-gate.ts", /command gate's brief/],
       ["src/loop/delegation.ts", /loop's structured dispatch/],
+      ["src/loop/deviations.ts", /deviation ledger's brief and summary lines/],
       ["src/loop/effort-pass.ts", /end-of-effort pass's inconsistency list/],
       ["src/loop/journal.ts", /run journal's reader/],
       ["src/loop/ladder.ts", /ladder's attempt history/],
-      ["src/loop/main-thread-prompt.ts", /main-thread prompt builder's pointer lines/],
+      [
+        "src/loop/main-thread-prompt.ts",
+        /main-thread prompt builder's pointer lines/,
+      ],
       ["src/loop/progress.ts", /loop's progress line/],
       ["src/loop/prompt-layers.ts", /layered prompt blocks/],
       ["src/loop/provider.ts", /pull-request body file's title/],
+      ["src/loop/repair.ts", /repair ledger's summary line/],
       ["src/loop/review-loop.ts", /review loop's disposition mapping/],
       ["src/loop/steps.ts", /loop's step request lines/],
-      ["src/loop/wayfinder-command.ts", /wayfinder command's map write-back line/],
+      [
+        "src/loop/wayfinder-command.ts",
+        /wayfinder command's map write-back line/,
+      ],
       ["src/status-note.ts", /status note/],
       ["src/subagent-client.ts", /subagent client's child rows/],
       ["src/tools/effort.ts", /effort tools' reconcile record/],
     ];
-    expect(consumers.map(([file]) => file).sort()).toEqual(importersOf("shape.js"));
+    expect(consumers.map(([file]) => file).sort()).toEqual(
+      importersOf("shape.js"),
+    );
     // The docstring wraps its lines with a leading `*`, so strip the wrapping
     // before matching a phrase that spans a line break.
     const prose = doc.replace(/\s*\n\s*\*\s?/g, " ").replace(/\s+/g, " ");
@@ -4833,7 +5651,9 @@ describe("the shape module's docstring (shape-docstring-truth)", () => {
     expect(doc, "the docstring never names the helper").toMatch(/oneLine/);
     expect(doc, "the single-line surfaces go unnamed").toMatch(/single-line/);
     expect(doc, "the duplication is not named").toMatch(/hand-rolled/);
-    expect(doc, "the collapse is not called one").toMatch(/whitespace collapse/);
+    expect(doc, "the collapse is not called one").toMatch(
+      /whitespace collapse/,
+    );
   });
 });
 
@@ -4849,11 +5669,23 @@ describe("retired vocabulary across the live language (end-of-effort-reconciliat
     ["the retired slices/ directory", /(^|[^-\w])slices\//],
     ["per-slice", /per-slice/i],
     ["the tw_slices tool", /tw_slices/],
-    ["a slice in the artifact sense", /\bslice (doc|field|directory|substrate)s?\b/i],
+    [
+      "a slice in the artifact sense",
+      /\bslice (doc|field|directory|substrate)s?\b/i,
+    ],
     ["mode: hitl/afk", /mode:\s*(hitl|afk)\b/i],
-    ["the retired triage skill", /\/skill:triage\b|skills\/engineering\/triage\b/],
-    ["the retired implement-task skill", /\/skill:implement-task\b|skills\/engineering\/implement-task\b/],
-    ["the retired finalize-task skill", /\/skill:finalize-task\b|skills\/engineering\/finalize-task\b/],
+    [
+      "the retired triage skill",
+      /\/skill:triage\b|skills\/engineering\/triage\b/,
+    ],
+    [
+      "the retired implement-task skill",
+      /\/skill:implement-task\b|skills\/engineering\/implement-task\b/,
+    ],
+    [
+      "the retired finalize-task skill",
+      /\/skill:finalize-task\b|skills\/engineering\/finalize-task\b/,
+    ],
     ["the retired docs/tasks/maps/ tree", /docs\/tasks\/maps\//],
   ];
 
@@ -4864,16 +5696,25 @@ describe("retired vocabulary across the live language (end-of-effort-reconciliat
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) walk(path);
-        else if (entry.isFile() && entry.name.endsWith(".md")) out.push(repoRel(path));
+        else if (entry.isFile() && entry.name.endsWith(".md"))
+          out.push(repoRel(path));
       }
     };
     walk(join(PROJECT, "skills", "engineering"));
     walk(join(PROJECT, "skills", "productivity"));
     walk(join(PROJECT, "docs", "engineering"));
-    out.push("CONTEXT.md", "README.md", "skills/engineering/README.md", "skills/productivity/README.md");
+    out.push(
+      "CONTEXT.md",
+      "README.md",
+      "skills/engineering/README.md",
+      "skills/productivity/README.md",
+    );
     // The compatibility layer keeps the old words by design: the upgrade
     // resources and the migration prose record what the reshape renames.
-    return out.filter((rel) => !/^skills\/engineering\/setup-workflow\/resources\/upgrade-/.test(rel));
+    return out.filter(
+      (rel) =>
+        !/^skills\/engineering\/setup-workflow\/resources\/upgrade-/.test(rel),
+    );
   }
 
   test("no live prose carries a retired term", () => {
@@ -4893,7 +5734,8 @@ describe("retired vocabulary across the live language (end-of-effort-reconciliat
     const tools = createTools();
     const offenders: string[] = [];
     for (const [name, tool] of Object.entries(tools)) {
-      if (/\bslices?\b/i.test(tool.description)) offenders.push(`${name}: the retired word 'slice'`);
+      if (/\bslices?\b/i.test(tool.description))
+        offenders.push(`${name}: the retired word 'slice'`);
       for (const [label, pattern] of RETIRED_VOCABULARY) {
         if (pattern.test(tool.description)) offenders.push(`${name}: ${label}`);
       }
@@ -4917,7 +5759,10 @@ describe("the gates and hygiene (end-of-effort-reconciliation)", () => {
     expect(config.extends).toBe("./tsconfig.json");
     expect(pkg.scripts["typecheck:tests"]).toBe("tsc -p tsconfig.test.json");
     // It is part of the CI protocol the test-runner reads.
-    const always = testing.slice(testing.indexOf("Run these always"), testing.indexOf("Run if asked"));
+    const always = testing.slice(
+      testing.indexOf("Run these always"),
+      testing.indexOf("Run if asked"),
+    );
     expect(always).toContain("npm run typecheck:tests");
   });
 
@@ -4925,11 +5770,20 @@ describe("the gates and hygiene (end-of-effort-reconciliation)", () => {
     // Pending changesets are the normal state between releases, so this test
     // does not require the folder to be empty: it requires that no entry the
     // v5 release consumed is still sitting there unconsumed.
-    for (const name of ["end-of-effort-workflow", "quiet-chain-dispatch", "scoped-uncertainty-tool", "shipped-ticket-chain"]) {
-      expect(existsSync(join(PROJECT, ".changeset", `${name}.md`)), name).toBe(false);
+    for (const name of [
+      "end-of-effort-workflow",
+      "quiet-chain-dispatch",
+      "scoped-uncertainty-tool",
+      "shipped-ticket-chain",
+    ]) {
+      expect(existsSync(join(PROJECT, ".changeset", `${name}.md`)), name).toBe(
+        false,
+      );
     }
     // Every pending entry names this package, so a release consumes it.
-    const entries = readdirSync(join(PROJECT, ".changeset")).filter((name) => name.endsWith(".md") && name !== "README.md");
+    const entries = readdirSync(join(PROJECT, ".changeset")).filter(
+      (name) => name.endsWith(".md") && name !== "README.md",
+    );
     for (const name of entries) {
       expect(readFile(`.changeset/${name}`), name).toContain(`"${pkg.name}"`);
     }
@@ -4946,7 +5800,9 @@ describe("the gates and hygiene (end-of-effort-reconciliation)", () => {
 
   test("the orphaned flow map and the stale handoff are gone", () => {
     expect(existsSync(join(PROJECT, "docs/workflow-flows.md"))).toBe(false);
-    expect(existsSync(join(PROJECT, "handoff-enforced-workflow-v5.md"))).toBe(false);
+    expect(existsSync(join(PROJECT, "handoff-enforced-workflow-v5.md"))).toBe(
+      false,
+    );
     // No live prose links either one; the historical records under docs/tasks/
     // may still name them.
     const offenders = corpusFiles(PROJECT)
@@ -4965,17 +5821,29 @@ describe("the gates and hygiene (end-of-effort-reconciliation)", () => {
       } catch {
         continue;
       }
-      expect(text, `${rel} links the deleted flow map`).not.toContain("docs/workflow-flows.md");
-      expect(text, `${rel} links the deleted handoff`).not.toContain("handoff-enforced-workflow-v5.md");
+      expect(text, `${rel} links the deleted flow map`).not.toContain(
+        "docs/workflow-flows.md",
+      );
+      expect(text, `${rel} links the deleted handoff`).not.toContain(
+        "handoff-enforced-workflow-v5.md",
+      );
     }
   });
 });
 
 describe("the verdict retry does not re-dispatch a stated refusal", () => {
   test("the chain retries the gate only when no verdict line was stated", () => {
-    const chain = readFile("skills/engineering/implement-ticket/scripts/ticket-chain.js");
-    expect(chain).toMatch(/"VERDICT: PASS"\)\s*&&\s*!verdict\(gate, "VERDICT: REFUSE"\)/);
-    const end = readFile("skills/engineering/implement-ticket/scripts/end-of-effort.js");
-    expect(end).toMatch(/"SUITE: GREEN"\)\s*&&\s*!verdict\(suite, "SUITE: RED"\)/);
+    const chain = readFile(
+      "skills/engineering/implement-ticket/scripts/ticket-chain.js",
+    );
+    expect(chain).toMatch(
+      /"VERDICT: PASS"\)\s*&&\s*!verdict\(gate, "VERDICT: REFUSE"\)/,
+    );
+    const end = readFile(
+      "skills/engineering/implement-ticket/scripts/end-of-effort.js",
+    );
+    expect(end).toMatch(
+      /"SUITE: GREEN"\)\s*&&\s*!verdict\(suite, "SUITE: RED"\)/,
+    );
   });
 });

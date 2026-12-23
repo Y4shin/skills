@@ -56,9 +56,10 @@ requires and the step that creates it off the effort branch. This phase, not a
 worker, creates and checks that branch out before it dispatches the chain, and
 the spawn guard blocks a dispatch made from anywhere else, so a dispatch that
 skips the step fails that step instead of starting a worker on the wrong
-branch. There is no landing branch: the chain merges the finished ticket's
-branch into the effort branch and deletes it. A profile that requires no branch
-says so, and the phase dispatches directly.
+branch. There is no landing branch: the chain squash-lands the finished
+ticket's branch onto the effort branch as one semantic commit and deletes the
+ticket branch only on success. A profile that requires no branch says so, and
+the phase dispatches directly.
 
 > **Async dispatch (hard rule):** launch this chain with `async: true`. Never
 > run a blocking/foreground subagent. After dispatching, return control; Pi
@@ -124,8 +125,9 @@ knowledge harvest, the changelog through `tw_write_changelog`, the
 done-marking through `tw_mark_done` (this phase is the one owner of the
 marking), the `tw_finalizable` check, the state pointer cleared with
 `tw_state_set task null`, and the push of `<effort-branch>` per the profile's
-policy. The chain already merged the ticket's branch into the effort branch
-and deleted it. It is not restated here, so the copies cannot drift again.
+policy. The chain already squash-landed the ticket's branch onto the effort
+branch and deleted it. It is not restated here, so the copies cannot drift
+again.
 
 The bug pipeline's own rule inside that sequence: a bug ticket has no
 bug-closure step, because `docs/bugs/` is a static archive in schema 5 and

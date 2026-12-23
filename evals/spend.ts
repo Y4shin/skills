@@ -65,11 +65,21 @@ function main(): void {
   console.log(`${entries.length} billed calls from ${path}`);
   console.log(`total $${total.toFixed(4)}`);
   if (unpriced > 0) {
-    console.log(`${unpriced} calls had no pricing entry in models-store.json, so they count as $0`);
+    console.log(
+      `${unpriced} calls had no pricing entry in models-store.json, so they count as $0`,
+    );
   }
 
   console.log(`\nby ${by}`);
-  console.log(["group".padEnd(30), "calls".padStart(7), "prompt".padStart(10), "output".padStart(9), "usd".padStart(10)].join(" "));
+  console.log(
+    [
+      "group".padEnd(30),
+      "calls".padStart(7),
+      "prompt".padStart(10),
+      "output".padStart(9),
+      "usd".padStart(10),
+    ].join(" "),
+  );
   for (const group of groupSpend(entries, keyFor(by))) {
     console.log(
       [
@@ -83,7 +93,9 @@ function main(): void {
   }
 
   const last = entries[entries.length - 1];
-  console.log(`\nlast call ${new Date(last.ts).toISOString()} (${last.script}/${last.phase}, ${last.model})`);
+  console.log(
+    `\nlast call ${new Date(last.ts).toISOString()} (${last.script}/${last.phase}, ${last.model})`,
+  );
 }
 
 main();

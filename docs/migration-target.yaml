@@ -49,16 +49,16 @@ promotion_rules:
 promoted_skills:
   engineering:
     # Router + workflow spine
-    - task-workflow-overview  # progressively disclosed explainer + tw_next fast track
-    - setup-workflow          # onboard / migrate / no-op, keyed on the schema stamp
-    - intake                  # the single front door; replaces triage
-    - wayfinder               # the single planning-phase skill (bounded passes)
-    - to-spec                 # gated on ready_for_spec; no interview
-    - to-tickets              # produces architecture.md plus the ticket graph
-    - implement-ticket        # the implementation phase; retires implement-task
-    - finalize-effort         # effort close, review triage, archive gate
-    - task-workflow-doctor    # only what the tools cannot self-diagnose
-    - workflow-failure        # the escalation ladder; the one place that owns it
+    - task-workflow-overview # progressively disclosed explainer + tw_next fast track
+    - setup-workflow # onboard / migrate / no-op, keyed on the schema stamp
+    - intake # the single front door; replaces triage
+    - wayfinder # the single planning-phase skill (bounded passes)
+    - to-spec # gated on ready_for_spec; no interview
+    - to-tickets # produces architecture.md plus the ticket graph
+    - implement-ticket # the implementation phase; retires implement-task
+    - finalize-effort # effort close, review triage, archive gate
+    - task-workflow-doctor # only what the tools cannot self-diagnose
+    - workflow-failure # the escalation ladder; the one place that owns it
     # Discipline and vocabulary skills (unchanged in scope)
     - tdd
     - code-review
@@ -69,16 +69,16 @@ promoted_skills:
     - improve-codebase-architecture
     - skill-creator
     - skill-review
-    - status-notes             # the live line's manual note and its discipline
+    - status-notes # the live line's manual note and its discipline
     - eval-review
     # Utility skills
     - prototype
     - research
     - resolving-merge-conflicts
-    - pr                       # vendored from mattpocock/skills; writes a PR body
+    - pr # vendored from mattpocock/skills; writes a PR body
     - wizard
-    - release                  # user-invoked: the version bump and the changelog,
-                               # then the repository's own release document
+    - release # user-invoked: the version bump and the changelog,
+      # then the repository's own release document
   productivity:
     - wait-what
     - handoff
@@ -91,12 +91,12 @@ promoted_skills:
 # ── Deprecated skills (kept, not shipped) ──────────────────────────────
 
 deprecated_skills:
-  - create-task         # replaced by wayfinder
-  - onboard-workflow    # replaced by setup-workflow
-  - report-bug          # retired in favor of triage (which v5 then retires)
-  - triage              # replaced by intake (the single front door)
-  - implement-task      # replaced by implement-ticket
-  - finalize-task       # per-ticket close-out runs inline in implement-ticket
+  - create-task # replaced by wayfinder
+  - onboard-workflow # replaced by setup-workflow
+  - report-bug # retired in favor of triage (which v5 then retires)
+  - triage # replaced by intake (the single front door)
+  - implement-task # replaced by implement-ticket
+  - finalize-task # per-ticket close-out runs inline in implement-ticket
 
 # ── Repo-root docs ─────────────────────────────────────────────────────
 
@@ -153,8 +153,13 @@ planning_flow:
   router: "task-workflow-overview (progressively disclosed explainer plus
     the tw_next fast track for the live answer)"
   user_invoked: [intake, wayfinder, to-spec, to-tickets, setup-workflow]
-  model_invoked: [implement-ticket, finalize-effort, task-workflow-overview,
-    task-workflow-doctor]
+  model_invoked:
+    [
+      implement-ticket,
+      finalize-effort,
+      task-workflow-overview,
+      task-workflow-doctor,
+    ]
 
 # ── Artifact model (schema 5) ──────────────────────────────────────────
 
@@ -162,9 +167,9 @@ artifact_model:
   types:
     - map
     - spec
-    - architecture   # renames the legacy "arch spec"; arch-spec.md becomes
-                     # architecture.md at the effort root
-    - review         # review.md at the effort root, no workflow_state
+    - architecture # renames the legacy "arch spec"; arch-spec.md becomes
+      # architecture.md at the effort root
+    - review # review.md at the effort root, no workflow_state
     - task
     - ticket
     - findings

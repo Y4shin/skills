@@ -77,31 +77,43 @@ interface TurnRow {
 function loadTurns(path: string): Map<string, TurnRow[]> {
   const map = new Map<string, TurnRow[]>();
   if (!existsSync(path)) {
-    console.error(`no telemetry database at ${path}; context token counts will be null`);
+    console.error(
+      `no telemetry database at ${path}; context token counts will be null`,
+    );
     return map;
   }
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(path, { readOnly: true });
   } catch {
-    console.error(`could not open ${path}; continuing without context token counts`);
+    console.error(
+      `could not open ${path}; continuing without context token counts`,
+    );
     return map;
   }
   const query = db.prepare(
     "SELECT session_id, started_unix_ms, context_tokens_at_start FROM turns " +
       "WHERE context_tokens_at_start IS NOT NULL ORDER BY started_unix_ms",
   );
-  for (const row of query.iterate() as Iterable<Record<string, number | string>>) {
+  for (const row of query.iterate() as Iterable<
+    Record<string, number | string>
+  >) {
     const sessionId = String(row.session_id);
     const list = map.get(sessionId) ?? [];
-    list.push({ start: Number(row.started_unix_ms), tokens: Number(row.context_tokens_at_start) });
+    list.push({
+      start: Number(row.started_unix_ms),
+      tokens: Number(row.context_tokens_at_start),
+    });
     map.set(sessionId, list);
   }
   db.close();
   return map;
 }
 
-function contextTokensAt(turns: TurnRow[] | undefined, ts: number): number | null {
+function contextTokensAt(
+  turns: TurnRow[] | undefined,
+  ts: number,
+): number | null {
   if (!turns || turns.length === 0) return null;
   let low = 0;
   let high = turns.length - 1;
@@ -129,7 +141,10 @@ async function main(): Promise<void> {
   const withAck = flagBool(flags, "keep-acks");
 
   const sinceMs = since === undefined ? 0 : Date.parse(since);
-  const files = listSessionFiles(sessionsRoot, flagBool(flags, "include-subagents"));
+  const files = listSessionFiles(
+    sessionsRoot,
+    flagBool(flags, "include-subagents"),
+  );
   const turns = loadTurns(flagString(flags, "db") ?? TELEMETRY_DB);
 
   const rows: CorpusRow[] = [];
@@ -196,15 +211,25 @@ async function main(): Promise<void> {
     byGuide.set(key, (byGuide.get(key) ?? 0) + 1);
   }
 
-  console.log(`wrote ${rows.length} rows from ${sessions} sessions to ${outPath}`);
-  console.log(`  window: last ${maxWindow} messages, at most ${maxMinutes} minutes back`);
+  console.log(
+    `wrote ${rows.length} rows from ${sessions} sessions to ${outPath}`,
+  );
+  console.log(
+    `  window: last ${maxWindow} messages, at most ${maxMinutes} minutes back`,
+  );
   console.log(`  with the guide in the prompt: ${treated} rows`);
-  for (const [key, count] of [...byGuide.entries()].sort((a, b) => b[1] - a[1])) {
+  for (const [key, count] of [...byGuide.entries()].sort(
+    (a, b) => b[1] - a[1],
+  )) {
     console.log(`    ${key}: ${count}`);
   }
-  console.log(`  classes: ${[...byClass.entries()].map(([k, v]) => `${k}=${v}`).join(" ")}`);
+  console.log(
+    `  classes: ${[...byClass.entries()].map(([k, v]) => `${k}=${v}`).join(" ")}`,
+  );
   if (skippedNoPrompt > 0) {
-    console.log(`  ${skippedNoPrompt} sessions stored no system prompt, so their treatment is unknown`);
+    console.log(
+      `  ${skippedNoPrompt} sessions stored no system prompt, so their treatment is unknown`,
+    );
   }
 }
 

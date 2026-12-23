@@ -17,12 +17,24 @@
  * footer is handed.
  */
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ALWAYS_DECLARED, CLOSER, PHASE_GRANTED_TOOLS, SKILL_REGISTRY, openSkillsIn } from "../src/disclosure.js";
+import {
+  ALWAYS_DECLARED,
+  CLOSER,
+  PHASE_GRANTED_TOOLS,
+  SKILL_REGISTRY,
+  openSkillsIn,
+} from "../src/disclosure.js";
 import { LIVE_STATUS_KEY, refreshLiveLine } from "../src/live-line.js";
 import { createTools } from "../src/pi.js";
 import { STATUS_NOTE_BOUND, currentStatusNote } from "../src/status-note.js";
@@ -32,7 +44,8 @@ import { STATUS_NOTE_BOUND, currentStatusNote } from "../src/status-note.js";
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
 });
 
 function write(path: string, content: string): void {
@@ -41,7 +54,10 @@ function write(path: string, content: string): void {
 }
 
 function fixtureRoot(prefix: string): string {
-  const root = join(tmpdir(), `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const root = join(
+    tmpdir(),
+    `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   mkdirSync(join(root, ".git"), { recursive: true });
   mkdirSync(join(root, "docs", "tasks"), { recursive: true });
   roots.push(root);
@@ -54,11 +70,20 @@ const TICKET = (slug: string, workflowState: string) =>
 /** One effort with a map, a published spec, and two tickets, one done. */
 function seedEffort(root: string, effort = "demo-effort"): void {
   const dir = join(root, "docs", "tasks", effort);
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
   write(join(dir, "tickets", "alpha", "ticket.md"), TICKET("alpha", "done"));
   write(join(dir, "tickets", "beta", "ticket.md"), TICKET("beta", "ready"));
-  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${effort}\ntask: null\n`);
+  write(
+    join(root, "docs", "tasks", "state.yaml"),
+    `schema_version: 5\nmap: ${effort}\ntask: null\n`,
+  );
 }
 
 interface RecordingSurface {
@@ -82,7 +107,10 @@ function surface(): RecordingSurface {
   };
 }
 
-type Tools = Record<string, { execute: (args: any, ctx: any) => Promise<any>; activeByDefault?: boolean }>;
+type Tools = Record<
+  string,
+  { execute: (args: any, ctx: any) => Promise<any>; activeByDefault?: boolean }
+>;
 
 function tools(): Tools {
   return createTools() as unknown as Tools;
@@ -123,7 +151,9 @@ describe("the note tool's text", () => {
       { note: "reading the   map\nand then\n  settling the spec" },
       { directory: root },
     );
-    expect(currentStatusNote()).toBe("reading the map and then settling the spec");
+    expect(currentStatusNote()).toBe(
+      "reading the map and then settling the spec",
+    );
     expect(out.text).toContain("reading the map and then settling the spec");
   });
 
@@ -142,9 +172,15 @@ describe("the note tool's text", () => {
     const root = fixtureRoot("note-clear");
     seedEffort(root);
     const t = tools();
-    await t.tw_status_note.execute({ note: "in the middle of something" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "in the middle of something" },
+      { directory: root },
+    );
     expect(currentStatusNote()).toBe("in the middle of something");
-    const out = await t.tw_status_note.execute({ note: "" }, { directory: root });
+    const out = await t.tw_status_note.execute(
+      { note: "" },
+      { directory: root },
+    );
     expect(currentStatusNote()).toBeNull();
     expect(out.text).toMatch(/clear/i);
   });
@@ -155,7 +191,10 @@ describe("the note tool's text", () => {
 describe("the note tool is not declared by default", () => {
   test("it is registered, but no state activates it", () => {
     const tool = tools().tw_status_note;
-    expect(tool, "the note tool is part of the registered surface").toBeDefined();
+    expect(
+      tool,
+      "the note tool is part of the registered surface",
+    ).toBeDefined();
     expect(tool.activeByDefault ?? false).toBe(false);
     expect(ALWAYS_DECLARED).not.toContain("tw_status_note");
   });
@@ -169,7 +208,10 @@ describe("the note outside any workflow skill", () => {
     seedEffort(root);
     const t = tools();
     const ui = surface();
-    await t.tw_status_note.execute({ note: "sorting the changelog" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "sorting the changelog" },
+      { directory: root },
+    );
     refreshLiveLine(root, [], ui);
     expect(ui.calls.at(-1)).toEqual([LIVE_STATUS_KEY, "sorting the changelog"]);
 
@@ -182,7 +224,10 @@ describe("the note outside any workflow skill", () => {
     const root = fixtureRoot("note-no-tree");
     const t = tools();
     const ui = surface();
-    await t.tw_status_note.execute({ note: "reading the repo" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "reading the repo" },
+      { directory: root },
+    );
     refreshLiveLine(root, [], ui);
     expect(ui.line()).toBe("reading the repo");
   });
@@ -194,8 +239,14 @@ describe("the note inside an open phase", () => {
   test("the note is drawn after the derived segment", async () => {
     const root = fixtureRoot("note-inside");
     seedEffort(root);
-    const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
-    await tools().tw_status_note.execute({ note: "reading the ticket doc" }, { directory: root });
+    const active = [
+      ...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset,
+      CLOSER,
+    ];
+    await tools().tw_status_note.execute(
+      { note: "reading the ticket doc" },
+      { directory: root },
+    );
     const ui = surface();
     refreshLiveLine(root, active, ui);
     const line = ui.line()!;
@@ -207,7 +258,10 @@ describe("the note inside an open phase", () => {
   test("the note source is one seam, so a caller supplies the note instead of the store", () => {
     const root = fixtureRoot("note-source");
     seedEffort(root);
-    const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
+    const active = [
+      ...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset,
+      CLOSER,
+    ];
     const ui = surface();
     refreshLiveLine(root, active, ui, { note: () => "from a source" });
     expect(ui.line()!.endsWith("from a source")).toBe(true);
@@ -227,9 +281,15 @@ describe("the note inside an open phase", () => {
   test("closing the phase clears the note", async () => {
     const root = fixtureRoot("note-close");
     seedEffort(root);
-    const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
+    const active = [
+      ...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset,
+      CLOSER,
+    ];
     const t = tools();
-    await t.tw_status_note.execute({ note: "reading the ticket doc" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "reading the ticket doc" },
+      { directory: root },
+    );
     await t.tw_close.execute(
       { skill: "implement-ticket", effort: "demo-effort" },
       ctx(root, active, "effort/demo-effort"),
@@ -245,19 +305,34 @@ describe("the note inside an open phase", () => {
     seedEffort(root);
     const active = ["tw_open", "tw_close"];
     const t = tools();
-    await t.tw_open.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
-    await t.tw_status_note.execute({ note: "grilling the non-negotiables" }, { directory: root });
+    await t.tw_open.execute(
+      { skill: "wayfinder", effort: "demo-effort" },
+      ctx(root, active),
+    );
+    await t.tw_status_note.execute(
+      { note: "grilling the non-negotiables" },
+      { directory: root },
+    );
     // skill-creator rides the open phase: the derived phase does not change, so
     // the note written for that phase is still the note that applies.
-    const nested = await t.tw_open.execute({ skill: "skill-creator", effort: "demo-effort" }, ctx(root, active));
+    const nested = await t.tw_open.execute(
+      { skill: "skill-creator", effort: "demo-effort" },
+      ctx(root, active),
+    );
     expect(nested.details.opened, nested.text).toBe(true);
     expect(currentStatusNote()).toBe("grilling the non-negotiables");
-    const closed = await t.tw_close.execute({ skill: "skill-creator" }, ctx(root, active, "effort/demo-effort"));
+    const closed = await t.tw_close.execute(
+      { skill: "skill-creator" },
+      ctx(root, active, "effort/demo-effort"),
+    );
     expect(closed.details.closed, closed.text).toBe(true);
     expect(openSkillsIn(active)).toContain("wayfinder");
     expect(currentStatusNote()).toBe("grilling the non-negotiables");
     // The phase itself closing is a real phase change, so the note goes.
-    await t.tw_close.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_close.execute(
+      { skill: "wayfinder", effort: "demo-effort" },
+      ctx(root, active),
+    );
     expect(openSkillsIn(active)).not.toContain("wayfinder");
     expect(currentStatusNote()).toBeNull();
   });
@@ -265,16 +340,28 @@ describe("the note inside an open phase", () => {
   test("opening a different phase clears the note", async () => {
     const root = fixtureRoot("note-open");
     seedEffort(root);
-    const active = [...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset, CLOSER];
+    const active = [
+      ...SKILL_REGISTRY.find((e) => e.name === "implement-ticket")!.toolset,
+      CLOSER,
+    ];
     const t = tools();
-    await t.tw_status_note.execute({ note: "reading the ticket doc" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "reading the ticket doc" },
+      { directory: root },
+    );
     // The phases conflict, so a different one opens after the first closes.
     await t.tw_close.execute(
       { skill: "implement-ticket", effort: "demo-effort" },
       ctx(root, active, "effort/demo-effort"),
     );
-    await t.tw_status_note.execute({ note: "back at the planning frontier" }, { directory: root });
-    await t.tw_open.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_status_note.execute(
+      { note: "back at the planning frontier" },
+      { directory: root },
+    );
+    await t.tw_open.execute(
+      { skill: "wayfinder", effort: "demo-effort" },
+      ctx(root, active),
+    );
     expect(currentStatusNote()).toBeNull();
   });
 });
@@ -302,7 +389,10 @@ describe("the note is held in memory only", () => {
     const before = snapshot(root);
     const t = tools();
     await t.tw_status_note.execute({ note: "first note" }, { directory: root });
-    await t.tw_status_note.execute({ note: "a second, longer note\nover two lines" }, { directory: root });
+    await t.tw_status_note.execute(
+      { note: "a second, longer note\nover two lines" },
+      { directory: root },
+    );
     await t.tw_status_note.execute({ note: "" }, { directory: root });
     expect(snapshot(root)).toEqual(before);
     // No file anywhere under the repo carries the text either: a note that
@@ -316,7 +406,10 @@ describe("the note is held in memory only", () => {
     // The store is a module-level string. A file-system import would be the
     // only way to persist it, so the absence of one is the property that makes
     // "two agents in one directory cannot collide" true rather than hoped for.
-    const source = readFileSync(join(process.cwd(), "src", "status-note.ts"), "utf-8");
+    const source = readFileSync(
+      join(process.cwd(), "src", "status-note.ts"),
+      "utf-8",
+    );
     expect(source).not.toMatch(/node:fs|from "fs"|require\(|process\.env/);
   });
 
@@ -326,12 +419,20 @@ describe("the note is held in memory only", () => {
     // separate process starts with no note at all.
     const root = fixtureRoot("note-process");
     seedEffort(root);
-    await tools().tw_status_note.execute({ note: "one process's note" }, { directory: root });
+    await tools().tw_status_note.execute(
+      { note: "one process's note" },
+      { directory: root },
+    );
     const files = Object.values(snapshot(root));
-    expect(files.some((content) => content.includes("one process's note"))).toBe(false);
+    expect(
+      files.some((content) => content.includes("one process's note")),
+    ).toBe(false);
     // And the note survives a folder that holds no workflow at all: no setup.
     const bare = fixtureRoot("note-bare");
-    await tools().tw_status_note.execute({ note: "still here" }, { directory: bare });
+    await tools().tw_status_note.execute(
+      { note: "still here" },
+      { directory: bare },
+    );
     expect(currentStatusNote()).toBe("still here");
   });
 });
@@ -344,10 +445,16 @@ describe("how the note tool is reached", () => {
     seedEffort(root);
     const active = ["tw_open", "tw_close"];
     const t = tools();
-    const opened = await t.tw_open.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    const opened = await t.tw_open.execute(
+      { skill: "wayfinder", effort: "demo-effort" },
+      ctx(root, active),
+    );
     expect(active).toContain("tw_status_note");
     expect(opened.text).toContain("tw_status_note");
-    await t.tw_close.execute({ skill: "wayfinder", effort: "demo-effort" }, ctx(root, active));
+    await t.tw_close.execute(
+      { skill: "wayfinder", effort: "demo-effort" },
+      ctx(root, active),
+    );
     expect(active).not.toContain("tw_status_note");
   });
 
@@ -356,7 +463,10 @@ describe("how the note tool is reached", () => {
     seedEffort(root);
     // No getActiveTools/setActiveTools: a codemode script reaches the tool
     // without an open-set machine anywhere.
-    const out = await tools().tw_status_note.execute({ note: "from a script" }, { directory: root });
+    const out = await tools().tw_status_note.execute(
+      { note: "from a script" },
+      { directory: root },
+    );
     expect(out.text).toContain("from a script");
     expect(currentStatusNote()).toBe("from a script");
   });
@@ -366,7 +476,10 @@ describe("how the note tool is reached", () => {
       const active = [...ALWAYS_DECLARED, ...entry.toolset, CLOSER];
       const before = [...openSkillsIn(active)].sort();
       const after = [...openSkillsIn([...active, "tw_status_note"])].sort();
-      expect(after, `granting the note changes how '${entry.name}' derives`).toEqual(before);
+      expect(
+        after,
+        `granting the note changes how '${entry.name}' derives`,
+      ).toEqual(before);
       expect(before).toContain(entry.name);
     }
   });
@@ -377,7 +490,10 @@ describe("how the note tool is reached", () => {
     // to call. The gated registration set is pinned in the gate-factory suite,
     // which registers exactly this surface in a work repo.
     for (const name of PHASE_GRANTED_TOOLS) {
-      expect(tools()[name], `${name} is granted by every open and must exist`).toBeDefined();
+      expect(
+        tools()[name],
+        `${name} is granted by every open and must exist`,
+      ).toBeDefined();
     }
   });
 });

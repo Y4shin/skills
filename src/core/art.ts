@@ -17,19 +17,32 @@ import type { FrontmatterData } from "./frontmatter.js";
 
 /** The OKF type values this workflow knows. Unknown values are tolerated. */
 export const KNOWN_TYPES = [
-  "task", "ticket", "map", "spec",
-  "findings", "changelog", "out-of-scope note",
-  "deviation report", "arch spec",
-  "architecture", "review",
+  "task",
+  "ticket",
+  "map",
+  "spec",
+  "findings",
+  "changelog",
+  "out-of-scope note",
+  "deviation report",
+  "arch spec",
+  "architecture",
+  "review",
 ] as const;
 export type KnownType = (typeof KNOWN_TYPES)[number];
 
 /** Workflow category: task subtypes, then ticket subtypes. */
-export const TASK_SUBTYPES = ["research", "prototype", "grilling", "manual"] as const;
+export const TASK_SUBTYPES = [
+  "research",
+  "prototype",
+  "grilling",
+  "manual",
+] as const;
 export const TICKET_SUBTYPES = ["feature", "bug"] as const;
 
 export type OkfStatus = "draft" | "stable" | "deprecated";
-export type WorkflowStateValue = "todo" | "ready" | "in-progress" | "blocked" | "done";
+export type WorkflowStateValue =
+  "todo" | "ready" | "in-progress" | "blocked" | "done";
 
 export type ArtifactShape = "v3" | "v4";
 
@@ -100,7 +113,10 @@ function strList(v: unknown): string[] {
  * neither is not an artifact. An unknown type value is tolerated (OKF
  * requires consumers to tolerate unknown values).
  */
-export function fromFrontmatter(data: FrontmatterData, dirName?: string): Artifact {
+export function fromFrontmatter(
+  data: FrontmatterData,
+  dirName?: string,
+): Artifact {
   const v3Kind = str(data.kind);
   const shape: ArtifactShape = v3Kind !== null ? "v3" : "v4";
 
@@ -157,7 +173,11 @@ export function validateCombination(
 }
 
 export interface Anomaly {
-  kind: "invalid-combination" | "missing-type" | "orphan" | "missing-blocked-by-target";
+  kind:
+    | "invalid-combination"
+    | "missing-type"
+    | "orphan"
+    | "missing-blocked-by-target";
   /** Slug, or path when the slug is unknown. */
   artifact: string;
   /** One sentence, actionable. */
@@ -262,7 +282,8 @@ export const TYPE_LEAVES: readonly (readonly [type: string, file: string])[] = [
 ];
 
 /** Type to filename, derived from TYPE_LEAVES. */
-export const TYPE_LEAF: Record<string, string> = Object.fromEntries(TYPE_LEAVES);
+export const TYPE_LEAF: Record<string, string> =
+  Object.fromEntries(TYPE_LEAVES);
 
 /**
  * The type a filename implies, or null when the filename is type-neutral.
@@ -338,12 +359,18 @@ export function effortKeyOf(art: Artifact): string {
 export const MAP_SECTION_NON_GOALS = "Non-goals";
 export const MAP_SECTION_NON_NEGOTIABLE_FACTS = "Non-negotiable facts";
 
-/** The legacy heading each canonical section name answers to. */
+/** The legacy heading each canonical map section name answers to. */
 const MAP_SECTION_ALIASES: Record<string, string> = {
   "Out of scope": MAP_SECTION_NON_GOALS,
 };
 
-function canonicalSectionName(name: string): string {
+/**
+ * The map's heading resolution: the v4 `## Out of scope` answers to Non-goals.
+ * Only the map carries that alias; every other document reads its own
+ * headings literally, so a specification or architecture `## Out of scope`
+ * stays its own section.
+ */
+function canonicalMapSectionName(name: string): string {
   const trimmed = name.trim();
   return MAP_SECTION_ALIASES[trimmed] ?? trimmed;
 }
@@ -355,19 +382,19 @@ function canonicalSectionName(name: string): string {
  * empty placeholder reads as `[]` and a non-empty check is a length check;
  * `null` when the section is absent. A section runs to the next `##`
  * heading, so `###` sub-headings stay inside it. Heading names resolve
- * through the legacy aliases in both directions, so `## Out of scope` reads
- * as Non-goals and either name finds either heading; when both headings
+ * through the map's legacy aliases in both directions, so `## Out of scope`
+ * reads as Non-goals and either name finds either heading; when both headings
  * appear, the first wins.
  */
 export function readMapSection(body: string, name: string): string[] | null {
-  const wanted = canonicalSectionName(name);
+  const wanted = canonicalMapSectionName(name);
   let collecting = false;
   const lines: string[] = [];
   for (const line of body.split("\n")) {
     const heading = /^##\s+(.+?)\s*$/.exec(line);
     if (heading !== null) {
       if (collecting) break;
-      if (canonicalSectionName(heading[1]) === wanted) collecting = true;
+      if (canonicalMapSectionName(heading[1]) === wanted) collecting = true;
       continue;
     }
     if (collecting) lines.push(line);
@@ -379,30 +406,42 @@ export function readMapSection(body: string, name: string): string[] | null {
 }
 
 /**
- * Write one `##` section into a map body: the writer side of the section
- * seam `readMapSection` reads. The section to replace is found by canonical
- * name (aliases resolved, first match wins, running to the next `##`
- * heading), and its content lines are replaced; the existing heading text is
- * preserved, because renames belong to the migration. A section the body does
- * not carry yet is appended after a blank margin under its canonical name.
- * Empty content seeds an empty placeholder, which reads as `[]` through
- * `readMapSection`.
+ * Write one `##` section into a body: the one section-writing seam both
+ * exported writers stand on, differing only in how a heading name resolves.
+ * The section to replace is found by canonical name (first match wins,
+ * running to the next `##` heading), and its content lines are replaced; the
+ * existing heading text is preserved, because renames belong to the
+ * migration. A section the body does not carry yet is appended after a blank
+ * margin under its canonical name. Empty content seeds an empty placeholder,
+ * which reads as `[]` through `readMapSection`.
  */
-export function writeMapSection(body: string, name: string, content: string): string {
-  const wanted = canonicalSectionName(name.trim());
+function writeBodySection(
+  body: string,
+  name: string,
+  content: string,
+  resolve: (name: string) => string,
+): string {
+  const wanted = resolve(name);
   const lines = body.split("\n");
   let start = -1;
   let end = lines.length;
   for (let i = 0; i < lines.length; i++) {
     const heading = /^##\s+(.+?)\s*$/.exec(lines[i]);
     if (heading === null) continue;
-    if (start >= 0) { end = i; break; }
-    if (canonicalSectionName(heading[1]) === wanted) start = i;
+    if (start >= 0) {
+      end = i;
+      break;
+    }
+    if (resolve(heading[1]) === wanted) start = i;
   }
-  const contentLines = content.replace(/^\n+/, "").replace(/\n+$/, "").split("\n");
+  const contentLines = content
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "")
+    .split("\n");
   if (start === -1) {
     const trimmed = [...lines];
-    while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "") trimmed.pop();
+    while (trimmed.length > 0 && trimmed[trimmed.length - 1] === "")
+      trimmed.pop();
     return [...trimmed, "", `## ${wanted}`, "", ...contentLines, ""].join("\n");
   }
   const out = [...lines.slice(0, start + 1), "", ...contentLines];
@@ -411,6 +450,34 @@ export function writeMapSection(body: string, name: string, content: string): st
   if (after.length > 0) out.push("", ...after);
   else out.push("");
   return out.join("\n");
+}
+
+/**
+ * Write one `##` section into a body whose heading names are taken literally:
+ * the writer behind the architecture and specification section writes. The
+ * map's v4 `## Out of scope` alias does not apply here, so a document's own
+ * `## Out of scope` is replaced in place rather than answered with a second
+ * `## Non-goals`.
+ */
+export function writeSection(
+  body: string,
+  name: string,
+  content: string,
+): string {
+  return writeBodySection(body, name.trim(), content, (n) => n.trim());
+}
+
+/**
+ * Write one `##` section into a map body: the writer side of the section
+ * seam `readMapSection` reads, with the map's legacy heading aliases resolved
+ * in both directions.
+ */
+export function writeMapSection(
+  body: string,
+  name: string,
+  content: string,
+): string {
+  return writeBodySection(body, name, content, canonicalMapSectionName);
 }
 
 // ─── Whole-set checks ─────────────────────────────────────────────────────
@@ -451,7 +518,11 @@ export function findAnomalies(artifacts: Artifact[]): Anomaly[] {
       // Only the v4 effort-grouped layout requires an anchor. A v3 flat task
       // directory is its own effort and carries no map or spec by design, so
       // checking it there would flag every live v3 task.
-      if (art.shape === "v4" && effort !== null && !effortsWithAnchor.has(effort)) {
+      if (
+        art.shape === "v4" &&
+        effort !== null &&
+        !effortsWithAnchor.has(effort)
+      ) {
         anomalies.push({
           kind: "orphan",
           artifact: label,

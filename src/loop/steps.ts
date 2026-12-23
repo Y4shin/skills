@@ -16,8 +16,14 @@
 import type { PhaseKind } from "../core/phase-state.js";
 import { REVIEW_SEVERITIES } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
+import { DEVIATION_CATEGORIES } from "./deviations.js";
 import { envelopeSchema, type JsonSchema } from "./delegation.js";
-import { subagentPrompt, EFFORT_STABLE_POINTERS, renderPointer, type TaskPointer } from "./prompt-layers.js";
+import {
+  subagentPrompt,
+  EFFORT_STABLE_POINTERS,
+  renderPointer,
+  type TaskPointer,
+} from "./prompt-layers.js";
 
 // ─── Shared schema helpers ────────────────────────────────────────────────────
 
@@ -45,7 +51,12 @@ const REVIEW_FINDING_SCHEMA: JsonSchema = {
 export const TDD_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["changed_paths", "test_files", "uncertainty_stop", "planning_work"],
+  required: [
+    "changed_paths",
+    "test_files",
+    "uncertainty_stop",
+    "planning_work",
+  ],
   properties: {
     changed_paths: stringArray(),
     test_files: stringArray(),
@@ -54,7 +65,11 @@ export const TDD_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
-/** Slice verifier: a pass or refuse verdict plus its findings. */
+/**
+ * Slice verifier: a pass or refuse verdict, its findings, and the optional
+ * feasibility judgment a refusal may carry. Absent fields mean no spirit
+ * divergence.
+ */
 export const VERIFY_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -62,29 +77,74 @@ export const VERIFY_FIELDS_SCHEMA: JsonSchema = {
   properties: {
     verdict: { enum: ["pass", "refuse"] },
     findings: stringArray(),
+    spirit_divergence: { type: "boolean" },
+    fix_feasible: { type: "boolean" },
+    feasibility_reason: { type: "string" },
+    send_back: { type: "string" },
   },
 };
 
-/** Deviation reporter: each divergence and the two boundary flags. */
+/**
+ * Deviation reporter: each divergence, the two boundary flags, the deviation
+ * categories, and the structured feasibility judgment the chain's policy reads.
+ */
 export const DEVIATION_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["divergences", "out_of_scope", "api_surface_changed"],
+  required: [
+    "divergences",
+    "out_of_scope",
+    "api_surface_changed",
+    "categories",
+    "spirit_divergence",
+    "fix_feasible",
+    "feasibility_reason",
+    "send_back",
+  ],
   properties: {
     divergences: stringArray(),
     out_of_scope: { type: "boolean" },
     api_surface_changed: { type: "boolean" },
+    categories: {
+      type: "array",
+      items: { enum: [...DEVIATION_CATEGORIES] },
+    },
+    spirit_divergence: { type: "boolean" },
+    fix_feasible: { type: "boolean" },
+    feasibility_reason: { type: "string" },
+    send_back: { type: "string" },
   },
 };
 
-/** Land worker: whether the merge happened and the ticket branch was deleted. */
+/**
+ * Land worker: whether the squash landing happened, whether the ticket branch
+ * was deleted, and the conflicted paths a conflicted squash merge left in
+ * progress (empty on success or an ordinary block).
+ */
 export const LAND_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["merged", "branch_deleted"],
+  required: ["merged", "branch_deleted", "conflict_paths"],
   properties: {
     merged: { type: "boolean" },
     branch_deleted: { type: "boolean" },
+    conflict_paths: stringArray(),
+  },
+};
+
+/**
+ * Bounded repairer: its mechanical outcome, the paths it changed in the working
+ * tree, its reason, and any proposed contract change it must not apply.
+ */
+export const REPAIR_FIELDS_SCHEMA: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["outcome", "changed_paths", "reason", "contract_change"],
+  properties: {
+    outcome: { enum: ["repaired", "unrepairable", "contract-change"] },
+    changed_paths: stringArray(),
+    reason: { type: "string" },
+    contract_change: { type: "string" },
   },
 };
 
@@ -110,7 +170,11 @@ export const HARVEST_FIELDS_SCHEMA: JsonSchema = {
   },
 };
 
-/** Architecture reconcile: corrected sections, or a whole body when the design changed. */
+/**
+ * Architecture and specification reconcile: corrected architecture sections
+ * (or a whole architecture body when the design changed) plus corrected
+ * specification sections in the same section/body shape.
+ */
 export const RECONCILE_FIELDS_SCHEMA: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -129,6 +193,18 @@ export const RECONCILE_FIELDS_SCHEMA: JsonSchema = {
       },
     },
     whole_body: { type: "string", minLength: 1 },
+    spec_sections: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["section", "body"],
+        properties: {
+          section: { type: "string", minLength: 1 },
+          body: { type: "string", minLength: 1 },
+        },
+      },
+    },
   },
 };
 
@@ -184,7 +260,11 @@ export const SUITE_GATE_FIELDS_SCHEMA: JsonSchema = {
       required: ["verdict", "failing_tests"],
       properties: {
         verdict: { const: "red" },
-        failing_tests: { type: "array", minItems: 1, items: { type: "string" } },
+        failing_tests: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
+        },
       },
     },
   ],
@@ -333,8 +413,14 @@ export interface StepPointers {
   failing_tests?: readonly string[];
   /** The changeset entries the effort close wrote, rendered as one line. */
   changesets?: string;
+  /** The prior recorded deviations, one summary line per row from the ledger. */
+  deviations?: string;
+  /** The paths a refresh or landing conflict left unmerged. */
+  conflict_paths?: readonly string[];
   /** The path of the written diff of the effort branch against the trunk. */
   diff?: string;
+  /** The verifier's findings, handed back to the implementation worker on refusal. */
+  findings?: readonly string[];
   /** The gate record's brief text, when the command gate ran or failed. */
   gate?: string;
   /** The ladder's attempt history, one line per attempt, for the diagnostic evidence. */
@@ -398,12 +484,17 @@ function composeTask(
   for (const key of [...allowed].sort()) {
     const rendered = renderPointer(pointers[key]);
     if (rendered === "") continue;
-    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({ key, value: rendered });
+    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({
+      key,
+      value: rendered,
+    });
   }
   const ordered: TaskPointer[] = [
     { key: "effort", value: oneLine(identity.effort) },
     ...stable,
-    ...(identity.ticket === "" ? [] : [{ key: "ticket", value: identity.ticket }]),
+    ...(identity.ticket === ""
+      ? []
+      : [{ key: "ticket", value: identity.ticket }]),
     ...volatile,
   ];
   return ordered;
@@ -435,7 +526,11 @@ function compose(
       effort: input.effort,
       phase: input.phase ?? prompt.phase,
       role: prompt.role,
-      pointers: composeTask({ effort: input.effort, ticket }, pointers, allowed),
+      pointers: composeTask(
+        { effort: input.effort, ticket },
+        pointers,
+        allowed,
+      ),
     }),
     schema: envelopeSchema(fieldsSchema),
     effort: input.effort,
@@ -451,7 +546,16 @@ export function tddRequest(input: StepRequestInput): StepRequest {
     "tdd",
     "loop-tdd-worker",
     TDD_FIELDS_SCHEMA,
-    ["architecture", "branch", "budget", "context", "gate", "ticket_doc"],
+    [
+      "architecture",
+      "branch",
+      "budget",
+      "context",
+      "deviations",
+      "findings",
+      "gate",
+      "ticket_doc",
+    ],
     { phase: "implement-ticket", role: "implementer" },
     input,
   );
@@ -463,19 +567,27 @@ export function verifyRequest(input: StepRequestInput): StepRequest {
     "verify",
     "loop-slice-verifier",
     VERIFY_FIELDS_SCHEMA,
-    ["architecture", "branch", "context", "gate", "ticket_doc"],
+    ["architecture", "branch", "context", "deviations", "gate", "ticket_doc"],
     { phase: "implement-ticket", role: "verifier" },
     input,
   );
 }
 
-/** Request composer for the feature-only deviation reporter. */
+/** Request composer for the deviation reporter, run for both ticket subtypes. */
 export function deviationRequest(input: StepRequestInput): StepRequest {
   return compose(
     "deviation",
     "loop-deviation-reporter",
     DEVIATION_FIELDS_SCHEMA,
-    ["architecture", "base", "branch", "context", "gate", "ticket_doc"],
+    [
+      "architecture",
+      "base",
+      "branch",
+      "context",
+      "deviations",
+      "gate",
+      "ticket_doc",
+    ],
     { phase: "implement-ticket", role: "reporter" },
     input,
   );
@@ -488,7 +600,30 @@ export function landRequest(input: StepRequestInput): StepRequest {
     "loop-land-worker",
     LAND_FIELDS_SCHEMA,
     ["branch", "context", "effort_branch", "gate", "merge_flag", "ticket_doc"],
-    { phase: "implement-ticket", role: "branch merger" },
+    { phase: "implement-ticket", role: "ticket integrator" },
+    input,
+  );
+}
+
+/**
+ * Request composer for the bounded repairer: the one mechanical repair step,
+ * scoped to the ticket branch and the failure pointers it may read.
+ */
+export function repairRequest(input: StepRequestInput): StepRequest {
+  return compose(
+    "repair",
+    "loop-repairer",
+    REPAIR_FIELDS_SCHEMA,
+    [
+      "branch",
+      "conflict_paths",
+      "context",
+      "effort_branch",
+      "gate",
+      "last_failure",
+      "ticket_doc",
+    ],
+    { phase: "implement-ticket", role: "repairer" },
     input,
   );
 }
@@ -523,7 +658,15 @@ export function reconcileRequest(input: StepRequestInput): StepRequest {
     "reconcile",
     "loop-architecture-reconciler",
     RECONCILE_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "deviation_reports", "review"],
+    [
+      "architecture",
+      "base",
+      "context",
+      "deviation_reports",
+      "deviations",
+      "review",
+      "spec",
+    ],
     { phase: "finalize-effort", role: "architecture editor" },
     input,
   );
@@ -535,7 +678,7 @@ export function advisoryReviewRequest(input: StepRequestInput): StepRequest {
     "advisory-review",
     "loop-advisory-reviewer",
     ADVISORY_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "gate", "map", "spec"],
+    ["architecture", "base", "context", "deviations", "gate", "map", "spec"],
     { phase: "finalize-effort", role: "advisor" },
     input,
   );
@@ -571,7 +714,16 @@ export function effortReviewRequest(input: StepRequestInput): StepRequest {
     "effort-review",
     "loop-effort-reviewer",
     EFFORT_REVIEW_FIELDS_SCHEMA,
-    ["architecture", "base", "context", "gate", "map", "review", "spec"],
+    [
+      "architecture",
+      "base",
+      "context",
+      "deviations",
+      "gate",
+      "map",
+      "review",
+      "spec",
+    ],
     { phase: "finalize-effort", role: "effort claim reviewer" },
     input,
   );
@@ -583,7 +735,7 @@ export function triageRequest(input: StepRequestInput): StepRequest {
     "triage",
     "loop-triage",
     TRIAGE_FIELDS_SCHEMA,
-    ["context", "map", "review", "spec"],
+    ["context", "deviations", "map", "review", "spec"],
     { phase: "finalize-effort", role: "classifier" },
     input,
   );

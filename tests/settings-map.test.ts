@@ -10,7 +10,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { readGitSettings, readLoopSettings, readSettingsMap } from "../src/core/repo-gate.js";
+import {
+  readGitSettings,
+  readLoopSettings,
+  readSettingsMap,
+} from "../src/core/repo-gate.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
 function writeSettings(path: string, settings: unknown): void {
@@ -26,10 +30,7 @@ function settingsPair(): { globalPath: string; projectPath: string } {
   };
 }
 
-function read(
-  key: string,
-  paths: { globalPath: string; projectPath: string },
-) {
+function read(key: string, paths: { globalPath: string; projectPath: string }) {
   return readSettingsMap(tempDir("settings-map-cwd"), key, {
     globalSettingsPath: paths.globalPath,
     projectSettingsPath: paths.projectPath,
@@ -56,10 +57,18 @@ describe("the shared settings map reader", () => {
   test("project settings win over global settings for the same name", () => {
     const paths = settingsPair();
     writeSettings(paths.globalPath, {
-      taskWorkflow: { commands: { test: "global test", lint: "global lint", build: "global build" } },
+      taskWorkflow: {
+        commands: {
+          test: "global test",
+          lint: "global lint",
+          build: "global build",
+        },
+      },
     });
     writeSettings(paths.projectPath, {
-      taskWorkflow: { commands: { lint: "project lint", test: "project test" } },
+      taskWorkflow: {
+        commands: { lint: "project lint", test: "project test" },
+      },
     });
     const map = read("commands", paths);
     expect(map.entries).toEqual([
@@ -85,10 +94,22 @@ describe("the shared settings map reader", () => {
   test("names that are not integer-like are not diagnosed", () => {
     const paths = settingsPair();
     writeSettings(paths.projectPath, {
-      taskWorkflow: { commands: { "01": "leading", "1.5": "decimal", "-1": "negative", test: "npm test" } },
+      taskWorkflow: {
+        commands: {
+          "01": "leading",
+          "1.5": "decimal",
+          "-1": "negative",
+          test: "npm test",
+        },
+      },
     });
     const map = read("commands", paths);
-    expect(map.entries.map((entry) => entry.name)).toEqual(["01", "1.5", "-1", "test"]);
+    expect(map.entries.map((entry) => entry.name)).toEqual([
+      "01",
+      "1.5",
+      "-1",
+      "test",
+    ]);
     expect(map.diagnostics).toEqual([]);
   });
 
@@ -108,7 +129,9 @@ describe("the shared settings map reader", () => {
     expect(map.entries).toEqual([{ name: "lint", value: "eslint ." }]);
     expect(map.diagnostics).toHaveLength(3);
     for (const name of ["test", "build", "list"]) {
-      expect(map.diagnostics.join("\n")).toContain(`taskWorkflow.commands.${name}`);
+      expect(map.diagnostics.join("\n")).toContain(
+        `taskWorkflow.commands.${name}`,
+      );
     }
   });
 
@@ -132,7 +155,9 @@ describe("the shared settings map reader", () => {
 
   test("a map block that is not an object is diagnosed and reads as absent", () => {
     const paths = settingsPair();
-    writeSettings(paths.projectPath, { taskWorkflow: { commands: ["npm test"] } });
+    writeSettings(paths.projectPath, {
+      taskWorkflow: { commands: ["npm test"] },
+    });
     const map = read("commands", paths);
     expect(map.entries).toEqual([]);
     expect(map.diagnostics).toHaveLength(1);
@@ -145,7 +170,9 @@ describe("the shared settings map reader", () => {
     const map = read("commands", paths);
     expect(map.entries).toEqual([]);
     expect(map.diagnostics).toHaveLength(1);
-    expect(map.diagnostics[0]).toContain("taskWorkflow.commands is not an object");
+    expect(map.diagnostics[0]).toContain(
+      "taskWorkflow.commands is not an object",
+    );
     expect(map.diagnostics[0]).toContain("project");
   });
 
@@ -173,7 +200,9 @@ describe("the shared settings map reader", () => {
     writeSettings(paths.projectPath, {
       taskWorkflow: { git: { profile: "default" }, loop: { ticketBudget: 5 } },
     });
-    writeSettings(paths.globalPath, { taskWorkflow: { status: { live: "off" } } });
+    writeSettings(paths.globalPath, {
+      taskWorkflow: { status: { live: "off" } },
+    });
     expect(read("commands", paths)).toEqual({ entries: [], diagnostics: [] });
     expect(read("models", paths)).toEqual({ entries: [], diagnostics: [] });
   });
@@ -204,7 +233,12 @@ describe("the shared settings map reader", () => {
   test("the models key reads through the same reader with the same shape", () => {
     const paths = settingsPair();
     writeSettings(paths.globalPath, {
-      taskWorkflow: { models: { "loop-tdd-worker": "provider/fast", "loop-triage": "provider/small" } },
+      taskWorkflow: {
+        models: {
+          "loop-tdd-worker": "provider/fast",
+          "loop-triage": "provider/small",
+        },
+      },
     });
     const map = read("models", paths);
     expect(map.entries).toEqual([

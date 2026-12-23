@@ -1,12 +1,17 @@
 /**
  * The loop's local git operations over the injected runner: branch create and
- * checkout, push, and local-only tags. The land worker owns the merge and the
- * branch deletion in its own child; this surface has neither. Every tag
- * command carries `--no-sign` (the operator's git configuration signs tags by
- * default and the signing program hangs), and the push never carries tags.
+ * checkout, the local rebase refresh of a stale ticket branch, aborting a
+ * conflicted rebase or landing merge, push, and local-only tags. The land
+ * worker owns the squash landing and the branch deletion in its own child;
+ * this surface has neither and never fetches. Every tag command carries
+ * `--no-sign` (the operator's git configuration signs tags by default and the
+ * signing program hangs), and the push never carries tags.
  */
 
-import { describe, expect, test } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
 
 import {
   LOOP_TAG_PREFIX,
@@ -14,6 +19,12 @@ import {
   tagName,
   type LoopGit,
 } from "../src/loop/git.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  makeLoopRepo,
+  runGit,
+} from "./lib/loop-fixtures.js";
 
 /** A fake runner: records every argument list and answers from a scripted map. */
 function fakeRunner(answers: Record<string, string> = {}) {
@@ -48,7 +59,10 @@ describe("tag creation is always unsigned", () => {
       tag: "loop/ticket-complete/one\nloop/ticket-started/one\n",
     });
     const tags = await git.listTags();
-    expect(tags).toEqual(["loop/ticket-complete/one", "loop/ticket-started/one"]);
+    expect(tags).toEqual([
+      "loop/ticket-complete/one",
+      "loop/ticket-started/one",
+    ]);
     expect(calls).toEqual([["tag", "--no-sign", "--list", "loop/ticket-*"]]);
   });
 
@@ -60,7 +74,10 @@ describe("tag creation is always unsigned", () => {
 
   test("deleteTags passes --no-sign and names every tag", async () => {
     const { calls, git } = fakeRunner();
-    await git.deleteTags(["loop/ticket-started/one", "loop/ticket-complete/one"]);
+    await git.deleteTags([
+      "loop/ticket-started/one",
+      "loop/ticket-complete/one",
+    ]);
     expect(calls).toEqual([
       [
         "tag",
@@ -87,7 +104,9 @@ describe("tag creation is always unsigned", () => {
     const tagCalls = calls.filter((args) => args[0] === "tag");
     expect(tagCalls).toHaveLength(4);
     for (const args of tagCalls) {
-      expect(args, `git ${args.join(" ")} must pass --no-sign`).toContain("--no-sign");
+      expect(args, `git ${args.join(" ")} must pass --no-sign`).toContain(
+        "--no-sign",
+      );
     }
   });
 });
@@ -153,7 +172,9 @@ describe("branch and push operations", () => {
     const broken = createLoopGit(async () => {
       throw new Error("fatal: not a git repository");
     });
-    await expect(broken.commit("docs(ticket): note one")).rejects.toThrow("not a git repository");
+    await expect(broken.commit("docs(ticket): note one")).rejects.toThrow(
+      "not a git repository",
+    );
   });
 
   test("diff reads the partial diff for diagnosis", async () => {
@@ -161,6 +182,39 @@ describe("branch and push operations", () => {
     const git = createLoopGit(run);
     expect(await git.diff()).toContain("file.ts");
     expect(calls).toEqual([["diff", "--stat"]]);
+  });
+
+  test("changedPaths lists tracked, unmerged, and untracked paths once, sorted", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "diff" && args.includes("--diff-filter=U"))
+        return "src/d.ts\n";
+      if (args[0] === "diff") return "src/b.ts\nsrc/a.ts\n";
+      if (args[0] === "ls-files") return "src/c.ts\nsrc/a.ts\n";
+      return "";
+    });
+    expect(await git.changedPaths()).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+      "src/c.ts",
+      "src/d.ts",
+    ]);
+    expect(calls).toEqual([
+      ["diff", "--name-only", "HEAD"],
+      ["diff", "--name-only", "--diff-filter=U"],
+      ["ls-files", "--others", "--exclude-standard"],
+    ]);
+  });
+
+  test("stagedPaths lists the staged paths against HEAD once, sorted", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      return "src/b.ts\nsrc/a.ts\nsrc/a.ts\n";
+    });
+    expect(await git.stagedPaths()).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(calls).toEqual([["diff", "--cached", "--name-only", "HEAD"]]);
   });
 });
 
@@ -180,8 +234,263 @@ describe("the LoopGit contract surface", () => {
       "add",
       "commit",
       "diff",
+      "changedPaths",
+      "stagedPaths",
+      "rebaseOnto",
+      "rebaseContinue",
+      "rebaseAbort",
+      "conflictPaths",
+      "mergeAbort",
     ] as const) {
       expect(typeof git[method], method).toBe("function");
     }
+  });
+});
+
+describe("the branch refresh operations", () => {
+  test("rebaseOnto answers up-to-date when the base is already an ancestor and runs no rebase", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "up-to-date" });
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+    ]);
+  });
+
+  test("rebaseOnto rebases a stale branch onto the local base and reports rebased", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "rebased" });
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+      ["rebase", "--autostash", "effort/demo"],
+    ]);
+  });
+
+  test("rebaseOnto leaves a conflicted rebase in progress and reports the conflicted paths", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      if (args[0] === "rebase") throw new Error("CONFLICT (content): a.txt");
+      if (args[0] === "diff") return "a.txt\nb.txt\n";
+      return "";
+    });
+
+    const outcome = await git.rebaseOnto("effort/demo");
+
+    expect(outcome).toEqual({ status: "conflict", paths: ["a.txt", "b.txt"] });
+    // The rebase is left in progress: no abort or continue runs here.
+    expect(calls).toEqual([
+      ["merge-base", "--is-ancestor", "effort/demo", "HEAD"],
+      ["rebase", "--autostash", "effort/demo"],
+      ["diff", "--name-only", "--diff-filter=U"],
+    ]);
+  });
+
+  test("rebaseOnto rethrows a rebase failure that conflicts on nothing", async () => {
+    const git = createLoopGit(async (args) => {
+      if (args[0] === "merge-base")
+        throw new Error("fatal: exiting with status 1");
+      if (args[0] === "rebase") throw new Error("fatal: could not rebase");
+      return "";
+    });
+
+    await expect(git.rebaseOnto("effort/demo")).rejects.toThrow(
+      "could not rebase",
+    );
+  });
+
+  test("rebaseContinue and rebaseAbort drive the rebase state commands", async () => {
+    const { calls, git } = fakeRunner();
+    expect(await git.rebaseContinue()).toEqual({ status: "completed" });
+    await git.rebaseAbort();
+    expect(calls).toEqual([
+      ["-c", "core.editor=true", "rebase", "--continue"],
+      ["rebase", "--abort"],
+    ]);
+  });
+
+  test("rebaseContinue reports a further conflict with its conflicted paths", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "-c") throw new Error("CONFLICT (content): a.txt");
+      if (args[0] === "diff") return "a.txt\nb.txt\n";
+      return "";
+    });
+
+    expect(await git.rebaseContinue()).toEqual({
+      status: "conflict",
+      paths: ["a.txt", "b.txt"],
+    });
+    // The rebase is left in progress for the next repair round.
+    expect(calls).toEqual([
+      ["-c", "core.editor=true", "rebase", "--continue"],
+      ["diff", "--name-only", "--diff-filter=U"],
+    ]);
+  });
+
+  test("rebaseContinue rethrows a continue failure that conflicts on nothing", async () => {
+    const git = createLoopGit(async (args) => {
+      if (args[0] === "-c") throw new Error("fatal: no rebase in progress");
+      if (args[0] === "diff") return "";
+      return "";
+    });
+
+    await expect(git.rebaseContinue()).rejects.toThrow("no rebase in progress");
+  });
+
+  test("conflictPaths lists the unmerged paths from the index and skips blank lines", async () => {
+    const { calls, git } = fakeRunner({
+      diff: "a.txt\r\n\r\nb.txt\n",
+    });
+    expect(await git.conflictPaths()).toEqual(["a.txt", "b.txt"]);
+    expect(calls).toEqual([["diff", "--name-only", "--diff-filter=U"]]);
+  });
+
+  test("conflictPaths answers an empty list when nothing is unmerged", async () => {
+    const { git } = fakeRunner({ diff: "" });
+    expect(await git.conflictPaths()).toEqual([]);
+  });
+
+  test("mergeAbort aborts a merge directly when git has a merge to abort", async () => {
+    const { calls, git } = fakeRunner();
+    await git.mergeAbort();
+    expect(calls).toEqual([["merge", "--abort"]]);
+  });
+
+  test("mergeAbort falls back to reset --merge for a conflicted squash merge", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      if (args[0] === "merge")
+        throw new Error(
+          "fatal: There is no merge to abort (MERGE_HEAD missing)",
+        );
+      return "";
+    });
+
+    await git.mergeAbort();
+
+    expect(calls).toEqual([
+      ["merge", "--abort"],
+      ["reset", "--merge"],
+    ]);
+  });
+});
+
+describe("rebaseContinue never opens an editor", () => {
+  afterAll(cleanupTempDirs);
+
+  /** A git environment with every editor setting unset and no user config. */
+  function editorlessEnv(repo: string): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: join(repo, ".missing-global-gitconfig"),
+      GIT_AUTHOR_NAME: "Loop Test",
+      GIT_AUTHOR_EMAIL: "loop@example.com",
+      GIT_COMMITTER_NAME: "Loop Test",
+      GIT_COMMITTER_EMAIL: "loop@example.com",
+    };
+    delete env.GIT_EDITOR;
+    delete env.EDITOR;
+    delete env.VISUAL;
+    return env;
+  }
+
+  test("returns after a staged conflict resolution and lands the rebased commit", async () => {
+    const { repo } = makeLoopRepo({ prefix: "loop-git-rebase" });
+    runGit(repo, ["checkout", "-q", "-b", "ticket/one"]);
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket change"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    writeFileSync(join(repo, "README.md"), "effort\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "effort change"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    expect(() => runGit(repo, ["rebase", "effort/demo"])).toThrow();
+
+    // Stage the resolution without committing, the repairer's shape: git has
+    // to create the rebased commit itself when the continue runs.
+    writeFileSync(join(repo, "README.md"), "resolved\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+
+    // Fail fast if the continue opens an editor and blocks on it.
+    const git = createLoopGit(async (args) => {
+      const result = spawnSync("git", args, {
+        cwd: repo,
+        encoding: "utf-8",
+        timeout: 10_000,
+        env: editorlessEnv(repo),
+      });
+      if (result.error) throw result.error;
+      if (result.status !== 0) {
+        throw new Error(
+          result.stderr.trim() ||
+            `git ${args.join(" ")} exited ${result.status}`,
+        );
+      }
+      return result.stdout;
+    });
+
+    await git.rebaseContinue();
+
+    expect(runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe(
+      "ticket/one",
+    );
+    expect(runGit(repo, ["log", "-1", "--pretty=%s", "HEAD"]).trim()).toBe(
+      "ticket change",
+    );
+    expect(
+      runGit(repo, ["log", "--pretty=%s", "effort/demo..HEAD"]).trim(),
+    ).toBe("ticket change");
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("resolved\n");
+    expect(existsSync(join(repo, ".git", "rebase-merge"))).toBe(false);
+    expect(existsSync(join(repo, ".git", "rebase-apply"))).toBe(false);
+  });
+});
+
+describe("changedPaths over a conflicted index", () => {
+  afterAll(cleanupTempDirs);
+
+  test("keeps an unmerged path whose worktree content already equals HEAD", async () => {
+    const { repo } = makeLoopRepo({ prefix: "loop-git-unmerged" });
+    runGit(repo, ["checkout", "-q", "-b", "ticket/one"]);
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket change"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    writeFileSync(join(repo, "README.md"), "effort\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "effort change"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    expect(() => runGit(repo, ["merge", "--squash", "effort/demo"])).toThrow();
+
+    // Keep the current side: the worktree already matches HEAD while the
+    // index keeps the unmerged stages, so `git diff --name-only HEAD` names
+    // nothing and the path would be rejected without the unmerged read.
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    expect(runGit(repo, ["diff", "--name-only", "HEAD"]).trim()).toBe("");
+
+    const git = createLoopGit(gitRunner(repo));
+    expect(await git.changedPaths()).toContain("README.md");
   });
 });

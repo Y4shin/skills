@@ -7,11 +7,21 @@
  * reports. No delegation is dispatched and nothing on disk changes.
  */
 
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 
-import { createLoopCommandHandler, registerLoopCommand, shellRunner } from "../src/loop/command.js";
+import {
+  createLoopCommandHandler,
+  registerLoopCommand,
+  shellRunner,
+} from "../src/loop/command.js";
 import taskWorkflow from "../src/pi.js";
 import { cleanupTempDirs, tempDir } from "./lib/loop-fixtures.js";
 
@@ -23,13 +33,22 @@ function write(path: string, content: string): void {
 }
 
 function seedState(root: string, map: string | null): void {
-  write(join(root, "docs", "tasks", "state.yaml"), `schema_version: 5\nmap: ${map ?? "null"}\ntask: null\n`);
+  write(
+    join(root, "docs", "tasks", "state.yaml"),
+    `schema_version: 5\nmap: ${map ?? "null"}\ntask: null\n`,
+  );
 }
 
 function seedEffort(root: string, effort = "demo-effort"): void {
   const dir = join(root, "docs", "tasks", effort);
-  write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n");
-  write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+  write(
+    join(dir, "map.md"),
+    "---\ntype: map\ntitle: Map\nready_for_spec: true\nstatus: stable\n---\n",
+  );
+  write(
+    join(dir, "spec.md"),
+    "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+  );
   write(
     join(dir, "architecture.md"),
     "---\ntype: architecture\ntitle: Architecture\nstatus: stable\n---\n",
@@ -41,7 +60,10 @@ function seedEffort(root: string, effort = "demo-effort"): void {
 }
 
 /** A settings pair whose files are absent unless written. */
-function emptySettings(): { globalSettingsPath: string; projectSettingsPath: string } {
+function emptySettings(): {
+  globalSettingsPath: string;
+  projectSettingsPath: string;
+} {
   const dir = tempDir("loop-cmd-settings");
   return {
     globalSettingsPath: join(dir, "global", "settings.json"),
@@ -76,7 +98,8 @@ describe("the /effort-loop command registration", () => {
   test("registers a named, described command", async () => {
     const commands = new Map<string, RegisteredCommand>();
     registerLoopCommand({
-      registerCommand: (name: string, options: RegisteredCommand) => commands.set(name, options),
+      registerCommand: (name: string, options: RegisteredCommand) =>
+        commands.set(name, options),
     } as unknown as Parameters<typeof registerLoopCommand>[0]);
     const command = commands.get("effort-loop");
     expect(command).toBeDefined();
@@ -90,7 +113,9 @@ describe("the /effort-loop command registration", () => {
       const agentDir = tempDir("loop-gate-agent");
       write(
         join(agentDir, "settings.json"),
-        JSON.stringify({ taskWorkflow: { disableOnRepo: ["^github\\.com[:/]QNCGmbH/.*$"] } }),
+        JSON.stringify({
+          taskWorkflow: { disableOnRepo: ["^github\\.com[:/]QNCGmbH/.*$"] },
+        }),
       );
       process.env.PI_CODING_AGENT_DIR = agentDir;
 
@@ -100,7 +125,10 @@ describe("the /effort-loop command registration", () => {
       ];
       for (const [origin, label] of cases) {
         const repo = tempDir(`loop-gate-${label}`);
-        write(join(repo, ".git", "config"), `[remote "origin"]\n\turl = ${origin}\n`);
+        write(
+          join(repo, ".git", "config"),
+          `[remote "origin"]\n\turl = ${origin}\n`,
+        );
         seedState(repo, null);
         process.chdir(repo);
         const registered: string[] = [];
@@ -120,7 +148,8 @@ describe("the /effort-loop command registration", () => {
       }
     } finally {
       process.chdir(previousCwd);
-      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      if (previousAgentDir === undefined)
+        delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
   });
@@ -141,7 +170,12 @@ describe("the shell command runner", () => {
 
   test("a command that exits cleanly keeps its exit status and merged output", async () => {
     const run = shellRunner(
-      async () => ({ stdout: "done\n", stderr: "noise\n", code: 0, killed: false }),
+      async () => ({
+        stdout: "done\n",
+        stderr: "noise\n",
+        code: 0,
+        killed: false,
+      }),
       "/tmp",
     );
     const outcome = await run("true", 300);
@@ -179,7 +213,10 @@ describe("the /effort-loop report", () => {
     const root = tempDir("loop-default");
     seedState(root, "demo-effort");
     seedEffort(root);
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("", {});
     expect(report.ok).toBe(true);
     expect(report.effort).toBe("demo-effort");
@@ -191,7 +228,10 @@ describe("the /effort-loop report", () => {
     seedState(root, null);
     seedEffort(root, "alpha-one");
     seedEffort(root, "alpha-two");
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("nope", {});
     expect(report.ok).toBe(false);
     expect(report.refusal).toContain("alpha-one");
@@ -203,7 +243,10 @@ describe("the /effort-loop report", () => {
     const root = tempDir("loop-no-effort");
     seedState(root, null);
     seedEffort(root, "only-one");
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("", {});
     expect(report.ok).toBe(false);
     expect(report.refusal).toContain("only-one");
@@ -213,14 +256,23 @@ describe("the /effort-loop report", () => {
     const root = tempDir("loop-preflight");
     seedState(root, "demo-effort");
     const dir = join(root, "docs", "tasks", "demo-effort");
-    write(join(dir, "map.md"), "---\ntype: map\ntitle: Map\nstatus: stable\n---\n");
-    write(join(dir, "spec.md"), "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n");
+    write(
+      join(dir, "map.md"),
+      "---\ntype: map\ntitle: Map\nstatus: stable\n---\n",
+    );
+    write(
+      join(dir, "spec.md"),
+      "---\ntype: spec\ntitle: Spec\nstatus: stable\n---\n",
+    );
     // No architecture document: a feature effort is refused by name.
     write(
       join(dir, "tickets", "one", "ticket.md"),
       "---\ntype: ticket\nsubtype: feature\ntitle: One\nstatus: stable\nworkflow_state: ready\nblocked_by: []\n---\n",
     );
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("demo-effort", {});
     expect(report.ok).toBe(false);
     expect(report.preflightHolds).toContain("no-architecture");
@@ -233,10 +285,21 @@ describe("the /effort-loop report", () => {
     seedState(root, "demo-effort");
     seedEffort(root);
     write(
-      join(root, "docs", "tasks", "demo-effort", "tickets", "human", "ticket.md"),
+      join(
+        root,
+        "docs",
+        "tasks",
+        "demo-effort",
+        "tickets",
+        "human",
+        "ticket.md",
+      ),
       "---\ntype: ticket\nsubtype: feature\ntitle: Human\nstatus: stable\nworkflow_state: ready\nmode: human\nblocked_by: []\n---\n",
     );
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("demo-effort human", {});
     expect(report.preflightHolds).toContain("ticket-human-owned");
     expect(report.refusal).toContain("human-owned");
@@ -247,9 +310,18 @@ describe("the /effort-loop report", () => {
     seedState(root, "demo-effort");
     seedEffort(root);
     const settings = emptySettings();
-    write(settings.globalSettingsPath, JSON.stringify({ taskWorkflow: { loop: { ticketBudget: 9 } } }));
-    write(settings.projectSettingsPath, JSON.stringify({ taskWorkflow: { loop: { ticketBudget: 2 } } }));
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: settings });
+    write(
+      settings.globalSettingsPath,
+      JSON.stringify({ taskWorkflow: { loop: { ticketBudget: 9 } } }),
+    );
+    write(
+      settings.projectSettingsPath,
+      JSON.stringify({ taskWorkflow: { loop: { ticketBudget: 2 } } }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: settings,
+    });
     const report = await handler("demo-effort", {});
     expect(report.ticketBudget).toBe(2);
     expect(report.text).toContain("budget: 2");
@@ -260,8 +332,14 @@ describe("the /effort-loop report", () => {
     seedState(root, "demo-effort");
     seedEffort(root);
     const settings = emptySettings();
-    write(settings.projectSettingsPath, JSON.stringify({ taskWorkflow: { loop: { ticketBudget: "lots" } } }));
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: settings });
+    write(
+      settings.projectSettingsPath,
+      JSON.stringify({ taskWorkflow: { loop: { ticketBudget: "lots" } } }),
+    );
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: settings,
+    });
     const report = await handler("demo-effort", {});
     expect(report.ticketBudget).toBe(5);
     expect(report.budgetDiagnostics).toHaveLength(1);
@@ -277,7 +355,8 @@ describe("the /effort-loop report", () => {
     try {
       const commands = new Map<string, RegisteredCommand>();
       registerLoopCommand({
-        registerCommand: (name: string, options: RegisteredCommand) => commands.set(name, options),
+        registerCommand: (name: string, options: RegisteredCommand) =>
+          commands.set(name, options),
       } as unknown as Parameters<typeof registerLoopCommand>[0]);
       const notifies: string[] = [];
       await commands.get("effort-loop")!.handler("demo-effort", {
@@ -287,7 +366,8 @@ describe("the /effort-loop report", () => {
       expect(notifies).toHaveLength(1);
       expect(notifies[0]).toContain("open-tickets");
     } finally {
-      if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      if (previousAgentDir === undefined)
+        delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     }
   });
@@ -296,12 +376,20 @@ describe("the /effort-loop report", () => {
     const root = tempDir("loop-readonly");
     seedState(root, "demo-effort");
     seedEffort(root);
-    write(join(root, "docs", "tasks", "demo-effort", "review.md"), "---\ntype: review\ntitle: Review\n---\n");
+    write(
+      join(root, "docs", "tasks", "demo-effort", "review.md"),
+      "---\ntype: review\ntitle: Review\n---\n",
+    );
     const before = snapshot(join(root, "docs", "tasks"));
-    const handler = createLoopCommandHandler({ cwd: root, settingsDeps: emptySettings() });
+    const handler = createLoopCommandHandler({
+      cwd: root,
+      settingsDeps: emptySettings(),
+    });
     const report = await handler("demo-effort", {});
     expect(report.text).not.toBe("");
     expect(snapshot(join(root, "docs", "tasks"))).toEqual(before);
-    expect(readFileSync(join(root, "docs", "tasks", "state.yaml"), "utf-8")).toContain("schema_version: 5");
+    expect(
+      readFileSync(join(root, "docs", "tasks", "state.yaml"), "utf-8"),
+    ).toContain("schema_version: 5");
   });
 });

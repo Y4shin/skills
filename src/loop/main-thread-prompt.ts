@@ -33,7 +33,8 @@ import {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /** One rendered task-layer pointer value: a string, scalar, or list of lines. */
-export type MainThreadPointerValue = string | number | boolean | readonly string[];
+export type MainThreadPointerValue =
+  string | number | boolean | readonly string[];
 
 /** The task layer's pointer values. Every value stays raw so the builder renders it. */
 export interface MainThreadPointers {
@@ -103,7 +104,10 @@ function orderTaskPointers(
     if (key === "effort" || key === "ticket") continue;
     const rendered = renderPointer(pointers[key]);
     if (rendered === "") continue;
-    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({ key, value: rendered });
+    (EFFORT_STABLE_POINTERS.has(key) ? stable : volatile).push({
+      key,
+      value: rendered,
+    });
   }
   const ticket = oneLine(identity.ticket);
   return [
@@ -134,7 +138,10 @@ export function injectEffort(text: string, values: InstructionValues): string {
 }
 
 /** Load one markdown instruction file and inject the concrete effort values. */
-export function loadInstructionFile(path: string, values: InstructionValues): string {
+export function loadInstructionFile(
+  path: string,
+  values: InstructionValues,
+): string {
   return injectEffort(readFileSync(path, "utf-8"), values);
 }
 
@@ -142,7 +149,10 @@ export function loadInstructionFile(path: string, values: InstructionValues): st
 
 /** The instruction text for one injection: a loaded, effort-injected file when named. */
 function resolveInstruction(input: MainThreadPromptInput): string | undefined {
-  if (typeof input.instructionFile === "string" && input.instructionFile !== "") {
+  if (
+    typeof input.instructionFile === "string" &&
+    input.instructionFile !== ""
+  ) {
     return loadInstructionFile(input.instructionFile, {
       effort: input.effort,
       ...(input.ticket === undefined ? {} : { task: input.ticket }),
@@ -170,7 +180,8 @@ export function createMainThreadPromptBuilder(): MainThreadPromptBuilder {
         phaseRoleBlock({
           phase: input.phase,
           role: input.role,
-          instruction: resolveInstruction(input) ?? phaseInstruction(input.phase),
+          instruction:
+            resolveInstruction(input) ?? phaseInstruction(input.phase),
         }),
       ];
       const fresh = candidates.filter((block) => !sent.includes(block.id));

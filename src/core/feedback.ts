@@ -24,7 +24,13 @@ export const WORKFLOW_SOURCE = "workflow";
  * The pre-approved signals. `expected` is not a complaint: it marks a
  * designed-for escape hatch firing, so its frequency can be correlated.
  */
-export const FEEDBACK_KINDS = ["good", "bad", "friction", "architecture", "expected"] as const;
+export const FEEDBACK_KINDS = [
+  "good",
+  "bad",
+  "friction",
+  "architecture",
+  "expected",
+] as const;
 
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
@@ -39,7 +45,10 @@ export interface FeedbackCall {
 }
 
 export function isFeedbackKind(value: unknown): value is FeedbackKind {
-  return typeof value === "string" && (FEEDBACK_KINDS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (FEEDBACK_KINDS as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -65,20 +74,33 @@ export function declaresSource(parameters: unknown): boolean {
  * namespaced kind is accepted by both shapes, so a harness that hides the
  * schema still records a correctly labelled row.
  */
-export function feedbackCall(kind: unknown, data: unknown, parameters: unknown): FeedbackCall {
+export function feedbackCall(
+  kind: unknown,
+  data: unknown,
+  parameters: unknown,
+): FeedbackCall {
   if (!isFeedbackKind(kind)) {
     throw new Error(
       `'${String(kind)}' is not a workflow feedback kind; use one of ${FEEDBACK_KINDS.join(", ")}`,
     );
   }
-  if (data === undefined || data === null || (typeof data !== "string" && typeof data !== "object")) {
+  if (
+    data === undefined ||
+    data === null ||
+    (typeof data !== "string" && typeof data !== "object")
+  ) {
     throw new Error("feedback data must be a string or an object");
   }
   if (typeof data === "string" && data.trim() === "") {
-    throw new Error("feedback data is empty; say what happened in one or two sentences");
+    throw new Error(
+      "feedback data is empty; say what happened in one or two sentences",
+    );
   }
   if (declaresSource(parameters)) {
     return { args: { source: WORKFLOW_SOURCE, kind, data }, namespaced: false };
   }
-  return { args: { kind: `${WORKFLOW_SOURCE}.${kind}`, data }, namespaced: true };
+  return {
+    args: { kind: `${WORKFLOW_SOURCE}.${kind}`, data },
+    namespaced: true,
+  };
 }

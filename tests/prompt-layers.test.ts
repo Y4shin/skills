@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import {
+  EFFORT_STABLE_POINTERS,
   PHASE_INSTRUCTIONS,
   composePrompt,
   effortBlock,
@@ -32,6 +33,7 @@ import {
   landRequest,
   prWriterRequest,
   reconcileRequest,
+  repairRequest,
   suiteGateRequest,
   tddRequest,
   triageRequest,
@@ -48,8 +50,13 @@ const ALL_POINTERS: StepPointers = {
   branch: "ticket/one",
   budget: 1800000,
   changesets: "pkg-one patch: added a thing",
+  conflict_paths: ["src/a.ts", "tests/a.test.ts"],
   context: ["docs/context/a.md", "docs/context/b.md"],
-  deviation_reports: ["docs/tasks/effort-one/tickets/one/deviation-reports/one.md"],
+  deviation_reports: [
+    "docs/tasks/effort-one/tickets/one/deviation-reports/one.md",
+  ],
+  deviations:
+    "ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md",
   diff: "docs/tasks/effort-one/.work/pr-diff.patch",
   effort_branch: "effort/effort-one",
   failing_tests: ["tests/a.test.ts", "tests/b.test.ts"],
@@ -64,26 +71,101 @@ const ALL_POINTERS: StepPointers = {
 };
 
 interface ComposerCase {
-  composer: (input: { effort: string; ticket?: string; pointers?: StepPointers }) => StepRequest;
+  composer: (input: {
+    effort: string;
+    ticket?: string;
+    pointers?: StepPointers;
+  }) => StepRequest;
   step: string;
   ticketScoped: boolean;
   phase: string;
 }
 
 const COMPOSERS: ComposerCase[] = [
-  { composer: tddRequest, step: "tdd", ticketScoped: true, phase: "implement-ticket" },
-  { composer: verifyRequest, step: "verify", ticketScoped: true, phase: "implement-ticket" },
-  { composer: deviationRequest, step: "deviation", ticketScoped: true, phase: "implement-ticket" },
-  { composer: landRequest, step: "land", ticketScoped: true, phase: "implement-ticket" },
-  { composer: ciFixRequest, step: "ci-fix", ticketScoped: false, phase: "implement-ticket" },
-  { composer: harvestRequest, step: "harvest", ticketScoped: true, phase: "implement-ticket" },
-  { composer: advisoryReviewRequest, step: "advisory-review", ticketScoped: false, phase: "finalize-effort" },
-  { composer: reconcileRequest, step: "reconcile", ticketScoped: false, phase: "finalize-effort" },
-  { composer: coherenceRequest, step: "coherence", ticketScoped: false, phase: "finalize-effort" },
-  { composer: suiteGateRequest, step: "suite-gate", ticketScoped: false, phase: "finalize-effort" },
-  { composer: effortReviewRequest, step: "effort-review", ticketScoped: false, phase: "finalize-effort" },
-  { composer: triageRequest, step: "triage", ticketScoped: false, phase: "finalize-effort" },
-  { composer: prWriterRequest, step: "pr-body", ticketScoped: false, phase: "finalize-effort" },
+  {
+    composer: tddRequest,
+    step: "tdd",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: verifyRequest,
+    step: "verify",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: deviationRequest,
+    step: "deviation",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: landRequest,
+    step: "land",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: repairRequest,
+    step: "repair",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: ciFixRequest,
+    step: "ci-fix",
+    ticketScoped: false,
+    phase: "implement-ticket",
+  },
+  {
+    composer: harvestRequest,
+    step: "harvest",
+    ticketScoped: true,
+    phase: "implement-ticket",
+  },
+  {
+    composer: advisoryReviewRequest,
+    step: "advisory-review",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: reconcileRequest,
+    step: "reconcile",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: coherenceRequest,
+    step: "coherence",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: suiteGateRequest,
+    step: "suite-gate",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: effortReviewRequest,
+    step: "effort-review",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: triageRequest,
+    step: "triage",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
+  {
+    composer: prWriterRequest,
+    step: "pr-body",
+    ticketScoped: false,
+    phase: "finalize-effort",
+  },
 ];
 
 function composeOf(entry: ComposerCase, ticket = "one"): StepRequest {
@@ -116,10 +198,16 @@ describe("the three-layer prompt layout", () => {
     ];
     const blocks: PromptBlock[] = [
       effortBlock("effort-one"),
-      phaseRoleBlock({ phase: "implement-ticket", role: "implementer", instruction: "the instruction" }),
+      phaseRoleBlock({
+        phase: "implement-ticket",
+        role: "implementer",
+        instruction: "the instruction",
+      }),
       taskBlock(pointers),
     ];
-    expect(composePrompt(blocks)).toBe(blocks.map((block) => block.text).join("\n\n"));
+    expect(composePrompt(blocks)).toBe(
+      blocks.map((block) => block.text).join("\n\n"),
+    );
 
     // The sub-agent builder is stateless and always emits all three layers.
     const input = {
@@ -134,7 +222,11 @@ describe("the three-layer prompt layout", () => {
   });
 
   test("a composed prompt shows the effort layer, then the phase-and-role layer, then the task layer", () => {
-    const composed = tddRequest({ effort: "effort-one", ticket: "one", pointers: ALL_POINTERS });
+    const composed = tddRequest({
+      effort: "effort-one",
+      ticket: "one",
+      pointers: ALL_POINTERS,
+    });
     const prompt = composed.task;
     const effort = effortBlock("effort-one").text;
 
@@ -161,12 +253,19 @@ describe("the three-layer prompt layout", () => {
       const taskStart = prompt.indexOf("\neffort: effort-one");
       expect(phaseStart, entry.step).toBeGreaterThan(effort.length);
       expect(taskStart, entry.step).toBeGreaterThan(phaseStart);
-      expect(prompt.slice(phaseStart, taskStart), entry.step).toContain(`phase: ${entry.phase}`);
-      expect(prompt.slice(phaseStart, taskStart), entry.step).toContain("role: ");
+      expect(prompt.slice(phaseStart, taskStart), entry.step).toContain(
+        `phase: ${entry.phase}`,
+      );
+      expect(prompt.slice(phaseStart, taskStart), entry.step).toContain(
+        "role: ",
+      );
       expect(prompt.slice(phaseStart, taskStart), entry.step).toContain(
         PHASE_INSTRUCTIONS[entry.phase]!,
       );
-      expect(taskLayerOf(prompt).startsWith("effort: effort-one"), entry.step).toBe(true);
+      expect(
+        taskLayerOf(prompt).startsWith("effort: effort-one"),
+        entry.step,
+      ).toBe(true);
     }
   });
 });
@@ -187,8 +286,10 @@ const VOLATILE_KEYS = new Set([
   "branch",
   "budget",
   "changesets",
+  "conflict_paths",
   "context",
   "deviation_reports",
+  "deviations",
   "diff",
   "failing_tests",
   "gate",
@@ -199,7 +300,11 @@ const VOLATILE_KEYS = new Set([
 
 describe("the task layer's order", () => {
   test("effort: is the first task-layer line, the effort-stable pointers follow, ticket: comes after them, and volatile values are last", () => {
-    const tdd = tddRequest({ effort: "effort-one", ticket: "one", pointers: ALL_POINTERS });
+    const tdd = tddRequest({
+      effort: "effort-one",
+      ticket: "one",
+      pointers: ALL_POINTERS,
+    });
     expect(taskLayerOf(tdd.task)).toBe(
       [
         "effort: effort-one",
@@ -208,12 +313,17 @@ describe("the task layer's order", () => {
         "branch: ticket/one",
         "budget: 1800000",
         "context: docs/context/a.md, docs/context/b.md",
+        "deviations: ticket zero: recorded; categories: scope; report: docs/tasks/effort-one/tickets/zero/deviation-reports/zero.md",
         "gate: commands ran: check ok; check: ok",
         "ticket_doc: docs/tasks/effort-one/tickets/one/ticket.md",
       ].join("\n"),
     );
 
-    const land = landRequest({ effort: "effort-one", ticket: "one", pointers: ALL_POINTERS });
+    const land = landRequest({
+      effort: "effort-one",
+      ticket: "one",
+      pointers: ALL_POINTERS,
+    });
     expect(taskLayerOf(land.task)).toBe(
       [
         "effort: effort-one",
@@ -227,7 +337,10 @@ describe("the task layer's order", () => {
       ].join("\n"),
     );
 
-    const suite = suiteGateRequest({ effort: "effort-one", pointers: ALL_POINTERS });
+    const suite = suiteGateRequest({
+      effort: "effort-one",
+      pointers: ALL_POINTERS,
+    });
     expect(taskLayerOf(suite.task)).toBe(
       [
         "effort: effort-one",
@@ -235,6 +348,23 @@ describe("the task layer's order", () => {
         "context: docs/context/a.md, docs/context/b.md",
       ].join("\n"),
     );
+  });
+
+  test("the deviations pointer is volatile and stays below the stable architecture and effort pointers", () => {
+    expect(EFFORT_STABLE_POINTERS.has("deviations")).toBe(false);
+    const keys = taskLayerOf(
+      tddRequest({
+        effort: "effort-one",
+        ticket: "one",
+        pointers: ALL_POINTERS,
+      }).task,
+    )
+      .split("\n")
+      .map((line) => line.slice(0, line.indexOf(": ")));
+    expect(keys.indexOf("deviations")).toBeGreaterThan(
+      keys.indexOf("architecture"),
+    );
+    expect(keys.indexOf("deviations")).toBeGreaterThan(keys.indexOf("ticket"));
   });
 
   test("every composer keeps its effort-stable pointers before ticket: and its volatile pointers after", () => {
@@ -251,13 +381,18 @@ describe("the task layer's order", () => {
           continue;
         }
         if (EFFORT_STABLE_KEYS.has(key)) {
-          expect(seenVolatile, `${entry.step}: stable ${key} after a volatile pointer`).toBe(false);
+          expect(
+            seenVolatile,
+            `${entry.step}: stable ${key} after a volatile pointer`,
+          ).toBe(false);
         } else {
           expect(VOLATILE_KEYS.has(key), `${entry.step}: ${key}`).toBe(true);
           seenVolatile = true;
         }
         if (ticketAt >= 0) {
-          expect(keys.indexOf(key) < ticketAt, entry.step).toBe(EFFORT_STABLE_KEYS.has(key));
+          expect(keys.indexOf(key) < ticketAt, entry.step).toBe(
+            EFFORT_STABLE_KEYS.has(key),
+          );
         }
       }
       // Every allowlisted key the fixture sets appears exactly once.
@@ -269,7 +404,11 @@ describe("the task layer's order", () => {
 // ─── AC3: two tickets of one effort share the prompt up to ticket: ──────────
 
 describe("two tickets of one effort", () => {
-  const perTicketPointers = (ticket: string, branch: string, budget: number): StepPointers => ({
+  const perTicketPointers = (
+    ticket: string,
+    branch: string,
+    budget: number,
+  ): StepPointers => ({
     ...ALL_POINTERS,
     branch,
     budget,
@@ -340,6 +479,8 @@ describe("the two stable layers", () => {
     deviation_reports: [
       "docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
     ],
+    deviations:
+      "ticket volatile-ticket: recorded; categories: scope; report: docs/tasks/effort-one/tickets/volatile-ticket/deviation-reports/volatile.md",
     failing_tests: ["tests/failing.test.ts"],
     gate: "commands ran: check ok; output: gate-secret-output",
     review: "docs/tasks/effort-one/.work/review-volatile.md",
@@ -373,18 +514,29 @@ describe("the two stable layers", () => {
       }
       expect(stable, entry.step).not.toMatch(/\d{4}-\d{2}-\d{2}/);
       for (const stepKey of STEP_KEYS) {
-        expect(stable, `${entry.step}: step key ${stepKey}`).not.toContain(stepKey);
+        expect(stable, `${entry.step}: step key ${stepKey}`).not.toContain(
+          stepKey,
+        );
       }
       expect(stable, `${entry.step}: node id`).not.toContain(`${entry.step}.`);
     }
   });
 
   test("the gate record sits in the task layer and never in the effort or phase-and-role layers", () => {
-    const gateValue = "commands ran: check ok; check: ok; output: gate-layer-marker";
+    const gateValue =
+      "commands ran: check ok; check: ok; output: gate-layer-marker";
     const postGate = COMPOSERS.filter((entry) =>
-      ["tdd", "verify", "deviation", "land", "advisory-review", "effort-review"].includes(entry.step),
+      [
+        "tdd",
+        "verify",
+        "deviation",
+        "repair",
+        "land",
+        "advisory-review",
+        "effort-review",
+      ].includes(entry.step),
     );
-    expect(postGate).toHaveLength(6);
+    expect(postGate).toHaveLength(7);
     for (const entry of postGate) {
       const prompt = entry.composer({
         effort: "effort-one",
@@ -422,9 +574,9 @@ function parseTaskLayer(task: string): TaskPointer[] {
 describe("the shared block library", () => {
   test("each block carries a stable id for a session's sent-block set", () => {
     expect(effortBlock("effort-one").id).toBe("effort:effort-one");
-    expect(phaseRoleBlock({ phase: "implement-ticket", role: "implementer" }).id).toBe(
-      "phase:implement-ticket:implementer",
-    );
+    expect(
+      phaseRoleBlock({ phase: "implement-ticket", role: "implementer" }).id,
+    ).toBe("phase:implement-ticket:implementer");
     expect(taskBlock([{ key: "effort", value: "effort-one" }]).id).toBe("task");
   });
 
@@ -443,7 +595,10 @@ describe("the shared block library", () => {
         pointers: parseTaskLayer(task),
       });
       expect(rebuilt, entry.step).toBe(composed.task);
-      expect(composed.task.startsWith(effortBlock("effort-one").text), entry.step).toBe(true);
+      expect(
+        composed.task.startsWith(effortBlock("effort-one").text),
+        entry.step,
+      ).toBe(true);
     }
   });
 
@@ -459,7 +614,9 @@ describe("the shared block library", () => {
     for (const phrase of phrases) {
       const owners = files
         .filter((file) => readFileSync(file, "utf-8").includes(phrase))
-        .map((file) => file.slice(process.cwd().length + 1).replaceAll("\\", "/"));
+        .map((file) =>
+          file.slice(process.cwd().length + 1).replaceAll("\\", "/"),
+        );
       expect(owners, phrase).toEqual(["src/loop/prompt-layers.ts"]);
     }
   });

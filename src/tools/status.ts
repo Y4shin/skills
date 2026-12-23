@@ -22,7 +22,14 @@ import { renderEffortBlock, renderEffortLine } from "../core/effort-view.js";
 import type { EffortPhaseState } from "../core/phase-state.js";
 import { effortStatusView } from "../status.js";
 import { STATUS_NOTE_BOUND, setStatusNote } from "../status-note.js";
-import { defStructured, findRoot, outcome, type Tool, type ToolRenderInput, type ToolResultComponent } from "./support.js";
+import {
+  defStructured,
+  findRoot,
+  outcome,
+  type Tool,
+  type ToolRenderInput,
+  type ToolResultComponent,
+} from "./support.js";
 
 /** The details one successful call carries: the effort, and the phase state the block is drawn from. */
 interface EffortStateDetails {
@@ -42,12 +49,17 @@ interface EffortStateDetails {
  * no phase state to draw: its text is the refusal the command would have
  * printed, so the renderer shows that and nothing else.
  */
-export function renderEffortStateResult(result: ToolRenderInput): ToolResultComponent {
+export function renderEffortStateResult(
+  result: ToolRenderInput,
+): ToolResultComponent {
   const details = result.details as Partial<EffortStateDetails> | undefined;
   const state = result.isError === true ? undefined : details?.state;
-  const refusal = result.content.map((part) => part.text ?? "").filter((text) => text !== "");
+  const refusal = result.content
+    .map((part) => part.text ?? "")
+    .filter((text) => text !== "");
   return {
-    render: (width: number) => (state === undefined ? refusal : renderEffortBlock(state, width)),
+    render: (width: number) =>
+      state === undefined ? refusal : renderEffortBlock(state, width),
     invalidate: () => {},
   };
 }
@@ -64,7 +76,8 @@ export function statusTools(): Record<string, Tool> {
         "as the command refuses it.",
       Type.Object({
         effort: Type.String({
-          description: "The effort slug, exactly as it appears under docs/tasks/ (live before archive)",
+          description:
+            "The effort slug, exactly as it appears under docs/tasks/ (live before archive)",
         }),
       }),
       async (p, ctx) => {
@@ -74,7 +87,11 @@ export function statusTools(): Record<string, Tool> {
           // The refusal is an error result, not a throw: the command's own
           // wording reaches the model, and the candidates stay readable as
           // data beside it instead of being re-parsed out of the sentence.
-          return { text: view.reason, details: { candidates: view.candidates }, isError: true };
+          return {
+            text: view.reason,
+            details: { candidates: view.candidates },
+            isError: true,
+          };
         }
         return outcome(renderEffortLine(view.state), {
           effort: view.state.effort,
@@ -122,9 +139,12 @@ export function statusTools(): Record<string, Tool> {
       async (p) => {
         const written = setStatusNote(p.note);
         if (written === "") {
-          return outcome("Cleared the status note: the line carries only what the extension derives.", {
-            note: null,
-          });
+          return outcome(
+            "Cleared the status note: the line carries only what the extension derives.",
+            {
+              note: null,
+            },
+          );
         }
         return outcome(`Status note: ${written}`, { note: written });
       },

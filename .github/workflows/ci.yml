@@ -70,3 +70,6 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Format check
+        run: npm run format:check

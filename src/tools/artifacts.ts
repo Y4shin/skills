@@ -6,10 +6,41 @@
 
 import { existsSync, statSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
-import { dependencyLevels, type Artifact, type WorkItemInfo, type Anomaly } from "../core/art.js";
-import { effortGraphs, effortFrontier, effortLevels, effortFinalizable, effortGroupOf, liveFrontier, itemFinalizable, type EffortGraph } from "../core/graph.js";
+import {
+  dependencyLevels,
+  type Artifact,
+  type WorkItemInfo,
+  type Anomaly,
+} from "../core/art.js";
+import {
+  effortGraphs,
+  effortFrontier,
+  effortLevels,
+  effortFinalizable,
+  effortGroupOf,
+  liveFrontier,
+  itemFinalizable,
+  type EffortGraph,
+} from "../core/graph.js";
 import { ResolutionError } from "../core/err.js";
-import { OptBool, OptStr, Str, Tool, def, findRoot, graphForPath, isDir, isFile, isInitialized, listSubdirs, parseArtifactFile, readText, resolveArt, scanMemo, taskRoot } from "./support.js";
+import {
+  OptBool,
+  OptStr,
+  Str,
+  Tool,
+  def,
+  findRoot,
+  graphForPath,
+  isDir,
+  isFile,
+  isInitialized,
+  listSubdirs,
+  parseArtifactFile,
+  readText,
+  resolveArt,
+  scanMemo,
+  taskRoot,
+} from "./support.js";
 
 function taskInfoFromPath(path: string): WorkItemInfo | null {
   try {
@@ -33,10 +64,11 @@ function taskPathForSlug(root: string, slug: string): string | null {
   for (const sub of listSubdirs(base, new Set(["maps", "archive"]))) {
     candidates.push(join(base, sub, "task.md"));
   }
-  for (const p of candidates) if (isFile(p)) {
-    const info = taskInfoFromPath(p);
-    if (info?.slug === slug) return p;
-  }
+  for (const p of candidates)
+    if (isFile(p)) {
+      const info = taskInfoFromPath(p);
+      if (info?.slug === slug) return p;
+    }
   return null;
 }
 
@@ -58,8 +90,10 @@ function mapChildInfos(root: string, mapPath: string): WorkItemInfo[] {
     const info = p ? taskInfoFromPath(p) : null;
     if (info) {
       const listedBlocked = (child as any).blocked_by;
-      if (Array.isArray(listedBlocked) && listedBlocked.length > 0) info.blocked_by = listedBlocked.map(String);
-      if ((child as any).done === true && info.status !== "done") info.status = "done";
+      if (Array.isArray(listedBlocked) && listedBlocked.length > 0)
+        info.blocked_by = listedBlocked.map(String);
+      if ((child as any).done === true && info.status !== "done")
+        info.status = "done";
       out.push(info);
     }
   }
@@ -73,16 +107,32 @@ function mapChildInfos(root: string, mapPath: string): WorkItemInfo[] {
  */
 function hasScanChildren(graph: EffortGraph | null): boolean {
   if (graph === null) return false;
-  return graph.tasks.length + graph.tickets.length + graph.deprecated.length > 0;
+  return (
+    graph.tasks.length + graph.tickets.length + graph.deprecated.length > 0
+  );
 }
 
 /** True when the selector names the maps scope: the tasks root or `maps/`. */
 function isMapsScope(root: string, selector: string): boolean {
-  const wanted = new Set([resolvePath(taskRoot(root)), resolvePath(join(taskRoot(root), "maps"))]);
-  for (const candidate of [selector, join(process.cwd(), selector), join(root, selector)]) {
+  const wanted = new Set([
+    resolvePath(taskRoot(root)),
+    resolvePath(join(taskRoot(root), "maps")),
+  ]);
+  for (const candidate of [
+    selector,
+    join(process.cwd(), selector),
+    join(root, selector),
+  ]) {
     try {
-      if (existsSync(candidate) && isDir(candidate) && wanted.has(resolvePath(candidate))) return true;
-    } catch { /* not a resolvable path */ }
+      if (
+        existsSync(candidate) &&
+        isDir(candidate) &&
+        wanted.has(resolvePath(candidate))
+      )
+        return true;
+    } catch {
+      /* not a resolvable path */
+    }
   }
   return false;
 }
@@ -185,10 +235,12 @@ export function artifactTools(): Record<string, Tool> {
         const root = findRoot(ctx.directory);
         const { art, doc } = resolveArt(root, p.selector);
         if (p.json) return JSON.stringify(art, null, 2);
-        return Object.entries(doc.data).map(([k, v]) => {
-          if (Array.isArray(v)) return `${k}: ${JSON.stringify(v)}`;
-          return `${k}: ${String(v)}`;
-        }).join("\n");
+        return Object.entries(doc.data)
+          .map(([k, v]) => {
+            if (Array.isArray(v)) return `${k}: ${JSON.stringify(v)}`;
+            return `${k}: ${String(v)}`;
+          })
+          .join("\n");
       },
     ),
     tw_get: def(
@@ -203,7 +255,11 @@ export function artifactTools(): Record<string, Tool> {
     tw_list: def(
       "List artifacts (maps, specs, tasks, tickets). Excludes archived by default.",
       {
-        kind: { type: "string" as const, optional: true, enum: ["map", "task", "ticket", "spec"] },
+        kind: {
+          type: "string" as const,
+          optional: true,
+          enum: ["map", "task", "ticket", "spec"],
+        },
         status: OptStr("Status filter"),
         workflow_state: OptStr("Workflow state filter"),
         effort: OptStr("Effort slug filter"),
@@ -219,8 +275,10 @@ export function artifactTools(): Record<string, Tool> {
         );
         if (p.kind) hits = hits.filter((h) => h.art.type === p.kind);
         if (p.status) hits = hits.filter((h) => h.art.status === p.status);
-        if (p.workflow_state) hits = hits.filter((h) => h.art.workflow_state === p.workflow_state);
-        if (p.effort) hits = hits.filter((h) => effortGroupOf(h.art) === p.effort);
+        if (p.workflow_state)
+          hits = hits.filter((h) => h.art.workflow_state === p.workflow_state);
+        if (p.effort)
+          hits = hits.filter((h) => effortGroupOf(h.art) === p.effort);
 
         if (p.json) {
           return JSON.stringify(
@@ -233,11 +291,14 @@ export function artifactTools(): Record<string, Tool> {
               effort: effortGroupOf(h.art),
               path: h.path,
             })),
-            null, 2,
+            null,
+            2,
           );
         }
         const rows = hits.map((h) => {
-          const kind = h.art.subtype ? `${h.art.type}/${h.art.subtype}` : h.art.type;
+          const kind = h.art.subtype
+            ? `${h.art.type}/${h.art.subtype}`
+            : h.art.type;
           const state = h.art.workflow_state ?? h.art.status;
           return `${h.art.slug} (${kind})${state ? ` [${state}]` : ""}`;
         });
@@ -263,24 +324,45 @@ export function artifactTools(): Record<string, Tool> {
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const resolved = resolveArt(root, p.selector);
-        if (resolved.art.type !== "map") throw new ResolutionError(`'${p.selector}' must resolve to a map`);
+        if (resolved.art.type !== "map")
+          throw new ResolutionError(`'${p.selector}' must resolve to a map`);
         const index = scanMemo(root)();
         const graph = graphForPath(effortGraphs(index), resolved.path);
         if (hasScanChildren(graph)) {
           const levels = effortLevels(graph!);
-          const deprecated = graph!.deprecated.map((a) => ({ slug: a.slug, type: a.type }));
-          return JSON.stringify({ ...levels, deprecated, anomalies: graph!.anomalies }, null, 2);
+          const deprecated = graph!.deprecated.map((a) => ({
+            slug: a.slug,
+            type: a.type,
+          }));
+          return JSON.stringify(
+            { ...levels, deprecated, anomalies: graph!.anomalies },
+            null,
+            2,
+          );
         }
         // v3 fallback: the map's own array is the graph.
         const children = mapChildInfos(root, resolved.path);
         const remaining = children.filter((item) => item.status !== "done");
         const levels = dependencyLevels(remaining);
-        return JSON.stringify({ levels, remaining_count: remaining.length, done_count: children.length - remaining.length }, null, 2);
+        return JSON.stringify(
+          {
+            levels,
+            remaining_count: remaining.length,
+            done_count: children.length - remaining.length,
+          },
+          null,
+          2,
+        );
       },
     ),
     tw_frontier: def(
       "List the ready edge of an effort's graph: unfinished tasks and tickets whose blockers are done.",
-      { selector: Str("Map slug or path, or the tasks root for the effort frontier"), json: OptBool },
+      {
+        selector: Str(
+          "Map slug or path, or the tasks root for the effort frontier",
+        ),
+        json: OptBool,
+      },
       async (p, ctx) => {
         const root = findRoot(ctx.directory);
         const index = scanMemo(root)();
@@ -292,22 +374,39 @@ export function artifactTools(): Record<string, Tool> {
             return JSON.stringify(
               efforts.map((g) => ({
                 slug: g.slug,
-                frontier: effortFrontier(g).map((a) => ({ slug: a.slug, type: a.type })),
-                deprecated: g.deprecated.map((a) => ({ slug: a.slug, type: a.type })),
+                frontier: effortFrontier(g).map((a) => ({
+                  slug: a.slug,
+                  type: a.type,
+                })),
+                deprecated: g.deprecated.map((a) => ({
+                  slug: a.slug,
+                  type: a.type,
+                })),
                 anomalies: g.anomalies,
               })),
-              null, 2,
+              null,
+              2,
             );
           }
-          const text = efforts.length === 0
-            ? "(empty frontier)"
-            : efforts.map((g) => {
-                const items = effortFrontier(g);
-                const lines = items.length === 0
-                  ? [`${g.slug}: (empty frontier)`]
-                  : [`${g.slug}:`, ...items.map((a) => `  ${a.slug} (${a.type})`)];
-                return withDeprecated(withAnomalies(lines.join("\n"), g.anomalies), g.deprecated);
-              }).join("\n");
+          const text =
+            efforts.length === 0
+              ? "(empty frontier)"
+              : efforts
+                  .map((g) => {
+                    const items = effortFrontier(g);
+                    const lines =
+                      items.length === 0
+                        ? [`${g.slug}: (empty frontier)`]
+                        : [
+                            `${g.slug}:`,
+                            ...items.map((a) => `  ${a.slug} (${a.type})`),
+                          ];
+                    return withDeprecated(
+                      withAnomalies(lines.join("\n"), g.anomalies),
+                      g.deprecated,
+                    );
+                  })
+                  .join("\n");
           return text;
         }
 
@@ -316,20 +415,46 @@ export function artifactTools(): Record<string, Tool> {
         if (hasScanChildren(graph)) {
           const frontier = effortFrontier(graph!);
           if (p.json) {
-            return JSON.stringify({ frontier, deprecated: graph!.deprecated, anomalies: graph!.anomalies }, null, 2);
+            return JSON.stringify(
+              {
+                frontier,
+                deprecated: graph!.deprecated,
+                anomalies: graph!.anomalies,
+              },
+              null,
+              2,
+            );
           }
-          const text = frontier.length === 0
-            ? "(empty frontier)"
-            : frontier.map((a) => `${a.slug} (${a.type})`).join("\n");
-          return withDeprecated(withAnomalies(text, graph!.anomalies), graph!.deprecated);
+          const text =
+            frontier.length === 0
+              ? "(empty frontier)"
+              : frontier.map((a) => `${a.slug} (${a.type})`).join("\n");
+          return withDeprecated(
+            withAnomalies(text, graph!.anomalies),
+            graph!.deprecated,
+          );
         }
 
         // v3 fallback: the map's own array, resolved through the legacy path.
         const children = mapChildInfos(root, resolved.path);
-        const done = new Set(children.filter((item) => item.status === "done").map((item) => item.slug));
-        const frontier = children.filter((item) => item.status !== "done" && item.blocked_by.every((blocker) => done.has(blocker)));
+        const done = new Set(
+          children
+            .filter((item) => item.status === "done")
+            .map((item) => item.slug),
+        );
+        const frontier = children.filter(
+          (item) =>
+            item.status !== "done" &&
+            item.blocked_by.every((blocker) => done.has(blocker)),
+        );
         if (p.json) return JSON.stringify(frontier, null, 2);
-        return frontier.length === 0 ? "(empty frontier)" : frontier.map((item) => `${item.slug}${item.type ? ` (${item.type})` : ""}`).join("\n");
+        return frontier.length === 0
+          ? "(empty frontier)"
+          : frontier
+              .map(
+                (item) => `${item.slug}${item.type ? ` (${item.type})` : ""}`,
+              )
+              .join("\n");
       },
     ),
     tw_map_finalizable: def(
@@ -344,13 +469,20 @@ export function artifactTools(): Record<string, Tool> {
           const reason = effortFinalizable(graph!);
           if (reason !== null) throw new Error(reason);
           return withDeprecated(
-            withAnomalies("ready to finalize: all children done", graph!.anomalies),
+            withAnomalies(
+              "ready to finalize: all children done",
+              graph!.anomalies,
+            ),
             graph!.deprecated,
           );
         }
         // v3 fallback: the map's own array is the source of truth.
-        const tasks = Array.isArray(resolved.doc.data["tasks"]) ? resolved.doc.data["tasks"] : [];
-        const undone = tasks.filter((t: any) => !t.done).map((t: any) => t.slug || "?");
+        const tasks = Array.isArray(resolved.doc.data["tasks"])
+          ? resolved.doc.data["tasks"]
+          : [];
+        const undone = tasks
+          .filter((t: any) => !t.done)
+          .map((t: any) => t.slug || "?");
         if (undone.length === 0) return "ready to finalize: all children done";
         throw new Error(`unfinished children: ${undone.join(", ")}`);
       },
@@ -362,7 +494,9 @@ export function artifactTools(): Record<string, Tool> {
         const root = findRoot(ctx.directory);
         const profile = profileText(root);
         const schema = artifactSchemaRef();
-        return profile ? `${schema}\n\n---\n\n## Project profile\n\n${profile}` : schema;
+        return profile
+          ? `${schema}\n\n---\n\n## Project profile\n\n${profile}`
+          : schema;
       },
     ),
   };

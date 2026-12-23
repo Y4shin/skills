@@ -76,10 +76,12 @@ detail behind this flow: the artifact tree and its types, the gates, the
    implementation tickets the loop picks up, nitpicks are recorded, and the
    loop repeats until nothing above a nitpick remains. It then marks the
    review artifact accepted for archival and hands the effort back: the
-   changesets, archive, and landing stay with the operator's yes. A
-   human-owned ticket, discovered planning work, an uncertainty stop, a red CI
-   gate, a scope boundary, a follow-up candidate, a spent ticket budget, or a
-   failed step stops the loop and hands the effort back.
+   changesets, archive, landing, and the reconciliation of the recorded
+   deviations stay with the operator's yes. A human-owned ticket, discovered
+   planning work, an uncertainty stop, a red CI gate, an out-of-scope or large
+   coherence refactor, a follow-up candidate, triage proposals beyond the
+   remaining ticket budget, or a failed step stops the loop and hands the
+   effort back.
 
 6. **`/skill:implement-ticket`** and **`/skill:finalize-effort`** stay
    reachable as the deprecated fallback. `implement-ticket` implements the

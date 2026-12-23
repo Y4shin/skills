@@ -139,8 +139,11 @@ the end-of-effort pass, the holistic effort review, and the triage: findings
 above a nitpick become implementation tickets the loop then works, nitpicks
 are recorded and never ticketed, and the loop repeats until nothing above a
 nitpick remains. The ticket budget, `taskWorkflow.loop.ticketBudget` in the
-project settings (default 5), stops the loop when the tickets created after
-the first review reach that count.
+project settings (default 5), caps the tickets the loop may create after the
+first review: a review round creates at most the remaining allowance and the
+loop stops for budget only when triage proposes more tickets than that
+allowance permits, so a spent budget with no new proposals still reaches
+acceptance.
 
 The loop's settings live in
 [`docs/workflow-settings.md`](docs/workflow-settings.md): the command gate
@@ -148,8 +151,20 @@ The loop's settings live in
 the ticket budget and the ticket escalation ladder
 (`taskWorkflow.loop.ladder`). A ticket that outruns its wall-clock budget
 climbs the ladder: a second run at half again the budget, then the diagnostic
-agent, then a clamped redeploy. The final hand-back offers redeploy, split, or
-return to planning.
+agent, then a clamped redeploy. Architecture, specification, scope, and
+product deviations are recorded in a deviation ledger, carried to later
+tickets and the reviewing briefs, and rendered in one end-of-effort
+reconciliation view across the report, the hand-back, and the finalize review
+body; a spirit contradiction with a feasible in-scope
+fix is sent back to the implementation worker with guidance, and only an
+infeasible or unjustified one climbs. A failing command gate, a refresh conflict, and a landing conflict go to a
+bounded mechanical repairer within the same recovery allowance, which commits
+the accepted paths, continues a conflicted rebase, re-runs the gate and
+verification when source changed, retries landing, and records a repair journal
+row; closeout CI fix-forward writes the same repair row, the loop report shows
+repair counts and outcomes, and a needed contract change is recorded as a
+deviation instead of applied.
+The final hand-back offers redeploy, split, or return to planning.
 
 The loop stops and hands the effort back to you at a ready human-owned ticket,
 planning work discovered mid-implementation (which points you at `/wayfinder`),
@@ -157,27 +172,30 @@ an uncertainty stop (where it reads the uncertainty file
 your TDD worker left, puts its contents to you, records your resolution
 through `tw_resolve_uncertainty`, and resumes the chain with the resolution as
 extra context; when no live session can answer, the report carries the
-contents and the stop stands), a red CI gate, an out-of-scope code change or
-an API surface the architecture did not name in a ticket's deviation report,
-an out-of-scope or large coherence refactor, a candidate follow-up effort, a
+contents and the stop stands), a red CI gate, a deviation from a ticket's
+spirit whose in-scope fix is infeasible or unjustified, an out-of-scope or
+large coherence refactor, a candidate follow-up effort, a
 missing command config (the gate stops with recommended commands and writes
-nothing), a spent ticket budget, or a failed or malformed step.
+nothing), triage proposals beyond the remaining ticket budget, or a failed or
+malformed step.
 
 The loop never archives the effort, writes the changesets, or lands the effort
 branch. When the review leaves nothing above a nitpick, it marks the review
 artifact accepted for archival, enables the close tools, and hands back with a
-timeline entry and a compact summary: the archive, the changesets, and the
-landing stay with your yes on the main thread.
+timeline entry and a compact summary: the archive, the changesets, the
+landing, and the reconciliation of the recorded deviations stay with your yes
+on the main thread.
 
 No ending leaves you to paste a warning by hand. Only that accepted hand-back
 sends the compact summary; every other ending (a refusal the loop derived
 before it drove anything, a preflight hold, a chain failure, an operator stop,
 or an end state that is not accepted-for-archival) also puts the rendered
 report into the main-thread agent's context and triggers a turn on it. The
-report names the refusal reason, and for a verification refusal it lists the
-verifier's findings. The message adds one instruction: investigate the cause
-and propose a fix, and change nothing (no code, no branch, no loop rerun)
-until you give explicit permission. Print mode sends no message, so there the
+report names the refusal reason, and a verification refusal that climbs the
+ladder carries the verifier's findings in the escalated failure detail. The
+message adds one instruction: investigate the cause and propose a fix, and
+change nothing (no code, no branch, no loop rerun) until you give explicit
+permission. Print mode sends no message, so there the
 report text stays the command's output.
 
 ## What the repo holds

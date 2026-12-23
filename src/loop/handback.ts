@@ -10,6 +10,7 @@
 
 import { HAND_BACK_CLOSE_TOOLS } from "../disclosure.js";
 import type { LoopState } from "../core/loop-state.js";
+import { deviationSummaryLines } from "./deviations.js";
 import {
   warn,
   type NotifyLevel,
@@ -32,13 +33,15 @@ export const STOP_HAND_OFF_INSTRUCTION =
   "Investigate the cause and propose a fix to the operator. " +
   "Change nothing (no code, no branch, no loop rerun) until the operator gives explicit permission.";
 
-/** What the hand-back's timeline entry records: state, what ran, what was created, and what needs a decision. */
+/** What the hand-back's timeline entry records: state, what ran, what was created, the deviation lines, and what needs a decision. */
 export interface EffortLoopEntryData {
   effort: string;
   state: LoopState | null;
   ran: string[];
   worked: string[];
   created: string[];
+  /** The one-line-per-row deviation summary the report and summary also render. */
+  deviations: string[];
   needsOperator: string;
   accepted: boolean;
 }
@@ -76,27 +79,40 @@ export function activateCloseTools(deps: HandBackDeps): string[] {
 }
 
 /** What the run reached, what ran, what it created, and what needs the operator's decision. */
-function handBackData(report: LoopReport): { entry: EffortLoopEntryData; text: string } {
-  const created = [...new Set(report.reviewLoops.flatMap((loop) => loop.ticketsCreated))];
+function handBackData(report: LoopReport): {
+  entry: EffortLoopEntryData;
+  text: string;
+} {
+  const created = [
+    ...new Set(report.reviewLoops.flatMap((loop) => loop.ticketsCreated)),
+  ];
   const ran: string[] = [];
   if (report.worked.length > 0) {
-    ran.push(`worked ${report.worked.length} ticket(s): ${report.worked.join(", ")}`);
+    ran.push(
+      `worked ${report.worked.length} ticket(s): ${report.worked.join(", ")}`,
+    );
   } else {
     ran.push("worked no ticket");
   }
-  if (report.closeouts.length > 0) ran.push(`closed out ${report.closeouts.length} ticket(s)`);
+  if (report.closeouts.length > 0)
+    ran.push(`closed out ${report.closeouts.length} ticket(s)`);
   if (report.reconciles.length > 0) {
     ran.push(`reconciled ${report.reconciles.length} dependency level(s)`);
   }
   if (report.effortPass !== null) {
-    ran.push(`end-of-effort pass ${report.effortPass.ok ? "passed" : report.effortPass.outcome}`);
+    ran.push(
+      `end-of-effort pass ${report.effortPass.ok ? "passed" : report.effortPass.outcome}`,
+    );
   }
   if (report.reviewLoops.length > 0) {
     ran.push(`${report.reviewLoops.length} effort review round(s)`);
   }
+  const deviations = deviationSummaryLines(report.deviations);
   const needsOperator = report.ok
-    ? "your yes: write the changesets, archive the effort with tw_archive_effort, and land the effort branch (archival, changesets, and landing stay with your yes)"
-    : report.refusal ?? "review the report and decide the next step";
+    ? deviations.length > 0
+      ? "your yes: write the changesets, archive the effort with tw_archive_effort, land the effort branch, and reconcile the recorded deviations (archival, changesets, landing, and deviations stay with your yes)"
+      : "your yes: write the changesets, archive the effort with tw_archive_effort, and land the effort branch (archival, changesets, and landing stay with your yes)"
+    : (report.refusal ?? "review the report and decide the next step");
   const state = report.state;
   const entry: EffortLoopEntryData = {
     effort: report.effort ?? "",
@@ -104,14 +120,20 @@ function handBackData(report: LoopReport): { entry: EffortLoopEntryData; text: s
     ran,
     worked: [...report.worked],
     created,
+    deviations,
     needsOperator,
     accepted: state === "accepted-for-archival" && report.ok,
   };
+  const deviationsText =
+    deviations.length === 0
+      ? "deviations: none"
+      : ["deviations:", ...deviations.map((line) => `- ${line}`)].join("\n");
   const text = [
     `effort-loop: ${entry.effort} reached ${state ?? "no state"}.`,
     `ran: ${ran.join("; ")}.`,
     `worked: ${report.worked.length > 0 ? report.worked.join(", ") : "none"}.`,
     `created: ${created.length > 0 ? created.join(", ") : "nothing"}.`,
+    deviationsText,
     `needs the operator: ${needsOperator}`,
   ].join("\n");
   return { entry, text };
@@ -155,7 +177,8 @@ export async function stopHandOff(
   live: boolean,
 ): Promise<string> {
   const lines = [report.text];
-  if (!report.text.includes(JOURNAL_RESUME_NOTE)) lines.push("", JOURNAL_RESUME_NOTE);
+  if (!report.text.includes(JOURNAL_RESUME_NOTE))
+    lines.push("", JOURNAL_RESUME_NOTE);
   lines.push("", STOP_HAND_OFF_INSTRUCTION);
   const text = lines.join("\n");
   if (live) {
@@ -169,7 +192,9 @@ export async function stopHandOff(
   await warn(
     {
       ...(deps.notify !== undefined ? { notify: deps.notify } : {}),
-      ...(deps.sendMessage !== undefined ? { sendMessage: deps.sendMessage } : {}),
+      ...(deps.sendMessage !== undefined
+        ? { sendMessage: deps.sendMessage }
+        : {}),
       live,
     },
     report.text,

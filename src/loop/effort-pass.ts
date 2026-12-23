@@ -16,7 +16,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { DEVIATION_PLANNED_MARKER, DEVIATION_SECTION_HEADINGS } from "../core/deviation-report.js";
+import {
+  DEVIATION_PLANNED_MARKER,
+  DEVIATION_SECTION_HEADINGS,
+} from "../core/deviation-report.js";
 import type { GitRun } from "../core/git-profile.js";
 import { messageOf } from "../core/err.js";
 import { loopFacts } from "../core/loop-state.js";
@@ -27,6 +30,8 @@ import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
 import {
   commitPaths,
   deviationReportsOf,
+  reconcileCommitPaths,
+  reconcileSpecPointer,
   writeReconciled,
   type ReconcileFields,
 } from "./closeout.js";
@@ -35,6 +40,7 @@ import {
   type DelegationEventBus,
   type DispatchResult,
 } from "./delegation.js";
+import { deviationBrief } from "./deviations.js";
 import { createLoopGit } from "./git.js";
 import {
   ADVISORY_REVIEW_FIELDS_SCHEMA,
@@ -92,11 +98,7 @@ export interface EffortPassInput {
 
 /** The pass steps, in the order they run. */
 export type EffortPassStepName =
-  | "advisory-review"
-  | "reconcile"
-  | "coherence"
-  | "suite-gate"
-  | "done";
+  "advisory-review" | "reconcile" | "coherence" | "suite-gate" | "done";
 
 /** What the pass returns: passed, or the named stop that ended it. */
 export type EffortPassOutcomeKind =
@@ -116,6 +118,7 @@ export interface EffortPassReconcile {
   outcome: "reconciled" | "skipped" | "failed";
   sections: string[];
   wholeBody: boolean;
+  specSections: string[];
   attempts: number;
   reason: string;
 }
@@ -200,10 +203,15 @@ const TYPE_ERROR = /\berror TS\d+\b|\btypecheck\b/i;
  * ambiguous, or typecheck/API-surface failure goes to the operator instead of
  * a relaunch.
  */
-export function suiteFailureVerdict(failingTests: readonly string[]): SuiteFailureVerdict {
+export function suiteFailureVerdict(
+  failingTests: readonly string[],
+): SuiteFailureVerdict {
   const cleaned = failingTests.map((t) => oneLine(t)).filter((t) => t !== "");
   if (cleaned.length === 0) {
-    return { relaunch: false, reason: "the suite failure is ambiguous: no failing test was named" };
+    return {
+      relaunch: false,
+      reason: "the suite failure is ambiguous: no failing test was named",
+    };
   }
   const api = cleaned.find((t) => TYPE_ERROR.test(t));
   if (api !== undefined) {
@@ -230,7 +238,9 @@ export function suiteFailureVerdict(failingTests: readonly string[]): SuiteFailu
 
 // ─── The inconsistency list ───────────────────────────────────────────────────
 
-const DIVERGENCE_SECTIONS = DEVIATION_SECTION_HEADINGS.map((name) => name.toLowerCase());
+const DIVERGENCE_SECTIONS = DEVIATION_SECTION_HEADINGS.map((name) =>
+  name.toLowerCase(),
+);
 
 /**
  * The concrete divergence lines of one deviation report: the bullets of its
@@ -261,7 +271,8 @@ export function deviationLines(markdown: string): string[] {
     const bullet = /^[-*]\s+(.*)$/.exec(line);
     if (bullet === null) continue;
     let item = bullet[1]!.trim();
-    if (item.toLowerCase().startsWith(DEVIATION_PLANNED_MARKER.toLowerCase())) continue;
+    if (item.toLowerCase().startsWith(DEVIATION_PLANNED_MARKER.toLowerCase()))
+      continue;
     item = item.replace(/\*\*(Actual|Impact):\*\*/gi, "$1:");
     item = oneLine(item);
     if (item === "" || /^(none|no|n\/a|n\.a\.)\.?$/i.test(item)) continue;
@@ -272,7 +283,10 @@ export function deviationLines(markdown: string): string[] {
 }
 
 /** The concrete divergence lines across the named deviation reports. */
-function deviationDivergences(root: string, reports: readonly string[]): string[] {
+function deviationDivergences(
+  root: string,
+  reports: readonly string[],
+): string[] {
   const out: string[] = [];
   for (const rel of reports) {
     try {
@@ -286,14 +300,21 @@ function deviationDivergences(root: string, reports: readonly string[]): string[
 
 /** The advisory review findings, rendered as one line each for the coherence list. */
 function findingLines(findings: readonly EffortPassFinding[]): string[] {
-  return findings.map((f) => `${oneLine(f.finding)} (severity: ${f.severity}): ${oneLine(f.evidence)}`);
+  return findings.map(
+    (f) =>
+      `${oneLine(f.finding)} (severity: ${f.severity}): ${oneLine(f.evidence)}`,
+  );
 }
 
 /** The advisory review artifact body the review writer records. */
 function advisoryBody(findings: readonly EffortPassFinding[]): string {
-  if (findings.length === 0) return "The advisory whole-effort review found no findings.";
+  if (findings.length === 0)
+    return "The advisory whole-effort review found no findings.";
   return findings
-    .map((f) => `- ${oneLine(f.finding)} (severity: ${f.severity}): ${oneLine(f.evidence)}`)
+    .map(
+      (f) =>
+        `- ${oneLine(f.finding)} (severity: ${f.severity}): ${oneLine(f.evidence)}`,
+    )
     .join("\n");
 }
 
@@ -316,7 +337,8 @@ export async function runEndOfEffortPass(
   const reviewRel = `docs/tasks/${effort}/end-of-effort-review.md`;
   const mapRel = `docs/tasks/${effort}/map.md`;
   const specRel = `docs/tasks/${effort}/spec.md`;
-  const base = input.brief.startingBranch ?? input.brief.effortBranch ?? undefined;
+  const base =
+    input.brief.startingBranch ?? input.brief.effortBranch ?? undefined;
   const context = input.context;
 
   const result: EffortPassResult = {
@@ -329,8 +351,20 @@ export async function runEndOfEffortPass(
     reviewReason: "",
     reviewPath: null,
     findings: [],
-    reconcile: { outcome: "failed", sections: [], wholeBody: false, attempts: 0, reason: "" },
-    coherence: { outcome: "failed", attempts: 0, reason: "", inconsistencies: [] },
+    reconcile: {
+      outcome: "failed",
+      sections: [],
+      wholeBody: false,
+      specSections: [],
+      attempts: 0,
+      reason: "",
+    },
+    coherence: {
+      outcome: "failed",
+      attempts: 0,
+      reason: "",
+      inconsistencies: [],
+    },
     suite: { outcome: "failed", attempts: 0, failingTests: [], reason: "" },
     steps: [],
     commits: [],
@@ -366,6 +400,7 @@ export async function runEndOfEffortPass(
         ...(hasArchitecture ? { architecture: architectureRel } : {}),
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
+        deviations: deviationBrief(effort, root),
         ...(input.gate !== undefined ? { gate: input.gate } : {}),
         map: mapRel,
         spec: specRel,
@@ -386,7 +421,10 @@ export async function runEndOfEffortPass(
           selector: effort,
           content: advisoryBody(findings),
           pass: "end-of-effort",
-          findings: findings.map((f) => ({ finding: f.finding, severity: f.severity })),
+          findings: findings.map((f) => ({
+            finding: f.finding,
+            severity: f.severity,
+          })),
         },
         { directory: root },
       );
@@ -413,7 +451,8 @@ export async function runEndOfEffortPass(
   result.step = "reconcile";
   if (!hasArchitecture) {
     result.reconcile.outcome = "skipped";
-    result.reconcile.reason = "the effort has no architecture document (bug-only)";
+    result.reconcile.reason =
+      "the effort has no architecture document (bug-only)";
   } else {
     const reconcileComposed = reconcileRequest({
       effort,
@@ -422,7 +461,9 @@ export async function runEndOfEffortPass(
         ...(base !== undefined ? { base } : {}),
         ...(context !== undefined ? { context } : {}),
         deviation_reports: deviationReports,
+        deviations: deviationBrief(effort, root),
         ...(result.reviewPath !== null ? { review: result.reviewPath } : {}),
+        ...reconcileSpecPointer(root, effort),
       },
     });
     let lastReason = "the reconcile step failed";
@@ -437,7 +478,10 @@ export async function runEndOfEffortPass(
       result.steps.push(dispatched.nodeId);
       if (!dispatched.ok) {
         lastReason = dispatched.detail;
-        if (dispatched.status === "blocked" || dispatched.status === "cancelled") {
+        if (
+          dispatched.status === "blocked" ||
+          dispatched.status === "cancelled"
+        ) {
           result.reconcile.reason = dispatched.detail;
           return stop("reconcile-failed", "reconcile", dispatched.detail);
         }
@@ -448,17 +492,22 @@ export async function runEndOfEffortPass(
         result.reconcile.outcome = "reconciled";
         result.reconcile.sections = written.sections;
         result.reconcile.wholeBody = written.wholeBody;
+        result.reconcile.specSections = written.specSections;
         result.reconcile.reason = "";
-        if (written.sections.length > 0 || written.wholeBody) {
+        if (
+          written.sections.length > 0 ||
+          written.wholeBody ||
+          written.specSections.length > 0
+        ) {
           const commit = await commitPaths(
             git,
-            [architectureRel, specRel],
+            reconcileCommitPaths(root, effort),
             `docs(architecture): reconcile ${effort} at the end of the effort`,
           );
           if (commit !== null) result.commits.push(commit);
         }
       } catch (error) {
-        result.reconcile.reason = `the architecture writer refused: ${messageOf(error)}`;
+        result.reconcile.reason = `the reconcile writer refused: ${messageOf(error)}`;
         return stop("reconcile-failed", "reconcile", result.reconcile.reason);
       }
       break;
@@ -488,7 +537,9 @@ export async function runEndOfEffortPass(
           ...(hasArchitecture ? { architecture: architectureRel } : {}),
           ...(base !== undefined ? { base } : {}),
           ...(context !== undefined ? { context } : {}),
-          ...(inconsistencies.length > 0 ? { inconsistencies: inconsistencies.join("; ") } : {}),
+          ...(inconsistencies.length > 0
+            ? { inconsistencies: inconsistencies.join("; ") }
+            : {}),
           ...(result.reviewPath !== null ? { review: result.reviewPath } : {}),
         },
       }),
@@ -501,7 +552,8 @@ export async function runEndOfEffortPass(
 
   if (inconsistencies.length === 0) {
     result.coherence.outcome = "skipped";
-    result.coherence.reason = "the deviation reports and review findings named no inconsistencies";
+    result.coherence.reason =
+      "the deviation reports and review findings named no inconsistencies";
   } else {
     const coherence = await runCoherence();
     if (!coherence.ok) {
@@ -510,7 +562,9 @@ export async function runEndOfEffortPass(
       return stop("coherence-stopped", "coherence", coherence.detail);
     }
     if (coherence.fields.verdict === "scope-stop") {
-      const reason = coherence.fields.reason ?? "the coherence refactor stopped on a scope boundary";
+      const reason =
+        coherence.fields.reason ??
+        "the coherence refactor stopped on a scope boundary";
       result.coherence.outcome = "scope-stop";
       result.coherence.reason = reason;
       return stop("coherence-stopped", "coherence", reason);
@@ -580,7 +634,9 @@ export async function runEndOfEffortPass(
     return stop("coherence-stopped", "coherence", relaunch.detail);
   }
   if (relaunch.fields.verdict === "scope-stop") {
-    const reason = relaunch.fields.reason ?? "the coherence refactor stopped on a scope boundary";
+    const reason =
+      relaunch.fields.reason ??
+      "the coherence refactor stopped on a scope boundary";
     result.coherence.outcome = "scope-stop";
     result.coherence.reason = reason;
     return stop("coherence-stopped", "coherence", reason);

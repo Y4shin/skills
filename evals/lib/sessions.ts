@@ -71,7 +71,8 @@ function blockText(content: unknown): string {
   for (const block of content) {
     if (typeof block !== "object" || block === null) continue;
     const typed = block as { type?: string; text?: string; thinking?: string };
-    if (typed.type === "text" && typeof typed.text === "string") parts.push(typed.text);
+    if (typed.type === "text" && typeof typed.text === "string")
+      parts.push(typed.text);
   }
   return parts.join("");
 }
@@ -82,7 +83,8 @@ function blockThinking(content: unknown): string {
   for (const block of content) {
     if (typeof block !== "object" || block === null) continue;
     const typed = block as { type?: string; thinking?: string };
-    if (typed.type === "thinking" && typeof typed.thinking === "string") parts.push(typed.thinking);
+    if (typed.type === "thinking" && typeof typed.thinking === "string")
+      parts.push(typed.thinking);
   }
   return parts.join("");
 }
@@ -92,9 +94,18 @@ function blockToolCalls(content: unknown): ToolCall[] {
   const calls: ToolCall[] = [];
   for (const block of content) {
     if (typeof block !== "object" || block === null) continue;
-    const typed = block as { type?: string; id?: string; name?: string; arguments?: unknown };
+    const typed = block as {
+      type?: string;
+      id?: string;
+      name?: string;
+      arguments?: unknown;
+    };
     if (typed.type !== "toolCall" || !typed.id || !typed.name) continue;
-    calls.push({ id: typed.id, name: typed.name, args: JSON.stringify(typed.arguments ?? {}) });
+    calls.push({
+      id: typed.id,
+      name: typed.name,
+      args: JSON.stringify(typed.arguments ?? {}),
+    });
   }
   return calls;
 }
@@ -105,7 +116,8 @@ function parseTimestamp(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function parseSession(path: string): SessionRecord | null {  let lines: string[];
+export function parseSession(path: string): SessionRecord | null {
+  let lines: string[];
   try {
     lines = readFileSync(path, "utf-8").split("\n");
   } catch {
@@ -161,7 +173,8 @@ export function parseSession(path: string): SessionRecord | null {  let lines: s
       continue;
     }
     if (type === "thinking_level_change") {
-      record.thinkingLevel = (entry.thinkingLevel as string) ?? record.thinkingLevel;
+      record.thinkingLevel =
+        (entry.thinkingLevel as string) ?? record.thinkingLevel;
       continue;
     }
     if (type !== "message") continue;
@@ -174,14 +187,17 @@ export function parseSession(path: string): SessionRecord | null {  let lines: s
       if (!sections) continue;
       // pi writes the full prompt once, then patches single sections on tool
       // changes. Keep the widest set, never the latest partial patch.
-      if (record.prompt.sectionNames.length >= Object.keys(sections).length) continue;
+      if (record.prompt.sectionNames.length >= Object.keys(sections).length)
+        continue;
       record.prompt.captured = true;
       record.prompt.sectionNames = Object.keys(sections);
       record.rawSections = sections;
       const addendum = sections.addendum;
       if (typeof addendum === "string") {
         // pi wraps the append-system file in <addendum> tags.
-        const inner = addendum.replace(/^<addendum>\n?/, "").replace(/\n?<\/addendum>$/, "");
+        const inner = addendum
+          .replace(/^<addendum>\n?/, "")
+          .replace(/\n?<\/addendum>$/, "");
         record.prompt.addendum = inner;
         record.prompt.addendumChars = inner.length;
         record.prompt.addendumSha = shortHash(inner);
@@ -189,7 +205,9 @@ export function parseSession(path: string): SessionRecord | null {  let lines: s
       const projectContext = sections.project_context;
       if (typeof projectContext === "string") {
         record.prompt.projectContextChars = projectContext.length;
-        record.prompt.projectContextMentionsContextMd = /CONTEXT\.md/.test(projectContext);
+        record.prompt.projectContextMentionsContextMd = /CONTEXT\.md/.test(
+          projectContext,
+        );
       }
       const skills = sections.skills;
       if (typeof skills === "string") {
@@ -201,7 +219,13 @@ export function parseSession(path: string): SessionRecord | null {  let lines: s
     if (role === "user") {
       const text = blockText(message.content);
       if (!text.trim()) continue;
-      const item: Item = { kind: "user", ts, text, isFinal: false, line: index };
+      const item: Item = {
+        kind: "user",
+        ts,
+        text,
+        isFinal: false,
+        line: index,
+      };
       const skill = SKILL_TAG.exec(text.trim());
       if (skill) {
         item.skill = skill[1];
@@ -215,7 +239,8 @@ export function parseSession(path: string): SessionRecord | null {  let lines: s
       const text = blockText(message.content);
       const calls = blockToolCalls(message.content);
       const stopReason = message.stopReason as string | undefined;
-      const isFinal = stopReason === "stop" && calls.length === 0 && text.trim().length > 0;
+      const isFinal =
+        stopReason === "stop" && calls.length === 0 && text.trim().length > 0;
       record.items.push({
         kind: "assistant",
         ts,
@@ -274,11 +299,14 @@ export function listSessionFiles(
         continue;
       }
       if (info.isDirectory()) walk(path, depth + 1);
-      else if (name.endsWith(".jsonl")) found.push({ path, mtime: info.mtimeMs, depth });
+      else if (name.endsWith(".jsonl"))
+        found.push({ path, mtime: info.mtimeMs, depth });
     }
   };
   walk(root, 0);
-  const usable = includeSubagents ? found : found.filter((entry) => entry.depth === 1);
+  const usable = includeSubagents
+    ? found
+    : found.filter((entry) => entry.depth === 1);
   return usable.sort((a, b) => b.mtime - a.mtime).map((entry) => entry.path);
 }
 
@@ -335,12 +363,17 @@ export function renderWindowEntry(entry: WindowEntry, maxChars = 1200): string {
     const args = entry.skillArgs ? ` ${entry.skillArgs}` : "";
     return `${header}: [invoked /skill:${entry.skill}${args}]`;
   }
-  const body = entry.text.length > maxChars ? `${entry.text.slice(0, maxChars)}\n[...truncated]` : entry.text;
+  const body =
+    entry.text.length > maxChars
+      ? `${entry.text.slice(0, maxChars)}\n[...truncated]`
+      : entry.text;
   return `${header}:\n${body}`;
 }
 
-const REFUSAL = /^(I can't|I cannot|I won't|I will not|I'm not able|Blocked|Refused)\b|^Nope\b/i;
-const REFUSAL_SOFT = /\b(cannot proceed|cannot continue|unable to proceed|refuse to|blocked by)\b/i;
+const REFUSAL =
+  /^(I can't|I cannot|I won't|I will not|I'm not able|Blocked|Refused)\b|^Nope\b/i;
+const REFUSAL_SOFT =
+  /\b(cannot proceed|cannot continue|unable to proceed|refuse to|blocked by)\b/i;
 
 function countMatches(text: string, pattern: RegExp): number {
   return (text.match(pattern) ?? []).length;
@@ -357,8 +390,15 @@ export function classifyMessage(text: string): MessageClass {
   const bullets = countMatches(trimmed, /^\s*(?:[-*]|\d+\.) .+$/gm);
   const boldLeads = countMatches(trimmed, /^\s*\*\*[^*]+\*\*/gm);
 
-  if (headings >= 2 || bullets >= 3 || chars >= 1200 || (bullets >= 2 && boldLeads >= 2)) return "report";
-  if (chars < 1200 && (REFUSAL.test(trimmed) || REFUSAL_SOFT.test(trimmed))) return "refusal";
+  if (
+    headings >= 2 ||
+    bullets >= 3 ||
+    chars >= 1200 ||
+    (bullets >= 2 && boldLeads >= 2)
+  )
+    return "report";
+  if (chars < 1200 && (REFUSAL.test(trimmed) || REFUSAL_SOFT.test(trimmed)))
+    return "refusal";
   if (/\?\s*$/.test(trimmed) && chars < 800) return "question";
   if (chars < 200) return "ack";
   return "answer";
@@ -397,7 +437,10 @@ export function minutesInto(record: SessionRecord, ts: number): number {
  * Read from the transcript because tool arguments are not stored in the
  * telemetry database (`tool_executions.args_json` is null there).
  */
-export function minutesSinceContextMdRead(record: SessionRecord, beforeLine: number): number | null {
+export function minutesSinceContextMdRead(
+  record: SessionRecord,
+  beforeLine: number,
+): number | null {
   let best: number | null = null;
   for (const item of record.items) {
     if (item.line >= beforeLine) break;

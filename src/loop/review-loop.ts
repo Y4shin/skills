@@ -7,14 +7,16 @@
  * gate reads. It then dispatches the read-only effort reviewer, hands the
  * findings to triage, and compares the tickets created after the first review
  * against the project's `taskWorkflow.loop.ticketBudget` before creating any: a
- * spent budget stops to the operator before a ticket is created, and a round
- * creates only as many triaged tickets as the remaining budget allows. It then
- * dispositions every finding through the review writer (unless the budget
- * truncated the proposals, which stops before the review write) and either
- * loops back (tickets created), accepts the effort (nothing above a nitpick
- * remains: the review carries the accepted-for-archival marker and the effort's
- * loop tags are deleted), or stops to the operator (a follow-up candidate, a
- * spent budget, or a malformed step).
+ * round creates only as many triaged tickets as the remaining allowance allows,
+ * and the budget stops the round only when the triage proposals exceed that
+ * allowance. A spent budget with no new proposals proceeds through the same
+ * follow-up, waived-disposition, loopback, and acceptance outcomes as any other
+ * round. It then dispositions every finding through the review writer (unless
+ * the budget truncated the proposals, which stops before the review write) and
+ * either loops back (tickets created), accepts the effort (nothing above a
+ * nitpick remains: the review carries the accepted-for-archival marker and the
+ * effort's loop tags are deleted), or stops to the operator (a follow-up
+ * candidate, proposals beyond the budget, or a malformed step).
  */
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +29,10 @@ import {
   ticketsCreatedAfterFirstReview,
   type LoopFacts,
 } from "../core/loop-state.js";
-import { readLoopSettings, type ReadGateConfigDeps } from "../core/repo-gate.js";
+import {
+  readLoopSettings,
+  type ReadGateConfigDeps,
+} from "../core/repo-gate.js";
 import { allTickets } from "../core/phase-state.js";
 import type { ReviewSeverity } from "../core/review-severity.js";
 import { oneLine } from "../core/shape.js";
@@ -38,6 +43,8 @@ import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
 import {
   commitPaths,
   deviationReportsOf,
+  reconcileCommitPaths,
+  reconcileSpecPointer,
   writeReconciled,
   type ReconcileFields,
 } from "./closeout.js";
@@ -46,7 +53,13 @@ import {
   type DelegationEventBus,
   type DispatchResult,
 } from "./delegation.js";
+import {
+  deviationBrief,
+  deviationRows,
+  deviationSummaryLines,
+} from "./deviations.js";
 import { createLoopGit } from "./git.js";
+import type { DeviationRow } from "./journal.js";
 import {
   EFFORT_REVIEW_FIELDS_SCHEMA,
   RECONCILE_FIELDS_SCHEMA,
@@ -184,6 +197,7 @@ export interface ReviewLoopBase {
   reconcile: string;
   reconcileSections: string[];
   reconcileWholeBody: boolean;
+  reconcileSpecSections: string[];
   findings: ReviewFinding[];
   effortClaim: EffortClaim | null;
   dispositions: MappedDisposition[];
@@ -237,30 +251,41 @@ export function mapTriage(
   for (const entry of entries) {
     const key = findingKey(entry.finding);
     if (key === "") throw new Error("a triage disposition names no finding");
-    if (byFinding.has(key)) throw new Error(`triage dispositioned '${key}' more than once`);
+    if (byFinding.has(key))
+      throw new Error(`triage dispositioned '${key}' more than once`);
     byFinding.set(key, entry);
   }
   const known = new Set(findings.map((f) => findingKey(f.finding)));
   for (const key of byFinding.keys()) {
     if (!known.has(key)) {
-      throw new Error(`triage dispositioned '${key}', which is not a finding of the review`);
+      throw new Error(
+        `triage dispositioned '${key}', which is not a finding of the review`,
+      );
     }
   }
 
-  const rawProposals = Array.isArray(triage.ticket_proposals) ? triage.ticket_proposals : [];
+  const rawProposals = Array.isArray(triage.ticket_proposals)
+    ? triage.ticket_proposals
+    : [];
   const proposals: MappedProposal[] = rawProposals.map((proposal) => {
     const title = oneLine(proposal.title);
-    const list = (Array.isArray(proposal.findings) ? proposal.findings : []).map(findingKey);
+    const list = (
+      Array.isArray(proposal.findings) ? proposal.findings : []
+    ).map(findingKey);
     if (list.some((f) => f === "")) {
       throw new Error(`ticket proposal '${title}' names an empty finding`);
     }
     for (const f of list) {
       if (!known.has(f)) {
-        throw new Error(`ticket proposal '${title}' names '${f}', which is not a finding of the review`);
+        throw new Error(
+          `ticket proposal '${title}' names '${f}', which is not a finding of the review`,
+        );
       }
     }
     if (new Set(list).size !== list.length) {
-      throw new Error(`ticket proposal '${title}' names the same finding twice`);
+      throw new Error(
+        `ticket proposal '${title}' names the same finding twice`,
+      );
     }
     return {
       title,
@@ -273,7 +298,8 @@ export function mapTriage(
 
   const dispositions: MappedDisposition[] = [];
   const ticketFindings = new Set<string>();
-  const followUps: Array<{ finding: string; target: string; reason: string }> = [];
+  const followUps: Array<{ finding: string; target: string; reason: string }> =
+    [];
 
   for (const finding of findings) {
     const key = findingKey(finding.finding);
@@ -295,7 +321,8 @@ export function mapTriage(
         finding: finding.finding,
         severity: finding.severity,
         disposition: "informational",
-        reason: "the fix would live under docs/tasks/ (no implementation writer)",
+        reason:
+          "the fix would live under docs/tasks/ (no implementation writer)",
       });
       continue;
     }
@@ -306,21 +333,31 @@ export function mapTriage(
           severity: finding.severity,
           disposition: "informational",
           waived: true,
-          ...(oneLine(entry.reason ?? "") !== "" ? { reason: oneLine(entry.reason) } : {}),
+          ...(oneLine(entry.reason ?? "") !== ""
+            ? { reason: oneLine(entry.reason) }
+            : {}),
         });
         break;
       case "follow-up": {
         const target = oneLine(entry.target ?? "");
         if (target === "") {
-          throw new Error(`follow-up disposition for '${key}' needs a follow-up effort slug`);
+          throw new Error(
+            `follow-up disposition for '${key}' needs a follow-up effort slug`,
+          );
         }
-        followUps.push({ finding: finding.finding, target, reason: oneLine(entry.reason ?? "") });
+        followUps.push({
+          finding: finding.finding,
+          target,
+          reason: oneLine(entry.reason ?? ""),
+        });
         dispositions.push({
           finding: finding.finding,
           severity: finding.severity,
           disposition: "follow-up",
           followUpTarget: target,
-          ...(oneLine(entry.reason ?? "") !== "" ? { reason: oneLine(entry.reason) } : {}),
+          ...(oneLine(entry.reason ?? "") !== ""
+            ? { reason: oneLine(entry.reason) }
+            : {}),
         });
         break;
       }
@@ -362,7 +399,9 @@ export function mapTriage(
     }
     for (const finding of proposal.findings) {
       if (proposalOf.has(finding)) {
-        throw new Error(`finding '${finding}' appears in more than one ticket proposal`);
+        throw new Error(
+          `finding '${finding}' appears in more than one ticket proposal`,
+        );
       }
       proposalOf.set(finding, index);
     }
@@ -402,7 +441,10 @@ export function mapTriage(
  * lowercase letters, digits, and hyphens, at most TICKET_SLUG_LIMIT characters,
  * never a Windows device name, and suffixed when `taken` already holds it.
  */
-export function ticketSlugForTitle(title: string, taken: ReadonlySet<string>): string {
+export function ticketSlugForTitle(
+  title: string,
+  taken: ReadonlySet<string>,
+): string {
   let base = oneLine(title)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -416,7 +458,9 @@ export function ticketSlugForTitle(title: string, taken: ReadonlySet<string>): s
   while (taken.has(candidate) || slugRejection(candidate) !== null) {
     const suffix = `-${attempt}`;
     const head =
-      base.slice(0, Math.max(1, TICKET_SLUG_LIMIT - suffix.length)).replace(/-+$/g, "") || "review-fix";
+      base
+        .slice(0, Math.max(1, TICKET_SLUG_LIMIT - suffix.length))
+        .replace(/-+$/g, "") || "review-fix";
     candidate = `${head}${suffix}`;
     attempt += 1;
   }
@@ -425,20 +469,38 @@ export function ticketSlugForTitle(title: string, taken: ReadonlySet<string>): s
 
 // ─── The review body and the triage input artifact ────────────────────────────
 
-function reviewBody(findings: readonly ReviewFinding[], claim: EffortClaim): string {
+function reviewBody(
+  findings: readonly ReviewFinding[],
+  claim: EffortClaim,
+  deviations: readonly DeviationRow[] = [],
+): string {
   const claimLine = `${claim.verdict}: ${oneLine(claim.evidence)}`;
-  if (findings.length === 0) {
-    return `# Effort review\n\nEffort claim: ${claimLine}\n\nNo findings.`;
-  }
-  const lines = findings.map(
-    (f) => `- [${f.severity}] ${oneLine(f.finding)}: ${oneLine(f.evidence)}`,
-  );
-  return `# Effort review\n\nEffort claim: ${claimLine}\n\n## Findings\n\n${lines.join("\n")}`;
+  const findingsSection =
+    findings.length === 0
+      ? "No findings."
+      : `## Findings\n\n${findings
+          .map(
+            (f) =>
+              `- [${f.severity}] ${oneLine(f.finding)}: ${oneLine(f.evidence)}`,
+          )
+          .join("\n")}`;
+  const deviationLines = deviationSummaryLines(deviations);
+  const deviationSection =
+    deviationLines.length === 0
+      ? "## Deviations\n\nNo recorded deviations."
+      : `## Deviations\n\n${deviationLines
+          .map((line) => `- ${line}`)
+          .join("\n")}`;
+  return `# Effort review\n\nEffort claim: ${claimLine}\n\n${findingsSection}\n\n${deviationSection}`;
 }
 
 /** The `.work` markdown artifact the triage step reads as its review pointer. */
-function triageInputBody(findings: readonly ReviewFinding[], claim: EffortClaim): string {
-  return `${reviewBody(findings, claim)}\n`;
+function triageInputBody(
+  findings: readonly ReviewFinding[],
+  claim: EffortClaim,
+  deviations: readonly DeviationRow[] = [],
+): string {
+  return `${reviewBody(findings, claim, deviations)}\n`;
 }
 
 // ─── The review loop ──────────────────────────────────────────────────────────
@@ -476,6 +538,7 @@ export async function runReviewLoop(
     reconcile: "",
     reconcileSections: [],
     reconcileWholeBody: false,
+    reconcileSpecSections: [],
     findings: [],
     effortClaim: null,
     dispositions: [],
@@ -503,10 +566,12 @@ export async function runReviewLoop(
   const mapRel = `${effortDirRel}/map.md`;
   const specRel = `${effortDirRel}/spec.md`;
   const reviewRel = `${effortDirRel}/review.md`;
-  const baseRev = input.brief.startingBranch ?? input.brief.effortBranch ?? undefined;
+  const baseRev =
+    input.brief.startingBranch ?? input.brief.effortBranch ?? undefined;
 
   const facts = loopFacts(scanMemo(root)(), dir, false);
   const ticketSlugs = allTickets(facts).map((a) => a.slug);
+  const deviations = deviationRows(effort, root);
 
   // ── 1. The close reconcile, before the review ──────────────────────────────
   if (facts.architecture === null) {
@@ -519,11 +584,17 @@ export async function runReviewLoop(
         ...(baseRev !== undefined ? { base: baseRev } : {}),
         ...(context !== undefined ? { context } : {}),
         deviation_reports: deviationReportsOf(root, effort, ticketSlugs),
+        deviations: deviationBrief(effort, root),
         ...(advisoryPath !== null ? { review: advisoryPath } : {}),
+        ...reconcileSpecPointer(root, effort),
       },
     });
     let lastReason = "the reconcile step failed";
-    let wrote: { sections: string[]; wholeBody: boolean } | null = null;
+    let wrote: {
+      sections: string[];
+      wholeBody: boolean;
+      specSections: string[];
+    } | null = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const dispatched = await dispatchStep<ReconcileFields>(
         deps,
@@ -533,7 +604,10 @@ export async function runReviewLoop(
       );
       base.steps.push(dispatched.nodeId);
       if (!dispatched.ok) {
-        if (dispatched.status === "blocked" || dispatched.status === "cancelled") {
+        if (
+          dispatched.status === "blocked" ||
+          dispatched.status === "cancelled"
+        ) {
           return stop(dispatched.detail);
         }
         lastReason = dispatched.detail;
@@ -541,16 +615,20 @@ export async function runReviewLoop(
       }
       try {
         wrote = await writeReconciled(root, effort, dispatched.fields);
-        if (wrote.sections.length > 0 || wrote.wholeBody) {
+        if (
+          wrote.sections.length > 0 ||
+          wrote.wholeBody ||
+          wrote.specSections.length > 0
+        ) {
           const commit = await commitPaths(
             git,
-            [architectureRel, specRel],
+            reconcileCommitPaths(root, effort),
             `docs(architecture): reconcile ${effort} before the effort review`,
           );
           if (commit !== null) base.commits.push(commit);
         }
       } catch (error) {
-        lastReason = `the architecture writer refused: ${messageOf(error)}`;
+        lastReason = `the reconcile writer refused: ${messageOf(error)}`;
         wrote = null;
       }
       break;
@@ -558,15 +636,23 @@ export async function runReviewLoop(
     if (wrote === null) {
       base.reconcile = `unavailable: the reconcile step failed: ${lastReason}`;
     } else if (wrote.wholeBody) {
-      base.reconcile = "done: reconciled the whole architecture document against the landed code";
-    } else if (wrote.sections.length > 0) {
-      base.reconcile = `done: reconciled ${wrote.sections.join(", ")} against the landed code`;
+      base.reconcile =
+        "done: reconciled the whole architecture document against the landed code";
+    } else if (wrote.sections.length > 0 || wrote.specSections.length > 0) {
+      const parts: string[] = [];
+      if (wrote.sections.length > 0)
+        parts.push(`architecture: ${wrote.sections.join(", ")}`);
+      if (wrote.specSections.length > 0)
+        parts.push(`specification: ${wrote.specSections.join(", ")}`);
+      base.reconcile = `done: reconciled ${parts.join("; ")} against the landed code`;
     } else {
-      base.reconcile = "none: the architecture already describes what landed";
+      base.reconcile =
+        "none: the architecture and specification already describe what landed";
     }
     if (wrote !== null) {
       base.reconcileSections = wrote.sections;
       base.reconcileWholeBody = wrote.wholeBody;
+      base.reconcileSpecSections = wrote.specSections;
     }
   }
 
@@ -577,6 +663,7 @@ export async function runReviewLoop(
       ...(facts.architecture !== null ? { architecture: architectureRel } : {}),
       ...(baseRev !== undefined ? { base: baseRev } : {}),
       ...(context !== undefined ? { context } : {}),
+      deviations: deviationBrief(effort, root),
       ...(input.gate !== undefined ? { gate: input.gate } : {}),
       map: mapRel,
       ...(advisoryPath !== null ? { review: advisoryPath } : {}),
@@ -601,11 +688,13 @@ export async function runReviewLoop(
     mkdirSync(dirname(join(root, triageInputRel)), { recursive: true });
     writeFileSync(
       join(root, triageInputRel),
-      triageInputBody(base.findings, base.effortClaim),
+      triageInputBody(base.findings, base.effortClaim, deviations),
       "utf-8",
     );
   } catch (error) {
-    return stop(`the effort review findings could not be written for triage: ${messageOf(error)}`);
+    return stop(
+      `the effort review findings could not be written for triage: ${messageOf(error)}`,
+    );
   }
 
   // ── 3. Triage ──────────────────────────────────────────────────────────────
@@ -613,6 +702,7 @@ export async function runReviewLoop(
     effort,
     pointers: {
       ...(context !== undefined ? { context } : {}),
+      deviations: deviationBrief(effort, root),
       map: mapRel,
       review: triageInputRel,
       spec: specRel,
@@ -651,21 +741,30 @@ export async function runReviewLoop(
       findings: mapped.followUp.findings,
       reason: mapped.followUp.reason,
     };
-    const approved = deps.operatorYes !== undefined ? await deps.operatorYes(proposal) : false;
+    const approved =
+      deps.operatorYes !== undefined ? await deps.operatorYes(proposal) : false;
     base.followUp = { target: proposal.target, approved, created: false };
     if (!approved) {
       return stop(
         `follow-up candidate '${proposal.target}' needs the operator's yes: ` +
-          (proposal.reason !== "" ? proposal.reason : proposal.findings.join("; ")),
+          (proposal.reason !== ""
+            ? proposal.reason
+            : proposal.findings.join("; ")),
       );
     }
     try {
       await effortTools().tw_create_effort.execute(
-        { effort: proposal.target, title: proposal.title, origin_effort: effort },
+        {
+          effort: proposal.target,
+          title: proposal.title,
+          origin_effort: effort,
+        },
         { directory: root },
       );
     } catch (error) {
-      return stop(`the follow-up effort '${proposal.target}' could not be created: ${messageOf(error)}`);
+      return stop(
+        `the follow-up effort '${proposal.target}' could not be created: ${messageOf(error)}`,
+      );
     }
     base.followUp.created = true;
     followUpCreated = true;
@@ -678,12 +777,13 @@ export async function runReviewLoop(
   }
 
   // ── 5. The budget count, from the tree before this round creates tickets ──
-  const budgetBefore = ticketsCreatedAfterFirstReview(loopFacts(scanMemo(root)(), dir, false));
+  const budgetBefore = ticketsCreatedAfterFirstReview(
+    loopFacts(scanMemo(root)(), dir, false),
+  );
   base.budgetCount = budgetBefore;
-  if (budgetBefore >= base.ticketBudget) {
-    return stop(budgetStopReason(budgetBefore, base.ticketBudget));
-  }
-  const allowance = base.ticketBudget - budgetBefore;
+  // A spent budget is not itself a stop: the round stops for budget only when
+  // triage proposes more tickets than the remaining allowance can create.
+  const allowance = Math.max(0, base.ticketBudget - budgetBefore);
 
   // ── 6. Ticket creation through the ticket creator, up to the allowance ────
   const proposalsToCreate = mapped.proposals.slice(0, allowance);
@@ -726,7 +826,6 @@ export async function runReviewLoop(
   // the uncreated proposals cannot be dispositioned as tickets in the review.
   const budgetFacts: LoopFacts = loopFacts(scanMemo(root)(), dir, false);
   base.budgetCount = ticketsCreatedAfterFirstReview(budgetFacts);
-  const budgetReached = base.budgetCount >= base.ticketBudget;
   if (truncated) {
     if (followUpCreated && mapped.followUp !== null) {
       return {
@@ -754,8 +853,10 @@ export async function runReviewLoop(
       ...(target !== undefined ? { target } : {}),
     };
   });
-  const content = reviewBody(base.findings, base.effortClaim!);
-  const writeOnce = async (extra: Record<string, unknown>): Promise<string | null> => {
+  const content = reviewBody(base.findings, base.effortClaim!, deviations);
+  const writeOnce = async (
+    extra: Record<string, unknown>,
+  ): Promise<string | null> => {
     try {
       await effortTools().tw_write_review.execute(
         {
@@ -774,7 +875,9 @@ export async function runReviewLoop(
     }
   };
   const writeError = await writeOnce({
-    ...(followUpCreated && mapped.followUp !== null ? { follow_up: mapped.followUp.target } : {}),
+    ...(followUpCreated && mapped.followUp !== null
+      ? { follow_up: mapped.followUp.target }
+      : {}),
   });
   if (writeError !== null) return stop(writeError);
   {
@@ -786,7 +889,7 @@ export async function runReviewLoop(
     if (commit !== null) base.commits.push(commit);
   }
 
-  // ── 8. The outcome: follow-up stop, budget stop, loopback, or accepted ────
+  // ── 8. The outcome: follow-up stop, waived stop, loopback, or accepted ────
   if (followUpCreated && mapped.followUp !== null) {
     return {
       ...base,
@@ -795,10 +898,9 @@ export async function runReviewLoop(
       reason: `created follow-up effort '${mapped.followUp.target}' after the operator's yes`,
     };
   }
-  if (budgetReached) {
-    return stop(budgetStopReason(base.budgetCount, base.ticketBudget));
-  }
-  const waived = base.dispositions.filter((disposition) => disposition.waived === true);
+  const waived = base.dispositions.filter(
+    (disposition) => disposition.waived === true,
+  );
   if (waived.length > 0) {
     return stop(
       `the triage waived above-nitpick finding${waived.length === 1 ? "" : "s"} to informational: ` +
@@ -823,7 +925,10 @@ export async function runReviewLoop(
   // Nothing above a nitpick remains: mark the effort accepted for archival and
   // delete the effort's local loop tags.
   const acceptedError = await writeOnce({ accepted_for_archival: true });
-  if (acceptedError !== null) return stop(`the accepted marker could not be written: ${acceptedError.replace(/^the review writer refused: /, "")}`);
+  if (acceptedError !== null)
+    return stop(
+      `the accepted marker could not be written: ${acceptedError.replace(/^the review writer refused: /, "")}`,
+    );
   {
     const commit = await commitPaths(
       git,
@@ -845,7 +950,9 @@ export async function runReviewLoop(
       base.tagsDeleted = mine;
     }
   } catch (error) {
-    return stop(`the effort's loop tags could not be deleted: ${messageOf(error)}`);
+    return stop(
+      `the effort's loop tags could not be deleted: ${messageOf(error)}`,
+    );
   }
 
   return { ...base, ok: true, outcome: "accepted", reason: "" };

@@ -7,7 +7,11 @@
 
 import { describe, expect, test } from "vitest";
 import YAML from "yaml";
-import { migrate, verifyStagedWrite, type TreePort } from "../src/core/migrate.js";
+import {
+  migrate,
+  verifyStagedWrite,
+  type TreePort,
+} from "../src/core/migrate.js";
 import { parse, dump } from "../src/core/frontmatter.js";
 import { readMapSection } from "../src/core/art.js";
 
@@ -162,7 +166,9 @@ describe("migrate: v3 vintage", () => {
 
     expect(report.from).toBe(3);
     expect(files["docs/tasks/task-tools-overhaul/map.md"]).toBeDefined();
-    expect(files["docs/tasks/task-tools-overhaul/tickets/my-task/ticket.md"]).toBeDefined();
+    expect(
+      files["docs/tasks/task-tools-overhaul/tickets/my-task/ticket.md"],
+    ).toBeDefined();
     expect(files["docs/tasks/maps/task-tools-overhaul/map.md"]).toBeUndefined();
     expect(files["docs/tasks/my-task/task.md"]).toBeUndefined();
   });
@@ -172,7 +178,9 @@ describe("migrate: v3 vintage", () => {
     migrate(tree);
     const files = tree.snapshot();
 
-    const ticket = fm(files["docs/tasks/task-tools-overhaul/tickets/my-task/ticket.md"]);
+    const ticket = fm(
+      files["docs/tasks/task-tools-overhaul/tickets/my-task/ticket.md"],
+    );
     expect(ticket.type).toBe("ticket");
     expect(ticket.subtype).toBe("feature");
     expect(ticket.title).toBe("My task");
@@ -200,12 +208,16 @@ describe("migrate: v3 vintage", () => {
     expect(arch.type).toBe("architecture");
     expect(arch.title).toBe("Arch");
 
-    const findings = fm(files["docs/tasks/task-tools-overhaul/tickets/my-task/findings.md"]);
+    const findings = fm(
+      files["docs/tasks/task-tools-overhaul/tickets/my-task/findings.md"],
+    );
     expect(findings.type).toBe("findings");
     expect(findings.kind).toBeUndefined();
 
     const dev = fm(
-      files["docs/tasks/task-tools-overhaul/tickets/my-task/deviation-reports/1-split.md"],
+      files[
+        "docs/tasks/task-tools-overhaul/tickets/my-task/deviation-reports/1-split.md"
+      ],
     );
     expect(dev.type).toBe("deviation report");
   });
@@ -219,7 +231,9 @@ describe("migrate: v3 vintage", () => {
     expect(map.type).toBe("map");
     expect(map.status).toBe("deprecated");
 
-    const ticket = fm(files["docs/tasks/archive/old-map/tickets/old-task/ticket.md"]);
+    const ticket = fm(
+      files["docs/tasks/archive/old-map/tickets/old-task/ticket.md"],
+    );
     expect(ticket.type).toBe("ticket");
     expect(ticket.subtype).toBe("bug");
     expect(ticket.status).toBe("deprecated");
@@ -230,8 +244,14 @@ describe("migrate: v3 vintage", () => {
   test("the state file rebuilds flat with real nulls and the slice key dropped", () => {
     const tree = port({ ...V3_FILES });
     migrate(tree);
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
-    expect(state).toEqual({ schema_version: 5, map: "task-tools-overhaul", task: null });
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
+    expect(state).toEqual({
+      schema_version: 5,
+      map: "task-tools-overhaul",
+      task: null,
+    });
   });
 
   test("legacy slice directories are reported, never deleted", () => {
@@ -299,7 +319,14 @@ describe("migrate: idempotence", () => {
   });
 
   test("idempotence holds across every vintage fixture", () => {
-    for (const files of [V3_FILES, {}, { "docs/tasks/state.yaml": "active:\n  task: t\n  map: m\nlast_action: x\n" }]) {
+    for (const files of [
+      V3_FILES,
+      {},
+      {
+        "docs/tasks/state.yaml":
+          "active:\n  task: t\n  map: m\nlast_action: x\n",
+      },
+    ]) {
       const tree = port({ ...files });
       migrate(tree);
       const before = tree.snapshot();
@@ -326,12 +353,17 @@ describe("migrate: corruption safety", () => {
     // the migration must still verify its own staged writes before they land.
     class NaivePort extends MemPort {
       commit(): void {
-        for (const [from, to] of (this as any).moves as Array<[string, string]>) {
+        for (const [from, to] of (this as any).moves as Array<
+          [string, string]
+        >) {
           const content = (this as any).files.get(from);
           (this as any).files.delete(from);
           (this as any).files.set(to, content);
         }
-        for (const [path, content] of (this as any).writes as Map<string, string>) {
+        for (const [path, content] of (this as any).writes as Map<
+          string,
+          string
+        >) {
           (this as any).files.set(path, content);
         }
         (this as any).writes.clear();
@@ -428,10 +460,18 @@ describe("migrate: every vintage reaches the same end state", () => {
     });
     const report = migrate(tree);
     expect(report.from).toBe(1);
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
-    expect(state).toEqual({ schema_version: 5, map: "my-map", task: "my-task" });
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
+    expect(state).toEqual({
+      schema_version: 5,
+      map: "my-map",
+      task: "my-task",
+    });
     // A grilling category stays a decision task, in tasks/.
-    expect(tree.snapshot()["docs/tasks/my-map/tasks/my-task/task.md"]).toBeDefined();
+    expect(
+      tree.snapshot()["docs/tasks/my-map/tasks/my-task/task.md"],
+    ).toBeDefined();
   });
 
   test("v2 flat tree folds into the effort-grouped layout", () => {
@@ -442,7 +482,9 @@ describe("migrate: every vintage reaches the same end state", () => {
     });
     const report = migrate(tree);
     expect(report.from).toBe(2);
-    expect(tree.snapshot()["docs/tasks/flat-map/tickets/flat-task/ticket.md"]).toBeDefined();
+    expect(
+      tree.snapshot()["docs/tasks/flat-map/tickets/flat-task/ticket.md"],
+    ).toBeDefined();
   });
 
   test("unversioned tree (no schema_version) migrates by shape", () => {
@@ -454,7 +496,9 @@ describe("migrate: every vintage reaches the same end state", () => {
     const report = migrate(tree);
     expect(report.from).toBe(0);
     expect(tree.snapshot()["docs/tasks/some-map/map.md"]).toBeDefined();
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
     expect(state).toEqual({ schema_version: 5, map: null, task: null });
   });
 
@@ -466,7 +510,9 @@ describe("migrate: every vintage reaches the same end state", () => {
         "---\nkind: map\nslug: m\ntitle: M\nstatus: active\ntasks: []\n---\n",
     });
     migrate(tree);
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
     expect(state).toEqual({ schema_version: 5, map: "m", task: null });
   });
 
@@ -486,7 +532,8 @@ describe("migrate: every vintage reaches the same end state", () => {
       ...shared,
     });
     const v3 = port({
-      "docs/tasks/state.yaml": "schema_version: 3\nmap: effort\ntask: null\nslice: null\n",
+      "docs/tasks/state.yaml":
+        "schema_version: 3\nmap: effort\ntask: null\nslice: null\n",
       ...shared,
     });
     migrate(v1);
@@ -506,7 +553,9 @@ describe("migrate: edge cases", () => {
     const report = migrate(tree);
     expect(report.from).toBe(3);
     const files = tree.snapshot();
-    expect(files["docs/tasks/state.yaml"]).toBe("schema_version: 5\nmap: null\ntask: null\n");
+    expect(files["docs/tasks/state.yaml"]).toBe(
+      "schema_version: 5\nmap: null\ntask: null\n",
+    );
     expect(files["docs/tasks/index.md"]).toContain('okf_version: "0.2"');
     expect(files["docs/tasks/CHANGELOG.md"]).toContain("type: changelog");
   });
@@ -526,13 +575,17 @@ describe("migrate: edge cases", () => {
     const files = tree.snapshot();
     expect(files["docs/tasks/effort/map.md"]).toBeDefined();
     expect(files["docs/tasks/effort/tickets/t/ticket.md"]).toBeDefined();
-    expect(files["docs/tasks/state.yaml"]).toBe("schema_version: 5\nmap: e\ntask: null\n");
+    expect(files["docs/tasks/state.yaml"]).toBe(
+      "schema_version: 5\nmap: e\ntask: null\n",
+    );
   });
 
   test("a fresh repo's state.yaml has real nulls, not the string None", () => {
     const tree = port({});
     migrate(tree);
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
     expect(state.map).toBeNull();
     expect(state.task).toBeNull();
     expect(tree.snapshot()["docs/tasks/state.yaml"]).not.toContain("None");
@@ -585,7 +638,10 @@ describe("migrate: the root index", () => {
     expect(body).toMatch(/## Live/);
     expect(body).toMatch(/## Archived/);
     // The live effort is under Live, the archived one under Archived.
-    const live = body.slice(body.indexOf("## Live"), body.indexOf("## Archived"));
+    const live = body.slice(
+      body.indexOf("## Live"),
+      body.indexOf("## Archived"),
+    );
     const archived = body.slice(body.indexOf("## Archived"));
     expect(live).toContain("task-tools-overhaul");
     expect(live).not.toContain("old-map");
@@ -628,9 +684,15 @@ describe("migrate: reporting", () => {
 
     // Namespaced by its containing effort, so two efforts with a same-named
     // clone cannot collide.
-    expect(files["docs/vendored/report/matt-skills/README.md"]).toBe("# vendored\n");
-    expect(files["docs/vendored/report/matt-skills/skills/tdd/SKILL.md"]).toBe("# tdd\n");
-    expect(files["docs/tasks/archive/report/matt-skills/README.md"]).toBeUndefined();
+    expect(files["docs/vendored/report/matt-skills/README.md"]).toBe(
+      "# vendored\n",
+    );
+    expect(files["docs/vendored/report/matt-skills/skills/tdd/SKILL.md"]).toBe(
+      "# tdd\n",
+    );
+    expect(
+      files["docs/tasks/archive/report/matt-skills/README.md"],
+    ).toBeUndefined();
 
     const pointer = files["docs/tasks/archive/report/matt-skills.pointer.md"];
     expect(pointer).toBeDefined();
@@ -651,8 +713,12 @@ describe("migrate: reporting", () => {
     });
     const report = migrate(tree);
     const files = tree.snapshot();
-    expect(files["docs/vendored/report/other-vendor/README.md"]).toBe("# other\n");
-    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(true);
+    expect(files["docs/vendored/report/other-vendor/README.md"]).toBe(
+      "# other\n",
+    );
+    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(
+      true,
+    );
   });
 
   test("a vendored clone is relocated even when its effort also holds an artifact", () => {
@@ -667,12 +733,18 @@ describe("migrate: reporting", () => {
     });
     const report = migrate(tree);
     const files = tree.snapshot();
-    expect(files["docs/vendored/rep/matt-skills/README.md"]).toBe("# vendored\n");
+    expect(files["docs/vendored/rep/matt-skills/README.md"]).toBe(
+      "# vendored\n",
+    );
     expect(files["docs/vendored/rep/matt-skills/docs/a.md"]).toBe("# a\n");
-    expect(files["docs/tasks/archive/rep/matt-skills/README.md"]).toBeUndefined();
+    expect(
+      files["docs/tasks/archive/rep/matt-skills/README.md"],
+    ).toBeUndefined();
     // The effort's own task still migrated normally.
     expect(files["docs/tasks/archive/rep/tickets/rep/ticket.md"]).toBeDefined();
-    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(true);
+    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(
+      true,
+    );
   });
 
   test("two efforts with a same-named clone do not collide", () => {
@@ -705,9 +777,13 @@ describe("migrate: reporting", () => {
       "docs/tasks/maps/effort/notes/b.md": "# note b\n",
     });
     const report = migrate(tree);
-    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(false);
+    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(
+      false,
+    );
     const files = tree.snapshot();
-    expect(Object.keys(files).some((f) => f.startsWith("docs/vendored/"))).toBe(false);
+    expect(Object.keys(files).some((f) => f.startsWith("docs/vendored/"))).toBe(
+      false,
+    );
   });
 
   test("a task directory with frontmatter-less aux files is NOT vendored", () => {
@@ -720,16 +796,21 @@ describe("migrate: reporting", () => {
       "docs/tasks/my-task/task.md":
         "---\nkind: task\ntype: feature\nslug: my-task\ntitle: T\nmap: effort\nstatus: ready\nblocked_by: []\n---\n",
       "docs/tasks/my-task/arch-spec.md": "# Arch\n\nno frontmatter\n",
-      "docs/tasks/my-task/deviation-reports/1-split.md": "# Split\n\nno frontmatter\n",
+      "docs/tasks/my-task/deviation-reports/1-split.md":
+        "# Split\n\nno frontmatter\n",
     });
     const report = migrate(tree);
     const files = tree.snapshot();
-    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(false);
+    expect(report.needsHuman.some((h) => h.kind === "vendored-tree")).toBe(
+      false,
+    );
     // The aux files stayed in the bundle and gained frontmatter. A single
     // The architecture document hoists to the effort root under its
     // schema-5 name; the deviation report stays beside the ticket.
     expect(files["docs/tasks/effort/architecture.md"]).toBeDefined();
-    expect(files["docs/tasks/effort/tickets/my-task/deviation-reports/1-split.md"]).toBeDefined();
+    expect(
+      files["docs/tasks/effort/tickets/my-task/deviation-reports/1-split.md"],
+    ).toBeDefined();
   });
 
   test("an unresolvable blocked_by reference is reported, not dropped", () => {
@@ -745,7 +826,9 @@ describe("migrate: reporting", () => {
     expect(item).toBeDefined();
     expect(item!.detail).toContain("ghost-task");
     // Reported, not dropped: the reference survives in the migrated file.
-    const ticket = fm(tree.snapshot()["docs/tasks/effort/tickets/effort-task/ticket.md"]);
+    const ticket = fm(
+      tree.snapshot()["docs/tasks/effort/tickets/effort-task/ticket.md"],
+    );
     expect(ticket.blocked_by).toEqual(["ghost-task"]);
   });
 
@@ -760,9 +843,13 @@ describe("migrate: reporting", () => {
         "---\ntype: ticket\nsubtype: feature\ntitle: T\nstatus: draft\nworkflow_state: done\n---\n",
     });
     const report = migrate(tree);
-    const item = report.needsHuman.find((h) => h.kind === "normalized-combination");
+    const item = report.needsHuman.find(
+      (h) => h.kind === "normalized-combination",
+    );
     expect(item).toBeDefined();
-    const ticket = fm(tree.snapshot()["docs/tasks/effort/tickets/effort-task/ticket.md"]);
+    const ticket = fm(
+      tree.snapshot()["docs/tasks/effort/tickets/effort-task/ticket.md"],
+    );
     expect(ticket.status).toBe("draft");
     expect(ticket.workflow_state).toBe("todo");
   });
@@ -803,8 +890,10 @@ describe("migrate: no two files collapse to one destination", () => {
     migrate(tree);
     const files = tree.snapshot();
 
-    const alpha = files["docs/tasks/archive/effort/tickets/alpha/architecture.md"];
-    const beta = files["docs/tasks/archive/effort/tickets/beta/architecture.md"];
+    const alpha =
+      files["docs/tasks/archive/effort/tickets/alpha/architecture.md"];
+    const beta =
+      files["docs/tasks/archive/effort/tickets/beta/architecture.md"];
     expect(alpha).toBeDefined();
     expect(beta).toBeDefined();
     expect(alpha).toContain("Alpha arch");
@@ -827,8 +916,12 @@ describe("migrate: no two files collapse to one destination", () => {
     });
     migrate(tree);
     const files = tree.snapshot();
-    expect(files["docs/tasks/archive/effort/tickets/alpha/architecture.md"]).toContain("Alpha");
-    expect(files["docs/tasks/archive/effort/tickets/beta/architecture.md"]).toContain("Beta");
+    expect(
+      files["docs/tasks/archive/effort/tickets/alpha/architecture.md"],
+    ).toContain("Alpha");
+    expect(
+      files["docs/tasks/archive/effort/tickets/beta/architecture.md"],
+    ).toContain("Beta");
   });
 
   test("a multi-arch-spec effort is idempotent", () => {
@@ -863,7 +956,9 @@ describe("migrate: no two files collapse to one destination", () => {
       "docs/tasks/solo/arch-spec.md": "# Solo arch\n",
     });
     migrate(tree);
-    expect(tree.snapshot()["docs/tasks/effort/architecture.md"]).toContain("Solo arch");
+    expect(tree.snapshot()["docs/tasks/effort/architecture.md"]).toContain(
+      "Solo arch",
+    );
   });
 
   test("no destination is claimed by two different sources", () => {
@@ -904,14 +999,22 @@ describe("migrate: no two files collapse to one destination", () => {
     const files = tree.snapshot();
 
     // The first claimant lands; the later one is left in place, not lost.
-    expect(files["docs/tasks/effort/tickets/alpha/ticket.md"]).toContain("flat body");
-    expect(files["docs/tasks/maps/effort/tasks/alpha/task.md"]).toContain("map body");
+    expect(files["docs/tasks/effort/tickets/alpha/ticket.md"]).toContain(
+      "flat body",
+    );
+    expect(files["docs/tasks/maps/effort/tasks/alpha/task.md"]).toContain(
+      "map body",
+    );
     expect(files["docs/tasks/alpha/task.md"]).toBeUndefined();
 
-    const collision = report.needsHuman.find((h) => h.kind === "destination-collision");
+    const collision = report.needsHuman.find(
+      (h) => h.kind === "destination-collision",
+    );
     expect(collision).toBeDefined();
     expect(collision?.path).toBe("docs/tasks/effort/tickets/alpha/ticket.md");
-    expect(collision?.detail).toContain("docs/tasks/maps/effort/tasks/alpha/task.md");
+    expect(collision?.detail).toContain(
+      "docs/tasks/maps/effort/tasks/alpha/task.md",
+    );
     expect(collision?.detail).toContain("docs/tasks/alpha/task.md");
 
     // A re-run stages nothing and re-reports the unresolved collision.
@@ -919,9 +1022,15 @@ describe("migrate: no two files collapse to one destination", () => {
     const after = tree.snapshot();
     expect(second.noop).toBe(true);
     expect(second.changes).toEqual([]);
-    expect(after["docs/tasks/effort/tickets/alpha/ticket.md"]).toContain("flat body");
-    expect(after["docs/tasks/maps/effort/tasks/alpha/task.md"]).toContain("map body");
-    expect(second.needsHuman.some((h) => h.kind === "destination-collision")).toBe(true);
+    expect(after["docs/tasks/effort/tickets/alpha/ticket.md"]).toContain(
+      "flat body",
+    );
+    expect(after["docs/tasks/maps/effort/tasks/alpha/task.md"]).toContain(
+      "map body",
+    );
+    expect(
+      second.needsHuman.some((h) => h.kind === "destination-collision"),
+    ).toBe(true);
   });
 });
 
@@ -932,7 +1041,8 @@ describe("migrate: map subtrees with tickets", () => {
     // the last write survived. Reported from a downstream repo where 12
     // tickets collapsed to one file.
     const tree = port({
-      "docs/tasks/state.yaml": "slice: null\nschema_version: 3\nmap: phase1\ntask: null\n",
+      "docs/tasks/state.yaml":
+        "slice: null\nschema_version: 3\nmap: phase1\ntask: null\n",
       "docs/tasks/maps/phase1/map.md":
         "---\nkind: map\nslug: phase1\ntitle: Phase one\nstatus: active\ntasks: []\n---\n",
       "docs/tasks/maps/phase1/tickets/a/ticket.md":
@@ -945,14 +1055,20 @@ describe("migrate: map subtrees with tickets", () => {
     const report = migrate(tree);
     const files = tree.snapshot();
 
-    expect(files["docs/tasks/phase1/tickets/a/ticket.md"]).toContain("body of ticket a");
-    expect(files["docs/tasks/phase1/tickets/b/ticket.md"]).toContain("body of ticket b");
+    expect(files["docs/tasks/phase1/tickets/a/ticket.md"]).toContain(
+      "body of ticket a",
+    );
+    expect(files["docs/tasks/phase1/tickets/b/ticket.md"]).toContain(
+      "body of ticket b",
+    );
     expect(files["docs/tasks/phase1/tickets/null/ticket.md"]).toBeUndefined();
     expect(files["docs/tasks/maps/phase1/tickets/a/ticket.md"]).toBeUndefined();
     expect(files["docs/tasks/maps/phase1/tickets/b/ticket.md"]).toBeUndefined();
 
     // The collapse's report symptom: one destination line per ticket.
-    const destinations = report.changes.filter((c) => c.action === "move").map((c) => c.path);
+    const destinations = report.changes
+      .filter((c) => c.action === "move")
+      .map((c) => c.path);
     expect(new Set(destinations).size).toBe(destinations.length);
   });
 
@@ -970,8 +1086,12 @@ describe("migrate: map subtrees with tickets", () => {
     migrate(tree);
     const files = tree.snapshot();
 
-    expect(files["docs/tasks/phase1/tickets/a/ticket.md"]).toContain("body of ticket a");
-    expect(files["docs/tasks/phase1/tickets/a/findings.md"]).toContain("findings of a");
+    expect(files["docs/tasks/phase1/tickets/a/ticket.md"]).toContain(
+      "body of ticket a",
+    );
+    expect(files["docs/tasks/phase1/tickets/a/findings.md"]).toContain(
+      "findings of a",
+    );
   });
 
   test("every ticket of an archived map keeps its own directory", () => {
@@ -986,8 +1106,12 @@ describe("migrate: map subtrees with tickets", () => {
     migrate(tree);
     const files = tree.snapshot();
 
-    expect(files["docs/tasks/archive/phase1/tickets/a/ticket.md"]).toContain("body of ticket a");
-    expect(files["docs/tasks/archive/phase1/tickets/null/ticket.md"]).toBeUndefined();
+    expect(files["docs/tasks/archive/phase1/tickets/a/ticket.md"]).toContain(
+      "body of ticket a",
+    );
+    expect(
+      files["docs/tasks/archive/phase1/tickets/null/ticket.md"],
+    ).toBeUndefined();
   });
 
   test("a ticket whose slug cannot be derived is reported and left in place", () => {
@@ -1010,7 +1134,8 @@ describe("migrate: map subtrees with tickets", () => {
       Object.keys(files).filter((p) => p.split("/").includes("null")),
     ).toEqual([]);
     const item = report.needsHuman.find(
-      (h) => h.kind === "no-slug" && h.path === "docs/tasks/maps/phase1/ticket.md",
+      (h) =>
+        h.kind === "no-slug" && h.path === "docs/tasks/maps/phase1/ticket.md",
     );
     expect(item).toBeDefined();
   });
@@ -1047,11 +1172,17 @@ describe("migrate: scope", () => {
     });
     const report = migrate(tree);
     const files = tree.snapshot();
-    expect(files["docs/ideas/note.md"]).toBe("# Idea\n\nno frontmatter, outside the bundle\n");
+    expect(files["docs/ideas/note.md"]).toBe(
+      "# Idea\n\nno frontmatter, outside the bundle\n",
+    );
     expect(files["docs/ideas/broken.md"]).toBe("---\nbad: [yaml\n---\n");
     expect(files["README.md"]).toBe("# readme\n");
-    expect(report.needsHuman.filter((h) => !h.path.startsWith("docs/tasks/"))).toEqual([]);
-    expect(report.changes.filter((c) => !c.path.startsWith("docs/tasks/"))).toEqual([]);
+    expect(
+      report.needsHuman.filter((h) => !h.path.startsWith("docs/tasks/")),
+    ).toEqual([]);
+    expect(
+      report.changes.filter((c) => !c.path.startsWith("docs/tasks/")),
+    ).toEqual([]);
   });
 });
 
@@ -1169,7 +1300,9 @@ describe("migrate: the dead pointer", () => {
     expect(item!.detail).toContain("task-workflow-overview");
     // Reported, not rewritten: the artifact's own prose is not the
     // migration's to edit.
-    expect(tree.snapshot()["docs/tasks/notes.md"]).toContain("/skill:task-overview");
+    expect(tree.snapshot()["docs/tasks/notes.md"]).toContain(
+      "/skill:task-overview",
+    );
   });
 });
 
@@ -1203,7 +1336,8 @@ describe("migrate: bundle files", () => {
 
 /** A v4 tree: the effort-grouped layout with the legacy arch-spec pair. */
 const V4_FILES: Record<string, string> = {
-  "docs/tasks/state.yaml": "schema_version: 4\nmap: my-effort\ntask: my-ticket\n",
+  "docs/tasks/state.yaml":
+    "schema_version: 4\nmap: my-effort\ntask: my-ticket\n",
   "docs/tasks/my-effort/map.md":
     "---\ntype: map\ntitle: My effort\nstatus: stable\n---\n\n# My effort\n\n## Out of scope\n\nnot this\n",
   "docs/tasks/my-effort/spec.md":
@@ -1222,8 +1356,14 @@ describe("migrate: schema 5", () => {
     expect(report.from).toBe(4);
     expect(report.to).toBe(5);
     expect(report.noop).toBe(false);
-    const state = parseYamlFileForTest(tree.snapshot()["docs/tasks/state.yaml"]);
-    expect(state).toEqual({ schema_version: 5, map: "my-effort", task: "my-ticket" });
+    const state = parseYamlFileForTest(
+      tree.snapshot()["docs/tasks/state.yaml"],
+    );
+    expect(state).toEqual({
+      schema_version: 5,
+      map: "my-effort",
+      task: "my-ticket",
+    });
   });
   test("type: arch spec becomes type: architecture, arch-spec.md becomes architecture.md", () => {
     const tree = port({ ...V4_FILES });
@@ -1237,7 +1377,9 @@ describe("migrate: schema 5", () => {
     expect(data.type).toBe("architecture");
     expect(data.title).toBe("Architecture");
     expect(arch).toContain("# Architecture");
-    const move = report.changes.find((c) => c.path === "docs/tasks/my-effort/architecture.md");
+    const move = report.changes.find(
+      (c) => c.path === "docs/tasks/my-effort/architecture.md",
+    );
     expect(move?.action).toBe("move");
     expect(move?.from).toBe("docs/tasks/my-effort/arch-spec.md");
   });
@@ -1291,7 +1433,9 @@ describe("migrate: schema 5", () => {
     const files = tree.snapshot();
 
     expect(files["docs/tasks/archive/old-effort/arch-spec.md"]).toBeUndefined();
-    expect(fm(files["docs/tasks/archive/old-effort/architecture.md"]!).type).toBe("architecture");
+    expect(
+      fm(files["docs/tasks/archive/old-effort/architecture.md"]!).type,
+    ).toBe("architecture");
     const mapDoc = parse(files["docs/tasks/archive/old-effort/map.md"]!);
     expect(mapDoc.body).not.toContain("## Out of scope");
     expect(readMapSection(mapDoc.body, "Non-goals")).toEqual(["past scope"]);
@@ -1311,7 +1455,10 @@ describe("migrate: schema 5", () => {
       ["unversioned", "map: legacy-map\ntask: legacy-task\n"],
       ["v1", "active:\n  map: legacy-map\n  task: legacy-task\n"],
       ["v2", "schema_version: 2\nmap: legacy-map\ntask: legacy-task\n"],
-      ["v3", "schema_version: 3\nmap: legacy-map\ntask: legacy-task\nslice: null\n"],
+      [
+        "v3",
+        "schema_version: 3\nmap: legacy-map\ntask: legacy-task\nslice: null\n",
+      ],
     ];
     for (const [name, state] of vintages) {
       const tree = port({ "docs/tasks/state.yaml": state, ...legacy });
@@ -1323,11 +1470,21 @@ describe("migrate: schema 5", () => {
         parseYamlFileForTest(files["docs/tasks/state.yaml"]),
         name,
       ).toEqual({ schema_version: 5, map: "legacy-map", task: "legacy-task" });
-      expect(fm(files["docs/tasks/legacy-map/architecture.md"]!).type, name).toBe("architecture");
-      expect(files["docs/tasks/legacy-task/arch-spec.md"], name).toBeUndefined();
+      expect(
+        fm(files["docs/tasks/legacy-map/architecture.md"]!).type,
+        name,
+      ).toBe("architecture");
+      expect(
+        files["docs/tasks/legacy-task/arch-spec.md"],
+        name,
+      ).toBeUndefined();
       const mapDoc = parse(files["docs/tasks/legacy-map/map.md"]!);
-      expect(readMapSection(mapDoc.body, "Non-goals"), name).toEqual(["old scope"]);
-      expect(readMapSection(mapDoc.body, "Non-negotiable facts"), name).toEqual([]);
+      expect(readMapSection(mapDoc.body, "Non-goals"), name).toEqual([
+        "old scope",
+      ]);
+      expect(readMapSection(mapDoc.body, "Non-negotiable facts"), name).toEqual(
+        [],
+      );
     }
   });
 
@@ -1345,8 +1502,12 @@ describe("migrate: schema 5", () => {
     expect(files["docs/bugs/2026-01-lost-writes/report.md"]).toBe(
       bugs["docs/bugs/2026-01-lost-writes/report.md"],
     );
-    expect(report.changes.filter((c) => c.path.startsWith("docs/bugs/"))).toEqual([]);
-    expect(report.needsHuman.filter((h) => h.path.startsWith("docs/bugs/"))).toEqual([]);
+    expect(
+      report.changes.filter((c) => c.path.startsWith("docs/bugs/")),
+    ).toEqual([]);
+    expect(
+      report.needsHuman.filter((h) => h.path.startsWith("docs/bugs/")),
+    ).toEqual([]);
   });
 
   test("a second run over the migrated v5 tree is a no-op with byte-stable output", () => {

@@ -15,7 +15,16 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionContext, InputEvent, InputEventResult, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  BeforeAgentStartEvent,
+  BeforeAgentStartEventResult,
+  ExtensionContext,
+  InputEvent,
+  InputEventResult,
+  ToolCallEvent,
+  ToolCallEventResult,
+} from "@earendil-works/pi-coding-agent";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { GATED_SKILL_NAMES } from "./disclosure.js";
@@ -35,9 +44,23 @@ import { registerLoopCommand } from "./loop/command.js";
 import { registerWayfinderCommand } from "./loop/wayfinder-command.js";
 import { registerLiveLine, resetStatusDiagnosticMemory } from "./live-line.js";
 import { resetSpendTotals } from "./loop/journal.js";
-import { createSubagentClient, registerSubagentChildren } from "./subagent-client.js";
-import { Tool, findRoot, readText, readYaml, relPosix, taskRoot } from "./tools/support.js";
-import { warn, type WarningMessage, type WarningMessageOptions } from "./warning.js";
+import {
+  createSubagentClient,
+  registerSubagentChildren,
+} from "./subagent-client.js";
+import {
+  Tool,
+  findRoot,
+  readText,
+  readYaml,
+  relPosix,
+  taskRoot,
+} from "./tools/support.js";
+import {
+  warn,
+  type WarningMessage,
+  type WarningMessageOptions,
+} from "./warning.js";
 
 /**
  * Raise one warning through the session's seams: the operator notification and,
@@ -54,8 +77,10 @@ function sessionWarning(
       notify: (text, level) => ctx.ui.notify(text, level),
       ...(typeof pi.sendMessage === "function"
         ? {
-            sendMessage: (sent: WarningMessage, options?: WarningMessageOptions) =>
-              pi.sendMessage(sent, options),
+            sendMessage: (
+              sent: WarningMessage,
+              options?: WarningMessageOptions,
+            ) => pi.sendMessage(sent, options),
           }
         : {}),
       live: ctx.hasUI === true,
@@ -141,7 +166,11 @@ async function gateSkillInvocation(
     return { action: "continue" };
   }
   if (GATED_SKILL_NAMES.includes(name)) {
-    await sessionWarning(pi, ctx, `task-workflow is gated in this work repo; not loading ${name}`);
+    await sessionWarning(
+      pi,
+      ctx,
+      `task-workflow is gated in this work repo; not loading ${name}`,
+    );
     return { action: "handled" };
   }
   return { action: "continue" };
@@ -186,15 +215,18 @@ async function stripSkills(
 
   const gatedSet = new Set(GATED_SKILL_NAMES);
   let remainingSkillCount = 0;
-  const strippedInner = inner.replace(/<skill>([\s\S]*?)<\/skill>/g, (match, content) => {
-    const nameMatch = content.match(/<name>([\s\S]*?)<\/name>/);
-    const name = nameMatch ? nameMatch[1].trim() : "";
-    if (gatedSet.has(name)) {
-      return "";
-    }
-    remainingSkillCount++;
-    return match;
-  });
+  const strippedInner = inner.replace(
+    /<skill>([\s\S]*?)<\/skill>/g,
+    (match, content) => {
+      const nameMatch = content.match(/<name>([\s\S]*?)<\/name>/);
+      const name = nameMatch ? nameMatch[1].trim() : "";
+      if (gatedSet.has(name)) {
+        return "";
+      }
+      remainingSkillCount++;
+      return match;
+    },
+  );
 
   if (remainingSkillCount === 0) {
     // Drop the whole block plus its preamble.
@@ -222,7 +254,8 @@ async function stripSkills(
   }
 
   return {
-    systemPrompt: beforeBlock + blockOpen + strippedInner + blockClose + afterBlock,
+    systemPrompt:
+      beforeBlock + blockOpen + strippedInner + blockClose + afterBlock,
   };
 }
 
@@ -271,8 +304,15 @@ const LOCKDOWN_EXEMPT_SEGMENTS = new Set([".work", "deviation-reports"]);
  */
 function stateIsStamped(root: string): boolean {
   try {
-    const raw = readYaml(join(taskRoot(root), "state.yaml")) as Record<string, unknown> | null;
-    return raw !== null && typeof raw === "object" && typeof raw.schema_version === "number";
+    const raw = readYaml(join(taskRoot(root), "state.yaml")) as Record<
+      string,
+      unknown
+    > | null;
+    return (
+      raw !== null &&
+      typeof raw === "object" &&
+      typeof raw.schema_version === "number"
+    );
   } catch {
     return false;
   }
@@ -285,7 +325,8 @@ function isTaskTreePath(path: string, cwd: string): boolean {
   const rel = relPosix(tree, resolved);
   if (rel !== "" && (rel.startsWith("..") || isAbsolute(rel))) return false;
   const segments = rel.split(/[\\/]/).filter((s) => s !== "" && s !== ".");
-  if (segments.some((segment) => LOCKDOWN_EXEMPT_SEGMENTS.has(segment))) return false;
+  if (segments.some((segment) => LOCKDOWN_EXEMPT_SEGMENTS.has(segment)))
+    return false;
   if (!stateIsStamped(root)) return false;
   return true;
 }
@@ -335,7 +376,9 @@ async function guardSpawn(
       git: async (gitArgs: string[]) => {
         const ran = await pi.exec("git", gitArgs, { cwd: ctx.cwd });
         if (ran.code !== 0) {
-          throw new Error(ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`);
+          throw new Error(
+            ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`,
+          );
         }
         return ran.stdout;
       },
@@ -382,9 +425,12 @@ async function restoreDeclaredSetFromTranscript(
   reason: string,
 ): Promise<void> {
   if (reason !== "resume" && reason !== "fork") return;
-  const names = getCurrentTools(ctx.sessionManager.buildSessionProjection().messages).map((t) => t.name);
+  const names = getCurrentTools(
+    ctx.sessionManager.buildSessionProjection().messages,
+  ).map((t) => t.name);
   const live = new Set(pi.getActiveTools());
-  if (names.length === live.size && names.every((name) => live.has(name))) return;
+  if (names.length === live.size && names.every((name) => live.has(name)))
+    return;
   pi.setActiveTools(names);
 }
 
@@ -416,7 +462,12 @@ export function notifyConfigPath(home: string = homedir()): string {
  * tw_next and tw_request_tool and every other tw_* tool stay unregistered in
  * a gated repo.
  */
-const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback", "tw_status_note"] as const;
+const GATED_REGISTERED_TOOLS = [
+  "tw_open",
+  "tw_close",
+  "tw_feedback",
+  "tw_status_note",
+] as const;
 
 /**
  * The live line's manual note registers in both gate states, inactive as it is
@@ -434,7 +485,11 @@ const GATED_REGISTERED_TOOLS = ["tw_open", "tw_close", "tw_feedback", "tw_status
  * and without registration the disclosure would activate nothing, which is
  * the "kept in name only" failure.
  */
-const SKILL_CREATOR_TOOL_NAMES = ["skill_validate", "skill_scaffold", "skill_discover"] as const;
+const SKILL_CREATOR_TOOL_NAMES = [
+  "skill_validate",
+  "skill_scaffold",
+  "skill_discover",
+] as const;
 
 /**
  * True when the task workflow is enabled in this repo. Today this coincides
@@ -479,19 +534,26 @@ export default function (pi: ExtensionAPI) {
       const vv = v as any;
       if (vv.type === "string") {
         params[k] = vv.enum
-          ? Type.Union((vv.enum as string[]).map((e: string) => Type.Literal(e)))
+          ? Type.Union(
+              (vv.enum as string[]).map((e: string) => Type.Literal(e)),
+            )
           : Type.String({ description: vv.description ?? "" });
       } else if (vv.type === "boolean") {
         params[k] = Type.Boolean({ description: vv.description ?? "" });
       } else if (vv.type === "array") {
-        params[k] = Type.Array(Type.String({ description: vv.items?.description ?? "" }));
+        params[k] = Type.Array(
+          Type.String({ description: vv.items?.description ?? "" }),
+        );
       }
       if (vv.optional && params[k]) params[k] = Type.Optional(params[k]);
     }
 
     pi.registerTool({
       name,
-      label: name.replace(/^tw_/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      label: name
+        .replace(/^tw_/, "")
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase()),
       description: def.description,
       parameters: def.parameters ?? Type.Object(params),
       // The bypass-free gate: a phase tool is direct and inactive by default,
@@ -501,11 +563,15 @@ export default function (pi: ExtensionAPI) {
       // skill-creator scripts, whatever this record holds.
       exposure: "direct",
       defaultActive: def.activeByDefault ?? false,
-      ...(def.executionMode !== undefined ? { executionMode: def.executionMode } : {}),
+      ...(def.executionMode !== undefined
+        ? { executionMode: def.executionMode }
+        : {}),
       // The family's own renderer, when it defines one: a tool that draws its
       // result keeps the drawing beside its definition, not in the entry, and
       // the definition's renderer is registered as it is.
-      ...(def.renderResult !== undefined ? { renderResult: def.renderResult } : {}),
+      ...(def.renderResult !== undefined
+        ? { renderResult: def.renderResult }
+        : {}),
       async execute(_id: string, args: any, _sig: any, _upd: any, ctx: any) {
         const result = await def.execute(args, {
           directory: ctx.cwd,
@@ -516,7 +582,10 @@ export default function (pi: ExtensionAPI) {
           git: async (gitArgs: string[]) => {
             const ran = await pi.exec("git", gitArgs, { cwd: ctx.cwd });
             if (ran.code !== 0) {
-              throw new Error(ran.stderr.trim() || `git ${gitArgs.join(" ")} exited ${ran.code}`);
+              throw new Error(
+                ran.stderr.trim() ||
+                  `git ${gitArgs.join(" ")} exited ${ran.code}`,
+              );
             }
             return ran.stdout;
           },
@@ -528,21 +597,34 @@ export default function (pi: ExtensionAPI) {
                   command: string,
                   commandArgs: string[],
                   options?: { cwd?: string },
-                ) => pi.exec(command, commandArgs, { cwd: options?.cwd ?? ctx.cwd }),
+                ) =>
+                  pi.exec(command, commandArgs, {
+                    cwd: options?.cwd ?? ctx.cwd,
+                  }),
               }
             : {}),
           // The session's event bus: the landing tool dispatches the
           // pull-request body writer over it through the loop's structured
           // delegation contract.
           ...(pi.events !== undefined ? { events: pi.events } : {}),
-          ...(ctx.executeTool ? { executeTool: (n: string, a: unknown) => ctx.executeTool(n, a) } : {}),
+          ...(ctx.executeTool
+            ? { executeTool: (n: string, a: unknown) => ctx.executeTool(n, a) }
+            : {}),
           ...(Array.isArray(ctx.tools) ? { tools: ctx.tools } : {}),
           ...(typeof ctx.hasUI === "boolean" ? { hasUI: ctx.hasUI } : {}),
           ...(ctx.ui?.confirm
-            ? { confirm: (title: string, message: string) => ctx.ui.confirm(title, message) }
+            ? {
+                confirm: (title: string, message: string) =>
+                  ctx.ui.confirm(title, message),
+              }
             : {}),
           ...(typeof ctx.ui?.notify === "function"
-            ? { notify: (message: string, level: "info" | "warning" | "error") => ctx.ui.notify(message, level) }
+            ? {
+                notify: (
+                  message: string,
+                  level: "info" | "warning" | "error",
+                ) => ctx.ui.notify(message, level),
+              }
             : {}),
           // The session's message seam: the warning seam hands a tool's warning
           // to the main-thread agent through it.
@@ -577,32 +659,70 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       title: Type.Optional(Type.String({ description: "Notification title" })),
       message: Type.String({ description: "Message body" }),
-      priority: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("normal"), Type.Literal("high")])),
+      priority: Type.Optional(
+        Type.Union([
+          Type.Literal("low"),
+          Type.Literal("normal"),
+          Type.Literal("high"),
+        ]),
+      ),
     }),
     async execute(_id: string, params: any) {
       const cfgPath = notifyConfigPath();
       if (!existsSync(cfgPath)) {
-        return { content: [{ type: "text", text: "No ntfy config found." }], details: { sent: false } };
+        return {
+          content: [{ type: "text", text: "No ntfy config found." }],
+          details: { sent: false },
+        };
       }
       try {
         const cfg = JSON.parse(readText(cfgPath));
         const ntfy = cfg.ntfy;
         if (!ntfy?.enabled || !ntfy?.topic) {
-          return { content: [{ type: "text", text: "ntfy not enabled or no topic configured." }], details: { sent: false } };
+          return {
+            content: [
+              {
+                type: "text",
+                text: "ntfy not enabled or no topic configured.",
+              },
+            ],
+            details: { sent: false },
+          };
         }
         const url = `${(ntfy.serverUrl || "https://ntfy.sh").replace(/\/+$/, "")}/${encodeURIComponent(ntfy.topic)}`;
-        const headers: Record<string, string> = { "Content-Type": "text/plain" };
+        const headers: Record<string, string> = {
+          "Content-Type": "text/plain",
+        };
         if (ntfy.token) headers["Authorization"] = `Bearer ${ntfy.token}`;
         if (params.title) headers["Title"] = params.title;
         const pMap: Record<string, number> = { low: 2, normal: 3, high: 5 };
         headers["Priority"] = String(pMap[params.priority] ?? 3);
-        const resp = await fetch(url, { method: "POST", headers, body: params.message });
+        const resp = await fetch(url, {
+          method: "POST",
+          headers,
+          body: params.message,
+        });
         return {
-          content: [{ type: "text", text: resp.ok ? "Notification sent." : `Failed (HTTP ${resp.status}).` }],
+          content: [
+            {
+              type: "text",
+              text: resp.ok
+                ? "Notification sent."
+                : `Failed (HTTP ${resp.status}).`,
+            },
+          ],
           details: { sent: resp.ok },
         };
       } catch (e) {
-        return { content: [{ type: "text", text: `Notification error: ${(e as Error).message}` }], details: { sent: false } };
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Notification error: ${(e as Error).message}`,
+            },
+          ],
+          details: { sent: false },
+        };
       }
     },
   });
@@ -632,7 +752,9 @@ export default function (pi: ExtensionAPI) {
     },
   });
   registerSubagentChildren(pi, subagentClient);
-  liveLine = registerLiveLine(pi, undefined, { children: () => subagentClient.segment() });
+  liveLine = registerLiveLine(pi, undefined, {
+    children: () => subagentClient.segment(),
+  });
   // The client stops listening when the session ends: the footer it fed is
   // gone, so a reply that lands afterwards would subscribe a client nobody
   // reads. The line stops too, so a read that was already queued draws
@@ -710,5 +832,4 @@ export default function (pi: ExtensionAPI) {
     pi.on("before_agent_start", (event, ctx) => stripSkills(pi, event, ctx));
     pi.on("input", (event, ctx) => gateSkillInvocation(pi, event, ctx));
   }
-
 }

@@ -17,7 +17,11 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { renderEffortBlock } from "./core/effort-view.js";
-import { effortFacts, phaseState, type EffortPhaseState } from "./core/phase-state.js";
+import {
+  effortFacts,
+  phaseState,
+  type EffortPhaseState,
+} from "./core/phase-state.js";
 import { findRoot, resolveEffort, scanMemo } from "./tools/support.js";
 import { warn } from "./warning.js";
 
@@ -49,16 +53,31 @@ export type EffortStatusView =
  * and answers every phase through from the phase-state module itself, never
  * from a special case here.
  */
-export function effortStatusView(root: string, selector: string): EffortStatusView {
+export function effortStatusView(
+  root: string,
+  selector: string,
+): EffortStatusView {
   const resolution = resolveEffort(root, selector);
   if (resolution.kind === "refused") {
-    return { kind: "refused", reason: resolution.reason, candidates: resolution.candidates };
+    return {
+      kind: "refused",
+      reason: resolution.reason,
+      candidates: resolution.candidates,
+    };
   }
-  const facts = effortFacts(scanMemo(root)(), resolution.dir, resolution.archived);
+  const facts = effortFacts(
+    scanMemo(root)(),
+    resolution.dir,
+    resolution.archived,
+  );
   const state = phaseState(facts);
   return {
     kind: "view",
-    entry: { effort: state.effort, archived: state.archived, block: renderEffortBlock(state) },
+    entry: {
+      effort: state.effort,
+      archived: state.archived,
+      block: renderEffortBlock(state),
+    },
     state,
   };
 }
@@ -70,13 +89,17 @@ export function effortStatusView(root: string, selector: string): EffortStatusVi
  * transcript without touching the tree again.
  */
 export function registerEffortStatus(pi: ExtensionAPI): void {
-  pi.registerEntryRenderer<EffortStatusEntryData>(EFFORT_STATUS_ENTRY, (entry) => ({
-    render: () => entry.data?.block ?? [],
-    invalidate: () => {},
-  }));
+  pi.registerEntryRenderer<EffortStatusEntryData>(
+    EFFORT_STATUS_ENTRY,
+    (entry) => ({
+      render: () => entry.data?.block ?? [],
+      invalidate: () => {},
+    }),
+  );
 
   pi.registerCommand("effort-status", {
-    description: "Render an effort's phase timeline in the transcript, at no context cost",
+    description:
+      "Render an effort's phase timeline in the transcript, at no context cost",
     handler: async (args, ctx) => {
       const view = effortStatusView(findRoot(ctx.cwd), args);
       if (view.kind === "refused") {
@@ -87,7 +110,10 @@ export function registerEffortStatus(pi: ExtensionAPI): void {
           {
             notify: (message, level) => ctx.ui.notify(message, level),
             ...(typeof pi.sendMessage === "function"
-              ? { sendMessage: (message, options) => pi.sendMessage(message, options) }
+              ? {
+                  sendMessage: (message, options) =>
+                    pi.sendMessage(message, options),
+                }
               : {}),
             live: ctx.hasUI === true,
           },

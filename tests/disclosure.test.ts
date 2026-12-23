@@ -29,32 +29,55 @@ beforeAll(() => {
   // The opener reads the artifact tree (the gate lives in the same call as
   // the disclosure), so the fake session context needs a real fixture tree
   // with the efforts these tests open.
-  repo = join(tmpdir(), `disclosure-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  repo = join(
+    tmpdir(),
+    `disclosure-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   for (const slug of ["e", "some-effort"]) {
     const dir = join(repo, "docs", "tasks", slug);
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "map.md"),
-      dump({ data: { type: "map", title: `Fixture ${slug}`, ready_for_spec: true }, body: "\n" }),
+      dump({
+        data: { type: "map", title: `Fixture ${slug}`, ready_for_spec: true },
+        body: "\n",
+      }),
       "utf-8",
     );
     // An implementable shape: the targetless ticket open must reach the
     // missing-target refusal, not an earlier gate.
     writeFileSync(
       join(dir, "arch-spec.md"),
-      dump({ data: { type: "arch spec", title: `Fixture ${slug} architecture`, status: "stable" }, body: "\n" }),
+      dump({
+        data: {
+          type: "arch spec",
+          title: `Fixture ${slug} architecture`,
+          status: "stable",
+        },
+        body: "\n",
+      }),
       "utf-8",
     );
     writeFileSync(
       join(dir, "spec.md"),
-      dump({ data: { type: "spec", title: `Fixture ${slug} spec`, status: "stable" }, body: "\n" }),
+      dump({
+        data: { type: "spec", title: `Fixture ${slug} spec`, status: "stable" },
+        body: "\n",
+      }),
       "utf-8",
     );
     mkdirSync(join(dir, "tickets", "fixture-ticket"), { recursive: true });
     writeFileSync(
       join(dir, "tickets", "fixture-ticket", "ticket.md"),
       dump({
-        data: { type: "ticket", subtype: "feature", title: "Fixture ticket", status: "stable", workflow_state: "ready", blocked_by: [] },
+        data: {
+          type: "ticket",
+          subtype: "feature",
+          title: "Fixture ticket",
+          status: "stable",
+          workflow_state: "ready",
+          blocked_by: [],
+        },
         body: "\n",
       }),
       "utf-8",
@@ -91,7 +114,9 @@ interface ToolResult {
 describe("disclosure core: tw_open", () => {
   let tools: Record<string, { description: string; execute: Function }>;
 
-  beforeAll(() => { tools = createTools(); });
+  beforeAll(() => {
+    tools = createTools();
+  });
 
   test("opening a skill activates its toolset and discloses tw_close", async () => {
     const active = [...IDLE];
@@ -107,11 +132,29 @@ describe("disclosure core: tw_open", () => {
     expect(active).toContain("tw_close");
     expect(active).toContain("tw_open");
     expect(active).toContain("tw_next");
-    for (const tool of ["tw_frontier", "tw_list", "tw_write_section", "tw_finalize_map", "tw_mark_done"]) {
-      expect(active, `${tool} must be declared once wayfinder is open`).toContain(tool);
+    for (const tool of [
+      "tw_frontier",
+      "tw_list",
+      "tw_write_section",
+      "tw_finalize_map",
+      "tw_mark_done",
+    ]) {
+      expect(
+        active,
+        `${tool} must be declared once wayfinder is open`,
+      ).toContain(tool);
     }
-    for (const tool of ["tw_context", "tw_write_spec", "tw_write_architecture", "tw_archive_effort", "tw_create_effort"]) {
-      expect(active, `${tool} belongs to no open skill and stays undeclared`).not.toContain(tool);
+    for (const tool of [
+      "tw_context",
+      "tw_write_spec",
+      "tw_write_architecture",
+      "tw_archive_effort",
+      "tw_create_effort",
+    ]) {
+      expect(
+        active,
+        `${tool} belongs to no open skill and stays undeclared`,
+      ).not.toContain(tool);
     }
   });
 
@@ -126,7 +169,9 @@ describe("disclosure core: tw_open", () => {
     )) as ToolResult;
     expect(result.details.opened).toBe(true);
     for (const tool of ["tw_write_spec", "tw_get", "tw_list", "tw_close"]) {
-      expect(active, `${tool} must be declared once to-spec is open`).toContain(tool);
+      expect(active, `${tool} must be declared once to-spec is open`).toContain(
+        tool,
+      );
     }
     // The open-set derivation keys on the signature tool: with to-spec's
     // writer active, the router names to-spec as the open skill.
@@ -135,7 +180,10 @@ describe("disclosure core: tw_open", () => {
     await tools.tw_close.execute({ skill: "to-spec" }, ctx);
     expect(active).toEqual(expect.arrayContaining([...IDLE]));
     for (const tool of ["tw_write_spec", "tw_get", "tw_list"]) {
-      expect(active, `${tool} must leave the declared set when to-spec closes`).not.toContain(tool);
+      expect(
+        active,
+        `${tool} must leave the declared set when to-spec closes`,
+      ).not.toContain(tool);
     }
   });
 
@@ -145,7 +193,10 @@ describe("disclosure core: tw_open", () => {
     await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, ctx);
     const opened = [...active];
 
-    const result = (await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, ctx)) as ToolResult;
+    const result = (await tools.tw_open.execute(
+      { skill: "wayfinder", effort: "e" },
+      ctx,
+    )) as ToolResult;
     expect(result.details.opened).toBe(false);
     expect(result.details.reason).toContain("already open");
     expect(active).toEqual(opened);
@@ -157,7 +208,10 @@ describe("disclosure core: tw_open", () => {
     const firstCtx = disclosureCtx(first);
     await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, firstCtx);
     const afterWayfinder = [...first];
-    const refused = (await tools.tw_open.execute({ skill: "to-tickets", effort: "e" }, firstCtx)) as ToolResult;
+    const refused = (await tools.tw_open.execute(
+      { skill: "to-tickets", effort: "e" },
+      firstCtx,
+    )) as ToolResult;
     expect(refused.details.opened).toBe(false);
     expect(refused.details.reason).toContain("conflicts");
     expect(refused.details.reason).toContain("wayfinder");
@@ -169,9 +223,15 @@ describe("disclosure core: tw_open", () => {
     // is what refuses, not an earlier precondition.
     const second = [...IDLE];
     const secondCtx = disclosureCtx(second);
-    await tools.tw_open.execute({ skill: "to-tickets", effort: "e" }, secondCtx);
+    await tools.tw_open.execute(
+      { skill: "to-tickets", effort: "e" },
+      secondCtx,
+    );
     const afterToTickets = [...second];
-    const refusedBack = (await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, secondCtx)) as ToolResult;
+    const refusedBack = (await tools.tw_open.execute(
+      { skill: "wayfinder", effort: "e" },
+      secondCtx,
+    )) as ToolResult;
     expect(refusedBack.details.opened).toBe(false);
     expect(refusedBack.details.reason).toContain("conflicts");
     expect(second).toEqual(afterToTickets);
@@ -184,7 +244,10 @@ describe("disclosure core: tw_open", () => {
     const phaseSet = [...active];
 
     // A discipline nests inside the open phase: no conflict, no close.
-    const nested = (await tools.tw_open.execute({ skill: "skill-creator", effort: "e" }, ctx)) as ToolResult;
+    const nested = (await tools.tw_open.execute(
+      { skill: "skill-creator", effort: "e" },
+      ctx,
+    )) as ToolResult;
     expect(nested.details.opened).toBe(true);
     // The phase's tools are all still declared.
     for (const tool of phaseSet) {
@@ -209,14 +272,17 @@ describe("disclosure core: tw_open", () => {
     // An effort-only open carries no target: a provider that flattens the
     // union and always sends one is refused with the reason.
     await expect(
-      tools.tw_open.execute({ skill: "wayfinder", effort: "e", target: "stray" }, ctx),
+      tools.tw_open.execute(
+        { skill: "wayfinder", effort: "e", target: "stray" },
+        ctx,
+      ),
     ).rejects.toThrow(/takes no target/);
-    await expect(tools.tw_open.execute({ skill: "no-such-skill", effort: "e" }, ctx)).rejects.toThrow(
-      /unknown skill/,
-    );
-    await expect(tools.tw_open.execute({ skill: "wayfinder", effort: "  " }, ctx)).rejects.toThrow(
-      /non-empty effort/,
-    );
+    await expect(
+      tools.tw_open.execute({ skill: "no-such-skill", effort: "e" }, ctx),
+    ).rejects.toThrow(/unknown skill/);
+    await expect(
+      tools.tw_open.execute({ skill: "wayfinder", effort: "  " }, ctx),
+    ).rejects.toThrow(/non-empty effort/);
     // None of the failed validations disclosed anything.
     expect(ctx.getActiveTools()).toEqual([...IDLE]);
   });
@@ -227,18 +293,34 @@ describe("disclosure core: tw_open", () => {
     await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, ctx);
     await tools.tw_open.execute({ skill: "skill-creator", effort: "e" }, ctx);
 
-    const result = (await tools.tw_close.execute({ skill: "skill-creator" }, ctx)) as ToolResult;
+    const result = (await tools.tw_close.execute(
+      { skill: "skill-creator" },
+      ctx,
+    )) as ToolResult;
     expect(result.text).toContain("Closed skill-creator");
     expect(result.details.closed).toBe(true);
     // The closed skill's own tools are gone (tw_show stays declared: the open
     // wayfinder phase discloses it too).
     for (const tool of ["skill_validate", "skill_scaffold", "skill_discover"]) {
-      expect(active, `${tool} is skill-creator's own and leaves with it`).not.toContain(tool);
+      expect(
+        active,
+        `${tool} is skill-creator's own and leaves with it`,
+      ).not.toContain(tool);
     }
     // The still-open phase keeps its own tools, and tw_close stays declared
     // because a skill is still open.
-    for (const tool of ["tw_frontier", "tw_list", "tw_write_section", "tw_get", "tw_close", "tw_open", "tw_next"]) {
-      expect(active, `${tool} must survive closing the nested skill`).toContain(tool);
+    for (const tool of [
+      "tw_frontier",
+      "tw_list",
+      "tw_write_section",
+      "tw_get",
+      "tw_close",
+      "tw_open",
+      "tw_next",
+    ]) {
+      expect(active, `${tool} must survive closing the nested skill`).toContain(
+        tool,
+      );
     }
   });
 
@@ -252,7 +334,12 @@ describe("disclosure core: tw_open", () => {
     // dispatcher trio stays, closer included, so a lost open set can still be
     // diagnosed.
     expect(active).toEqual(expect.arrayContaining([...IDLE]));
-    for (const tool of ["tw_frontier", "tw_list", "tw_write_section", "tw_get"]) {
+    for (const tool of [
+      "tw_frontier",
+      "tw_list",
+      "tw_write_section",
+      "tw_get",
+    ]) {
       expect(active).not.toContain(tool);
     }
   });
@@ -263,7 +350,10 @@ describe("disclosure core: tw_open", () => {
     await tools.tw_open.execute({ skill: "wayfinder", effort: "e" }, ctx);
     const before = [...active];
 
-    const result = (await tools.tw_close.execute({ skill: "skill-creator" }, ctx)) as ToolResult;
+    const result = (await tools.tw_close.execute(
+      { skill: "skill-creator" },
+      ctx,
+    )) as ToolResult;
     expect(result.details.closed).toBe(false);
     expect(result.details.reason).toContain("not open");
     expect(active).toEqual(before);
@@ -273,7 +363,9 @@ describe("disclosure core: tw_open", () => {
 describe("disclosure core: tw_next", () => {
   let tools: Record<string, { description: string; execute: Function }>;
 
-  beforeAll(() => { tools = createTools(); });
+  beforeAll(() => {
+    tools = createTools();
+  });
 
   test("outside a skill it answers in short prose and points at the opener", async () => {
     const ctx = disclosureCtx([...IDLE]);
@@ -300,7 +392,9 @@ describe("disclosure core: tw_next", () => {
   test("it never errors, whatever the arguments", async () => {
     const idleCtx = disclosureCtx([...IDLE]);
     await expect(tools.tw_next.execute({}, idleCtx)).resolves.toBeTruthy();
-    await expect(tools.tw_next.execute({ stray: "junk" }, idleCtx)).resolves.toBeTruthy();
+    await expect(
+      tools.tw_next.execute({ stray: "junk" }, idleCtx),
+    ).resolves.toBeTruthy();
 
     const active = [...IDLE];
     const workingCtx = disclosureCtx(active);

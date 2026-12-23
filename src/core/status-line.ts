@@ -17,7 +17,12 @@ import type { ArtifactRef, PhaseKind } from "./phase-state.js";
 import { oneLine } from "./shape.js";
 
 /** The detail levels, least to most. Each level includes the one before it. */
-export const LIVE_DETAIL_LEVELS = ["off", "phase", "position", "detail"] as const;
+export const LIVE_DETAIL_LEVELS = [
+  "off",
+  "phase",
+  "position",
+  "detail",
+] as const;
 
 export type LiveDetail = (typeof LIVE_DETAIL_LEVELS)[number];
 
@@ -26,7 +31,10 @@ export const DEFAULT_LIVE_DETAIL: LiveDetail = "position";
 
 /** True when a settings value names a detail level. */
 export function isLiveDetail(value: unknown): value is LiveDetail {
-  return typeof value === "string" && (LIVE_DETAIL_LEVELS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (LIVE_DETAIL_LEVELS as readonly string[]).includes(value)
+  );
 }
 
 /** The artifact in flight, as the composition needs it: a slug and its kind. */
@@ -76,15 +84,23 @@ function formatSpendCost(amount: number): string {
  * with no spend yet draws nothing rather than inventing a zero total.
  */
 export function spendSegment(totals: SpendTotals): LiveSegment | null {
-  const effortCost = Number.isFinite(totals.effortCost) && totals.effortCost > 0 ? totals.effortCost : 0;
-  const ticketCost = Number.isFinite(totals.ticketCost) && totals.ticketCost > 0 ? totals.ticketCost : 0;
+  const effortCost =
+    Number.isFinite(totals.effortCost) && totals.effortCost > 0
+      ? totals.effortCost
+      : 0;
+  const ticketCost =
+    Number.isFinite(totals.ticketCost) && totals.ticketCost > 0
+      ? totals.ticketCost
+      : 0;
   const currentTicket =
-    typeof totals.currentTicket === "string" && totals.currentTicket.trim() !== ""
+    typeof totals.currentTicket === "string" &&
+    totals.currentTicket.trim() !== ""
       ? totals.currentTicket.trim()
       : null;
   if (effortCost === 0 && currentTicket === null) return null;
   const parts = [`${formatSpendCost(effortCost)} effort`];
-  if (currentTicket !== null) parts.push(`${formatSpendCost(ticketCost)} ticket`);
+  if (currentTicket !== null)
+    parts.push(`${formatSpendCost(ticketCost)} ticket`);
   return { text: parts.join(" · "), priority: SPEND_SEGMENT_PRIORITY };
 }
 
@@ -123,7 +139,9 @@ function kindWord(position: LiveLinePosition): string {
 function positionSegment(position: LiveLinePosition): string {
   if (position.inFlight !== null) {
     const kind = kindWord(position);
-    return oneLine(`${position.inFlight.slug} (${kind} ${ordinal(position)} of ${position.total})`);
+    return oneLine(
+      `${position.inFlight.slug} (${kind} ${ordinal(position)} of ${position.total})`,
+    );
   }
   if (position.total > 0) {
     return `${ordinal(position)} of ${position.total}`;
@@ -165,12 +183,18 @@ export function composeLiveLine(input: LiveLineInput): string {
   if (input.spend !== null && input.spend !== undefined && input.spend !== "") {
     parts.push(input.spend);
   }
-  if (input.children !== null && input.children !== undefined && input.children !== "") {
+  if (
+    input.children !== null &&
+    input.children !== undefined &&
+    input.children !== ""
+  ) {
     parts.push(input.children);
   }
   if (input.note !== null && input.note !== undefined && input.note !== "") {
     parts.push(input.note);
   }
 
-  return parts.length === 1 ? parts[0]! : `${parts[0]}: ${parts.slice(1).join(" · ")}`;
+  return parts.length === 1
+    ? parts[0]!
+    : `${parts[0]}: ${parts.slice(1).join(" · ")}`;
 }

@@ -58,22 +58,54 @@ so the ticket chain stops there, while the close-out CI gate falls back to its
 single-command heuristic when no config exists.
 
 The gate is a step of the per-ticket chain, placed after the tdd step and
-before the verify dispatch. A failing command passes the ticket back to
-implementation inside the rung's remaining wall-clock budget; only a spent
-budget climbs the escalation ladder. A short output rides in the brief; a
-longer one keeps its first lines inline and writes the full output to a file
-under the OS temporary directory
+before the verify dispatch. A failing command is a repair trigger: the chain
+dispatches the bounded mechanical repairer (`loop-repairer`) through the repair
+gateway with the gate failure brief and the gate record, commits its accepted
+paths, and re-runs the gate with the same implementation result. Repeated
+failures therefore climb the escalation ladder once the rung's shared
+per-attempt recovery allowance (two actions across verifier feedback, deviation
+send-back, and repair) or the remaining wall-clock budget is spent. A short
+output rides in the brief; a longer one keeps its first lines inline and writes
+the full output to a file under the OS temporary directory
 (`task-workflow-gate/<effort>/<ticket>/<name>.log`), not under the effort's
 `.work/`. When that file cannot be created or written, the gate keeps the head
 lines inline and omits the path: the record still carries the command's name,
 its exit status and its first lines, so the rung ends with its row and the loop
 writes its report instead of the write error escaping the run. The gate's
-results are carried into the briefs of the agents that review the ticket after
-the gate (verify, deviation and landing), of the ladder's diagnostic agent, and
-of the advisory reviewer and the effort reviewer, so they know the commands ran
-and do not re-run them. The close-out CI gate reads the same
-config when it exists, and falls back to its single-command heuristic when it
-does not.
+results are carried into the briefs of the repairer, of the agents that review
+the ticket after the gate (verify, deviation and landing), of the ladder's
+diagnostic agent, and of the advisory reviewer and the effort reviewer, so they
+know the commands ran and do not re-run them. The close-out CI gate reads the
+same config when it exists, and falls back to its single-command heuristic when
+it does not.
+
+### Repository commands and personal loop settings
+
+The committed project file `.pi/settings.json` carries this repository's
+command configuration and nothing else: `typecheck`, `typecheck:tests`, `test`
+with a 600 second timeout, `lint: null`, and `format` running the non-mutating
+`npm run format:check`. Because the file is committed, every clone and every CI
+run uses the same commands.
+
+Personal loop settings belong in the global file `~/.pi/agent/settings.json`
+instead, for example a different `taskWorkflow.loop.ticketBudget` from the
+default 5:
+
+```json
+{
+  "taskWorkflow": {
+    "loop": {
+      "ticketBudget": 8
+    }
+  }
+}
+```
+
+Committed project commands and global personal loop settings coexist: the
+reader reads both files, project keys win key by key, and a key only the global
+file sets, such as a personal `ticketBudget`, still applies. There is no third
+local project settings path, so a personal override placed in the project file
+would be committed and shared with everyone.
 
 ## The per-role model map (`taskWorkflow.models`)
 
@@ -92,14 +124,15 @@ through the same settings reader as `taskWorkflow.commands`:
 ```
 
 The workflow passes an entry as the `model` on the sub-agent request for the
-fifteen roles the loop dispatches itself, keyed by the exact agent names it
+sixteen roles the loop dispatches itself, keyed by the exact agent names it
 already uses:
 
 `loop-tdd-worker`, `loop-slice-verifier`, `loop-deviation-reporter`,
 `loop-land-worker`, `loop-ci-fixer`, `loop-harvest-worker`,
 `loop-architecture-reconciler`, `loop-advisory-reviewer`,
 `loop-coherence-refactorer`, `loop-test-runner`, `loop-effort-reviewer`,
-`loop-triage`, `loop-pr-writer`, `loop-diagnostic` and `loop-split`.
+`loop-triage`, `loop-pr-writer`, `loop-diagnostic`, `loop-split`, and
+`loop-repairer`.
 
 The `/wayfinder` command's background children go through pi-subagents' `worker`
 agent, so `taskWorkflow.models.worker` sets their model through the same lookup.
@@ -144,8 +177,13 @@ The loop reads its keys from the same `taskWorkflow` settings seam.
 
 - **`taskWorkflow.loop.ticketBudget`** is the ceiling on tickets the effort
   loop may create after the first review, default 5. It must be a non-negative
-  integer; a malformed value is one diagnostic and falls back to 5. Reaching
-  the budget stops the loop and hands the effort back.
+  integer; a malformed value is one diagnostic and falls back to 5. A review
+  round creates at most the remaining allowance. The loop stops for budget
+  and hands the effort back only when triage proposes more tickets than the
+  remaining allowance permits, including a spent budget with proposals. When
+  the proposals fit the allowance, including a spent budget with no new
+  proposals, the round proceeds through the existing follow-up,
+  waived-disposition, loopback, and acceptance outcomes.
 - The ticket escalation ladder's light settings sit beside
   `taskWorkflow.loop.ticketBudget`, nested under `taskWorkflow.loop.ladder`:
   - **`rungTwoMultiplier`** is rung 2's wall-clock multiplier over the original
@@ -166,13 +204,49 @@ The defaults are `rungTwoMultiplier` 1.5, `redeployMinPercent` 100,
 - A redeploy runs as rung 4 at a budget between `redeployMinPercent` and
   `redeployMaxPercent` percent of the original budget, clamped in code, with an
   automatic escalation if it fails.
-- A split runs through the split agent (`loop-split`). A verifier refusal and
-  a scope stop do not climb the ladder.
+- A split runs through the split agent (`loop-split`). A verifier refusal
+  feeds its findings back to the implementation worker and repeats
+  implementation, command gate, and verification within the rung's recovery
+  allowance of two automated recovery actions; when that allowance or the
+  rung's remaining wall-clock budget is spent, the refusal climbs with the
+  findings in the failure detail. A blocked or cancelled verifier dispatch
+  remains a refused stop, and a missing verdict marker still gets one retry.
+- A deviation is recorded in the deviation ledger rather than stopping the
+  chain, and the deviation step runs for bug tickets as well as feature
+  tickets. A spirit contradiction with a feasible, justified in-scope fix
+  consumes one recovery unit and sends the work back to the implementation
+  worker with guidance; an infeasible or unjustified one climbs with the
+  deviation and the feasibility justification as failure detail. Deviation
+  rows are excluded from spend totals and resume selection.
+- The recorded deviations travel to later tickets and the reviewing steps
+  (implementation, verification, the deviation reporter, the reconciler, the
+  advisory and effort reviewers, and triage) through the volatile
+  `deviations` task-layer pointer, computed from the ledger at dispatch time.
+  The end-of-effort report, the hand-back summary and timeline entry, and the
+  finalize review body each render one deviations section from the ledger, and
+  the hand-back's operator list names the deviations decision beside
+  changesets, archive, and landing.
+- A failing command gate, a refresh conflict, and a landing conflict go to
+  the bounded mechanical repairer (`loop-repairer`) within the same recovery
+  allowance and the remaining rung budget; the loop commits the accepted
+  paths, continues a conflicted rebase, re-runs the gate and verification when
+  source changed, retries the landing, and records one `repair` journal row. A
+  landing retry that finds the ticket diff already applied treats it as merged
+  and deletes the ticket branch only on success. A repairer that reports the
+  failure unrepairable, or a conflict that exhausts the allowance, aborts the
+  rebase or landing merge cleanly and climbs with its failure detail, and one
+  that needs another ticket's contract records a deviation and climbs without
+  applying it. Closeout CI fix-forward writes the same repair row with trigger
+  `ci` while keeping its one-fix-forward bound and `ci-red` stop. The loop
+  report renders the repair count and outcome summary at report level, after
+  the deviations section and before the budget line, and repair rows are
+  excluded from spend totals and resume selection.
 - A rung's wall-clock budget bounds the whole attempt: the time spent in the
   tdd loop, the command gate, and every dispatch in the attempt is deducted
   from it, and each later dispatch receives what remains as its timeout instead
   of the full rung budget. When the budget is spent before a step starts, the
-  attempt climbs the ladder; a verifier refusal and a scope stop do not climb.
+  attempt climbs the ladder; a blocked or cancelled verification does not
+  climb.
 - The ladder's position for a ticket sits in the run journal for resume; the
   final hand-back offers redeploy, split, or return to planning, leaves the
   ticket in progress, and stops the loop. Re-running `/effort-loop` after the

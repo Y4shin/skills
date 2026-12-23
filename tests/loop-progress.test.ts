@@ -8,8 +8,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
-import { runTicketChain as runChain, type TicketChainInput } from "../src/loop/chain.js";
-import { createLoopCommandHandler, registerLoopCommand } from "../src/loop/command.js";
+import {
+  runTicketChain as runChain,
+  type TicketChainInput,
+} from "../src/loop/chain.js";
+import {
+  createLoopCommandHandler,
+  registerLoopCommand,
+} from "../src/loop/command.js";
 import {
   DELEGATION_REQUEST_EVENT,
   DELEGATION_RESPONSE_EVENT,
@@ -106,7 +112,9 @@ function structured(fields: unknown): FakeAnswer {
   return { value: { status: "ok", fields } };
 }
 
-function stubBus(responder: (request: DelegationRequest) => FakeAnswer): DelegationEventBus {
+function stubBus(
+  responder: (request: DelegationRequest) => FakeAnswer,
+): DelegationEventBus {
   const handlers = new Map<string, Set<BusHandler>>();
   const deliver = (event: string, data: unknown): void => {
     for (const handler of [...(handlers.get(event) ?? [])]) handler(data);
@@ -135,13 +143,21 @@ function stubBus(responder: (request: DelegationRequest) => FakeAnswer): Delegat
       const response =
         "transport" in answer
           ? { ...base, ...answer.transport }
-          : { ...base, status: "completed", result: { kind: "structured", value: answer.value } };
+          : {
+              ...base,
+              status: "completed",
+              result: { kind: "structured", value: answer.value },
+            };
       queueMicrotask(() => deliver(DELEGATION_RESPONSE_EVENT, response));
     },
   };
 }
 
-const PASSING_COMMAND_RUN = async () => ({ code: 0, output: "", durationMs: 0 });
+const PASSING_COMMAND_RUN = async () => ({
+  code: 0,
+  output: "",
+  durationMs: 0,
+});
 
 const CHAIN_COMMANDS = {
   typecheck: null,
@@ -191,14 +207,38 @@ function chainAnswer(repo: string, request: DelegationRequest): FakeAnswer {
     case "loop-slice-verifier":
       return structured({ verdict: "pass", findings: [] });
     case "loop-deviation-reporter":
-      return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+      return structured({
+        divergences: [],
+        out_of_scope: false,
+        api_surface_changed: false,
+        categories: [],
+        spirit_divergence: false,
+        fix_feasible: false,
+        feasibility_reason: "",
+        send_back: "",
+      });
     case "loop-land-worker":
       runGit(repo, ["checkout", "-q", "effort/demo"]);
-      runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): One"]);
+      runGit(repo, [
+        "merge",
+        "--no-ff",
+        "ticket/one",
+        "-m",
+        "ticket(one): One",
+      ]);
       runGit(repo, ["branch", "-d", "ticket/one"]);
-      return structured({ merged: true, branch_deleted: true });
+      return structured({
+        merged: true,
+        branch_deleted: true,
+        conflict_paths: [],
+      });
     default:
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
   }
 }
 
@@ -224,7 +264,11 @@ describe("a ticket chain's step progress", () => {
 
     expect(result.outcome).toBe("landed");
     expect(events.every((event) => event.kind === "step")).toBe(true);
-    expect(events.every((event) => event.effort === "demo" && event.ticket === "one")).toBe(true);
+    expect(
+      events.every(
+        (event) => event.effort === "demo" && event.ticket === "one",
+      ),
+    ).toBe(true);
     expect(events.map((event) => event.step)).toEqual([
       "branch",
       "gate",
@@ -301,7 +345,12 @@ describe("a ticket chain's step progress", () => {
     );
 
     expect(result.outcome).toBe("uncertainty");
-    expect(events.map((event) => event.step)).toEqual(["branch", "gate", "state", "uncertainty"]);
+    expect(events.map((event) => event.step)).toEqual([
+      "branch",
+      "gate",
+      "state",
+      "uncertainty",
+    ]);
   });
 
   test("emits diagnostic when the ladder reaches the diagnostic agent", async () => {
@@ -311,7 +360,10 @@ describe("a ticket chain's step progress", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the ticket needs a plan" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the ticket needs a plan",
+        });
       }
       return chainAnswer(repo, request);
     });
@@ -330,7 +382,12 @@ describe("a ticket chain's step progress", () => {
     );
 
     expect(result.outcome).toBe("escalated");
-    expect(events.map((event) => event.step)).toEqual(["branch", "gate", "state", "diagnostic"]);
+    expect(events.map((event) => event.step)).toEqual([
+      "branch",
+      "gate",
+      "state",
+      "diagnostic",
+    ]);
   });
 });
 
@@ -363,22 +420,44 @@ function fullDriveResponder(repo: string) {
       case "loop-slice-verifier":
         return structured({ verdict: "pass", findings: [] });
       case "loop-deviation-reporter":
-        return structured({ divergences: [], out_of_scope: false, api_surface_changed: false });
+        return structured({
+          divergences: [],
+          out_of_scope: false,
+          api_surface_changed: false,
+          categories: [],
+          spirit_divergence: false,
+          fix_feasible: false,
+          feasibility_reason: "",
+          send_back: "",
+        });
       case "loop-land-worker":
         runGit(repo, ["checkout", "-q", "effort/demo"]);
-        runGit(repo, ["merge", "--no-ff", "ticket/one", "-m", "ticket(one): landed"]);
+        runGit(repo, [
+          "merge",
+          "--no-ff",
+          "ticket/one",
+          "-m",
+          "ticket(one): landed",
+        ]);
         runGit(repo, ["branch", "-d", "ticket/one"]);
-        return structured({ merged: true, branch_deleted: true });
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
       case "loop-harvest-worker":
         return structured({
           documentation_updates: [],
-          ticket_note: "The close-out for one landed through the loop's own writers.",
+          ticket_note:
+            "The close-out for one landed through the loop's own writers.",
         });
       case "loop-architecture-reconciler": {
         reconcileAttempts += 1;
         return reconcileAttempts === 1
           ? structured({ sections: [] })
-          : structured({ sections: [{ section: "Layout", body: "The reconciled shape." }] });
+          : structured({
+              sections: [{ section: "Layout", body: "The reconciled shape." }],
+            });
       }
       case "loop-advisory-reviewer":
         return structured({ findings: [] });
@@ -389,12 +468,20 @@ function fullDriveResponder(repo: string) {
       case "loop-effort-reviewer":
         return structured({
           findings: [],
-          effort_claim: { verdict: "holds", evidence: "The map and the code agree." },
+          effort_claim: {
+            verdict: "holds",
+            evidence: "The map and the code agree.",
+          },
         });
       case "loop-triage":
         return structured({ ticket_proposals: [], dispositions: [] });
       default:
-        return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+        return {
+          transport: {
+            status: "failed",
+            error: `unexpected agent ${request.agent}`,
+          },
+        };
     }
   };
 }
@@ -435,11 +522,21 @@ describe("the drive's progress events", () => {
     ]);
     expect(events.every((event) => event.effort === "demo")).toBe(true);
     expect(events[0]).toEqual({ kind: "effort-start", effort: "demo" });
-    expect(events.find((event) => event.kind === "ticket-start")?.ticket).toBe("one");
-    expect(events.find((event) => event.kind === "ticket-closed")?.ticket).toBe("one");
-    expect(events.find((event) => event.kind === "level-reconciled")?.detail).toContain("level");
-    expect(events.find((event) => event.kind === "effort-pass")?.detail).toContain("passed");
-    expect(events.find((event) => event.kind === "review")?.detail).toContain("accepted");
+    expect(events.find((event) => event.kind === "ticket-start")?.ticket).toBe(
+      "one",
+    );
+    expect(events.find((event) => event.kind === "ticket-closed")?.ticket).toBe(
+      "one",
+    );
+    expect(
+      events.find((event) => event.kind === "level-reconciled")?.detail,
+    ).toContain("level");
+    expect(
+      events.find((event) => event.kind === "effort-pass")?.detail,
+    ).toContain("passed");
+    expect(events.find((event) => event.kind === "review")?.detail).toContain(
+      "accepted",
+    );
     for (const event of events) {
       const line = progressLine(event);
       expect(line.startsWith("effort-loop:")).toBe(true);
@@ -490,26 +587,34 @@ describe("the command's progress notifications", () => {
     const commands = new Map<string, CommandOptions>();
     const messages: Array<{ message: unknown; options: unknown }> = [];
     registerLoopCommand({
-      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      registerCommand: (name: string, options: CommandOptions) =>
+        commands.set(name, options),
       events: bus,
       exec: fakeExec(repo),
-      sendMessage: (message: unknown, options?: unknown) => messages.push({ message, options }),
+      sendMessage: (message: unknown, options?: unknown) =>
+        messages.push({ message, options }),
     } as unknown as Parameters<typeof registerLoopCommand>[0]);
-    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const notifications: Array<{ message: string; level: string | undefined }> =
+      [];
 
     await withIsolatedAgentDir(async () => {
       await commands.get("effort-loop")!.handler("demo", {
         cwd: repo,
         hasUI: true,
         ui: {
-          notify: (message: string, level?: string) => notifications.push({ message, level }),
+          notify: (message: string, level?: string) =>
+            notifications.push({ message, level }),
         },
       });
     });
 
-    const progress = notifications.filter((entry) => !entry.message.includes("\n"));
+    const progress = notifications.filter(
+      (entry) => !entry.message.includes("\n"),
+    );
     expect(progress.length).toBeGreaterThanOrEqual(7);
-    expect(progress.every((entry) => entry.message.startsWith("effort-loop:"))).toBe(true);
+    expect(
+      progress.every((entry) => entry.message.startsWith("effort-loop:")),
+    ).toBe(true);
     expect(progress.every((entry) => entry.level === "info")).toBe(true);
     const joined = progress.map((entry) => entry.message).join("\n");
     for (const marker of [
@@ -525,7 +630,9 @@ describe("the command's progress notifications", () => {
       expect(joined).toContain(marker);
     }
     // The warning seam is never used on an accepted run.
-    expect(notifications.some((entry) => entry.level === "warning")).toBe(false);
+    expect(notifications.some((entry) => entry.level === "warning")).toBe(
+      false,
+    );
     // The only triggered-turn message is the hand-back summary, never a progress line.
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options).toEqual({ triggerTurn: true });
@@ -541,9 +648,17 @@ describe("the command's progress notifications", () => {
         return { transport: { status: "failed", error: "worker crashed" } };
       }
       if (request.agent === "loop-diagnostic") {
-        return structured({ outcome: "escalate", proposal: "the ticket needs a plan" });
+        return structured({
+          outcome: "escalate",
+          proposal: "the ticket needs a plan",
+        });
       }
-      return { transport: { status: "failed", error: `unexpected agent ${request.agent}` } };
+      return {
+        transport: {
+          status: "failed",
+          error: `unexpected agent ${request.agent}`,
+        },
+      };
     });
     interface CommandOptions {
       handler: (args: string, ctx: unknown) => Promise<void>;
@@ -551,32 +666,42 @@ describe("the command's progress notifications", () => {
     const commands = new Map<string, CommandOptions>();
     const messages: Array<{ message: unknown; options: unknown }> = [];
     registerLoopCommand({
-      registerCommand: (name: string, options: CommandOptions) => commands.set(name, options),
+      registerCommand: (name: string, options: CommandOptions) =>
+        commands.set(name, options),
       events: bus,
       exec: fakeExec(repo),
-      sendMessage: (message: unknown, options?: unknown) => messages.push({ message, options }),
+      sendMessage: (message: unknown, options?: unknown) =>
+        messages.push({ message, options }),
     } as unknown as Parameters<typeof registerLoopCommand>[0]);
-    const notifications: Array<{ message: string; level: string | undefined }> = [];
+    const notifications: Array<{ message: string; level: string | undefined }> =
+      [];
 
     await withIsolatedAgentDir(async () => {
       await commands.get("effort-loop")!.handler("demo", {
         cwd: repo,
         hasUI: true,
         ui: {
-          notify: (message: string, level?: string) => notifications.push({ message, level }),
+          notify: (message: string, level?: string) =>
+            notifications.push({ message, level }),
         },
       });
     });
 
-    const progress = notifications.filter((entry) => !entry.message.includes("\n"));
+    const progress = notifications.filter(
+      (entry) => !entry.message.includes("\n"),
+    );
     expect(progress.length).toBeGreaterThan(0);
-    expect(progress.every((entry) => entry.message.startsWith("effort-loop:"))).toBe(true);
+    expect(
+      progress.every((entry) => entry.message.startsWith("effort-loop:")),
+    ).toBe(true);
     expect(progress.every((entry) => entry.level === "info")).toBe(true);
     // The stop report is still a warning; no progress line is.
     const warnings = notifications.filter((entry) => entry.level === "warning");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]!.message).toContain("escalated");
-    expect(progress.some((entry) => entry.message.includes("escalated"))).toBe(false);
+    expect(progress.some((entry) => entry.message.includes("escalated"))).toBe(
+      false,
+    );
     // No progress line was sent as a triggered-turn message.
     expect(messages).toHaveLength(1);
     expect(messages[0]!.options).toEqual({ triggerTurn: true });

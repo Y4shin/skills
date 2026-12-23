@@ -55,6 +55,9 @@ Run these always:
 - `npm run typecheck` -- type-check `src/**` without emitting
 - `npm run typecheck:tests` -- type-check `tests/**` through
   `tsconfig.test.json` (the base config includes `src/**` only)
+- `npm run format:check` -- the non-mutating Prettier check
+  (`prettier --check .`), the same command the committed gate entry and CI
+  run
 
 When the installed `node_modules` desyncs from `package.json` (npm marks the
 packages `invalid`), these commands fail with a fixed, pre-existing set:
@@ -81,6 +84,29 @@ Run if asked (by number):
 
 A single test file, for manual use only (not part of the gated protocol):
 `npx vitest run <file>`.
+
+## Formatting
+
+Prettier 3 is a developer dependency configured by the committed `.prettierrc`
+at Prettier's default style values written out explicitly (80 columns, two
+spaces, double quotes, semicolons, trailing commas, LF), not tuned to the
+existing code. Two scripts split the write from the check: `npm run format`
+(`prettier --write .`) rewrites the tree, and `npm run format:check`
+(`prettier --check .`) never mutates it. This repository's committed
+`.pi/settings.json` maps the gate's `format` entry to the check, because a
+command gate must not touch the working tree; CI runs the check as its last
+step, after `npm test`.
+
+Markdown is outside the formatting scope: `.prettierignore` lists `*.md`
+alongside the generated, vendored and local trees (`node_modules/`, `dist/`,
+`coverage/`, `package-lock.json`, `devenv.lock`, `.playwright-mcp/`, `.devenv/`,
+`.pi-subagents/`, `prototypes/`, `evals/out/`, `evals/fixtures/`, `docs/tasks/`,
+`skills/**/vendor/`, `**/.work/`). A prose edit needs no formatter run, and
+Prettier never rewrites a skill or docs page. A code or configuration edit runs
+`npm run format` before the gate; a Prettier upgrade or config change that
+reformats files is its own change, because it touches every code file in the
+tree and starts a new clean baseline.
+
 ## Running on Windows
 
 The suite runs natively on Windows against a real clone; it is not Linux-only.
@@ -386,7 +412,7 @@ suite normally; do not exclude this file.
   splits on `^## ` and returns the section holding the marker, so a claim is
   asserted inside its own section rather than anywhere on the page. A doc
   list that mirrors a code list is pinned against the source (`LOOP_AGENTS`
-  from `src/agents/loop-agent-sources.ts` for the fifteen model-map role
+  from `src/agents/loop-agent-sources.ts` for the sixteen model-map role
   names) rather than a copied literal, so a new preset fails the docs test
   instead of leaving the page stale; relative links resolve from the page's
   own directory, and the four H2 sections of each touched skill page are
@@ -434,7 +460,7 @@ suite normally; do not exclude this file.
   in `tests/skills.test.ts`.
 - **Generated agent files:** part of every agent definition is generated, so
   a hand edit there either gets overwritten or fails a test. The frontmatter
-  `outputSchema` block of the fifteen `agents/loop-*.md` files is rendered from
+  `outputSchema` block of the sixteen `agents/loop-*.md` files is rendered from
   the step's fields schema in `src/loop/steps.ts` through `envelopeSchema()`
   (`src/agents/loop-agent-sources.ts`), and the procedure text a role agent
   shares with its `loop-*` counterpart lives once under
@@ -447,8 +473,8 @@ suite normally; do not exclude this file.
   also updates two order-pinned role lists: `AGENTS` in
   `tests/loop-agents.test.ts` (asserted equal to `LOOP_AGENTS` in order) and
   `LOOP_ROLE_NAMES` in `tests/loop-delegation.test.ts` (the roles the empty-map
-  dispatch test walks, fifteen with the ladder's `loop-diagnostic` and
-  `loop-split`). The sync script
+  dispatch test walks, sixteen with the ladder's `loop-diagnostic`, `loop-split`,
+  and the bounded `loop-repairer`). The sync script
   (`scripts/sync-loop-agents.mjs`) loads its TypeScript source through
   `vitest/node`'s Vite SSR loader because plain Node type stripping cannot
   resolve the repo's `.js`-suffixed TS import specifiers; follow that pattern
@@ -456,8 +482,8 @@ suite normally; do not exclude this file.
 - **Layered loop prompts (prompt-layers):** every loop sub-agent prompt is
   three blocks composed by `src/loop/prompt-layers.ts` (the effort layer, the
   phase-and-role layer, the task layer), and `tests/prompt-layers.test.ts`
-  pins that shape across the step composers in its `COMPOSERS` array (thirteen
-  of the module's fifteen today: the ladder's `diagnosticRequest` and
+  pins that shape across the step composers in its `COMPOSERS` array (fourteen
+  of the module's sixteen today: the ladder's `diagnosticRequest` and
   `splitRequest` are not in the list): the layers render in order, the task
   layer puts `effort:` first, then the
   effort-stable pointers (`architecture`, `effort_branch`, `map`,
@@ -508,7 +534,7 @@ suite normally; do not exclude this file.
   (`phase:wayfinder:<subtype>`) stays stable per task type; the background
   children use `subagentPrompt` instead, with their subtype
   (`research`/`prototype`) as `role`. Those role labels sit outside the
-  fifteen loop labels because nothing reads a role label back, and the
+  sixteen loop labels because nothing reads a role label back, and the
   per-subtype ids are what let the reconcile injection re-emit its own phase
   block. See `tests/main-thread-prompt.test.ts` and
   `tests/wayfinder-command.test.ts`.
@@ -677,7 +703,7 @@ suite normally; do not exclude this file.
   `models` block or a non-string entry dispatches as today with nothing shown
   to the operator (`taskWorkflow.commands` surfaces its diagnostics; this key
   does not). The "no default model ids ship" claim is pinned twice: over an
-  empty map each of the fifteen loop role names sends no `model` key at all, and
+  empty map each of the sixteen loop role names sends no `model` key at all, and
   a corpus assertion walks every `agents/*.md` preset and asserts no `model:`
   frontmatter line, so a new preset that carries one fails it. See
   `tests/loop-delegation.test.ts`, and `tests/loop-closeout.test.ts` for the
@@ -718,8 +744,8 @@ suite normally; do not exclude this file.
   asserting the written file compares against that helper and cleans it up
   with `rmSync`. See `tests/command-gate.test.ts`.
 - **The gate record rides the task layer only.** `gateBrief(record, warnings?)`
-  is the one rendering: the chain puts it on `StepPointers.gate` for the verify,
-  deviation and land briefs after the command gate passes, and the drive
+  is the one rendering: the chain puts it on `StepPointers.gate` for the repair,
+  verify, deviation and land briefs after the command gate passes, and the drive
   renders the last ticket chain's `ChainResult.gate` once through its private
   `effortGateBrief` and hands it to the advisory and effort reviewers through
   the `gate` field of `EffortPassInput` and `ReviewLoopInput`. Two things a
@@ -804,10 +830,26 @@ suite normally; do not exclude this file.
   budget) and the attempt history off
   `readJournal(effort, repo).filter((row) => row.kind === "rung")` as
   `${event}:${rung}` pairs, `start` rows carrying `budgetMs` and `end` rows
-  `outcome` plus the evidence. A verifier `refuse` or a deviation
-  `out_of_scope: true` writes only `["start:1", "end:1"]` and dispatches no
-  diagnostic; a landed ticket writes `["start:1", "end:1"]` with
-  `outcome: "landed"`. Climbing re-dispatches the same step inside one chain,
+  `outcome` plus the evidence. A deviation stub must answer the full schema
+  (`categories`, `spirit_divergence`, `fix_feasible`, `feasibility_reason`,
+  `send_back`), and the deviation step runs for bug tickets as well as feature
+  tickets. A tolerable deviation (`spirit_divergence: false`, even with
+  `out_of_scope: true`) records a ledger row and lands with only
+  `["start:1", "end:1"]` and dispatches no diagnostic, while a clean report
+  (`spirit_divergence: false`, no named divergences, both boundary flags false)
+  lands with no ledger row at all and only `ChainResult.deviation` carrying the
+  judgment; an infeasible or
+  unjustified spirit divergence climbs through rungs 1 and 2 to the diagnostic
+  with its divergences and feasibility justification in the end row's detail;
+  a feasible spirit divergence consumes the shared recovery allowance as a
+  send-back and repeats implementation, gate, verification, and the deviation
+  step. A verifier `refuse` feeds its findings back up to the rung's two-action
+  recovery allowance and climbs with the findings in the end row's detail once
+  the allowance is spent, so a refuse-all fixture climbs through rungs 1 and 2
+  before the diagnostic sees the findings, while a blocked or cancelled
+  verifier stops with `["start:1", "end:1"]`; a landed ticket writes
+  `["start:1", "end:1"]` with `outcome: "landed"`. Climbing re-dispatches
+  the same step inside one chain,
   so `delegationNodeId` suffixes the attempt (`tdd.one`, `tdd-2.one`,
   `tdd-3.one`) and `resetDelegationNodeIds()` in `beforeEach` keeps runs apart;
   `ChainResult.refs` is cleared per rung and names only the final attempt's
@@ -855,9 +897,403 @@ suite normally; do not exclude this file.
   the arithmetic off the `timeoutMs` on each request in `bus.requests` and the
   outcome off the rung 1 end row's `outcome`, `step` and `detail`: a budget
   spent before a step starts climbs there with no dispatch of that step and a
-  detail naming the `wall-clock budget`. A verifier refusal and a scope stop
-  still stop without climbing, so a budget test keeps the verifier answering
-  `pass`. See `tests/escalation-ladder.test.ts`.
+  detail naming the `wall-clock budget`. A verifier refusal and a feasible
+  deviation send-back both consume the rung's shared recovery allowance before
+  climbing, and an infeasible or unjustified deviation climbs, so a budget test
+  keeps the verifier answering `pass` and the deviation reporter answering a
+  clean report (`spirit_divergence: false`). See
+  `tests/escalation-ladder.test.ts`.
+- **One recovery allowance per rung attempt is the only retry pool, and a
+  verifier refusal feeds back through it.** `src/loop/recovery.ts` exports
+  `RECOVERY_CAP` (2), `RecoveryAction`, `RecoveryAllowance` and
+  `createRecoveryAllowance(cap = RECOVERY_CAP)`. `runAttempt` in
+  `src/loop/chain.ts` creates one allowance inside the attempt, so a climb
+  drops it and the next rung starts a fresh one, and the allowance is an
+  in-memory object bounded by the attempt's remaining wall-clock budget, never
+  a journal row kind or a timer. Two things about the object: `take(action)`
+  ignores the action label (one pool is shared by design, with no per-action
+  bookkeeping), and the cap is normalised (`Number.isFinite` else
+  `RECOVERY_CAP`, then `Math.max(0, Math.trunc(cap))`), so a new automated
+  recovery action consumes the existing object with `allowance.take(...)`
+  rather than creating a second allowance or counter. On the verify path the
+  chain checks the remaining budget before the allowance, so a refusal with no
+  budget left climbs without consuming a unit; both climbs carry the findings
+  in the rung end row's `detail` as `verification refused: <findings> (<why>)`
+  with `<why>` naming the spent allowance or budget. The climbs that call
+  `withVerifierFindings` suffix their detail with `; verifier findings:
+  <findings>` so the diagnostic rung still sees them: the command-gate climbs,
+  the verify climb for a wall-clock budget spent before the verify step runs,
+  and every climb the repair gateway raises, while a tdd, branch, refresh,
+  deviation, or land climb later in the same attempt carries only its own
+  detail.
+  The findings reach the next implementation dispatch through the volatile
+  `findings` pointer: `tddRequest` allowlists it, it never joins
+  `EFFORT_STABLE_POINTERS`, and `tests/loop-steps.test.ts`'s `ALL_POINTERS`
+  table plus the tdd case's `findings:` line move with it. The pointer carries
+  only a refusal no green verification has answered yet: a `pass` clears it, so
+  a deviation send-back that re-enters the implementation cycle never hands the
+  worker a stale refusal (a refusal after a landing-conflict repair never
+  re-enters the cycle at all; it goes to the repairer), while the attempt-scoped
+  record behind the suffix keeps the last refusal's findings for the rest of the
+  attempt. Three consequences
+  for a chain fixture. The implementation, gate and verification sequence now
+  repeats up to cap plus one times per rung attempt, so a tdd stub that writes
+  a file and commits it guards the write on the file not existing (an
+  unguarded second commit fails with nothing to commit) and a gate-call count
+  is per feedback cycle. A
+  verifier stub that answers `refuse` unconditionally no longer stops the
+  chain: it climbs after two feedbacks, so a fixture expecting a stop answers
+  `pass` or answers `loop-diagnostic`. A blocked or cancelled verifier dispatch
+  is still a refused stop carrying the dispatch detail as `reason`, the
+  missing-verdict retry is still one retry, and `ChainResult.findings` is no
+  longer populated on the verify path. A deviation judgment consumes the same
+  allowance with `allowance.take("deviation-send-back")` and appends its
+  guidance to the implementation worker's context, and the chain writes a
+  `deviation` journal row through `appendDeviationRow` in
+  `src/loop/deviations.ts` for each `recorded` judgment naming a divergence and
+  each `sent-back` or `escalated` judgment (`cleanDeviationJudgment` decides
+  what is clean). Spend
+  totals and the unfinished-ticket and starting-rung selectors ignore those
+  rows. See `tests/loop-recovery.test.ts`, `tests/loop-deviations.test.ts`,
+  `tests/escalation-ladder.test.ts`, `tests/loop-chain.test.ts`, and
+  `tests/loop-handback.test.ts`.
+- **Ticket landing is a squash commit, and the stale-branch refresh never
+  fetches.** `LoopGit` in `src/loop/git.ts` owns `rebaseOnto(base)` (answering
+  `up-to-date`, `rebased`, or `conflict` with paths), `rebaseContinue()`
+  (answering `completed` or `conflict` with paths), `rebaseAbort()`,
+  `conflictPaths()`, `mergeAbort()`, and `stagedPaths()` (`git diff --cached
+  --name-only HEAD`, deduplicated and sorted, so a commit's carried path set
+  can be recorded accurately, pinned in `tests/loop-git.test.ts`'s `LoopGit`
+  surface list); the land worker owns
+  the squash landing and the branch deletion in its own child, and the chain
+  only aborts a conflicted landing merge. `runAttempt` checks the ticket branch
+  out at the top of every implementation cycle (recovering from a failed landing
+  or a landing conflict repair that left the effort branch checked out, so a
+  refusal that re-enters the cycle dispatches the worker on the ticket branch)
+  and refreshes it before verification and before landing
+  by checking it out and calling `rebaseOnto` against the local effort branch
+  only when `merge-base --is-ancestor` says it is stale; no `fetch` or `pull`
+  ever runs, and a chain test asserts that off the recorded git runner. A clean
+  stale rebase (`rebased`) re-runs the command gate before verification and
+  before landing, while a current branch does not re-gate; the stale-branch
+  chain test counts the gate runs and records two at verification. The
+  chain's own `tw_state_set task` call leaves `docs/tasks/state.yaml` modified
+  through the chain, so `rebaseOnto` runs `git rebase --autostash <base>`:
+  a plain rebase refuses with unstaged changes, and `rebase --abort` reapplies
+  the autostash, so a conflict test sees the state pointer still modified and
+  no other leftover. `LAND_FIELDS_SCHEMA` requires `conflict_paths` beside
+  `merged` and `branch_deleted`, so every land stub answers all three
+  (`{ merged: true, branch_deleted: true, conflict_paths: [] }` on success);
+  a conflicted squash merge is reported in an ok envelope with
+  `conflict_paths` populated. A refresh or landing conflict dispatches the
+  repairer with `conflict_paths` and the failure detail, commits the accepted
+  paths, continues the rebase when needed, re-runs the command gate and
+  verification when source changed, and retries landing within the allowance.
+  A landing retry that finds the ticket diff already applied treats it as
+  merged and deletes the ticket branch only on success. An unrepairable or
+  exhausted conflict repair aborts the rebase with `rebase --abort` (the
+  autostash reapplies `docs/tasks/state.yaml`) or the merge with
+  `merge --abort` (falling back to `reset --merge` because a squash conflict
+  carries no `MERGE_HEAD`) and climbs with the repairer's failure detail.
+  A rebase that conflicts on more than one commit is repaired round by round:
+  after each repaired round the chain commits the accepted paths and calls
+  `rebaseContinue` again, so `rebaseContinue` answers `{ status: "completed" }`
+  when the rebase finishes and `{ status: "conflict"; paths }` with the
+  unmerged paths read from `conflictPaths()` when a later commit conflicts
+  too, rejecting with the git error for any other failure (the fake-runner
+  test in `tests/loop-git.test.ts` asserts `{ status: "completed" }` where the
+  old `void` signature returned nothing). To build a multi-commit conflict
+  fixture, branch the ticket from the effort branch, commit the same file
+  twice on it, then commit a concurrent change to that file on the effort
+  branch and check the ticket branch back out: the refresh sees two
+  conflicting commits, so the chain dispatches `loop-repairer` once per
+  commit, records one `refresh` repair row per round, runs
+  `git -c core.editor=true rebase --continue` twice, re-runs the gate once
+  after the changed source before the one verify dispatch, and lands with no
+  `rebase --abort`. Each round takes one unit of the shared per-rung
+  `RecoveryAllowance`, so a three-commit conflict fixture exhausts the rung's
+  two repairs: the first rung's end row reads `refresh repair unavailable: the
+  rung's recovery allowance was spent` at step `repair`, the second rung
+  spends its own two, and the fixture ends escalated with four repair rows
+  and the aborted rebase leaving `docs/tasks/state.yaml` modified.
+  A fixture performing the squash landing uses `git merge --squash` plus
+  `git commit -q -m "ticket(<slug>): <title>"` and `git branch -D` (the
+  ancestry check never sees a squashed branch as merged), and asserts one
+  parent on the commit and no `wip:` subject on the effort branch. Note that
+  the shared land procedure now describes squash landing for both `land-worker`
+  and `loop-land-worker`; run `npm run agents:sync` after editing it.
+  The `LoopGit` runner seam takes argv only and the production runner in
+  `src/pi.ts` passes no environment, so a git setting must go through argv as
+  `-c key=value` rather than an environment variable: `rebaseContinue()` runs
+  `git -c core.editor=true rebase --continue`, because a repairer can stage a
+  conflict resolution with no committed change, leaving the continue to create
+  the rebased commit itself, and no editor configured on the machine may block
+  it. The fake-runner test pins that argv, and a scratch-repo test in
+  `tests/loop-git.test.ts` unsets `GIT_EDITOR`, `EDITOR`, and `VISUAL`, points
+  `GIT_CONFIG_GLOBAL` at a missing file, and drives the continue through
+  `spawnSync` with a timeout so an editor hang fails instead of stalling the
+  suite. See `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
+- **Every bounded mechanical repair is one repair journal row, and the gate
+  failure goes through it.** `src/loop/repair.ts` exports `RepairTrigger`
+  (`gate`, `refresh`, `landing`, `ci`), `RepairOutcome`
+  (`repaired`, `unrepairable`, `contract-change`), `RepairResult`,
+  `repairRow`, `appendRepairRow`, `repairRows`, and `repairSummaryLines`;
+  `src/loop/journal.ts` gains `"repair"` in `JOURNAL_KINDS` and `RepairRow` in
+  `JournalRow`, and `repairRow`/`appendRepairRow` write through the one
+  appender with failure swallowing like the rung and deviation writers. Spend
+  totals and the unfinished-ticket and starting-rung selectors ignore repair
+  rows. `REPAIR_FIELDS_SCHEMA` requires `outcome`, `changed_paths`, `reason`,
+  and `contract_change`, and `repairRequest` uses the `loop-repairer` agent
+  with the pointer allowlist `branch`, `effort_branch`, `gate`, `context`,
+  `ticket_doc`, `last_failure`, and `conflict_paths`; the agent is the
+  sixteenth loop role and its file is rendered from the schema source. In
+  `runAttempt`, a failing command gate consumes one unit of the per-rung
+  `RecoveryAllowance` (after the remaining wall-clock budget check) and
+  dispatches the repairer with the remaining budget as the timeout. The chain
+  validates reported `changed_paths` against the working tree through
+  `LoopGit.changedPaths()`, rejects any path under `docs/tasks/` (task-tree
+  paths and another ticket's contract) or a path the working tree did not
+  change, and ignores the loop's own dirty `docs/tasks/state.yaml` pointer
+  rather than committing it. `changedPaths()` unions `git diff --name-only
+  HEAD`, the unmerged index entries from `git diff --name-only --diff-filter=U`,
+  and the untracked list, so a conflict the repairer resolved by keeping the
+  current side still counts as changed: the worktree matches HEAD there, while
+  the index keeps the unmerged stages until `git add` clears them. Accepted paths are committed with
+  `fix(repair): repair the <trigger> failure for <ticket>` and the gate runs
+  again, except that a landing conflict repair passes the gateway's
+  `{ landing: true }` option so its commit carries the ticket's semantic
+  `ticket(<slug>): <title>` subject and its row names every staged path the
+  commit carried (see the landing bullet); a `repaired` result then reaches
+  verification, an `unrepairable`
+  result climbs with its reason, and a `contract-change` result records a
+  `recorded` deviation row with category `spec`, no report path, and the
+  proposed change as divergence, then climbs without applying it. A
+  `repaired` result with an empty `changed_paths` is valid: the chain commits
+  nothing and just re-runs the gate, so a stub that answers `repaired` with
+  no paths is the cheap way to test the loop without a working-tree edit.
+  The gateway is a closure inside `runAttempt`, not an exported helper: it
+  takes `(trigger, failureDetail, { conflictPaths, landing })` and returns
+  `{ kind: "repaired", changed }`, which is the seam ticket 8's refresh and
+  landing triggers call. A chain fixture that fails its gate once now answers
+  `loop-repairer` (the command gate tests do), and a fixture that keeps the
+  gate red climbs after the rung's two repairs are spent; the chain's recovery budget and allowance are
+  still shared with verifier feedback and deviation send-back. Refresh and
+  landing conflicts reuse the gateway and `changedPaths()` validation, and a
+  refresh conflict repair's validation also leaves the loop's dirty
+  `docs/tasks/state.yaml` pointer alone. Closeout CI fix-forward writes one
+  repair row with trigger `ci` (`repaired` when the second gate is green,
+  `unrepairable` when it is still red, and also when the fix-forward dispatch,
+  its commit, or the second gate run fails) while keeping its one-fix-forward
+  bound and `ci-red` stop, and the loop report seeds and refreshes
+  `report.repairs` from the ledger and renders `repairSummaryLines` before the
+  budget line. During a landing conflict repair the checkout is the effort
+  branch with the squash merge in progress while the pointers still name
+  `branch` as the ticket branch (the base pointers set it, and the gateway adds
+  no second copy), so the repairer's never-switch rule is what
+  keeps it in place. That commit is the ticket's landing, not a mechanical
+  repair: the land worker's `git merge --squash` has already staged the whole
+  ticket diff, so the gateway call passes `{ landing: true }`, the subject is
+  the semantic `ticket(<slug>): <title>` (the ticket doc's frontmatter `title`
+  read through `readArtifactTitle`, falling back to the ticket slug, matching
+  the subject the land worker writes) rather than `fix(repair)`, and the
+  repair row's `changed_paths` is the union of the accepted paths and the
+  staged paths from `stagedPaths()`, with the loop's dirty
+  `docs/tasks/state.yaml` pointer filtered out, so the row names every path
+  the commit carried rather than only the resolved conflict path. A chain
+  fixture that conflicts on one file of a two-file ticket asserts that: one
+  `landing` repair row naming both paths, and one `ticket(<slug>): <title>`
+  commit on the effort branch where the old pin had `fix(repair): repair the
+  landing failure for <ticket>`. The retried land finds the ticket diff already
+  applied, stages nothing, and deletes the branch, the flow
+  `agents/loop-land-worker.md` describes as already applied. After a repaired
+  landing the chain re-checks the already-committed state through the gate and
+  `runVerifyPhase({ refresh:
+  false, landed: true })` instead of re-entering the implementation cycle: a
+  verifier refusal there goes back to the repairer against the effort-branch
+  content (trigger `landing` with no `landing` option, so the follow-up commit
+  keeps the `fix(repair): repair the landing failure for <ticket>` subject and
+  its row names only the accepted paths) while the shared allowance and the
+  rung budget last, and climbs at step `verify` with `verification refused:
+  <findings> (the rung's recovery allowance was spent)` once either is spent.
+  The implementation worker is never dispatched again for a diff that already
+  landed and no duplicate squash happens, so a fixture can assert one
+  `loop-tdd-worker` dispatch, two `loop-land-worker` dispatches, and the agent
+  order across the repaired landing. The allowance is one pool per rung and
+  that follow-up repair takes a unit, so a rung that has repaired a landing
+  conflict answers exactly one verifier refusal by repair and the next refusal
+  climbs; a fixture wanting a different outcome answers `pass`. A refusal over
+  the already-committed landing that also raises a feasible spirit divergence
+  records the divergence as a `recorded` deviation row with no send-back
+  decision and takes no `deviation-send-back` unit: no implementation worker
+  runs again on that path, so the guidance would reach nobody, and the
+  refusal's own repair unit is the only one spent. `runVerifyPhase` hands a
+  stated refusal back as `refused` (carrying whether a send-back already spent
+  its unit) rather than as a separate feedback outcome, so the landed recheck
+  has no unreachable feedback arm and the non-landed callers run the one
+  feedback rule. An abort
+  path, whether `rebase --abort` or `merge --abort`, leaves the loop's dirty
+  `docs/tasks/state.yaml` pointer modified, and the exhausting conflict tests
+  assert that it survives the abort. See `tests/loop-repair.test.ts`,
+  `tests/command-gate.test.ts`,
+  `tests/loop-steps.test.ts`, `tests/loop-agents.test.ts`,
+  `tests/loop-closeout.test.ts`, `tests/loop-report.test.ts`, and
+  `tests/loop-drive.test.ts`.
+- **The deviation ledger is one journal row kind with one category vocabulary.**
+  `src/loop/deviations.ts` owns the four category names as the `readonly`
+  `DEVIATION_CATEGORIES` tuple, and `DEVIATION_FIELDS_SCHEMA`'s `categories`
+  enum in `src/loop/steps.ts` spreads that tuple, so a new category is one
+  tuple entry and no second list. `DeviationRow.categories` types against
+  `DeviationCategory` through a type-only import from `deviations.ts` into
+  `journal.ts`, which keeps the runtime import chain (`steps.ts` to
+  `deviations.ts` to `journal.ts`) cycle-free. A clean judgment (no spirit
+  divergence, no named divergence, and neither boundary flag, as
+  `cleanDeviationJudgment` in `src/loop/deviations.ts` answers) writes no ledger
+  row: the per-ticket deviation report stays the committed evidence and
+  `ChainResult.deviation` still carries every judgment field with
+  `disposition: "recorded"`, so a clean ticket is not a recorded deviation. A
+  judgment naming a divergence writes one row before the chain acts: `recorded`
+  for continue, `sent-back` with the rendered guidance in `decision`, and
+  `escalated` with the rendered detail in `reason`. `isEmptyDeviationRow` names
+  the legacy shape an older clean report wrote (a `recorded` row with no named
+  divergence and neither flag), and the readers filter it so existing journals
+  stay readable: `deviationBrief` and `deviationSummaryLines` drop empty rows,
+  so a legacy row renders no `no divergence named` line and an all-clean ledger
+  answers the empty string for the brief and no lines for the summary, and
+  `reconcileLevel` ignores one in its gate. A ledger fixture builds rows with
+  `appendDeviationRow(effort, input, repo)` and reads them back through
+  `deviationRows(effort, repo)` or `readJournal(effort, repo)` filtered to
+  `kind === "deviation"`. `appendDeviationRow` swallows a journal write failure
+  like the rung writers, so a write-failure test asserts no throw (with a
+  directory where the journal file belongs) rather than asserting an error.
+  `deviationBrief` renders one line per row as `ticket <ticket>: <disposition>;
+  categories: <a, b>; report: <path|none>` joined by newlines and answers the
+  empty string for an empty ledger, so a pointer built from it drops out until
+  a deviation is recorded; `deviationSummaryLines(rows)` renders the operator
+  line with the categories in brackets, the divergences, the report path, and
+  any `decision:` or `reason:`. A row the verify path writes carries the fixed
+  category list `["spec"]` (the verifier schema has no `categories` field) and
+  can name a report path whose file does not exist, because the deviation step
+  may not have run in that attempt. See `tests/loop-deviations.test.ts`.
+- **The deviations brief propagates through a volatile task-layer pointer, and
+  the end view renders one section from the ledger.** `StepPointers.deviations`
+  carries `deviationBrief(effort, root)`; the allowlist holds it on `tdd`,
+  `verify`, `deviation`, `reconcile`, `advisory-review`, `effort-review`, and
+  `triage` only (`land`, `repair`, `coherence`, `suite-gate`, `ci-fix`,
+  `harvest`, and `pr-body` ignore it), and it never joins
+  `EFFORT_STABLE_POINTERS`, so `tests/prompt-layers.test.ts` pins it as
+  volatile below `ticket:` alongside the other task-layer pointers. The chain's
+  `basePointers` is a function rebuilt at each dispatch, so a deviation
+  recorded mid-chain or by an earlier ticket reaches the next tdd, verify, or
+  deviation dispatch; `effort-pass.ts` and `review-loop.ts` compute the same
+  brief for their advisory, reconcile, effort-review, and triage requests. A
+  fixture that seeds a ledger appends rows through `appendDeviationRow(effort,
+  input, repo)` and asserts the composed request's `deviations:` line; an empty
+  ledger renders the empty string, which the composers drop. `LoopReport`
+  carries `deviations: DeviationRow[]`, set by the read-only derivation in
+  `command.ts` and refreshed by `drive.ts` from `deviationRows(effort, root)`
+  before every render, and `renderReport` renders a `  deviations:` block of
+  `    - <line>` rows from `deviationSummaryLines` before the `budget:` line
+  (omitted when empty). The hand-back renders the same lines as a
+  `deviations:` block (`deviations: none` when empty) in its summary text,
+  records them in `EffortLoopEntryData.deviations`, and names the deviations
+  decision in `needsOperator` beside changesets, archive, and landing when the
+  ledger holds one. The
+  finalize review body is the existing `tw_write_review` content, with a
+  `## Deviations` section from `deviationSummaryLines` (or `No recorded
+  deviations.`) written by `reviewBody` in `src/loop/review-loop.ts`; no new
+  artifact writer is added. The triage input body at
+  `docs/tasks/<effort>/.work/effort-review.md` is `triageInputBody`, which
+  wraps `reviewBody`, so it carries the same
+  `## Deviations` section and a triage-pointer fixture sees it without extra
+  setup. A change to the hand-back summary text or its operator line also
+  touches `summaryText`, `NEEDS_YES`, and `NEEDS_YES_WITH_DEVIATIONS` in
+  `tests/loop-handback-module.test.ts`,
+  which mirror that layout. See `tests/loop-steps.test.ts`,
+  `tests/prompt-layers.test.ts`, `tests/loop-chain.test.ts`,
+  `tests/loop-effort-pass.test.ts`, `tests/loop-review-loop.test.ts`,
+  `tests/loop-report.test.ts`, `tests/loop-drive.test.ts`,
+  `tests/loop-handback-module.test.ts`, and `tests/loop-handback.test.ts`.
+- **The level-close reconcile is gated on recorded deviations and writes the
+  specification beside the architecture.** `reconcileLevel` in
+  `src/loop/closeout.ts` skips unless `deviationRows(effort, root)` holds a row
+  naming a divergence whose ticket is one of the level's tickets, so a level
+  whose tickets wrote no row at all skips; a clean report writes no row and a
+  legacy empty row is ignored by the gate, so the skip holds for a level whose
+  tickets all reported clean as well as one whose every ticket climbed before
+  the deviation step ran. The older no-feature-tickets gate is gone. A fixture that calls
+  `reconcileLevel`
+  directly must seed a row through `appendDeviationRow(effort, input, repo)`
+  whose row names a divergence (a `recorded` row with empty `divergences` and
+  both flags false is filtered out) or the call returns `skipped`; an
+  end-to-end fixture whose deviation reporter answers the clean judgment sees
+  the reconcile `skipped`, so a test that needs a reconcile runs a deviation
+  reporter stub answering a named divergence (for example
+  `divergences: ["the module layout drifted"]` with `categories: ["architecture"]`
+  and `spirit_divergence: false`). `RECONCILE_FIELDS_SCHEMA` carries optional
+  `spec_sections` in the same `{ section, body }` shape as architecture
+  `sections`, and `writeReconciled` returns
+  `{ sections, wholeBody, specSections }`: architecture writes go through
+  `tw_write_architecture`, and specification writes go through `tw_write_spec`
+  with its `section` argument, so the section-scoped write replaces one
+  `##` heading and leaves the rest of the document byte for byte (and refuses
+  when the spec does not exist yet). The reconcile request allowlists the
+  effort-stable `spec` pointer beside `architecture`, `deviations`, and the
+  deviation reports, and `reconcileSpecPointer` names it only when the effort
+  holds a `spec.md`, so a spec-less effort (an architecture without a
+  specification; `makeLoopRepo` with `spec: false`) sends no `spec:` pointer;
+  `LevelReconcileResult.specSections` reports the written specification
+  sections. Architecture and specification changes commit together, over the
+  documents the effort holds through `reconcileCommitPaths`, so a spec-less
+  effort commits its architecture alone rather than failing `git add` on a path
+  that does not exist, and a reconcile that writes only specification sections
+  still commits. `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`
+  and those two helpers from `src/loop/closeout.ts`, so all three reconcile
+  callers name the same `spec` pointer and commit the same documents, commit on
+  either kind of section, and record the specification sections
+  (`EffortPassReconcile.specSections` and
+  `ReviewLoopBase.reconcileSpecSections`). A `whole_body` architecture answer
+  wins over architecture `sections` and ignores them, while `spec_sections`
+  still apply, so a fixture answering both sees only the whole body plus the
+  specification writes. `tw_write_spec`'s section write appends a `##` section
+  the spec does not have yet beside replacing one it does, leaves the
+  frontmatter and the lifecycle status alone, and both effort-root writers
+  validate the section name through the one `normalizedSectionName` in
+  `src/tools/effort.ts` (an empty or multi-line name is refused), and the map
+  section writer `tw_write_section` calls the same helper rather than repeating
+  the check. Heading names are taken literally by the two effort-root writers:
+  `writeSection` in `src/core/art.ts` is the writer they share, while
+  `writeMapSection` alone resolves the map's v4 `## Out of scope` alias, so a
+  specification or architecture `## Out of scope` is corrected in place and a
+  `Non-goals` write appends its own section there. The reconcile commit keeps
+  its `docs(architecture): reconcile level <n> of <effort>` title with every
+  path it wrote in it (`docs(architecture): reconcile <effort> at the end of
+  the effort` and `... before the effort review` for the pass and the review
+  loop), and the
+  reconcile failure details read `the reconcile writer refused: <why>` and `the
+  reconciled architecture and specification could not be committed: <why>`.
+  `tw_write_spec`'s section argument is pinned in `tests/plugin.test.ts`; the
+  reconciler agent's `outputSchema` is regenerated with `npm run agents:sync`
+  after a schema change. See `tests/loop-closeout.test.ts`,
+  `tests/loop-steps.test.ts`, `tests/loop-effort-pass.test.ts`,
+  `tests/loop-review-loop.test.ts`, `tests/loop-report.test.ts`, and
+  `tests/loop-agents.test.ts`.
+- **A deviation report heading is added once, through its vocabulary and the
+  procedure tokens.** `DEVIATION_SECTIONS` in `src/core/deviation-report.ts` is
+  the one list of report headings: `DEVIATION_SECTION_HEADINGS` derives from it,
+  `deviationLines` in `src/loop/effort-pass.ts` lowercases that list to decide
+  which sections contribute divergence lines, and both deviation reporters get
+  the heading through the shared procedure. To add one, add the key to
+  `DEVIATION_SECTIONS`, map a `{{DEVIATION_SECTION_*}}` token to it in
+  `DEVIATION_PROCEDURE_TOKENS` (`src/agents/loop-agent-sources.ts`), use that
+  token in `src/agents/procedures/deviation-procedure.md`, then run
+  `npm run agents:sync`: the substitution renders the heading into both
+  `agents/deviation-reporter.md` and `agents/loop-deviation-reporter.md`, so no
+  report heading is typed into an agent file by hand. The non-loop
+  `deviation-reporter` renders the same shared block but its toolbelt has no
+  `structured_output`, so the feasibility judgment fields belong on the `loop-*`
+  agent only, and the heading is pinned in the vocabulary, in
+  `readSharedProcedure("deviation-procedure")`, and in both agent files. See
+  `tests/loop-deviations.test.ts`.
 - **A resumed run reads the journal before the tree's selection, and the rung
   rule applies to every selection.** `drive.ts`'s private
   `journalResumeFor(root, effort, facts)` asks `unfinishedTicket(effort, root)`
@@ -887,6 +1323,28 @@ suite normally; do not exclude this file.
   budget), and reads the rows back through `readJournal(effort, repo)` filtered
   to `kind === "rung"`. See `tests/loop-drive.test.ts` and
   `tests/loop-report.test.ts`.
+- **The review budget stops only on proposals beyond the remaining allowance,
+  and a spent-budget fixture states its count through the tree.**
+  `makeLoopRepo`'s `budget` option writes `taskWorkflow.loop.ticketBudget`
+  nested in the fixture repo's `.pi/settings.json`, and
+  `tests/loop-review-loop.test.ts`'s local `makeRepo` passes it through beside
+  `review` and `tickets`. The count the budget compares against is
+  `ticketsCreatedAfterFirstReview` in `src/core/loop-state.ts`: a ticket marked
+  `review_created: true`, or one the first finalize review names as a
+  `` ticket `<slug>` `` target in its `## Dispositions` section. A fixture that
+  wants a spent allowance therefore writes the review body and not only the
+  ticket list: that file's `EXISTING_REVIEW` dispositions no findings and
+  counts zero, while `SPENT_REVIEW` names ticket `one`, so `budget: 1` with
+  that ticket already in the tree starts the round with no allowance left. The
+  only budget-stop path is the truncated-proposal branch before the review
+  write: proposals are sliced to the allowance, `budgetStopReason` renders
+  `the ticket budget is reached: <count> ticket(s) created after the first
+  review, budget <budget>`, and the run stops before the review is written, so
+  an accepted round is never a budget stop. Assert the outcome, `budgetCount`,
+  `ticketBudget`, and `ticketsCreated` together: proposals within the
+  allowance (including none at all, at zero remaining allowance) return
+  `loopback` or `accepted` and create only what the allowance permits. See
+  `tests/loop-review-loop.test.ts`.
 - **Opening a deprecated skill asks an in-memory question, so opener
   fixtures reset the answer store and filter its feedback row.** `tw_open`
   asks a yes/no deprecation question for `wayfinder`, `implement-ticket` and
@@ -920,3 +1378,22 @@ suite normally; do not exclude this file.
   rmSync` for any temp skill dirs. Include a **dogfood assertion** where
   appropriate, e.g. `validate_skill.mjs skills/skill-creator` must exit 0
   (the skill's own validator validates itself).
+- **The committed repository configuration is pinned against its sources by a
+  guard test.** `tests/repo-config-guard.test.ts` reads the real repository
+  (`process.cwd()`) and asserts the committed `.pi/settings.json` holds the
+  five-entry `taskWorkflow.commands` block and nothing else, that each runnable
+  command maps to a `package.json` script (its `scriptOf` helper accepts only
+  `npm test` and `npm run <name>`), that the CI `run:` lines equal the runnable
+  command lines in key order, that `format` writes and `format:check` does not,
+  that `.prettierrc` is Prettier's default style values and `.prettierignore`
+  excludes Markdown, and that `docs/workflow-settings.md` explains the
+  project-commands-versus-global-personal-settings split. Consequences for a
+  later ticket: renaming a script, reordering a CI step, or changing the
+  formatter expectations fails this test, so update the guard in the same
+  change; a personal loop setting such as `ticketBudget` goes in the global
+  settings file, never in this repository's committed `.pi/settings.json`; the
+  package still ships no project settings, so `package.json` `files` must not
+  name `.pi` or a settings file; and the guard isolates global settings by
+  passing a nonexistent `globalSettingsPath` to `readCommandConfig` and
+  `readLoopSettings` instead of pointing `PI_CODING_AGENT_DIR` at an empty
+  directory.
