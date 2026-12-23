@@ -3,7 +3,7 @@ type: ticket
 subtype: bug
 title: Treat a repaired landing conflict as the ticket landing and stop re-entering implementation
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 review_created: true
@@ -23,3 +23,7 @@ Constraints and notes:
 - Keep the normal (non-conflict) landing path, the squash-convention, and the profile's final effort merge mode unchanged.
 - Update the pinned chain tests: tests/loop-chain.test.ts:873-877 currently pins `logSubjects` as `["fix(repair): repair the landing failure for one", "ticket(zero): concurrent", "fixture"]` and must instead pin the semantic ticket subject for the repaired landing, plus add coverage that a verifier refusal after a landing-conflict repair does not re-enter the implementation cycle (no second tdd dispatch, no duplicate squash).
 - The architecture document records the current commit/row mismatch as accepted drift; the behaviour changes here so update docs/tasks/ through the `tw_*` writers if the landing seam contract text needs to follow, and keep the loop architecture contracts intact otherwise.
+
+## Implementation notes
+
+A landing-conflict repair is now the ticket's landing: `repairGateway` takes a `landing` option, that commit carries `ticket(<slug>): <title>` (title from the ticket doc through `readArtifactTitle`, slug fallback), and the repair row's `changed_paths` is the union of accepted paths and the new `LoopGit.stagedPaths()` minus the loop's dirty state pointer, so commit and journal agree. Verifier feedback on a repaired landing goes through the new `recheckLandedState` (`runVerifyPhase({ refresh: false, landed: true })`) and dispatches the repairer against the effort-branch content with trigger `landing` and no `landing` option (so that follow-up commit keeps `fix(repair)`), climbing at step `verify` once the shared allowance or rung budget is spent; tdd is never dispatched again for an already-landed diff. Because the allowance is one pool per rung, a conflict repair plus one verifier-feedback repair spends the rung's two units, so the next refusal climbs. A later ticket should know the architecture landing seam prose in `docs/tasks/effort-loop-autonomy/architecture.md` still records the old accepted drift (`fix(repair)` landing commit, resolved-paths-only row and the claim that a landing-conflict repair re-enters implementation) and needs the reconcile writers to follow; I changed no file under `docs/tasks/`.
