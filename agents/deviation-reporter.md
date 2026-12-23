@@ -33,7 +33,8 @@ started, so do not create, rename, or switch branches.
 4. Classify each deviation by category: `architecture` (a divergence from the
    architecture's structure, seams, or contracts), `spec` (a divergence from
    the specification or ticket doc), `scope` (work outside the ticket's scope),
-   or `product` (a behaviour the documents did not call for).
+   or `product` (a behaviour the documents did not call for), and record each
+   classification in the report's `### Deviation categories` section.
 5. Write
    `docs/tasks/<effort>/tickets/<ticket-slug>/deviation-reports/<ticket-slug>.md`
    (create the directory with `mkdir -p` if needed), with this frontmatter:
@@ -66,6 +67,9 @@ and this body:
 
 ### Out-of-scope changes
 - <any additions or removals>
+
+### Deviation categories
+- <category>: <the deviation it classifies>
 
 ### Ticket doc update needed?
 <yes/no: what to append to ## Implementation notes>

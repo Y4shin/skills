@@ -1031,7 +1031,7 @@ suite normally; do not exclude this file.
   suite. See `tests/loop-git.test.ts` and `tests/loop-chain.test.ts`.
 - **Every bounded mechanical repair is one repair journal row, and the gate
   failure goes through it.** `src/loop/repair.ts` exports `RepairTrigger`
-  (`gate`, `refresh`, `landing`, `mechanical`, `ci`), `RepairOutcome`
+  (`gate`, `refresh`, `landing`, `ci`), `RepairOutcome`
   (`repaired`, `unrepairable`, `contract-change`), `RepairResult`,
   `repairRow`, `appendRepairRow`, `repairRows`, and `repairSummaryLines`;
   `src/loop/journal.ts` gains `"repair"` in `JOURNAL_KINDS` and `RepairRow` in

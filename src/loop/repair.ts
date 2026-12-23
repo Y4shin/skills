@@ -20,8 +20,7 @@ import {
 // ─── Vocabulary ───────────────────────────────────────────────────────────────
 
 /** What mechanical failure sent one repair out. */
-export type RepairTrigger =
-  "gate" | "refresh" | "landing" | "mechanical" | "ci";
+export type RepairTrigger = "gate" | "refresh" | "landing" | "ci";
 
 /** What the bounded repairer reported. */
 export type RepairOutcome = "repaired" | "unrepairable" | "contract-change";
