@@ -43,6 +43,8 @@ import { findRoot, liveEffortDir, scanMemo } from "../tools/support.js";
 import {
   commitPaths,
   deviationReportsOf,
+  reconcileCommitPaths,
+  reconcileSpecPointer,
   writeReconciled,
   type ReconcileFields,
 } from "./closeout.js";
@@ -584,7 +586,7 @@ export async function runReviewLoop(
         deviation_reports: deviationReportsOf(root, effort, ticketSlugs),
         deviations: deviationBrief(effort, root),
         ...(advisoryPath !== null ? { review: advisoryPath } : {}),
-        spec: specRel,
+        ...reconcileSpecPointer(root, effort),
       },
     });
     let lastReason = "the reconcile step failed";
@@ -620,7 +622,7 @@ export async function runReviewLoop(
         ) {
           const commit = await commitPaths(
             git,
-            [architectureRel, specRel],
+            reconcileCommitPaths(root, effort),
             `docs(architecture): reconcile ${effort} before the effort review`,
           );
           if (commit !== null) base.commits.push(commit);

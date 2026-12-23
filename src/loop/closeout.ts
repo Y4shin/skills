@@ -823,15 +823,44 @@ export async function writeReconciled(
 }
 
 /**
+ * The `spec` pointer a reconcile request carries: named only when the effort
+ * holds a specification document, because the reconciler could only be refused
+ * for a missing document and `git add` rejects a path that does not exist. The
+ * effort-root writers always create the specification beside an architecture,
+ * so this guard is defensive; the level close, the end-of-effort reconcile,
+ * and the pre-review reconcile all use it so one effort reconciles the same
+ * way whichever caller runs it.
+ */
+export function reconcileSpecPointer(
+  root: string,
+  effort: string,
+): { spec?: string } {
+  const rel = `docs/tasks/${effort}/spec.md`;
+  return isFile(join(root, rel)) ? { spec: rel } : {};
+}
+
+/**
+ * The effort-root documents a reconcile commits: the ones the effort actually
+ * holds, so an effort with an architecture and no specification commits its
+ * architecture alone.
+ */
+export function reconcileCommitPaths(root: string, effort: string): string[] {
+  const base = `docs/tasks/${effort}`;
+  return [`${base}/architecture.md`, `${base}/spec.md`].filter((rel) =>
+    isFile(join(root, rel)),
+  );
+}
+
+/**
  * Reconcile the architecture and specification at the close of one dependency
  * level. A level whose tickets hold no recorded deviation row naming a
  * divergence skips, such as one whose every ticket reported clean or climbed
  * before the deviation step ran; a legacy empty row is ignored. The request names the `spec`
  * pointer only when the effort has a specification document, and the commit
- * holds the documents that exist, so a bug-only effort's architecture alone
- * reconciles and commits. A reconcile failure is retried once; a second
- * failure stops to the operator, and so do a stated stop from the child and a
- * refusal from either effort-root writer.
+ * holds the documents that exist, so an effort with an architecture and no
+ * specification reconciles and commits its architecture alone. A reconcile
+ * failure is retried once; a second failure stops to the operator, and so do a
+ * stated stop from the child and a refusal from either effort-root writer.
  */
 export async function reconcileLevel(
   deps: LevelReconcileDeps,
@@ -868,11 +897,6 @@ export async function reconcileLevel(
 
   const git = createLoopGit(deps.git);
   const architectureRel = `docs/tasks/${input.effort}/architecture.md`;
-  const specRel = `docs/tasks/${input.effort}/spec.md`;
-  // A bug-only effort holds an architecture without a specification: the
-  // pointer names a document the reconciler could only be refused for, and
-  // `git add` rejects a path that does not exist.
-  const specExists = isFile(join(root, specRel));
   const composed = reconcileRequest({
     effort: input.effort,
     // A level close runs inside the ticket phase, not at the effort's end.
@@ -884,7 +908,7 @@ export async function reconcileLevel(
         : {}),
       deviation_reports: deviationReportsOf(root, input.effort, tickets),
       deviations: deviationBrief(input.effort, root),
-      ...(specExists ? { spec: specRel } : {}),
+      ...reconcileSpecPointer(root, input.effort),
     },
   });
 
@@ -942,7 +966,7 @@ export async function reconcileLevel(
       // effort commits its architecture alone.
       const commit = await commitPaths(
         git,
-        [architectureRel, specRel].filter((rel) => isFile(join(root, rel))),
+        reconcileCommitPaths(root, input.effort),
         `docs(architecture): reconcile level ${input.level} of ${input.effort}`,
       );
       if (commit !== null) result.commits.push(commit);

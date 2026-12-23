@@ -1054,7 +1054,11 @@ suite normally; do not exclude this file.
   `LoopGit.changedPaths()`, rejects any path under `docs/tasks/` (task-tree
   paths and another ticket's contract) or a path the working tree did not
   change, and ignores the loop's own dirty `docs/tasks/state.yaml` pointer
-  rather than committing it. Accepted paths are committed with
+  rather than committing it. `changedPaths()` unions `git diff --name-only
+  HEAD`, the unmerged index entries from `git diff --name-only --diff-filter=U`,
+  and the untracked list, so a conflict the repairer resolved by keeping the
+  current side still counts as changed: the worktree matches HEAD there, while
+  the index keeps the unmerged stages until `git add` clears them. Accepted paths are committed with
   `fix(repair): repair the <trigger> failure for <ticket>` and the gate runs
   again, except that a landing conflict repair passes the gateway's
   `{ landing: true }` option so its commit carries the ticket's semantic
@@ -1117,7 +1121,16 @@ suite normally; do not exclude this file.
   order across the repaired landing. The allowance is one pool per rung and
   that follow-up repair takes a unit, so a rung that has repaired a landing
   conflict answers exactly one verifier refusal by repair and the next refusal
-  climbs; a fixture wanting a different outcome answers `pass`. An abort
+  climbs; a fixture wanting a different outcome answers `pass`. A refusal over
+  the already-committed landing that also raises a feasible spirit divergence
+  records the divergence as a `recorded` deviation row with no send-back
+  decision and takes no `deviation-send-back` unit: no implementation worker
+  runs again on that path, so the guidance would reach nobody, and the
+  refusal's own repair unit is the only one spent. `runVerifyPhase` hands a
+  stated refusal back as `refused` (carrying whether a send-back already spent
+  its unit) rather than as a separate feedback outcome, so the landed recheck
+  has no unreachable feedback arm and the non-landed callers run the one
+  feedback rule. An abort
   path, whether `rebase --abort` or `merge --abort`, leaves the loop's dirty
   `docs/tasks/state.yaml` pointer modified, and the exhausting conflict tests
   assert that it survives the abort. See `tests/loop-repair.test.ts`,
@@ -1223,19 +1236,21 @@ suite normally; do not exclude this file.
   `tw_write_architecture`, and specification writes go through `tw_write_spec`
   with its `section` argument, so the section-scoped write replaces one
   `##` heading and leaves the rest of the document byte for byte (and refuses
-  when the spec does not exist yet). The level reconcile request allowlists the
+  when the spec does not exist yet). The reconcile request allowlists the
   effort-stable `spec` pointer beside `architecture`, `deviations`, and the
-  deviation reports, and names it only when the effort holds a `spec.md`, so a
-  spec-less effort (an architecture without a specification; `makeLoopRepo`
-  with `spec: false`) sends no `spec:` pointer;
+  deviation reports, and `reconcileSpecPointer` names it only when the effort
+  holds a `spec.md`, so a spec-less effort (an architecture without a
+  specification; `makeLoopRepo` with `spec: false`) sends no `spec:` pointer;
   `LevelReconcileResult.specSections` reports the written specification
   sections. Architecture and specification changes commit together, over the
-  documents the effort holds, so a spec-less effort commits its architecture
-  alone rather than failing `git add` on a path that does not exist, and a
-  reconcile that writes only specification sections still commits;
-  `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`, pass the same
-  `spec` pointer, commit on either kind of section, and record the
-  specification sections (`EffortPassReconcile.specSections` and
+  documents the effort holds through `reconcileCommitPaths`, so a spec-less
+  effort commits its architecture alone rather than failing `git add` on a path
+  that does not exist, and a reconcile that writes only specification sections
+  still commits. `effort-pass.ts` and `review-loop.ts` reuse `writeReconciled`
+  and those two helpers from `src/loop/closeout.ts`, so all three reconcile
+  callers name the same `spec` pointer and commit the same documents, commit on
+  either kind of section, and record the specification sections
+  (`EffortPassReconcile.specSections` and
   `ReviewLoopBase.reconcileSpecSections`). A `whole_body` architecture answer
   wins over architecture `sections` and ignores them, while `spec_sections`
   still apply, so a fixture answering both sees only the whole body plus the

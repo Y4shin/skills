@@ -979,6 +979,11 @@ export async function runTicketChain(
       out_of_scope: boolean;
       api_surface_changed: boolean;
       report_path: string | null;
+      /**
+       * False when no implementation worker runs again on this path, so a
+       * send-back would carry guidance nobody reads.
+       */
+      sendBackAvailable?: boolean;
     }): DeviationPolicyResult => {
       const action = deviationAction(args.judgment);
       if (action === "continue") {
@@ -1000,6 +1005,14 @@ export async function runTicketChain(
         const detail = deviationDetail(args.judgment, args.divergences);
         recordDeviation({ ...args, disposition: "escalated", reason: detail });
         return { kind: "climb", disposition: "escalated", detail };
+      }
+      if (args.sendBackAvailable === false) {
+        // No implementation worker will receive guidance on this path: a
+        // verifier refusal over an already-committed landing goes to the
+        // repairer, so the divergence is recorded without a send-back
+        // decision and without spending the send-back's recovery unit.
+        recordDeviation({ ...args, disposition: "recorded" });
+        return { kind: "continue", disposition: "recorded" };
       }
       const guidance = sendBackGuidance(args.judgment, args.divergences);
       if (remainingMs <= 0) {
@@ -1443,17 +1456,19 @@ export async function runTicketChain(
 
     type VerifyPhaseOutcome =
       | { kind: "passed"; verified: StepOutcome<VerifyFields> }
-      | { kind: "feedback" }
-      | { kind: "refusal"; findings: string[] }
+      | { kind: "refused"; findings: string[]; sentBack: boolean }
       | { kind: "result"; result: ChainAttemptResult };
 
     // The verification phase: the optional stale-branch refresh (with conflict
     // repair), the verifier dispatch with its one missing-verdict retry, and
-    // the refusal feedback rule. A return of `feedback` sends the caller back
-    // into a fresh implementation cycle. On `landed` state the ticket diff is
-    // already committed on the effort branch, so a refusal is surfaced as
-    // `refusal` for the caller to feed to the repair path instead of
-    // re-entering implementation.
+    // the deviation policy a stated refusal's spirit divergence runs through.
+    // A refusal comes back as `refused`; `sentBack` is true when the deviation
+    // policy already sent the findings back with guidance and spent the
+    // send-back's recovery unit, so the caller's feedback rule takes no second
+    // unit. On `landed` state the ticket diff is already committed on the
+    // effort branch: no recovery unit is spent here, a spirit divergence is
+    // recorded without send-back guidance, and the caller feeds the refusal to
+    // the repair path instead of re-entering implementation.
     const runVerifyPhase = async (options: {
       refresh: boolean;
       landed?: boolean;
@@ -1508,10 +1523,11 @@ export async function runTicketChain(
             position("verify");
             return { kind: "passed", verified: result };
           }
-          // A stated refusal feeds its findings back to the implementation
-          // worker while the allowance and the rung budget last, and climbs
-          // with those findings once either is exhausted. A refusal that also
-          // raises a spirit divergence goes through the deviation policy first.
+          // A stated refusal is handed back to the caller as `refused`: the
+          // ordinary feedback rule spends a recovery unit and re-enters
+          // implementation, while the landed recheck sends the findings to the
+          // repairer instead. A refusal that also raises a spirit divergence
+          // goes through the deviation policy first.
           position("verify");
           const findings = result.fields.findings;
           const judgment = judgmentFrom(result.fields);
@@ -1523,6 +1539,10 @@ export async function runTicketChain(
               out_of_scope: false,
               api_surface_changed: false,
               report_path: deviationReportRel,
+              // A landed refusal never reaches an implementation worker, so
+              // its send-back records the divergence without guidance or a
+              // unit of the rung allowance.
+              sendBackAvailable: options.landed !== true,
             });
             if (policy.kind === "climb") {
               return {
@@ -1533,31 +1553,11 @@ export async function runTicketChain(
             if (policy.kind === "send-back") {
               recordRefusal(findings);
               addSendBackContext(policy.guidance);
-              return options.landed === true
-                ? { kind: "refusal", findings }
-                : { kind: "feedback" };
+              return { kind: "refused", findings, sentBack: true };
             }
           }
-          if (options.landed === true) {
-            recordRefusal(findings);
-            return { kind: "refusal", findings };
-          }
-          if (remainingMs <= 0) {
-            const detail = refusalDetail(
-              findings,
-              "the ticket's wall-clock budget was spent before verifier feedback could run",
-            );
-            return { kind: "result", result: climb("verify", detail, detail) };
-          }
-          if (!allowance.take("verifier-feedback")) {
-            const detail = refusalDetail(
-              findings,
-              "the rung's recovery allowance was spent",
-            );
-            return { kind: "result", result: climb("verify", detail, detail) };
-          }
           recordRefusal(findings);
-          return { kind: "feedback" };
+          return { kind: "refused", findings, sentBack: false };
         }
         lastVerify = result;
         if (result.reason === "blocked" || result.reason === "cancelled") {
@@ -1586,6 +1586,34 @@ export async function runTicketChain(
       };
     };
 
+    // The ordinary verifier-feedback rule for a non-landed refusal: the
+    // findings go back to the implementation worker while the shared rung
+    // allowance and the remaining budget last, and the chain climbs with them
+    // once either is spent. A deviation send-back already wrote its row and
+    // spent the send-back's unit, so it re-enters implementation without a
+    // second unit.
+    const feedBackRefusal = (refusal: {
+      findings: readonly string[];
+      sentBack: boolean;
+    }): ChainAttemptResult | null => {
+      if (refusal.sentBack) return null;
+      if (remainingMs <= 0) {
+        const detail = refusalDetail(
+          refusal.findings,
+          "the ticket's wall-clock budget was spent before verifier feedback could run",
+        );
+        return climb("verify", detail, detail);
+      }
+      if (!allowance.take("verifier-feedback")) {
+        const detail = refusalDetail(
+          refusal.findings,
+          "the rung's recovery allowance was spent",
+        );
+        return climb("verify", detail, detail);
+      }
+      return null;
+    };
+
     // Re-check the gate and verification on a repaired landing that is already
     // committed on the effort branch. A verifier refusal here is fed to the
     // bounded repairer against the effort-branch content while the shared
@@ -1602,13 +1630,6 @@ export async function runTicketChain(
         });
         if (rechecked.kind === "result") return rechecked.result;
         if (rechecked.kind === "passed") return null;
-        if (rechecked.kind === "feedback") {
-          const detail = refusalDetail(
-            [],
-            "the landed verification returned implementation feedback",
-          );
-          return climb("verify", detail, detail);
-        }
         const findings = rechecked.findings;
         if (remainingMs <= 0) {
           const detail = refusalDetail(
@@ -1726,8 +1747,11 @@ export async function runTicketChain(
       // ── verification, after the branch refresh and any conflict repair ────
       const verification = await runVerifyPhase({ refresh: true });
       if (verification.kind === "result") return verification.result;
-      if (verification.kind === "feedback" || verification.kind === "refusal")
+      if (verification.kind === "refused") {
+        const answered = feedBackRefusal(verification);
+        if (answered !== null) return answered;
         continue implementationCycle;
+      }
 
       // ── The deviation report, run for both ticket subtypes ────────────────
       if (remainingMs <= 0) {
@@ -1828,8 +1852,11 @@ export async function runTicketChain(
         if (gated !== null) return gated;
         const rechecked = await runVerifyPhase({ refresh: false });
         if (rechecked.kind === "result") return rechecked.result;
-        if (rechecked.kind === "feedback" || rechecked.kind === "refusal")
+        if (rechecked.kind === "refused") {
+          const answered = feedBackRefusal(rechecked);
+          if (answered !== null) return answered;
           continue implementationCycle;
+        }
       }
       for (;;) {
         if (remainingMs <= 0) {

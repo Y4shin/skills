@@ -1208,6 +1208,121 @@ describe("linear ticket landing and stale branch refresh", () => {
     );
   });
 
+  test("a spirit divergence on a landed refusal records the deviation without sending anyone back and still repairs the landing", async () => {
+    const repo = makeRepo();
+    let tddCalls = 0;
+    let verifyCalls = 0;
+    let landCalls = 0;
+    let repairCalls = 0;
+    const bus = stubBus((request) => {
+      if (request.agent === "loop-tdd-worker") {
+        tddCalls += 1;
+        if (tddCalls === 1) {
+          write(join(repo, "README.md"), "ticket\n");
+          runGit(repo, ["add", "README.md"]);
+          runGit(repo, ["commit", "-q", "-m", "wip: one"]);
+        }
+        return structured({
+          changed_paths: ["README.md"],
+          test_files: [],
+          uncertainty_stop: false,
+          planning_work: "",
+        });
+      }
+      if (request.agent === "loop-slice-verifier") {
+        verifyCalls += 1;
+        if (verifyCalls === 2) {
+          return structured({
+            verdict: "refuse",
+            findings: ["the mission wording was dropped"],
+            spirit_divergence: true,
+            fix_feasible: true,
+            feasibility_reason: "bounded rework without behaviour change",
+            send_back: "restore the mission wording",
+          });
+        }
+        return structured({ verdict: "pass", findings: [] });
+      }
+      if (request.agent === "loop-repairer") {
+        repairCalls += 1;
+        if (repairCalls === 1) {
+          write(join(repo, "README.md"), "ticket\n");
+          return structured({
+            outcome: "repaired",
+            changed_paths: ["README.md"],
+            reason: "kept the ticket's README",
+            contract_change: "",
+          });
+        }
+        write(join(repo, "tests-fix.txt"), "answered the refusal\n");
+        return structured({
+          outcome: "repaired",
+          changed_paths: ["tests-fix.txt"],
+          reason: "answered the verifier findings",
+          contract_change: "",
+        });
+      }
+      if (request.agent === "loop-land-worker") {
+        landCalls += 1;
+        if (landCalls === 1) {
+          runGit(repo, ["checkout", "-q", "effort/demo"]);
+          write(join(repo, "README.md"), "concurrent effort change\n");
+          runGit(repo, ["add", "README.md"]);
+          runGit(repo, ["commit", "-q", "-m", "ticket(zero): concurrent"]);
+          try {
+            runGit(repo, ["merge", "--squash", "ticket/one"]);
+          } catch {
+            // The conflicted squash merge is left in progress for the repairer.
+          }
+          return structured({
+            merged: false,
+            branch_deleted: false,
+            conflict_paths: unmergedPaths(repo),
+          });
+        }
+        runGit(repo, ["checkout", "-q", "effort/demo"]);
+        runGit(repo, ["merge", "--squash", "ticket/one"]);
+        runGit(repo, ["branch", "-D", "ticket/one"]);
+        return structured({
+          merged: true,
+          branch_deleted: true,
+          conflict_paths: [],
+        });
+      }
+      return happyResponder(repo)(request);
+    });
+
+    const result = await runTicketChain(
+      { cwd: repo, events: bus, git: gitRunner(repo) },
+      INPUT,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.outcome).toBe("landed");
+    expect(tddCalls).toBe(1);
+    // The conflict repair and the refusal's repair spend the rung's two units:
+    // the send-back branch takes no third unit, so the landing completes.
+    expect(repairCalls).toBe(2);
+    // The send-back guidance reached no worker: the repairer reads its failure
+    // detail only, and no implementation dispatch runs again.
+    const repairer = bus.requests.filter(
+      (request) => request.agent === "loop-repairer",
+    )[1]!;
+    expect(repairer.task).not.toContain("restore the mission wording");
+    expect(repairer.task).toContain(
+      "verification refused: the mission wording was dropped",
+    );
+    // The divergence is recorded once, with no send-back decision attached.
+    const rows = deviationRows("demo", repo);
+    expect(rows.map((row) => row.disposition)).toEqual(["recorded"]);
+    expect(rows[0]).toMatchObject({
+      categories: ["spec"],
+      disposition: "recorded",
+    });
+    expect(rows[0]!.divergences).toEqual(["the mission wording was dropped"]);
+    expect(rows[0]!.decision).toBeUndefined();
+  });
+
   test("a verifier refusal that outlasts the allowance after a landing conflict repair climbs with the findings", async () => {
     const repo = makeRepo();
     const agents: string[] = [];

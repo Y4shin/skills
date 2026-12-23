@@ -19,7 +19,12 @@ import {
   tagName,
   type LoopGit,
 } from "../src/loop/git.js";
-import { cleanupTempDirs, makeLoopRepo, runGit } from "./lib/loop-fixtures.js";
+import {
+  cleanupTempDirs,
+  gitRunner,
+  makeLoopRepo,
+  runGit,
+} from "./lib/loop-fixtures.js";
 
 /** A fake runner: records every argument list and answers from a scripted map. */
 function fakeRunner(answers: Record<string, string> = {}) {
@@ -179,10 +184,12 @@ describe("branch and push operations", () => {
     expect(calls).toEqual([["diff", "--stat"]]);
   });
 
-  test("changedPaths lists tracked and untracked working tree paths once, sorted", async () => {
+  test("changedPaths lists tracked, unmerged, and untracked paths once, sorted", async () => {
     const calls: string[][] = [];
     const git = createLoopGit(async (args) => {
       calls.push(args);
+      if (args[0] === "diff" && args.includes("--diff-filter=U"))
+        return "src/d.ts\n";
       if (args[0] === "diff") return "src/b.ts\nsrc/a.ts\n";
       if (args[0] === "ls-files") return "src/c.ts\nsrc/a.ts\n";
       return "";
@@ -191,9 +198,11 @@ describe("branch and push operations", () => {
       "src/a.ts",
       "src/b.ts",
       "src/c.ts",
+      "src/d.ts",
     ]);
     expect(calls).toEqual([
       ["diff", "--name-only", "HEAD"],
+      ["diff", "--name-only", "--diff-filter=U"],
       ["ls-files", "--others", "--exclude-standard"],
     ]);
   });
@@ -456,5 +465,32 @@ describe("rebaseContinue never opens an editor", () => {
     expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe("resolved\n");
     expect(existsSync(join(repo, ".git", "rebase-merge"))).toBe(false);
     expect(existsSync(join(repo, ".git", "rebase-apply"))).toBe(false);
+  });
+});
+
+describe("changedPaths over a conflicted index", () => {
+  afterAll(cleanupTempDirs);
+
+  test("keeps an unmerged path whose worktree content already equals HEAD", async () => {
+    const { repo } = makeLoopRepo({ prefix: "loop-git-unmerged" });
+    runGit(repo, ["checkout", "-q", "-b", "ticket/one"]);
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "ticket change"]);
+    runGit(repo, ["checkout", "-q", "effort/demo"]);
+    writeFileSync(join(repo, "README.md"), "effort\n", "utf-8");
+    runGit(repo, ["add", "README.md"]);
+    runGit(repo, ["commit", "-q", "-m", "effort change"]);
+    runGit(repo, ["checkout", "-q", "ticket/one"]);
+    expect(() => runGit(repo, ["merge", "--squash", "effort/demo"])).toThrow();
+
+    // Keep the current side: the worktree already matches HEAD while the
+    // index keeps the unmerged stages, so `git diff --name-only HEAD` names
+    // nothing and the path would be rejected without the unmerged read.
+    writeFileSync(join(repo, "README.md"), "ticket\n", "utf-8");
+    expect(runGit(repo, ["diff", "--name-only", "HEAD"]).trim()).toBe("");
+
+    const git = createLoopGit(gitRunner(repo));
+    expect(await git.changedPaths()).toContain("README.md");
   });
 });

@@ -125,7 +125,8 @@ each one becomes.
 
 1. Read the pointers the task carries: `architecture` (the living architecture
    document), `base` (the fixed point of the whole-effort diff), `map`, `spec`,
-   and anything under `context`.
+   `deviations` (one summary line and the report path for each deviation the
+   loop recorded in the ledger), and anything under `context`.
 2. Review the whole effort, not one ticket at a time: the diff from `base` to
    the current checkout (`git diff <base>...HEAD`), the map's success test and
    non-goals against what landed, the architecture against the delivered code,

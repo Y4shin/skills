@@ -392,6 +392,34 @@ describe("the end-of-effort pass", () => {
     expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
   });
 
+  test("reconciles an effort with an architecture and no specification, naming no spec pointer and committing the architecture alone", async () => {
+    const repo = makeRepo({ spec: false });
+    writeDeviationReport(repo);
+    const bus = stubBus(passResponder());
+    const handler = createLoopCommandHandler({
+      cwd: repo,
+      settingsDeps: isolatedSettings(repo),
+      events: bus,
+      git: gitRunner(repo),
+    });
+
+    const report = await handler("demo", {});
+
+    expect(report.ok).toBe(true);
+    expect(report.effortPass!.reconcile.outcome).toBe("reconciled");
+    expect(report.effortPass!.reconcile.sections).toEqual(["Layout"]);
+    const reconcile = bus.requests.find(
+      (request) => request.agent === "loop-architecture-reconciler",
+    );
+    expect(reconcile!.task).not.toContain("spec:");
+    const files = runGit(repo, ["show", "--name-only", "--format=", "HEAD"])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    expect(files).toEqual(["docs/tasks/demo/architecture.md"]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
   test("the advisory reviewer and the reconciler receive the recorded deviation brief", async () => {
     const repo = makeRepo();
     const reportPath = "docs/tasks/demo/tickets/one/deviation-reports/one.md";

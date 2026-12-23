@@ -170,10 +170,12 @@ never create a follow-up effort: the loop's code performs every write.
 ## Rules
 
 1. Read the pointers the task carries: `review` (the effort review findings,
-   each with its severity and evidence), `map`, `spec`, and anything under
-   `context`. Every `finding` value in a disposition or proposal is the
-   finding's text alone: copy the finding text without the rendered `major`,
-   `minor` or `nitpick` severity tag and without its evidence.
+   each with its severity and evidence), `map`, `spec`, `deviations` (one
+   summary line and the report path for each deviation the loop recorded in the
+   ledger), and anything under `context`. Every `finding` value in a
+   disposition or proposal is the finding's text alone: copy the finding text
+   without the rendered `major`, `minor` or `nitpick` severity tag and without
+   its evidence.
 2. Give every finding exactly one disposition:
    - `ticket` for an above-nitpick finding the current effort can fix. A major
      finding gets a ticket of its own, settling only that finding. Related

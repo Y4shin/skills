@@ -68,7 +68,10 @@ export interface LoopGit {
   diff(): Promise<string>;
   /**
    * List the paths the working tree changed against HEAD, including untracked
-   * files, so the repair gateway can validate reported changed paths.
+   * files and the index's unmerged paths, so the repair gateway can validate
+   * reported changed paths. A conflict the repairer resolved by keeping the
+   * current side leaves the path unmerged with worktree content equal to HEAD,
+   * so `git diff --name-only HEAD` alone would not name it.
    */
   changedPaths(): Promise<string[]>;
   /**
@@ -173,13 +176,18 @@ export function createLoopGit(run: GitRun): LoopGit {
     },
     async changedPaths() {
       const tracked = await run(["diff", "--name-only", "HEAD"]);
+      // An unmerged path whose conflict was resolved by keeping the current
+      // side matches HEAD, so `git diff --name-only HEAD` drops it while the
+      // index still holds all three stages; the unmerged entry stays changed
+      // until `git add` clears it.
+      const unmerged = await run(["diff", "--name-only", "--diff-filter=U"]);
       const untracked = await run([
         "ls-files",
         "--others",
         "--exclude-standard",
       ]);
       const paths = new Set<string>();
-      for (const output of [tracked, untracked]) {
+      for (const output of [tracked, unmerged, untracked]) {
         for (const line of output.split(/\r?\n/)) {
           const path = line.trim();
           if (path !== "") paths.add(path);

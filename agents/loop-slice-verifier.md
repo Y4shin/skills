@@ -159,6 +159,10 @@ repository's git state.
   retried once by the loop's code.
 - You hold no `tw_*` tool; the loop's code owns every write and every feedback
   record.
+- The task's `deviations` pointer, when it names one, carries a summary line and
+  the report path for each deviation the loop recorded for an earlier ticket of
+  this effort: read it before verifying, so a recorded deviation is judged
+  rather than rediscovered.
 - You hold only `read` and `bash`, and you run the lint command the repository
   configures before the ticket's tests and the full suite.
 

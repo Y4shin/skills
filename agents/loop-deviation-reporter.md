@@ -226,8 +226,11 @@ and this body:
   climbs the ladder.
 - You hold no `tw_*` tool; the loop's code owns every artifact write and every
   feedback record.
-- The architecture and base pointers the task names (`architecture`, `base`)
-  are the paths the shared procedure refers to; read them before the diff.
+- The architecture, base, and deviations pointers the task names
+  (`architecture`, `base`, `deviations`) are the pointers the shared procedure
+  refers to; read them before the diff. The `deviations` pointer carries a
+  summary line and the report path for each deviation the loop already
+  recorded, so this report adds what the ledger does not hold yet.
 
 ## Structured output
 

@@ -1251,6 +1251,86 @@ describe("the pre-review reconcile specification writing", () => {
   });
 });
 
+describe("the pre-review reconcile document guard", () => {
+  test("names no spec pointer and commits the architecture alone when the effort holds no specification", async () => {
+    const repo = makeRepo({
+      tickets: [{ slug: "one", workflow_state: "done" }],
+      spec: false,
+    });
+    const bus = stubBus((request) => {
+      switch (request.agent) {
+        case "loop-architecture-reconciler":
+          return structured({
+            sections: [{ section: "Layout", body: "The reconciled shape." }],
+          });
+        case "loop-effort-reviewer":
+          return structured({
+            findings: [NITPICK],
+            effort_claim: {
+              verdict: "holds",
+              evidence: "The map and the code agree.",
+            },
+          });
+        case "loop-triage":
+          return structured({
+            ticket_proposals: [],
+            dispositions: [
+              { finding: NITPICK.finding, disposition: "informational" },
+            ],
+          });
+        default:
+          return {
+            transport: {
+              status: "failed",
+              error: `unexpected agent ${request.agent}`,
+            },
+          };
+      }
+    });
+
+    const result = await runReviewLoop(
+      {
+        cwd: repo,
+        events: bus,
+        git: gitRunner(repo),
+        settingsDeps: isolatedSettings(repo),
+      },
+      {
+        effort: "demo",
+        brief: { effortBranch: "effort/demo", startingBranch: "main" },
+      },
+    );
+
+    expect(result.outcome).toBe("accepted");
+    expect(result.reconcileSections).toEqual(["Layout"]);
+    expect(result.reconcileSpecSections).toEqual([]);
+    expect(result.reconcile).toBe(
+      "done: reconciled architecture: Layout against the landed code",
+    );
+    const reconcile = bus.requests.find(
+      (entry) => entry.agent === "loop-architecture-reconciler",
+    );
+    expect(reconcile!.task).not.toContain("spec:");
+    const entries = runGit(repo, ["log", "--format=%H %s"])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const reconcileEntry = entries.find((line) =>
+      line.endsWith(
+        "docs(architecture): reconcile demo before the effort review",
+      ),
+    );
+    expect(reconcileEntry).toBeDefined();
+    const sha = reconcileEntry!.split(" ")[0]!;
+    const files = runGit(repo, ["show", "--name-only", "--format=", sha])
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    expect(files).toEqual(["docs/tasks/demo/architecture.md"]);
+    expect(runGit(repo, ["status", "--porcelain"]).trim()).toBe("");
+  });
+});
+
 describe("the finalize review deviations section", () => {
   const REPORT_PATH = "docs/tasks/demo/tickets/one/deviation-reports/one.md";
 
