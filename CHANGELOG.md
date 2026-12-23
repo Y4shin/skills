@@ -1,5 +1,35 @@
 # task-workflow
 
+## 5.7.0
+
+### Minor Changes
+
+- 95450b9: Refresh and landing conflicts route through the bounded repairer: accepted paths are committed, multi-commit rebase conflicts are repaired round by round with a non-interactive `git rebase --continue`, a repaired landing conflict is committed as the ticket's landing and does not re-enter implementation, and an exhausted or unrepairable conflict aborts cleanly and climbs.
+- 3cd5525: New `/wayfinder <effort> [argument]` command drives the wayfinder loop: it runs ready research and prototype tasks as parallel background children with atomic map write-back, runs at most one human-facing grilling or manual task per invocation on the main thread, and reconciles the map.
+- 95450b9: Recorded deviations travel to later tickets and reviewing steps through a volatile task-layer pointer, and the loop report, hand-back, and finalize review render one deviations section with the operator's reconciliation decision.
+- 95450b9: The effort loop records architecture, specification, scope, and product deviations in a journal ledger and keeps working instead of stopping the chain: a feasible in-scope remedy is sent back to the implementation worker within the shared recovery allowance, an infeasible or unjustified deviation climbs the escalation ladder with its justification, and a clean deviation judgment writes no ledger row.
+- 3cd5525: A repository declares its checks under `taskWorkflow.commands` and the loop runs them as a hard gate before any review, handing the gate record to the reviewers; a repository with no command config stops at the gate and names the recommended commands.
+- 3cd5525: Workflow prompts are assembled in three stable layers (phase and role, effort-stable pointers, then volatile task pointers); the main-thread prompt builder skips layers a session already received, and wayfinder children use the same ordered task pointers, so provider caches stay warm.
+- 3cd5525: Every dispatch appends a local run journal and spend row under the effort's `.work/` directory; the live line shows effort and ticket spend while a run is going, and a resumed loop continues the journal's unfinished ticket at its ladder rung.
+- 3cd5525: `taskWorkflow.models` sets the model for each workflow role in one place, including the wayfinder `worker` role; malformed or unknown entries are diagnosed and fall back to the role's default.
+- 95450b9: Ticket landing is one semantic squash commit on the effort branch (`ticket(<slug>): <title>`), a stale ticket branch is rebased from the local effort branch without fetching and re-gated after a clean rebase, and the ticket branch is deleted only after the squash commit succeeds.
+- 95450b9: A bounded mechanical `loop-repairer` handles failing command gates within the shared per-rung recovery allowance, commits accepted paths, records repair journal rows, and adds repair counts to the loop report.
+- 3cd5525: A ticket that outruns the size-based budget now climbs a four-rung escalation ladder: retry, diagnostic, split, and a clamped redeploy, ending at the operator with a three-item menu; the rung budgets and bounds are configured under `taskWorkflow.loop.ladder` and each attempt's history is kept in the run journal.
+- 3cd5525: `/effort-loop` reports its progress as info-level notifications while it works, reviews, and reconciles.
+- 3cd5525: `tw_land_effort` performs the effort close's landing per the git profile: in `handoff` mode it pushes the effort branch and, on a `github.com` origin with an authenticated `gh`, prepares the pull request with the new `loop-pr-writer` agent (`pr-body.md`, `pr-title.txt` and `pr-diff.patch` under `.work/`) and opens it with `gh pr create`, falling back to a short body when the writer cannot run; approval and merge stay with the operator.
+- 95450b9: Verifier refusals feed their findings back to the implementation worker and repeat implementation, command gate, and verification under one shared recovery allowance of two actions per rung, climbing with the findings once the allowance or wall-clock budget is spent.
+- 3cd5525: Opening a deprecated skill (`implement-ticket`, `finalize-effort`, or `wayfinder`) through `tw_open` asks a once-per-session yes/no question and records the answer as a workflow-feedback row; an in-process command open skips the question.
+- 3cd5525: Every `/effort-loop` stop now hands control to the main-thread agent with a triggered-turn warning, records one workflow-feedback row first, and routes every package warning through one warning seam; the loop also creates a missing effort branch itself instead of stopping at the first ticket chain.
+- 95450b9: Level-close reconciliation now runs when a level has a recorded deviation, updates the specification alongside the architecture through section-scoped writes, and skips levels with no recorded deviation.
+
+### Patch Changes
+
+- 3cd5525: A long command-gate output that cannot be written to a temporary file falls back to its head lines without throwing, and a wayfinder child's map write-back validates first and restores the map and task bytes when a writer refuses.
+- 3cd5525: Review triage now accepts a finding that copies the rendered `[major]`, `[minor]`, or `[nitpick]` severity tag, so a round no longer refuses its own triage output.
+- 3cd5525: The rung's wall-clock budget now bounds every dispatch in an attempt, not just the tdd step and command gate.
+- 3cd5525: A resumed ticket above the diagnostic rung now reaches the hand-back redeploy option: a rung 3 `redeploy` or `escalated` end row authorises rung 4 at the clamped base budget, and a failed rung 4 escalates to the operator instead of looping.
+- 95450b9: Review ticket budget now counts only tickets a review round would create: a spent budget with no new proposals proceeds to acceptance, and the loop stops for budget only when triage proposals exceed the remaining allowance.
+
 ## 5.6.0
 
 ### Minor Changes
