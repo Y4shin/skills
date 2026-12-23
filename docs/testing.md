@@ -931,9 +931,10 @@ suite normally; do not exclude this file.
   `EFFORT_STABLE_POINTERS`, and `tests/loop-steps.test.ts`'s `ALL_POINTERS`
   table plus the tdd case's `findings:` line move with it. The pointer carries
   only a refusal no green verification has answered yet: a `pass` clears it, so
-  a deviation send-back or a landing conflict that re-enters the implementation
-  cycle never hands the worker a stale refusal, while the attempt-scoped record
-  behind the suffix keeps the last refusal's findings for the rest of the
+  a deviation send-back that re-enters the implementation cycle never hands the
+  worker a stale refusal (a refusal after a landing-conflict repair never
+  re-enters the cycle at all; it goes to the repairer), while the attempt-scoped
+  record behind the suffix keeps the last refusal's findings for the rest of the
   attempt. Three consequences
   for a chain fixture. The implementation, gate and verification sequence now
   repeats up to cap plus one times per rung attempt, so a tdd stub that writes
@@ -960,7 +961,10 @@ suite normally; do not exclude this file.
   fetches.** `LoopGit` in `src/loop/git.ts` owns `rebaseOnto(base)` (answering
   `up-to-date`, `rebased`, or `conflict` with paths), `rebaseContinue()`
   (answering `completed` or `conflict` with paths), `rebaseAbort()`,
-  `conflictPaths()`, and `mergeAbort()`; the land worker owns
+  `conflictPaths()`, `mergeAbort()`, and `stagedPaths()` (`git diff --cached
+  --name-only HEAD`, deduplicated and sorted, so a commit's carried path set
+  can be recorded accurately, pinned in `tests/loop-git.test.ts`'s `LoopGit`
+  surface list); the land worker owns
   the squash landing and the branch deletion in its own child, and the chain
   only aborts a conflicted landing merge. `runAttempt` checks the ticket branch
   out at the top of every implementation cycle (recovering from a failed landing
@@ -1052,7 +1056,11 @@ suite normally; do not exclude this file.
   change, and ignores the loop's own dirty `docs/tasks/state.yaml` pointer
   rather than committing it. Accepted paths are committed with
   `fix(repair): repair the <trigger> failure for <ticket>` and the gate runs
-  again; a `repaired` result then reaches verification, an `unrepairable`
+  again, except that a landing conflict repair passes the gateway's
+  `{ landing: true }` option so its commit carries the ticket's semantic
+  `ticket(<slug>): <title>` subject and its row names every staged path the
+  commit carried (see the landing bullet); a `repaired` result then reaches
+  verification, an `unrepairable`
   result climbs with its reason, and a `contract-change` result records a
   `recorded` deviation row with category `spec`, no report path, and the
   proposed change as divergence, then climbs without applying it. A
@@ -1060,7 +1068,7 @@ suite normally; do not exclude this file.
   nothing and just re-runs the gate, so a stub that answers `repaired` with
   no paths is the cheap way to test the loop without a working-tree edit.
   The gateway is a closure inside `runAttempt`, not an exported helper: it
-  takes `(trigger, failureDetail, { conflictPaths })` and returns
+  takes `(trigger, failureDetail, { conflictPaths, landing })` and returns
   `{ kind: "repaired", changed }`, which is the seam ticket 8's refresh and
   landing triggers call. A chain fixture that fails its gate once now answers
   `loop-repairer` (the command gate tests do), and a fixture that keeps the
@@ -1078,10 +1086,38 @@ suite normally; do not exclude this file.
   branch with the squash merge in progress while the pointers still name
   `branch` as the ticket branch (the base pointers set it, and the gateway adds
   no second copy), so the repairer's never-switch rule is what
-  keeps it in place; the accepted paths are then committed as
-  `fix(repair): repair the landing failure for <ticket>`, which stages the
-  squash result so the land retry finds nothing staged and deletes the branch,
-  the flow `agents/loop-land-worker.md` describes as already applied. An abort
+  keeps it in place. That commit is the ticket's landing, not a mechanical
+  repair: the land worker's `git merge --squash` has already staged the whole
+  ticket diff, so the gateway call passes `{ landing: true }`, the subject is
+  the semantic `ticket(<slug>): <title>` (the ticket doc's frontmatter `title`
+  read through `readArtifactTitle`, falling back to the ticket slug, matching
+  the subject the land worker writes) rather than `fix(repair)`, and the
+  repair row's `changed_paths` is the union of the accepted paths and the
+  staged paths from `stagedPaths()`, with the loop's dirty
+  `docs/tasks/state.yaml` pointer filtered out, so the row names every path
+  the commit carried rather than only the resolved conflict path. A chain
+  fixture that conflicts on one file of a two-file ticket asserts that: one
+  `landing` repair row naming both paths, and one `ticket(<slug>): <title>`
+  commit on the effort branch where the old pin had `fix(repair): repair the
+  landing failure for <ticket>`. The retried land finds the ticket diff already
+  applied, stages nothing, and deletes the branch, the flow
+  `agents/loop-land-worker.md` describes as already applied. After a repaired
+  landing the chain re-checks the already-committed state through the gate and
+  `runVerifyPhase({ refresh:
+  false, landed: true })` instead of re-entering the implementation cycle: a
+  verifier refusal there goes back to the repairer against the effort-branch
+  content (trigger `landing` with no `landing` option, so the follow-up commit
+  keeps the `fix(repair): repair the landing failure for <ticket>` subject and
+  its row names only the accepted paths) while the shared allowance and the
+  rung budget last, and climbs at step `verify` with `verification refused:
+  <findings> (the rung's recovery allowance was spent)` once either is spent.
+  The implementation worker is never dispatched again for a diff that already
+  landed and no duplicate squash happens, so a fixture can assert one
+  `loop-tdd-worker` dispatch, two `loop-land-worker` dispatches, and the agent
+  order across the repaired landing. The allowance is one pool per rung and
+  that follow-up repair takes a unit, so a rung that has repaired a landing
+  conflict answers exactly one verifier refusal by repair and the next refusal
+  climbs; a fixture wanting a different outcome answers `pass`. An abort
   path, whether `rebase --abort` or `merge --abort`, leaves the loop's dirty
   `docs/tasks/state.yaml` pointer modified, and the exhausting conflict tests
   assert that it survives the abort. See `tests/loop-repair.test.ts`,
