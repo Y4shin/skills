@@ -4,7 +4,8 @@
  * One module owns every git command the loop's code runs: branch create and
  * checkout, the local refresh of a stale ticket branch onto the local effort
  * branch, aborting a conflicted rebase or squash landing merge, reading the
- * working tree's changed paths for repair validation, push, and the local-only
+ * working tree's changed paths for repair validation and the staged paths a
+ * repair commit will carry, push, and the local-only
  * tags that record a ticket's start and completion. The land worker
  * owns the squash landing and the branch deletion itself, in its own child
  * process, so this surface carries no merge or deleteBranch; it only aborts the
@@ -70,6 +71,11 @@ export interface LoopGit {
    * files, so the repair gateway can validate reported changed paths.
    */
   changedPaths(): Promise<string[]>;
+  /**
+   * List the paths staged in the index against HEAD, deduplicated and sorted,
+   * so a commit's carried path set can be recorded accurately.
+   */
+  stagedPaths(): Promise<string[]>;
   /**
    * Rebase the checked-out ticket branch onto the local `base` branch.
    *
@@ -178,6 +184,15 @@ export function createLoopGit(run: GitRun): LoopGit {
           const path = line.trim();
           if (path !== "") paths.add(path);
         }
+      }
+      return [...paths].sort();
+    },
+    async stagedPaths() {
+      const out = await run(["diff", "--cached", "--name-only", "HEAD"]);
+      const paths = new Set<string>();
+      for (const line of out.split(/\r?\n/)) {
+        const path = line.trim();
+        if (path !== "") paths.add(path);
       }
       return [...paths].sort();
     },

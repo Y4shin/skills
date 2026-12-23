@@ -197,6 +197,16 @@ describe("branch and push operations", () => {
       ["ls-files", "--others", "--exclude-standard"],
     ]);
   });
+
+  test("stagedPaths lists the staged paths against HEAD once, sorted", async () => {
+    const calls: string[][] = [];
+    const git = createLoopGit(async (args) => {
+      calls.push(args);
+      return "src/b.ts\nsrc/a.ts\nsrc/a.ts\n";
+    });
+    expect(await git.stagedPaths()).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(calls).toEqual([["diff", "--cached", "--name-only", "HEAD"]]);
+  });
 });
 
 // The type is exported for dependents; this test fails to typecheck if the
@@ -216,6 +226,7 @@ describe("the LoopGit contract surface", () => {
       "commit",
       "diff",
       "changedPaths",
+      "stagedPaths",
       "rebaseOnto",
       "rebaseContinue",
       "rebaseAbort",

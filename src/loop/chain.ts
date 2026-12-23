@@ -40,13 +40,21 @@
  * conflicted paths through the shared recovery allowance: the accepted paths
  * are committed, an in-progress rebase is continued, a further conflict the
  * continue reports goes back through the repairer, the gate and verification
- * run again when source changed, and landing is retried. A conflict repair
- * that exhausts the allowance or is unrepairable aborts cleanly and climbs with
- * its failure detail. The land worker squash-lands the ticket diff as one
- * semantic commit on the effort branch and deletes the ticket branch only on
- * success; a landing retry that finds the ticket diff already applied treats
- * it as merged. The final landing of the effort branch into the trunk keeps
- * the profile's merge mode and merge flag.
+ * run again when source changed, and landing is retried. A landing-conflict
+ * repair commits the whole staged squash under the semantic
+ * `ticket(<slug>): <title>` subject and records every committed path in its
+ * repair row, so the effort branch keeps a ticket commit for the repaired
+ * landing; mechanical gate, refresh, and post-landing repairs keep their
+ * `fix(repair)` subject. A verifier refusal on the repaired, already-committed
+ * landing is fed back to the repairer against the effort-branch content while
+ * the shared allowance and rung budget last, then climbs with the findings;
+ * the implementation worker is never dispatched again for a diff that already
+ * landed. A conflict repair that exhausts the allowance or is unrepairable
+ * aborts cleanly and climbs with its failure detail. The land worker
+ * squash-lands the ticket diff as one semantic commit on the effort branch and
+ * deletes the ticket branch only on success; a landing retry that finds the
+ * ticket diff already applied treats it as merged. The final landing of the
+ * effort branch into the trunk keeps the profile's merge mode and merge flag.
  *
  * A hand-back at rung 3 ends that rung `escalated`, which advances a resumed
  * run to rung 4: re-running /effort-loop takes the hand-back's redeploy option
@@ -84,6 +92,7 @@ import {
   TASK_ROOT_REL,
   findRoot,
   loadState,
+  readArtifactTitle,
   scanMemo,
   uncertaintyPathOf,
 } from "../tools/support.js";
@@ -542,6 +551,7 @@ export async function runTicketChain(
   ).ladder;
   const originalBudgetMs = input.budgetMs;
   const ticketDocRel = `docs/tasks/${effort}/tickets/${ticket}/ticket.md`;
+  const ticketTitle = readArtifactTitle(join(root, ticketDocRel)) ?? ticket;
   const deviationReportRel = `docs/tasks/${effort}/tickets/${ticket}/deviation-reports/${ticket}.md`;
   const architectureRel = `docs/tasks/${effort}/architecture.md`;
   const uncertaintyRel = uncertaintyPathOf(root, join(root, ticketDocRel));
@@ -1096,13 +1106,16 @@ export async function runTicketChain(
      * recovery allowance, dispatches the mechanical repairer with the
      * remaining wall-clock budget as its timeout, validates the reported paths
      * against the working tree, commits accepted paths, and writes one repair
-     * row. A contract-change result records a deviation and never applies the
-     * change. The caller re-runs the gate and verification on `repaired`.
+     * row. The `landing` option marks the repair of a conflicted squash merge:
+     * its commit carries the semantic ticket landing subject and its row names
+     * every staged path the commit carried. A contract-change result records a
+     * deviation and never applies the change. The caller re-runs the gate and
+     * verification on `repaired`.
      */
     const repairGateway = async (
       trigger: RepairTrigger,
       failureDetail: string,
-      options: { conflictPaths?: readonly string[] } = {},
+      options: { conflictPaths?: readonly string[]; landing?: boolean } = {},
     ): Promise<{ kind: "repaired"; changed: boolean } | ChainAttemptResult> => {
       if (remainingMs <= 0) {
         const detail = withVerifierFindings(
@@ -1239,12 +1252,24 @@ export async function runTicketChain(
         return climb("repair", detail, detail);
       }
       const accepted = validated.paths;
+      const landingCommit = options.landing === true;
+      const commitSubject = landingCommit
+        ? `ticket(${ticket}): ${ticketTitle}`
+        : `fix(repair): repair the ${trigger} failure for ${ticket}`;
+      let committed = accepted;
       if (accepted.length > 0) {
         try {
           await git.add(accepted);
-          await git.commit(
-            `fix(repair): repair the ${trigger} failure for ${ticket}`,
-          );
+          if (landingCommit) {
+            // The land worker's squash merge staged the ticket's whole diff;
+            // the commit carries all of it, so the repair row names every
+            // committed path rather than only the repaired conflict path.
+            const staged = (await git.stagedPaths())
+              .map((path) => normalizedRepoPath(path) ?? path)
+              .filter((path) => path !== STATE_POINTER_REL);
+            committed = [...new Set([...staged, ...accepted])].sort();
+          }
+          await git.commit(commitSubject);
         } catch (error) {
           const why = `the repair could not be committed: ${messageOf(error)}`;
           appendRepair({
@@ -1261,7 +1286,7 @@ export async function runTicketChain(
       appendRepair({
         trigger,
         outcome: "repaired",
-        changed_paths: accepted,
+        changed_paths: committed,
         reason: reason || "repaired",
         detail: failureDetail,
       });
@@ -1419,14 +1444,19 @@ export async function runTicketChain(
     type VerifyPhaseOutcome =
       | { kind: "passed"; verified: StepOutcome<VerifyFields> }
       | { kind: "feedback" }
+      | { kind: "refusal"; findings: string[] }
       | { kind: "result"; result: ChainAttemptResult };
 
     // The verification phase: the optional stale-branch refresh (with conflict
     // repair), the verifier dispatch with its one missing-verdict retry, and
     // the refusal feedback rule. A return of `feedback` sends the caller back
-    // into a fresh implementation cycle.
+    // into a fresh implementation cycle. On `landed` state the ticket diff is
+    // already committed on the effort branch, so a refusal is surfaced as
+    // `refusal` for the caller to feed to the repair path instead of
+    // re-entering implementation.
     const runVerifyPhase = async (options: {
       refresh: boolean;
+      landed?: boolean;
     }): Promise<VerifyPhaseOutcome> => {
       if (options.refresh) {
         const refresh = await refreshTicketBranch("verify");
@@ -1503,8 +1533,14 @@ export async function runTicketChain(
             if (policy.kind === "send-back") {
               recordRefusal(findings);
               addSendBackContext(policy.guidance);
-              return { kind: "feedback" };
+              return options.landed === true
+                ? { kind: "refusal", findings }
+                : { kind: "feedback" };
             }
+          }
+          if (options.landed === true) {
+            recordRefusal(findings);
+            return { kind: "refusal", findings };
           }
           if (remainingMs <= 0) {
             const detail = refusalDetail(
@@ -1550,12 +1586,63 @@ export async function runTicketChain(
       };
     };
 
+    // Re-check the gate and verification on a repaired landing that is already
+    // committed on the effort branch. A verifier refusal here is fed to the
+    // bounded repairer against the effort-branch content while the shared
+    // allowance and the rung budget last, and climbs with the findings once
+    // either is spent. The implementation worker is never dispatched again
+    // for a diff that already landed.
+    const recheckLandedState = async (): Promise<ChainAttemptResult | null> => {
+      for (;;) {
+        const gated = await runGateCycle();
+        if (gated !== null) return gated;
+        const rechecked = await runVerifyPhase({
+          refresh: false,
+          landed: true,
+        });
+        if (rechecked.kind === "result") return rechecked.result;
+        if (rechecked.kind === "passed") return null;
+        if (rechecked.kind === "feedback") {
+          const detail = refusalDetail(
+            [],
+            "the landed verification returned implementation feedback",
+          );
+          return climb("verify", detail, detail);
+        }
+        const findings = rechecked.findings;
+        if (remainingMs <= 0) {
+          const detail = refusalDetail(
+            findings,
+            "the ticket's wall-clock budget was spent before verifier feedback could run",
+          );
+          return climb("verify", detail, detail);
+        }
+        if (allowance.remaining <= 0) {
+          const detail = refusalDetail(
+            findings,
+            "the rung's recovery allowance was spent",
+          );
+          return climb("verify", detail, detail);
+        }
+        const listed =
+          findings.length === 0
+            ? "the verifier named no findings"
+            : findings.join("; ");
+        const repaired = await repairGateway(
+          "landing",
+          `verification refused: ${listed}`,
+        );
+        if (repaired.kind !== "repaired") return repaired;
+      }
+    };
+
     const branchRequired =
       brief.ticketBranch !== null && brief.effortBranch !== null;
 
     // Each verifier refusal or deviation send-back feeds into one fresh
     // implementation, gate, and verification cycle while the allowance and
-    // remaining budget hold.
+    // remaining budget hold. A refusal on an already-landed repair is handled
+    // by the landing path's recheck instead, never by dispatching tdd again.
     implementationCycle: for (;;) {
       // The ticket branch is checked out before any implementation worker runs.
       // A failed landing or a landing conflict repair can leave the effort
@@ -1639,7 +1726,8 @@ export async function runTicketChain(
       // ── verification, after the branch refresh and any conflict repair ────
       const verification = await runVerifyPhase({ refresh: true });
       if (verification.kind === "result") return verification.result;
-      if (verification.kind === "feedback") continue implementationCycle;
+      if (verification.kind === "feedback" || verification.kind === "refusal")
+        continue implementationCycle;
 
       // ── The deviation report, run for both ticket subtypes ────────────────
       if (remainingMs <= 0) {
@@ -1740,7 +1828,8 @@ export async function runTicketChain(
         if (gated !== null) return gated;
         const rechecked = await runVerifyPhase({ refresh: false });
         if (rechecked.kind === "result") return rechecked.result;
-        if (rechecked.kind === "feedback") continue implementationCycle;
+        if (rechecked.kind === "feedback" || rechecked.kind === "refusal")
+          continue implementationCycle;
       }
       for (;;) {
         if (remainingMs <= 0) {
@@ -1795,22 +1884,22 @@ export async function runTicketChain(
         if (conflictPaths.length > 0) {
           // The land worker left a conflicted squash merge in progress with
           // the paths it reported. The bounded repairer resolves it; the
-          // accepted paths are committed, the gate and verification run again
-          // when source changed, and landing is retried within the allowance.
+          // resolved squash is committed as the ticket's semantic landing
+          // commit, the gate and verification run again when source changed
+          // (a refusal going to the repairer, not tdd), and landing is retried
+          // within the allowance.
           const detail = `landing conflict: ${conflictPaths.join(", ")}`;
           const repaired = await repairGateway("landing", detail, {
             conflictPaths,
+            landing: true,
           });
           if (repaired.kind !== "repaired") {
             const note = branchRequired ? await abortMergeNote() : "";
             return withFailureNote(repaired, note);
           }
           if (repaired.changed) {
-            const gated = await runGateCycle();
-            if (gated !== null) return gated;
-            const rechecked = await runVerifyPhase({ refresh: false });
-            if (rechecked.kind === "result") return rechecked.result;
-            if (rechecked.kind === "feedback") continue implementationCycle;
+            const landedCheck = await recheckLandedState();
+            if (landedCheck !== null) return landedCheck;
           }
           continue;
         }
