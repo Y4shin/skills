@@ -662,11 +662,16 @@ describe("gate output shaping", () => {
       "not a directory\n",
       "utf-8",
     );
-    const previous = process.env.TMPDIR;
-    process.env.TMPDIR = scratch;
+    // `os.tmpdir()` reads TMPDIR on POSIX and TEMP/TMP on Windows, so all three
+    // move to the blocked scratch directory.
+    const names = ["TMPDIR", "TMP", "TEMP"] as const;
+    const previous = names.map((name) => [name, process.env[name]] as const);
+    for (const name of names) process.env[name] = scratch;
     return body().finally(() => {
-      if (previous === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = previous;
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     });
   }
 
