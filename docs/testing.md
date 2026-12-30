@@ -839,6 +839,43 @@ suite normally; do not exclude this file.
   mermaid gate installs jsdom globals inside the test and only then awaits
   `import("mermaid")`, the same shape as the diagram parser suite. See
   `tests/arch-fit.test.ts`.
+- **The update suite carries an architecture forward over a two-commit
+  fixture repo and pins its own tool surface.** `tests/arch-update.test.ts`
+  builds the base with a local `makeRepo` (write the files, `git init`, commit),
+  seeds a hand-written source architecture with `writeArchitecture` and commits
+  it, then commits code changes as `HEAD` and drives
+  `updateArchitecture({ repoRoot, sourceDir, git })` directly; the tool-level
+  cases run through `createTools().arch_update.execute` with a `ToolContext`
+  carrying `gitRunner(repo)` and `getActiveTools: () => [...ALWAYS_DECLARED,
+  "arch_update", CLOSER]`, and the review-seeding case drives `arch_review`'s
+  `request_review` with `fakeCrit` over the candidate and its
+  `dirname(source_dir)/report.md`. Four things to keep when extending it: the
+  fixture's source `prose_basis` values are placeholders (`core-source-basis`)
+  that never match a recomputed fingerprint, because the update carries the
+  stored basis verbatim and opens a recheck on a base-to-head fingerprint
+  change rather than on a stored-basis mismatch; "the source is untouched" is
+  asserted against `git show HEAD:docs/architecture/index.md` plus a directory
+  snapshot copied into a second temp dir and passed to
+  `validateArchitecture(dir, { sourceDir })`, which is also the moved-basis
+  check; the review-aid assertions parse every marked diagram through jsdom
+  globals and a dynamic `import("mermaid")` and prove the round trip by
+  running `renderReviewAids(plain, spec)` then `stripReviewAids` over every
+  file and asserting the result equals the plain description byte for byte, so
+  a new aid mark needs a strip rule and a round-trip case; and a new
+  architecture tool moves the exact surface pins in four other suites besides
+  this one, `tests/skills.test.ts` (`createTools()` length, 47 today),
+  `tests/gate-factory.test.ts` (`FULL_TOOL_SURFACE`),
+  `tests/opener-gate.test.ts` (the registry-to-toolset map) and
+  `tests/plugin.test.ts` (registered names). One structural note for the next
+  architecture ticket: the observation seam both fit and update read lives in
+  `src/arch/observe.ts` (`deriveUnits`, `observeUnits`, `proseBasisFor`,
+  `buildProviderRecords`, `coverageSummary`), `src/arch/fit.ts` re-exports
+  `deriveUnits`, `FitCoverageSummary` and `FitProviderRecord` for the landed
+  fit contract, a base-commit extraction goes through `withCleanCommit` in
+  `src/arch/workspace.ts` and the optional `ExtractFactsOptions.commit`, and
+  the review-aid render and strip layer (`renderReviewAids`, `stripReviewAids`,
+  `stripReviewAidsInDir`) is already exported from `src/arch/aids.ts` for
+  `promote-candidate` to reuse. See `tests/arch-update.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

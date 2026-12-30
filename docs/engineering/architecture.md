@@ -183,13 +183,54 @@ naming the diff badges, and promotion swaps it back to the model's own
 symbols. The badges are drawn shapes rather than emoji, so a machine with no
 emoji font renders them.
 
+**What does an update change in the description?**
+It writes the candidate over the source path in the working tree, so the review
+diff is against the committed source, and its report sits beside the source
+directory at `dirname(source_dir)/report.md`. Surviving units keep their names,
+selectors, authored prose and assignments, and each unit's `prose_basis` is
+copied verbatim. Observed lines, providers and coverage are refreshed, the
+described commit becomes `HEAD`, and the source's described commit is recorded
+as `base_commit`. A declared relationship whose observed edge no longer appears
+in the unit's subtree is retired: the declaration and its `Relationship` prose
+section are removed, and the removal is reported in the change summary, the
+report and the diagram change note. Retirement is the only path `update` takes
+for a vanished edge, so the `∅` unobserved declaration is still rendered but is
+reachable only by hand editing: `fit` declares every observed edge and `update`
+retires one whose edge disappeared.
+
+**How does an update choose a unit's change tier?**
+From the strict ladder `fix or optimization`, `feature`, `structural-import`,
+`structural`, `new`, `removed`, lowest to highest, the unit takes the highest
+tier among its changes. The tool sets the fact-implied floor from the change
+categories (a removed unit is `removed`, an added one `new`, new or removed
+children `structural`, added or removed edges, declarations or undeclared
+entries `structural-import`, ownership, export and external changes `feature`,
+a content-only change or a newly opened recheck `fix or optimization`), and the
+agent may raise a unit above it by passing the unit, the tier and a `why` (the
+tool refuses an unknown tier or unit and a blank `why`, and records the text
+verbatim in the report and a review assumption). A unit with no change carries
+no tier and no badge.
+
+**When does an update flag a prose recheck?**
+When the unit's observed facts differ between the source's base commit and
+`HEAD`, or when the unit's prose still names a unit, path or symbol that no
+longer exists. The flag is `prose_recheck: {status: open}`, shown with its
+badge while under review, and it clears only by editing the prose or by
+recording an acknowledged reason against the source basis. A newly added unit
+gets none, because all of its prose is new.
+
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.
 
-**What if my working tree is dirty during fit?**
-Fit analyzes clean `HEAD` through a detached worktree, so uncommitted work is
-neither analyzed nor touched.
+**What if my working tree is dirty?**
+Fit and update both analyze a clean tree: a clean checkout in place, a dirty
+one through a temporary detached worktree at `HEAD`, and update runs the base
+commit through a detached worktree too whenever it is not `HEAD` on a clean
+tree, so uncommitted work is neither analyzed nor touched. An update still
+writes its candidate over the source path in your working tree, so an
+uncommitted edit inside the description directory is replaced by the
+candidate.
 
 **Can the model change a prose basis to clear a recheck?**
 No. The candidate copies `prose_basis` verbatim from the source, validation
