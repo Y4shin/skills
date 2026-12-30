@@ -673,6 +673,39 @@ suite normally; do not exclude this file.
   function and asserts no call carries a resolve flag, so a new comment
   function belongs in that sweep. See `tests/crit-resolver.test.ts`,
   `tests/crit-session.test.ts` and `tests/crit-comments.test.ts`.
+- **Synthetic fact providers are labelled at assembly, and the shared fact
+  modules are kept language-agnostic by a source scan.**
+  `tests/lib/fact-fakes.ts` holds the Go native-adapter double that proves
+  provider selection and provenance (the architecture's named test double), a
+  deliberately sloppy double that omits the synthetic mark, a `"*"` fallback
+  double that reports coverage for the `workspace.languages` it is asked for,
+  and a workspace-reading adapter whose facts make a dirty and a clean run
+  comparable byte for byte. Two assertions to carry forward: the record loop
+  over `languages`, `files`, `declarations`, `imports`, `usages`, `packages`
+  and `gaps` asserts `provenance.synthetic === true` even for the sloppy
+  double, because `assembleFactSet` stamps synthetic from the provider record
+  rather than trusting the adapter; and the `language variation stays in the
+  adapters` block reads `src/arch/fact.ts`, `src/arch/workspace.ts` and
+  `src/arch/providers/index.ts`, strips comments and `import`/`export ... from`
+  lines, and asserts no language name or source extension appears in the
+  remaining code. A docstring may name a language, executable logic may not:
+  a new adapter lives in its own file, and a new shared module joins that
+  scan list. See `tests/arch-fact.test.ts` and `tests/arch-providers.test.ts`.
+- **A clean-HEAD workspace is tested with a fake `GitRun` and against a real
+  temp git repo.** The fake-git case proves a clean checkout runs no
+  `worktree` command at all; the real case builds a temp repo with the
+  `runGit`, `gitRunner`, `tempDir` and `cleanupTempDirs` fixtures from
+  `tests/lib/loop-fixtures.ts`, stages an edit, leaves an unstaged edit and an
+  untracked file, and asserts the detached worktree holds HEAD's content,
+  disappears after the callback (including on throw), leaves
+  `git worktree list --porcelain` without it, and that `status --porcelain`,
+  `diff --cached`, `ls-files --stage` and the dirty file bytes are unchanged.
+  The isolation criterion is asserted at the entry point too: `extractFacts`
+  over the dirty tree yields a JSON-identical fact set to the clean run at the
+  same commit. `withCleanHead` creates its detached worktree under
+  `os.tmpdir()` with an `arch-head-` prefix, so a test takes the worktree path
+  off the `Workspace` its callback receives and expects it outside the
+  repository. See `tests/arch-workspace.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

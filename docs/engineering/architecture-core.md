@@ -48,6 +48,13 @@ No. An exception names the target, the forbid rule it breaks, and the reason.
 An exception no forbid rule supports is refused with
 `exception-without-rule`.
 
+**How does a description treat partial analysis?**
+Every fact carries its producer, evidence tier, and version, and coverage is
+recorded per language and per file. An absent edge is a claim only where
+coverage says complete: when coverage is incomplete, the Observed section and
+the root index report a gap instead of presenting the absence as no
+dependency.
+
 **Can a candidate rewrite its prose basis?**
 No. The candidate copies the source value verbatim; validation refuses a moved
 basis with `prose-basis-moved`, and promotion is the only writer of a new

@@ -62,6 +62,16 @@ name) or is outside the accepted range is rejected. Declining the download
 aborts the run with a report that it cannot continue without crit; you can
 install crit yourself, or tell it to retry and approve.
 
+**What does the analysis tell me when it could not cover everything?**
+Every fact names its producer, its evidence tier (semantic, exact syntax, or
+path-derived inference), and its version, and coverage is recorded per
+language and per file. Provider selection picks a native adapter where one
+supports the language and the fallback otherwise, and both are visible in the
+result. Where coverage is incomplete, an empty edge list is reported as a gap,
+never as "no dependency": a parse error, an unanalyzed file, or fewer files
+analyzed than seen all make the language incomplete. A test double is labelled
+synthetic in every fact it contributes.
+
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.
