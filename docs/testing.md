@@ -786,6 +786,29 @@ suite normally; do not exclude this file.
   just this set, because the fixtures include deliberately unparseable files),
   and `*.wasm` is declared `binary` in `.gitattributes`. See
   `tests/arch-treesitter.test.ts`.
+- **The native TypeScript adapter is tested against a known-answer fixture set
+  and its own pinned runtime measured off the installed dependency tree.**
+  `tests/fixtures/arch-typescript/` is handed straight to the adapter's
+  `extract` as the workspace root, expected line numbers and declaration spans
+  are derived from the fixture text (`lineOf`, `braceSpan`) rather than
+  hardcoded, and facts go through `assembleFactSet`, with inline temp
+  workspaces (`mkdtempSync` with an `arch-ts-semantic-` prefix) holding only
+  the cases a fixed tree cannot isolate (a parse failure, usage sampling, an
+  external package under `node_modules`, provider selection through
+  `extractFacts` with a fake `GitRun`). Three things to keep when extending
+  it: the runtime pin test reads `package.json` (the `typescript5` dependency
+  is an `npm:typescript@5.x.y` alias and `devDependencies.typescript` is not
+  major 5) and `node_modules/typescript5/package.json`, asserting the
+  adapter's version equals the installed one, so a `typescript5` bump moves
+  the pin with it; the repository run asserts over `src/` with zero unresolved
+  imports and loops every record array asserting producer, tier `E1` and
+  version, and it stays green on a typo'd or uninstalled dependency because a
+  bare specifier that resolves nowhere is currently classified `external`
+  rather than `unresolved`; and the fixture set needs its `tests/fixtures/`
+  Prettier ignore and `tsconfig.test.json` exclusion (`same-orphan.ts` calls an
+  undefined `shared()`, `barrel.ts` imports `./mid` without an extension under
+  `NodeNext`), so the fixtures must stay untypechecked. See
+  `tests/arch-typescript.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

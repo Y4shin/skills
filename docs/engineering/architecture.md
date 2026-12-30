@@ -93,12 +93,28 @@ never as "no dependency": a parse error, an unanalyzed file, or fewer files
 analyzed than seen all make the language incomplete. A test double is labelled
 synthetic in every fact it contributes.
 
+**How is TypeScript analyzed?**
+TypeScript gets the native semantic adapter, which runs in-process on its own
+pinned TypeScript 5.x, never the target repository's compiler and never the
+compiler this package builds with. It reads the target's `tsconfig.json`
+options when they are readable and otherwise walks the `.ts` and `.tsx` files,
+and resolves imports, exports, bindings and usages through the real type
+checker, so a usage names its containing function or method and a cross-file
+binding is claimed only where the checker proves it. Built-in modules are
+normalized to `node:` and never counted unresolved, a non-literal dynamic
+import stays unresolved, and external package sources are skipped and reported
+as coverage gaps rather than extracted as the target's declarations. Usage
+evidence is aggregated and sampled per file (1000 records by default). The
+facts are semantic evidence (`E1`), and they are used for TypeScript whenever a
+native adapter is offered.
+
 **Which languages use the fallback, and what does it claim?**
-Go, Python and TypeScript are read by the bundled Tree-sitter fallback, whose
-three pinned grammars ship in the package, so nothing needs a compiler or a
-native build toolchain on your machine. It gives exact declarations and
-ranges, raw imports and their aliases, containing scopes, and visibility with
-the rule behind it or an explicit unknown. A cross-file binding is never
+Any language without a native adapter is read by the bundled Tree-sitter
+fallback, whose three pinned grammars (TypeScript, Go and Python) ship in the
+package, so nothing needs a compiler or a native build toolchain on your
+machine. It gives exact declarations and ranges, raw imports and their aliases,
+containing scopes, and visibility with the rule behind it or an explicit
+unknown. A cross-file binding is never
 invented from a matching name: a usage stays unresolved unless a path rule
 proves the target. Package paths and Go `internal/` reachability are
 path-derived inference at the lowest tier, and a resolution proved only by a
