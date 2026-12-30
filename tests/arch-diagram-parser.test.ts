@@ -196,7 +196,7 @@ describe("real mermaid parser gate", () => {
     }
   });
 
-  test.each(["?", "∅", "≠", "+", "▲", "◆", "~", "★", "✕", "!"])(
+  test.each(["?", "∅", "≠", "+", "▲", "◆", "~", "★", "✕", "!", "±"])(
     "the %s pill parses inside node and edge labels",
     async (glyph) => {
       const diagram = [

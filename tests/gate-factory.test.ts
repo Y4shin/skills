@@ -112,6 +112,7 @@ const FULL_TOOL_SURFACE = [
   "tw_status_note",
   "arch_validate",
   "arch_fit",
+  "arch_update",
   "arch_review",
   "notify_user",
 ];

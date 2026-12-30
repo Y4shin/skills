@@ -29,6 +29,20 @@ async function resolveHead(repoRoot: string, git: GitRun): Promise<string> {
   return commit;
 }
 
+async function resolveCommit(
+  repoRoot: string,
+  git: GitRun,
+  ref: string,
+): Promise<string> {
+  const commit = (
+    await git(["-C", repoRoot, "rev-parse", "--verify", `${ref}^{commit}`])
+  ).trim();
+  if (commit === "") {
+    throw new Error(`cannot resolve commit '${ref}' for '${repoRoot}'`);
+  }
+  return commit;
+}
+
 async function workingTreeDirty(
   repoRoot: string,
   git: GitRun,
@@ -49,8 +63,28 @@ export async function withCleanHead<T>(
   git: GitRun,
   fn: (workspace: Workspace) => Promise<T> | T,
 ): Promise<T> {
-  const commit = await resolveHead(repoRoot, git);
-  if (!(await workingTreeDirty(repoRoot, git))) {
+  return withCleanCommit(repoRoot, git, undefined, fn);
+}
+
+/**
+ * Run `fn` over a clean workspace at a named commit.
+ *
+ * A named commit equal to HEAD analyzes a clean checkout in place and
+ * isolates a dirty one through a detached worktree. Any other commit always
+ * analyzes through a temporary detached worktree at that commit, so the
+ * original tree and index are never touched.
+ */
+export async function withCleanCommit<T>(
+  repoRoot: string,
+  git: GitRun,
+  ref: string | undefined,
+  fn: (workspace: Workspace) => Promise<T> | T,
+): Promise<T> {
+  const head = await resolveHead(repoRoot, git);
+  const commit =
+    ref === undefined ? head : await resolveCommit(repoRoot, git, ref);
+  const sameAsHead = commit === head;
+  if (sameAsHead && !(await workingTreeDirty(repoRoot, git))) {
     return fn({ root: repoRoot, commit, detached: false });
   }
 

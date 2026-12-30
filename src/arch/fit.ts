@@ -15,7 +15,6 @@
  * `dirname(destination)/report.md`.
  */
 
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -24,28 +23,33 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { GitRun } from "../core/git-profile.js";
-import {
-  dependencyClaim,
-  type Coverage,
-  type DependencyClaim,
-  type FactSet,
-  type FileFact,
-  type ImportFact,
-  type ProviderRecord,
-  type Tier,
-} from "./fact.js";
+import { dependencyClaim, type DependencyClaim, type FactSet } from "./fact.js";
 import { renderDiagram, renderLegend } from "./diagram.js";
 import {
-  resolveOwner,
   writeArchitecture,
   type Architecture,
   type ArchitectureUnit,
   type DoesNotOwnEntry,
   type RelationshipProse,
-  type Selector,
 } from "./model.js";
+import {
+  buildProviderRecords,
+  chunk,
+  deriveUnits,
+  dirOfPath,
+  evidenceLineFor,
+  evidenceSummary,
+  observeUnits,
+  proseBasisFor,
+  relationshipLabel,
+  siteSummary,
+  type FitCoverageSummary,
+  type FitProviderRecord,
+  type UnitDraft,
+  type UnitObservation,
+} from "./observe.js";
 import {
   extractFacts,
   typescriptAdapter,
@@ -53,6 +57,9 @@ import {
 } from "./providers/index.js";
 import { treesitterAdapter } from "./providers/treesitter/index.js";
 import { validateArchitecture, type Refusal } from "./validate.js";
+
+export type { FitCoverageSummary, FitProviderRecord } from "./observe.js";
+export { deriveUnits } from "./observe.js";
 
 /** One numbered assumption the fit made, and where its review note landed. */
 export interface FitAssumption {
@@ -62,22 +69,6 @@ export interface FitAssumption {
   file: string;
   /** The 1-based line of the review note in that file. */
   line: number;
-}
-
-/** One provider and coverage record in the root index front matter. */
-export interface FitProviderRecord extends ProviderRecord {
-  inventory: { inScope: number; owned: number; unowned: number };
-  coverage: {
-    complete: boolean;
-    filesSeen: number;
-    filesAnalyzed: number;
-    gaps: Array<{ kind: string; path?: string; detail: string }>;
-  };
-  dependencies: {
-    internalImports: number;
-    crossUnitEdges: number;
-    unresolvedImports: number;
-  };
 }
 
 /** The options a fit reads. */
@@ -94,21 +85,6 @@ export interface FitOptions {
   adapters?: { natives?: FactAdapter[]; fallback?: FactAdapter };
 }
 
-/** The coverage summary a fit reports. */
-export interface FitCoverageSummary {
-  complete: boolean;
-  claim: "complete" | "gap";
-  gaps: number;
-  kindCounts: Record<string, number>;
-  languages: Array<{
-    language: string;
-    complete: boolean;
-    filesSeen: number;
-    filesAnalyzed: number;
-    gaps: number;
-  }>;
-}
-
 /** Everything a fit produced and wrote. */
 export interface FitResult {
   destination: string;
@@ -120,50 +96,6 @@ export interface FitResult {
   providers: FitProviderRecord[];
   coverage: FitCoverageSummary;
   validation: { ok: boolean; refusals: Refusal[] };
-}
-
-// ─── Path and text helpers ────────────────────────────────────────────────────
-
-function dirOfPath(path: string): string {
-  const at = path.lastIndexOf("/");
-  return at === -1 ? "" : path.slice(0, at);
-}
-
-function baseOfPath(path: string): string {
-  const at = path.lastIndexOf("/");
-  return at === -1 ? path : path.slice(at + 1);
-}
-
-function stemOfFile(file: string): string {
-  const base = baseOfPath(file);
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(0, dot) : base;
-}
-
-/**
- * A leaf unit named `index` would be written to `<parent>/index.md`, the file
- * the model reserves for the parent directory unit, so the slug is reserved.
- */
-const RESERVED_SLUGS = new Set(["index"]);
-
-function slugify(text: string): string {
-  const slug = text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  const base = slug === "" ? "unit" : slug;
-  return RESERVED_SLUGS.has(base) ? `${base}-module` : base;
-}
-
-function uniqueSlug(base: string, used: Set<string>): string {
-  let slug = base;
-  let counter = 2;
-  while (used.has(slug)) {
-    slug = `${base}-${counter}`;
-    counter += 1;
-  }
-  used.add(slug);
-  return slug;
 }
 
 function escapeHtml(text: string): string {
@@ -179,38 +111,6 @@ function noteLine(number: number, text: string): string {
     `<div data-arch-note="assumption ${number}">` +
     `<b>Assumption ${number}</b>: ${escapeHtml(text)}</div>`
   );
-}
-
-function commonDir(files: string[]): string {
-  let parts: string[] | null = null;
-  for (const file of files) {
-    const dirParts = dirOfPath(file)
-      .split("/")
-      .filter((part) => part !== "");
-    if (parts === null) {
-      parts = dirParts;
-      continue;
-    }
-    let i = 0;
-    while (i < parts.length && i < dirParts.length && parts[i] === dirParts[i])
-      i += 1;
-    parts = parts.slice(0, i);
-  }
-  return (parts ?? []).join("/");
-}
-
-function normalizeResolved(resolved: string): string {
-  let value = resolved.split(sep).join("/");
-  while (value.startsWith("./")) value = value.slice(2);
-  return value;
-}
-
-function packageNameOf(specifier: string): string {
-  const parts = specifier.split("/");
-  if (specifier.startsWith("@") && parts.length >= 2) {
-    return `${parts[0]}/${parts[1]}`;
-  }
-  return parts[0];
 }
 
 // ─── Destination guard ────────────────────────────────────────────────────────
@@ -240,318 +140,6 @@ function assertDestinationFree(destination: string, reportPath: string): void {
       `report path '${reportPath}' already exists; a fit never overwrites the report beside the architecture`,
     );
   }
-}
-
-// ─── Unit derivation from facts ───────────────────────────────────────────────
-
-interface UnitDraft {
-  name: string;
-  id: string;
-  parent: string;
-  selectors: Selector[];
-  relDir?: string;
-  file?: string;
-  scopeFiles: string[];
-  childNames: string[];
-  subdivided: boolean;
-  /** Files in the scope that match no derived child, named not swallowed. */
-  unmapped: string[];
-}
-
-function deriveUnits(files: string[]): {
-  drafts: UnitDraft[];
-  scopeRoot: string;
-} {
-  const sorted = [...new Set(files)].sort();
-  const scopeRoot = commonDir(sorted);
-  const byDir = new Map<string, string[]>();
-  for (const file of sorted) {
-    const dir = dirOfPath(file);
-    const list = byDir.get(dir) ?? [];
-    list.push(file);
-    byDir.set(dir, list);
-  }
-  const childDirsOf = (dir: string): string[] => {
-    const prefix = dir === "" ? "" : `${dir}/`;
-    const found = new Set<string>();
-    for (const candidate of byDir.keys()) {
-      if (candidate === dir) continue;
-      if (!candidate.startsWith(prefix)) continue;
-      const rest = candidate.slice(prefix.length);
-      if (rest === "") continue;
-      const first = rest.split("/")[0];
-      if (first !== "") found.add(`${prefix}${first}`);
-    }
-    return [...found].sort();
-  };
-  const filesUnder = (dir: string): string[] => {
-    if (dir === "") return [...sorted];
-    const prefix = `${dir}/`;
-    return sorted.filter((file) => file.startsWith(prefix));
-  };
-
-  const drafts: UnitDraft[] = [];
-
-  const registerDir = (relDir: string, parent: string, id: string): string => {
-    const name = parent === "" ? id : `${parent}/${id}`;
-    const childDirs = childDirsOf(relDir);
-    const directFiles = byDir.get(relDir) ?? [];
-    const draft: UnitDraft = {
-      name,
-      id,
-      parent,
-      selectors: [{ form: "path-prefix", value: relDir }],
-      relDir,
-      scopeFiles: filesUnder(relDir),
-      childNames: [],
-      subdivided: childDirs.length > 0,
-      unmapped: [],
-    };
-    drafts.push(draft);
-    if (childDirs.length === 0) return name;
-    const used = new Set<string>();
-    for (const childDir of childDirs) {
-      const childId = uniqueSlug(slugify(baseOfPath(childDir)), used);
-      draft.childNames.push(registerDir(childDir, name, childId));
-    }
-    for (const file of directFiles) {
-      const base = slugify(stemOfFile(file));
-      if (used.has(base)) {
-        // A child directory already carries this name. Never invent a name or
-        // swallow the file into the parent: name it as unmapped.
-        draft.unmapped.push(file);
-        continue;
-      }
-      const fileId = uniqueSlug(base, used);
-      const fileDraft: UnitDraft = {
-        name: `${name}/${fileId}`,
-        id: fileId,
-        parent: name,
-        selectors: [{ form: "path", value: file }],
-        file,
-        scopeFiles: [file],
-        childNames: [],
-        subdivided: false,
-        unmapped: [],
-      };
-      drafts.push(fileDraft);
-      draft.childNames.push(fileDraft.name);
-    }
-    draft.childNames.sort();
-    return name;
-  };
-
-  const usedRoot = new Set<string>();
-  for (const childDir of childDirsOf(scopeRoot)) {
-    const id = uniqueSlug(slugify(baseOfPath(childDir)), usedRoot);
-    registerDir(childDir, "", id);
-  }
-  for (const file of byDir.get(scopeRoot) ?? []) {
-    const id = uniqueSlug(slugify(stemOfFile(file)), usedRoot);
-    drafts.push({
-      name: id,
-      id,
-      parent: "",
-      selectors: [{ form: "path", value: file }],
-      file,
-      scopeFiles: [file],
-      childNames: [],
-      subdivided: false,
-      unmapped: [],
-    });
-  }
-  drafts.sort((a, b) => a.name.localeCompare(b.name, "en"));
-  return { drafts, scopeRoot };
-}
-
-function provisionalUnit(draft: UnitDraft): ArchitectureUnit {
-  return {
-    id: draft.id,
-    name: draft.name,
-    parent: draft.parent,
-    selectors: draft.selectors,
-    declaredRelationships: [],
-    intendedApi: [],
-    externalRules: { allow: [], forbid: [] },
-    exceptions: [],
-    undeclaredEdges: [],
-    sections: {
-      responsibility: "",
-      boundary: "",
-      rationale: "",
-      owns: [],
-      doesNotOwn: [],
-      provides: [],
-      relationships: [],
-      observed: [],
-    },
-  };
-}
-
-// ─── Edges and evidence ───────────────────────────────────────────────────────
-
-interface EdgeSite {
-  path: string;
-  line?: number;
-  specifier: string;
-  producer: string;
-  tier: Tier;
-  version: string;
-  derivedFrom?: "path";
-}
-
-interface UnitEdge {
-  from: string;
-  to: string;
-  sites: EdgeSite[];
-}
-
-const TIER_STRENGTH: Record<Tier, number> = { E1: 3, E2: 2, E3: 1 };
-
-function strongestTier(tiers: Tier[]): Tier {
-  return [...tiers].sort((a, b) => TIER_STRENGTH[b] - TIER_STRENGTH[a])[0];
-}
-
-function ownersForResolved(
-  resolved: string,
-  ownerOf: Map<string, string>,
-  files: string[],
-): string[] {
-  const direct = ownerOf.get(resolved);
-  if (direct !== undefined) return [direct];
-  const prefix = `${resolved.replace(/\/+$/, "")}/`;
-  const owners = new Set<string>();
-  for (const file of files) {
-    if (!file.startsWith(prefix)) continue;
-    const owner = ownerOf.get(file);
-    if (owner !== undefined) owners.add(owner);
-  }
-  return [...owners].sort();
-}
-
-function siteSummary(site: EdgeSite): string {
-  const where =
-    site.line === undefined ? site.path : `${site.path}:${site.line}`;
-  return `${where} imports ${site.specifier}`;
-}
-
-function evidenceSummary(edge: UnitEdge): string {
-  const strongest = strongestTier(edge.sites.map((site) => site.tier));
-  const representative =
-    edge.sites.find((site) => site.tier === strongest) ?? edge.sites[0];
-  const pathDerived = edge.sites.some(
-    (site) => site.derivedFrom === "path" && site.tier === strongest,
-  );
-  return (
-    `${representative.producer} ${strongest} ${representative.version}` +
-    `${pathDerived ? ", path-derived" : ""}`
-  );
-}
-
-function relationshipLabel(target: string): string {
-  return `imports from ${target}`;
-}
-
-// ─── Prose helpers ────────────────────────────────────────────────────────────
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size)
-    out.push(items.slice(i, i + size));
-  return out;
-}
-
-function proseBasis(parts: unknown): string {
-  const digest = createHash("sha256")
-    .update(JSON.stringify(parts))
-    .digest("hex");
-  return `sha256:${digest.slice(0, 12)}`;
-}
-
-function coverageLineFor(
-  files: string[],
-  fileByPath: Map<string, FileFact>,
-  facts: FactSet,
-): { text: string; complete: boolean } {
-  const records = files
-    .map((file) => fileByPath.get(file))
-    .filter((record): record is FileFact => record !== undefined);
-  const analyzed = records.filter((record) => record.complete).length;
-  const incompleteFiles = records
-    .filter((record) => !record.complete)
-    .map((record) => record.path);
-  const languages = languagesFor(files, fileByPath);
-  const coverages = languages
-    .map((language) =>
-      facts.languages.find((record) => record.language === language),
-    )
-    .filter((record): record is Coverage => record !== undefined);
-  const languageComplete =
-    coverages.length === languages.length &&
-    coverages.every((record) => record.complete);
-  const complete =
-    files.length > 0 && incompleteFiles.length === 0 && languageComplete;
-  if (complete) {
-    return {
-      complete: true,
-      text:
-        `coverage: ${analyzed} of ${files.length} files analyzed; ` +
-        `${languages.join(", ")} coverage complete`,
-    };
-  }
-  const gapKinds = [
-    ...new Set(
-      facts.gaps
-        .filter((gap) => languages.includes(gap.language))
-        .map((gap) => gap.kind),
-    ),
-  ].sort();
-  const details: string[] = [];
-  if (incompleteFiles.length > 0) {
-    details.push(`incomplete files: ${incompleteFiles.join(", ")}`);
-  }
-  if (gapKinds.length > 0)
-    details.push(`recorded gap kinds: ${gapKinds.join(", ")}`);
-  return {
-    complete: false,
-    text:
-      `coverage: incomplete; ${analyzed} of ${files.length} files analyzed; ` +
-      `${languages.join(", ") || "no language"} language coverage incomplete` +
-      `${details.length > 0 ? ` (${details.join("; ")})` : ""}`,
-  };
-}
-
-function languagesFor(
-  files: string[],
-  fileByPath: Map<string, FileFact>,
-): string[] {
-  const languages = new Set<string>();
-  for (const file of files) {
-    const record = fileByPath.get(file);
-    if (record !== undefined) languages.add(record.language);
-  }
-  return [...languages].sort();
-}
-
-function evidenceLineFor(
-  languages: string[],
-  facts: FactSet,
-): string | undefined {
-  if (languages.length === 0) return undefined;
-  const parts = languages.map((language) => {
-    const coverage = facts.languages.find(
-      (record) => record.language === language,
-    );
-    const provider =
-      facts.providers.find((record) => record.language === language) ??
-      coverage?.provenance;
-    if (provider === undefined) return language;
-    return (
-      `${language} via ${provider.producer} ${provider.version} ` +
-      `(${provider.tier})`
-    );
-  });
-  return `evidence: ${parts.join("; ")}`;
 }
 
 // ─── Assumption plan ──────────────────────────────────────────────────────────
@@ -593,138 +181,14 @@ function buildAssumptionPlans(
 function buildFitModel(input: FitModelInput): FitModel {
   const { facts, commit } = input;
   const files = facts.files.map((record) => record.path).sort();
-  const fileByPath = new Map(
-    facts.files.map((record) => [record.path, record]),
-  );
   const { drafts } = deriveUnits(files);
-
-  // Ownership resolves through the model's selectors, one owner per file.
-  const provisional: Architecture = {
-    rootDir: "",
-    describedCommit: commit,
-    units: Object.fromEntries(
-      drafts.map((draft) => [draft.name, provisionalUnit(draft)]),
-    ),
-  };
-  const ownerOf = new Map<string, string>();
-  for (const file of files) {
-    const resolution = resolveOwner(provisional, file);
-    const owner = resolution.owner ?? resolution.tied[0];
-    if (owner !== undefined && owner !== "") ownerOf.set(file, owner);
-  }
-
-  // Unit edges from resolved internal imports, grounded in each unit's owner.
-  const edgeMap = new Map<string, UnitEdge>();
-  for (const imported of facts.imports as ImportFact[]) {
-    if (imported.resolution !== "resolved") continue;
-    const from = ownerOf.get(imported.path);
-    if (from === undefined) continue;
-    const resolved = imported.resolved;
-    if (resolved === undefined || resolved.trim() === "") continue;
-    for (const to of ownersForResolved(
-      normalizeResolved(resolved),
-      ownerOf,
-      files,
-    )) {
-      if (to === from) continue;
-      const key = `${from}\u0000${to}`;
-      const edge = edgeMap.get(key) ?? { from, to, sites: [] };
-      edge.sites.push({
-        path: imported.path,
-        ...(imported.line !== undefined ? { line: imported.line } : {}),
-        specifier: imported.specifier,
-        producer: imported.provenance.producer,
-        tier: imported.provenance.tier,
-        version: imported.provenance.version,
-        ...(imported.derivedFrom !== undefined
-          ? { derivedFrom: imported.derivedFrom }
-          : {}),
-      });
-      edgeMap.set(key, edge);
-    }
-  }
-  const edges = [...edgeMap.values()].sort(
-    (a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to),
+  const observation = observeUnits(
+    facts,
+    drafts.map((draft) => ({ name: draft.name, selectors: draft.selectors })),
   );
-
-  // External packages each unit imports (external packages plus builtins).
-  const externalByUnit = new Map<string, Map<string, number>>();
-  for (const imported of facts.imports) {
-    const owner = ownerOf.get(imported.path);
-    if (owner === undefined) continue;
-    let name: string | undefined;
-    if (imported.resolution === "external") {
-      name = packageNameOf(imported.specifier);
-    } else if (imported.resolution === "builtin") {
-      name = imported.resolved ?? imported.specifier;
-    }
-    if (name === undefined || name === "") continue;
-    const counts = externalByUnit.get(owner) ?? new Map<string, number>();
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-    externalByUnit.set(owner, counts);
-  }
-
-  // Exported declarations per unit: the authored symbol list from real exports.
-  const apiByUnit = new Map<string, string[]>();
-  for (const declaration of facts.declarations) {
-    if (declaration.exported !== true) continue;
-    if (declaration.containing !== undefined && declaration.containing !== "")
-      continue;
-    const owner = ownerOf.get(declaration.path);
-    if (owner === undefined) continue;
-    const list = apiByUnit.get(owner) ?? [];
-    if (!list.includes(declaration.name)) list.push(declaration.name);
-    apiByUnit.set(owner, list);
-  }
-  for (const [name, list] of apiByUnit) apiByUnit.set(name, list.sort());
-
+  const { ownerOf, edges } = observation;
+  const unitFacts = observation.units;
   const claim = dependencyClaim(facts);
-
-  // Per-unit scope, ownership and tiling computed from selectors and facts.
-  interface UnitFacts {
-    draft: UnitDraft;
-    ownedFiles: string[];
-    scopeFiles: string[];
-    childOwned: string[];
-    gaps: string[];
-    edges: UnitEdge[];
-    packages: Array<{ name: string; count: number }>;
-    api: string[];
-    coverage: { text: string; complete: boolean };
-  }
-  const unitFacts = new Map<string, UnitFacts>();
-  for (const draft of drafts) {
-    const scope = draft.scopeFiles;
-    const owned = draft.subdivided
-      ? []
-      : scope.filter((file) => ownerOf.get(file) === draft.name);
-    const childOwned = draft.subdivided
-      ? scope.filter((file) => {
-          const owner = ownerOf.get(file);
-          return (
-            owner !== undefined &&
-            owner !== draft.name &&
-            owner.startsWith(`${draft.name}/`)
-          );
-        })
-      : [];
-    const gaps = draft.subdivided
-      ? scope.filter((file) => !childOwned.includes(file))
-      : [];
-    unitFacts.set(draft.name, {
-      draft,
-      ownedFiles: owned,
-      scopeFiles: scope,
-      childOwned,
-      gaps,
-      edges: edges.filter((edge) => edge.from === draft.name),
-      packages: [...(externalByUnit.get(draft.name) ?? new Map())]
-        .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => a.name.localeCompare(b.name, "en")),
-      api: apiByUnit.get(draft.name) ?? [],
-      coverage: coverageLineFor(scope, fileByPath, facts),
-    });
-  }
 
   // ── Assumption plan, numbered deterministically ────────────────────────────
   const planParts: Array<Omit<AssumptionPlan, "number">> = [];
@@ -809,8 +273,8 @@ function buildFitModel(input: FitModelInput): FitModel {
   const units: Record<string, ArchitectureUnit> = {};
   for (const draft of drafts) {
     const factsForUnit = unitFacts.get(draft.name)!;
-    const languages = languagesFor(factsForUnit.scopeFiles, fileByPath);
-    const claimForUnit = dependencyClaim(facts, languages);
+    const languages = factsForUnit.languages;
+    const claimForUnit = factsForUnit.claim;
     const boundaries = assumptions.filter(
       (assumption) =>
         assumption.landing.kind === "responsibility" &&
@@ -965,17 +429,7 @@ function buildFitModel(input: FitModelInput): FitModel {
       externalRules: { allow: packageNames, forbid: [] },
       exceptions: [],
       undeclaredEdges: [],
-      proseBasis: proseBasis({
-        edges: factsForUnit.edges.map((edge) => ({
-          target: edge.to,
-          sites: edge.sites.length,
-        })),
-        owned: factsForUnit.ownedFiles.length,
-        external: packageNames,
-        exports: factsForUnit.api,
-        coverage: factsForUnit.coverage.text,
-        claim: claimForUnit.claim,
-      }),
+      proseBasis: proseBasisFor(factsForUnit),
       sections: {
         responsibility: [
           responsibilityBase,
@@ -1097,69 +551,6 @@ function buildFitModel(input: FitModelInput): FitModel {
     coverage,
     claim,
   };
-}
-
-function buildProviderRecords(
-  facts: FactSet,
-  claimed: Set<string>,
-  edges: UnitEdge[],
-): FitProviderRecord[] {
-  const languageOfFile = new Map(
-    facts.files.map((file) => [file.path, file.language]),
-  );
-  return facts.providers.map((provider) => {
-    const coverage = facts.languages.find(
-      (record) => record.language === provider.language,
-    );
-    const languageFiles = facts.files.filter(
-      (file) => file.language === provider.language,
-    );
-    const owned = languageFiles.filter((file) => claimed.has(file.path)).length;
-    const languageImports = facts.imports.filter(
-      (imported) => imported.language === provider.language,
-    );
-    const crossUnitEdges = edges.filter((edge) =>
-      edge.sites.some(
-        (site) => languageOfFile.get(site.path) === provider.language,
-      ),
-    ).length;
-    return {
-      language: provider.language,
-      producer: provider.producer,
-      tier: provider.tier,
-      version: provider.version,
-      role: provider.role,
-      ...(provider.grammar !== undefined ? { grammar: provider.grammar } : {}),
-      inventory: {
-        inScope: languageFiles.length,
-        owned,
-        unowned: languageFiles.length - owned,
-      },
-      coverage: {
-        complete: coverage?.complete === true,
-        filesSeen: coverage?.filesSeen ?? languageFiles.length,
-        filesAnalyzed:
-          coverage?.filesAnalyzed ??
-          languageFiles.filter((file) => file.complete).length,
-        gaps: facts.gaps
-          .filter((gap) => gap.language === provider.language)
-          .map((gap) => ({
-            kind: gap.kind,
-            ...(gap.path !== undefined ? { path: gap.path } : {}),
-            detail: gap.detail,
-          })),
-      },
-      dependencies: {
-        internalImports: languageImports.filter(
-          (imported) => imported.resolution === "resolved",
-        ).length,
-        crossUnitEdges,
-        unresolvedImports: languageImports.filter(
-          (imported) => imported.resolution === "unresolved",
-        ).length,
-      },
-    };
-  });
 }
 
 // ─── Writing ──────────────────────────────────────────────────────────────────

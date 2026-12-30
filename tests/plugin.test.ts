@@ -248,6 +248,7 @@ describe("task-workflow tools", () => {
       expect(names).toEqual([
         "arch_fit",
         "arch_review",
+        "arch_update",
         "arch_validate",
         "skill_discover",
         "skill_scaffold",

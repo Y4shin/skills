@@ -53,6 +53,7 @@ import {
   type CritSession,
 } from "../crit/index.js";
 import { fitArchitecture } from "../arch/fit.js";
+import { updateArchitecture } from "../arch/update.js";
 import { validateArchitecture } from "../arch/validate.js";
 import {
   defStructured,
@@ -946,6 +947,163 @@ export function archTools(
             written: [],
             units: [],
             assumptions: [],
+          });
+        }
+      },
+    ),
+
+    arch_update: defStructured(
+      "Carry an existing architecture description forward to current HEAD and write the candidate " +
+        "into the working tree over the source path, with its report at dirname(source_dir)/report.md. " +
+        "Always ask the operator where the source architecture is. Refuses when the source records no valid " +
+        "base commit rather than guessing a comparison point. Extracts facts at the base commit and at HEAD, " +
+        "preserves the fitted architecture and its assignments (authored by a human or an agent alike), " +
+        "refreshes tool-derived facts and coverage, adds a unit or sub-unit where new code fits nothing " +
+        "existing, drafts every newly observed edge as undeclared and open with its evidence, keeps a " +
+        "previously rejected edge rejected while its evidence is unchanged, flags prose whose facts moved or " +
+        "whose text names a removed unit, path or symbol with an open prose recheck, records added and removed " +
+        "units, ownership changes, added and removed edges, retired declarations, new external dependencies, " +
+        "renamed exports and removed units, and writes the thin review-aid layer (tier badges, changed-line " +
+        "and prose highlights, the new-edge and prose recheck badges, diagram node and edge pills, the change " +
+        "note under the diagram and the extended legend) over one ordinary description in the fit shape. The " +
+        "described commit is HEAD and the comparison base commit is the source's described commit. The source " +
+        "architecture is never replaced as committed. tier_raises is the agent's explanation raising a unit " +
+        "above the fact-implied floor, each { unit, tier, why } with a file or symbol reference in why. " +
+        "Returns the change summary plus candidateFiles and openItems, with validation refusals when the " +
+        "candidate does not validate clean.",
+      Type.Object({
+        source_dir: Type.String({
+          description:
+            "Path to the source architecture description directory (absolute or relative to the session directory); the candidate is written over this path in the working tree",
+        }),
+        tier_raises: Type.Optional(
+          Type.Array(
+            Type.Object({
+              unit: Type.String({
+                description: "The fully qualified name of the unit to raise",
+              }),
+              tier: Type.Union(
+                [
+                  Type.Literal("fix or optimization"),
+                  Type.Literal("feature"),
+                  Type.Literal("structural-import"),
+                  Type.Literal("structural"),
+                  Type.Literal("new"),
+                  Type.Literal("removed"),
+                ],
+                { description: "The change tier to raise the unit to" },
+              ),
+              why: Type.String({
+                description:
+                  "Why the tier is raised, naming a file or symbol reference as evidence",
+              }),
+            }),
+            {
+              description:
+                "Tier raises above the fact-implied floor, each with a file or symbol reference",
+            },
+          ),
+        ),
+      }),
+      async (p, ctx) => {
+        const raw = p.source_dir;
+        if (typeof raw !== "string" || raw.trim() === "") {
+          return fail(
+            "Cannot update architecture: source_dir is required; always ask the operator where the source architecture is.",
+            { candidateFiles: [], openItems: {} },
+          );
+        }
+        if (ctx.git === undefined) {
+          return fail(
+            "Cannot update architecture: clean-HEAD analysis needs the git seam to resolve the base commit and HEAD and isolate a dirty working tree.",
+            { candidateFiles: [], openItems: {} },
+          );
+        }
+        const sourceDir = resolveInputPath(ctx, raw.trim());
+        const root = findRoot(ctx.directory);
+        const raises = Array.isArray(p.tier_raises)
+          ? (p.tier_raises as Array<{
+              unit: string;
+              tier: string;
+              why: string;
+            }>)
+          : [];
+        try {
+          const result = await updateArchitecture({
+            repoRoot: root,
+            sourceDir,
+            git: ctx.git,
+            ...(raises.length > 0
+              ? {
+                  tierRaises: raises.map((raise) => ({
+                    unit: String(raise.unit),
+                    tier: raise.tier as never,
+                    why: String(raise.why),
+                  })),
+                }
+              : {}),
+          });
+          const lines: string[] = [];
+          lines.push(
+            `Architecture updated in ${result.sourceDir} from base ${result.baseCommit} to HEAD ${result.describedCommit}.`,
+          );
+          if (result.noChanges) {
+            lines.push(
+              "No changes: the code at HEAD matches the recorded base commit.",
+            );
+          } else {
+            lines.push(`Changes (${result.changes.length}):`);
+            for (const change of result.changes) {
+              lines.push(
+                `- ${change.unit}: ${change.status}, tier ${change.tier ?? "unchanged"}: ${change.reason}`,
+              );
+              if (change.raised !== undefined) {
+                lines.push(
+                  `  - raised to ${change.raised.tier}: ${change.raised.why}`,
+                );
+              }
+            }
+          }
+          lines.push(
+            `Open items: ${result.openItems.undeclaredEdges.length} undeclared edge(s), ` +
+              `${result.openItems.proseRecheck.length} prose recheck(s), ` +
+              `${result.openItems.unmappedFiles.length} unmapped file set(s).`,
+          );
+          lines.push(`Report: ${result.reportPath}`);
+          lines.push(`Candidate files: ${result.candidateFiles.length}`);
+          if (result.validation.ok) {
+            lines.push(`Validated clean: ${result.sourceDir}.`);
+          } else {
+            lines.push(
+              `Written but not valid yet (${result.validation.refusals.length} refusal(s)):`,
+              ...result.validation.refusals.map(
+                (refusal) =>
+                  `- ${refusal.rule}${refusal.unit !== undefined ? ` (unit ${refusal.unit})` : ""}: ${refusal.detail}`,
+              ),
+            );
+          }
+          return outcome(lines.join("\n"), {
+            candidateFiles: result.candidateFiles,
+            openItems: result.openItems,
+            changes: result.changes,
+            summary: result.summary,
+            baseCommit: result.baseCommit,
+            describedCommit: result.describedCommit,
+            sourceDir: result.sourceDir,
+            report: result.reportPath,
+            units: result.units,
+            assumptions: result.assumptions,
+            providers: result.providers,
+            coverage: result.coverage,
+            tiers: result.tiers,
+            noChanges: result.noChanges,
+            ok: result.validation.ok,
+            refusals: result.validation.refusals,
+          });
+        } catch (error) {
+          return fail(`Cannot update architecture: ${messageOf(error)}`, {
+            candidateFiles: [],
+            openItems: {},
           });
         }
       },

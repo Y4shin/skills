@@ -15,7 +15,7 @@ import {
   type ProviderRecord,
   type Tier,
 } from "../fact.js";
-import { withCleanHead, type Workspace } from "../workspace.js";
+import { withCleanCommit, type Workspace } from "../workspace.js";
 
 /** The extraction contract every adapter implements. */
 export interface FactAdapter {
@@ -107,6 +107,8 @@ export interface ExtractFactsOptions extends SelectProvidersOptions {
   git: GitRun;
   /** The languages to analyze; defaults to the ones the given adapters declare. */
   languages?: string[];
+  /** The commit to analyze; defaults to HEAD. */
+  commit?: string;
 }
 
 function declaredLanguages(opts: ExtractFactsOptions): string[] {
@@ -132,7 +134,7 @@ export async function extractFacts(
   repoRoot: string,
   opts: ExtractFactsOptions,
 ): Promise<FactSet> {
-  return withCleanHead(repoRoot, opts.git, async (workspace) => {
+  return withCleanCommit(repoRoot, opts.git, opts.commit, async (workspace) => {
     const languages = opts.languages ?? declaredLanguages(opts);
     const chosen = selectProviders(languages, opts);
     const grouped = new Map<FactAdapter, SelectedProvider[]>();

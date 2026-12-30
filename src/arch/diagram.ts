@@ -38,7 +38,8 @@ interface PillColour {
 
 /**
  * The pictogram palette: the model's own glyphs (`?`, `∅`, `≠`), the review
- * badge glyphs (`+`, `▲`, `◆`, `~`, `★`, `✕`) and the prose recheck mark (`!`).
+ * badge glyphs (`+`, `▲`, `◆`, `~`, `★`, `✕`), the prose recheck mark (`!`)
+ * and the changed-line mark (`±`).
  * Markdown context paints an inline SVG with hex fills; mermaid context paints
  * a styled span with `rgb()` colours, because mermaid's strict mode keeps the
  * span and mangles a `#` hex value.
@@ -54,6 +55,7 @@ const PALETTE: Record<string, PillColour> = {
   "★": { hex: "#1d4ed8", rgb: "rgb(29,78,216)" },
   "✕": { hex: "#111827", rgb: "rgb(17,24,39)" },
   "!": { hex: "#a16207", rgb: "rgb(161,98,7)" },
+  "±": { hex: "#0e7490", rgb: "rgb(14,116,144)" },
 };
 
 /** Render one pictogram pill for the markdown or mermaid context. */
