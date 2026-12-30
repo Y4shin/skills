@@ -93,6 +93,20 @@ never as "no dependency": a parse error, an unanalyzed file, or fewer files
 analyzed than seen all make the language incomplete. A test double is labelled
 synthetic in every fact it contributes.
 
+**Which languages use the fallback, and what does it claim?**
+Go, Python and TypeScript are read by the bundled Tree-sitter fallback, whose
+three pinned grammars ship in the package, so nothing needs a compiler or a
+native build toolchain on your machine. It gives exact declarations and
+ranges, raw imports and their aliases, containing scopes, and visibility with
+the rule behind it or an explicit unknown. A cross-file binding is never
+invented from a matching name: a usage stays unresolved unless a path rule
+proves the target. Package paths and Go `internal/` reachability are
+path-derived inference at the lowest tier, and a resolution proved only by a
+path rule is labelled path-derived beside its tier rather than presented as
+exact syntax. A parse failure is reported as a coverage gap with its file and
+grammar version, never as an empty result, and usage evidence is aggregated
+and sampled rather than kept in full.
+
 **What do the symbols in a diagram mean?**
 An arrow from A to B means A depends on B. A solid arrow with a short label is
 a declared relationship. A dashed red arrow with a red `?` badge is an observed

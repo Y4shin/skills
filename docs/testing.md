@@ -100,10 +100,11 @@ step, after `npm test`.
 Markdown is outside the formatting scope: `.prettierignore` lists `*.md`
 alongside the generated, vendored and local trees (`node_modules/`, `dist/`,
 `coverage/`, `package-lock.json`, `devenv.lock`, `.playwright-mcp/`, `.devenv/`,
-`.pi-subagents/`, `prototypes/`, `evals/out/`, `evals/fixtures/`, `docs/tasks/`,
-`skills/**/vendor/`, `**/.work/`). A prose edit needs no formatter run, and
-Prettier never rewrites a skill or docs page. A code or configuration edit runs
-`npm run format` before the gate; a Prettier upgrade or config change that
+`.pi-subagents/`, `prototypes/`, `evals/out/`, `evals/fixtures/`,
+`tests/fixtures/`, `docs/tasks/`, `skills/**/vendor/`, `**/.work/`). A prose
+edit needs no formatter run, and Prettier never rewrites a skill or docs page.
+A code or configuration edit runs `npm run format` before the gate; a Prettier
+upgrade or config change that
 reformats files is its own change, because it touches every code file in the
 tree and starts a new clean baseline.
 
@@ -121,7 +122,10 @@ Three things make that work, and each has a test rather than a convention:
   PowerShell 5.1 write those forms; `tests/platform-compat.test.ts` builds the
   bytes explicitly, so the Windows cases run on a Linux runner too.
 - `.gitattributes` pins `eol=lf`, and a test asserts that every tracked file in
-  the working tree is LF.
+  the working tree is LF. It parses `.gitattributes` for every `^*.ext binary$`
+  line and skips matching tracked files, because a binary asset can hold a
+  CRLF byte pair; a new binary extension needs its `binary` line in
+  `.gitattributes` or the invariant reads its bytes as text.
 
 Two reproductions are capability-gated rather than platform-gated, and report
 the reason when they skip: the permission-failure restore (needs enforced
@@ -757,6 +761,31 @@ suite normally; do not exclude this file.
   prune walk (`listMarkdown`) does not, so write the reviewed markdown before
   anything that might add markdown under `.crit`. See
   `tests/arch-review-tool.test.ts`.
+- **The Tree-sitter fallback is tested against fixture trees handed in as the
+  workspace root, and its pinned artifacts are measured from disk.**
+  `tests/fixtures/arch-treesitter/{typescript,go,python}` are passed straight
+  to the adapter's `extract` as the `Workspace` root with no temp copy, so the
+  fixture files are the assertions' source of truth: expected line numbers and
+  declaration ranges are derived from the fixture text (`lineOf`, `braceSpan`)
+  instead of hardcoded, and editing a fixture file moves the expectation with
+  it. Facts go through `assembleFactSet(commit, [{ providers: [], part }])`, so
+  provider selection is exercised separately through `extractFacts`, and inline
+  temp workspaces are used only for the aggregation and sampling cases. Three
+  invariants to keep when extending it: the name-matching refusal block plus
+  the sweep asserting every resolved usage points inside its own file; the
+  pinned-manifest test, which checks each shipped WASM against its byte size
+  and SHA-256 in `TREE_SITTER_GRAMMARS`, the MIT licence file, the release URL
+  shape, the exact `web-tree-sitter` version in `package.json` and `files`
+  containing `src`, and scans `node_modules/web-tree-sitter` for `.node`,
+  `.gyp` and `preinstall`/`install`/`postinstall`/`prepare` scripts; and the
+  footprint ceiling, which asserts the exact grammar bytes and reads the
+  installed runtime's bytes off `node_modules`, the one assertion here that
+  depends on an installed dependency rather than a fixture, so a grammar or
+  runtime bump must update the ceilings. Repo-wide, `tests/fixtures/` is
+  ignored by Prettier and excluded in `tsconfig.test.json` (whole root, not
+  just this set, because the fixtures include deliberately unparseable files),
+  and `*.wasm` is declared `binary` in `.gitattributes`. See
+  `tests/arch-treesitter.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

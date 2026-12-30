@@ -53,7 +53,9 @@ Every fact carries its producer, evidence tier, and version, and coverage is
 recorded per language and per file. An absent edge is a claim only where
 coverage says complete: when coverage is incomplete, the Observed section and
 the root index report a gap instead of presenting the absence as no
-dependency.
+dependency. A resolution proved only by a path rule is labelled path-derived
+rather than presented as exact syntax, and package paths and Go `internal/`
+reachability carry the lowest evidence tier.
 
 **Can a candidate rewrite its prose basis?**
 No. The candidate copies the source value verbatim; validation refuses a moved
