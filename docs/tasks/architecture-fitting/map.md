@@ -2,7 +2,7 @@
 type: map
 title: Standalone architecture fitting and git-diff updating
 status: stable
-ready_for_spec: true
+ready_for_spec: false
 ---
 # Standalone architecture fitting and git-diff updating
 
