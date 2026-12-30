@@ -1,0 +1,11 @@
+base b0f18df16 -> head 3916fcf17
+core: tier=structural (raised) records=4 openND=0 proseFlags=1
+disclosure: tier=structural (raised) records=2 openND=0 proseFlags=1
+migration-report: tier=fix or optimization records=1 openND=0 proseFlags=1
+plugin: tier=structural-import records=6 openND=3 proseFlags=1
+loop: tier=new records=7 openND=0 proseFlags=0
+tools: tier=new records=9 openND=0 proseFlags=0
+surface: tier=new records=7 openND=0 proseFlags=0
+agents: tier=new records=5 openND=0 proseFlags=0
+unowned at HEAD: src/profiles/default.json, src/profiles/flat.json
+unresolved internal imports at HEAD: 0; diagnostics: 0

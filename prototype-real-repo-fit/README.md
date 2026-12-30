@@ -8,12 +8,12 @@ of this repository without hiding or inventing any?
 Nothing here is production code.
 
 - `lib/extract.mjs`: real extraction with a TypeScript 5.x program and checker
-  (needs `typescript@5.9.2`; path in `ARCH_PROTO_TS`, default
-  `/home/patric/.cache/skills-prototypes/deps/node_modules/typescript`).
-- `fit.mjs`: fits an architecture at `proposal.json`'s `base_ref` from the
-  authored proposal plus extraction facts, into `artifacts/NN-name/`.
-- `artifacts/01-fit-proposed/`: the fit as proposed for review.
+  (needs `typescript@5.9.2` at `ARCH_PROTO_TS`).
+- `fit.mjs` + `proposal.json`: fit an architecture at `base_ref` from the
+  authored proposal plus extraction facts.
+- `diff.mjs`: the diff step under the amended schema.
 - `artifacts/02-fit-reviewed/`: the fit after the operator's review (units
-  unchanged; `node:child_process` allowed in `core` and the boundary prose
-  corrected, since the gate legitimately spawns git).
-- `diff.mjs`: the diff and update steps (added after the fit review).
+  unchanged; `node:child_process` allowed in `core` and its boundary prose
+  corrected, since the repository gate legitimately spawns git).
+- `artifacts/03-diff/`: the complete diff copy at HEAD.
+- `artifacts/04-diff-report.txt`: the one-screen summary.
