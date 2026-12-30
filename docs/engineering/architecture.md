@@ -222,6 +222,39 @@ gets none, because all of its prose is new.
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.
+The confirmation is asked once through the confirmation dialog, and declining
+leaves the description files and `HEAD` untouched. A session with no dialog to
+ask refuses the replacement rather than replacing the source silently. The
+promoted copy is committed with a pathspec scoped to the description directory
+and excluding its `.crit` data directory, so unrelated staged work is left
+alone.
+
+**What does promotion write into the root index?**
+It resolves the candidate's described commit through
+`git rev-parse --verify <ref>^{commit}`, writes that commit as
+`described_commit`, drops the candidate's `base_commit` (the promoted copy is an
+authoritative description in the fit shape, and nothing reads `base_commit`
+after promotion), and appends one entry to `replacement_history` with
+`old_described_commit`, `new_described_commit` and `when` in ISO-8601 form. Any
+earlier history entries are kept, and a description promoted for the first time
+from nothing gains no entry.
+
+**What happens when a unit gained or lost children?**
+The unit form follows the tree. A subdivided unit whose every child was removed
+collapses into a leaf file with its stale diagram dropped, and a leaf that
+gained children becomes a directory with a rendered diagram. The root unit list
+is regenerated from the normalized tree, so a collapsed or removed unit is no
+longer listed.
+
+**Who applies a corrected review thread?**
+The agent does, after collecting the finished round and before calling
+promotion: a resolved thread keeps the candidate, a reply that corrects an
+assumption is edited into the candidate, and promotion then promotes whatever
+the candidate holds. Promotion itself never persists reply text into the
+artifact. Promotion also refuses while any undeclared edge is open, any prose
+recheck is open, or the stored review state at `<architecture_dir>/review-state.json`
+shows a round in progress, unresolved comments, or a finished round that was
+not approved.
 
 **What if my working tree is dirty?**
 Fit and update both analyze a clean tree: a clean checkout in place, a dirty

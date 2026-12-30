@@ -863,7 +863,7 @@ suite normally; do not exclude this file.
   file and asserting the result equals the plain description byte for byte, so
   a new aid mark needs a strip rule and a round-trip case; and a new
   architecture tool moves the exact surface pins in four other suites besides
-  this one, `tests/skills.test.ts` (`createTools()` length, 47 today),
+  this one, `tests/skills.test.ts` (`createTools()` length, 48 today),
   `tests/gate-factory.test.ts` (`FULL_TOOL_SURFACE`),
   `tests/opener-gate.test.ts` (the registry-to-toolset map) and
   `tests/plugin.test.ts` (registered names). One structural note for the next
@@ -874,8 +874,39 @@ suite normally; do not exclude this file.
   fit contract, a base-commit extraction goes through `withCleanCommit` in
   `src/arch/workspace.ts` and the optional `ExtractFactsOptions.commit`, and
   the review-aid render and strip layer (`renderReviewAids`, `stripReviewAids`,
-  `stripReviewAidsInDir`) is already exported from `src/arch/aids.ts` for
-  `promote-candidate` to reuse. See `tests/arch-update.test.ts`.
+  `stripReviewAidsInDir`) lives in `src/arch/aids.ts` and promotion reuses it
+  rather than writing a second strip pass. See `tests/arch-update.test.ts`.
+- **The promotion suite drives the real promotion over a two-commit fixture
+  repo and pins the gate, the history and the commit.**
+  `tests/arch-promote.test.ts` builds each fixture with a local `makeRepo`, a
+  source description committed at the base commit, a second code commit, and a
+  candidate written with `writeArchitecture` at `HEAD` carrying `base_commit`;
+  the `scenario` helper returns that repo and both commits, and the candidate
+  is marked with `renderReviewAids` plus a hand-written `review-state.json`
+  where a gate case needs one. Four things to keep when extending it: the
+  byte-for-byte criterion is asserted three ways, `stripReviewAids` over every
+  marked file equals the plain files, the promoted files contain no `<mark>`, no
+  `data-arch-note` and no tier badge, and the model's own `pill("?", "mermaid")`
+  and `pill("≠", "mermaid")` are still in the promoted diagram, so a new aid mark
+  needs its strip rule and its round-trip case; the recomputed `prose_basis` is
+  checked against `proseBasisFor` over `observeUnits` from an `extractFacts`
+  call at the described commit, read back off each unit's front matter, and
+  then proved to be the value a following `updateArchitecture` copies verbatim
+  with `validateArchitecture(dir, { sourceDir: snapshot })` reporting no
+  `prose-basis-moved`; the confirmation is counted with a dialog that counts
+  its calls, and the declining case asserts the description files and `HEAD`
+  are unchanged while the confirming case asserts a new commit whose
+  `HEAD:docs/architecture/index.md` equals the file on disk, because the
+  commit is scoped to the description directory with `:(exclude)<dir>/.crit`;
+  and the corrected-versus-resolved thread case drives the real
+  `arch_review` `request_review` and `collect` with `fakeCrit` over the
+  candidate, waits on `review-state.json` reading `status: "finished"`, edits
+  the unit file from the collected reply the way the run does, then calls
+  `arch_promote`, because promotion never persists reply text itself. The
+  suite also pins the `architecture` registry row's toolset containing
+  `arch_promote`, and a new architecture tool moves the same four surface pins
+  listed in the update bullet, which read 48 tools after this one. See
+  `tests/arch-promote.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
