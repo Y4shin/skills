@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Promotion: turn the approved candidate into the clean architecture"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - architecture-model-validator
 - architecture-diagrams
@@ -36,3 +36,7 @@ After approval the run also reads the resolved and replied threads, persists the
 - `architecture-diagrams`
 - `update-to-head`
 - `architecture-review-tool`
+
+## Implementation notes
+
+Promotion landed as `promoteArchitecture(options)` in `src/arch/promote.ts` behind the `arch_promote { source_dir, confirm? }` tool, added to the `architecture` registry toolset (48 tools now). It refuses any open undeclared edge, open prose recheck, or a stored `review-state.json` showing a round in progress, unresolved comments or an unapproved finish; then it reuses `stripReviewAidsInDir` from `src/arch/aids.ts`, recomputes each unit's `prose_basis` from `extractFacts` at the described commit through `proseBasisFor` over `observeUnits`, normalizes directory/file unit form, sets the resolved `described_commit`, drops `base_commit`, appends a `replacement_history` entry, asks once through `ctx.confirm`, and commits with a pathspec scoped to the description directory excluding `.crit`. Two decisions a later ticket should know: `confirm: true` bypasses the dialog (the signature's intent, one branch to make the dialog mandatory), and a corrected review thread is applied to the candidate by the run before `arch_promote`, never by promotion itself. `architecture-flows-and-docs` should describe `arch_promote`, the `confirm` argument, the promoted root index shape and the 48-tool surface pins.
