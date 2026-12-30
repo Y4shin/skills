@@ -404,7 +404,7 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     // effort tree. Its toolset starts with the validator and gains each later
     // architecture tool as its ticket lands; tw_feedback rides along so an
     // open phase can always report friction.
-    toolset: ["arch_validate", "arch_review", "tw_feedback"],
+    toolset: ["arch_validate", "arch_fit", "arch_review", "tw_feedback"],
     conflicts: [],
   },
   {

@@ -246,6 +246,7 @@ describe("task-workflow tools", () => {
     test("registers exactly the disclosed surface: the gated workflow tools plus the always-declared ones", () => {
       const names = Object.keys(tools).sort();
       expect(names).toEqual([
+        "arch_fit",
         "arch_review",
         "arch_validate",
         "skill_discover",

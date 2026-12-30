@@ -52,6 +52,7 @@ import {
   type CritHostSeams,
   type CritSession,
 } from "../crit/index.js";
+import { fitArchitecture } from "../arch/fit.js";
 import { validateArchitecture } from "../arch/validate.js";
 import {
   defStructured,
@@ -839,6 +840,113 @@ export function archTools(
             details: { ok: false, refusals: [] },
             isError: true,
           };
+        }
+      },
+    ),
+
+    arch_fit: defStructured(
+      "Fit a new architecture description over this codebase at clean HEAD and write it to the " +
+        "operator's chosen destination, with the report carrying the numbered assumptions beside " +
+        "it at dirname(destination)/report.md. Ask the operator once where to write the result, " +
+        "suggesting ${REPO_ROOT}/docs/architecture/; destination accepts any path, including one " +
+        "outside the repository. The run analyzes clean HEAD through the facts pipeline (the " +
+        "native TypeScript adapter where it applies, the Tree-sitter fallback elsewhere, so a " +
+        "dirty working tree is analyzed through a detached worktree at HEAD and the original tree " +
+        "and index stay untouched), proposes units and sub-units, source ownership, relationships " +
+        "and evidence from the facts, drafts the authored intent, and writes the root index with " +
+        "provider provenance and coverage, the legend, the root diagram and the unit list, one " +
+        "file or directory per unit with its fixed prose headers and its diagram when it has " +
+        "sub-units, and the report beside the architecture. Every assumption is recorded in the " +
+        "report's numbered list and as a review note where it landed. It refuses a destination " +
+        "that already holds an architecture or conflicting files, and writes only inside the " +
+        "destination directory and the report path. Returns what was written, the unit names and " +
+        "the numbered assumptions, plus validation refusals when the written description does " +
+        "not validate clean (for example unmapped files named with the instruction to create a " +
+        "sub-unit).",
+      Type.Object({
+        destination: Type.String({
+          description:
+            "Path to write the architecture description directory to (absolute or relative to the session directory); any path is accepted, including one outside the repository. The suggested default is ${REPO_ROOT}/docs/architecture/",
+        }),
+        describe_commit: Type.Optional(
+          Type.String({
+            description:
+              "Commit to record as the described commit; defaults to the analyzed HEAD",
+          }),
+        ),
+      }),
+      async (p, ctx) => {
+        const raw = p.destination;
+        if (typeof raw !== "string" || raw.trim() === "") {
+          return fail(
+            "Cannot fit architecture: destination is required (the suggested default is ${REPO_ROOT}/docs/architecture/).",
+            { written: [], units: [], assumptions: [] },
+          );
+        }
+        if (ctx.git === undefined) {
+          return fail(
+            "Cannot fit architecture: clean-HEAD analysis needs the git seam to resolve HEAD and isolate a dirty working tree.",
+            { written: [], units: [], assumptions: [] },
+          );
+        }
+        const destination = resolveInputPath(ctx, raw.trim());
+        const root = findRoot(ctx.directory);
+        const describeCommit =
+          typeof p.describe_commit === "string" &&
+          p.describe_commit.trim() !== ""
+            ? p.describe_commit.trim()
+            : undefined;
+        try {
+          const result = await fitArchitecture({
+            repoRoot: root,
+            destination,
+            git: ctx.git,
+            ...(describeCommit !== undefined ? { describeCommit } : {}),
+          });
+          const lines = [
+            `Architecture fitted into ${result.destination}.`,
+            `Described commit: ${result.describedCommit}`,
+            `Providers: ${result.providers
+              .map(
+                (provider) =>
+                  `${provider.language} via ${provider.producer} ${provider.version} (${provider.tier}, ${provider.role})`,
+              )
+              .join("; ")}`,
+            `Units (${result.units.length}): ${result.units.join(", ")}`,
+            `Assumptions: ${result.assumptions.length} (listed in ${result.reportPath})`,
+            result.coverage.complete
+              ? "Coverage: complete; an absent edge means no dependency where coverage is complete."
+              : `Partial analysis: ${result.coverage.gaps} gap(s) recorded; an absent edge is a gap, not a claim.`,
+          ];
+          if (result.validation.ok) {
+            lines.push(`Validated clean: ${result.destination}.`);
+          } else {
+            lines.push(
+              `Written but not valid yet (${result.validation.refusals.length} refusal(s)):`,
+              ...result.validation.refusals.map(
+                (refusal) =>
+                  `- ${refusal.rule}${refusal.unit !== undefined ? ` (unit ${refusal.unit})` : ""}: ${refusal.detail}`,
+              ),
+            );
+          }
+          return outcome(lines.join("\n"), {
+            written: result.written,
+            units: result.units,
+            assumptions: result.assumptions,
+            destination: result.destination,
+            report: result.reportPath,
+            describedCommit: result.describedCommit,
+            providers: result.providers,
+            coverage: result.coverage,
+            ok: result.validation.ok,
+            refusals: result.validation.refusals,
+          });
+        } catch (error) {
+          return fail(`Cannot fit architecture: ${messageOf(error)}`, {
+            written: [],
+            units: [],
+            assumptions: [],
+          });
         }
       },
     ),

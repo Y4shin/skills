@@ -1246,7 +1246,7 @@ describe("the phase-to-toolset registry", () => {
       SKILL_REGISTRY.map((e) => [e.name, e.toolset.sort()]),
     );
     expect(toolsetOf).toEqual({
-      architecture: ["arch_review", "arch_validate", "tw_feedback"],
+      architecture: ["arch_fit", "arch_review", "arch_validate", "tw_feedback"],
       intake: [
         "tw_add_task",
         "tw_add_ticket",
