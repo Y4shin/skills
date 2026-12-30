@@ -51,6 +51,17 @@ file in the description directory is read as a unit, and the writer prunes
 markdown that is not part of the model, so a report placed inside would be
 read as a unit and then deleted.
 
+**Does the review install crit, and where?**
+It uses a crit already on your `PATH` when its version is in the accepted
+range, and otherwise a copy in the per-platform user cache
+(`pi-task-workflow/crit` under the cache directory). When neither works it
+asks in a confirmation dialog before downloading anything, verifies the asset
+against the published checksums, stores it in that cache, and never adds
+anything to `PATH`. A binary that is not crit (the CRIU image tool shares the
+name) or is outside the accepted range is rejected. Declining the download
+aborts the run with a report that it cannot continue without crit; you can
+install crit yourself, or tell it to retry and approve.
+
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.

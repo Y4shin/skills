@@ -651,6 +651,28 @@ suite normally; do not exclude this file.
   `PI_CODING_AGENT_DIR` pointed at an empty temp directory so the machine's
   own global settings never answer. See `tests/provider-landing.test.ts`; the
   agent-dir isolation also appears in `tests/branch-gate.test.ts`.
+- **An external CLI with a blocking daemon: one injected deps bundle and one
+  in-memory fake.** The crit integration (`src/crit/`) reads the host only
+  through the `CritDeps` bundle (`run`, `spawn`, `which`, `fs`, `platform`,
+  `arch`, `env`, `homeDir`, `fetchText`, `fetchBytes`, `confirm`,
+  `sendMessage`, `live`). `nodeCritDeps(CritHostSeams)` in `src/crit/deps.ts`
+  is the production bundle and the only place real node modules and the
+  network are touched, and the tool layer hands it the same `confirm` and
+  `sendMessage`/`live` seams the gates and `warn` use. `tests/lib/crit-fakes.ts`
+  builds a whole fake crit: it answers `--version`, `status --json`,
+  `comments --json` and `comment`, keeps the review state on an in-memory
+  disk, holds a round process open until the test calls `finishRound` or
+  `crash`, and records calls, confirmations, fetches, writes and messages, so
+  no test touches a real binary, the network, the user's home directory or
+  `PATH`. Three things to keep when extending it: the resolver always runs an
+  absolute binary path and the fake answers `crit` on `PATH` only when an
+  option asks, so assert calls by path; the fake's `cleanupOnApprove` option
+  reproduces crit's default `cleanup_on_approve`, which deletes the review
+  file once the daemon stops, so a round finish snapshots the review file
+  when the approved line appears; and a surface-wide test drives every
+  function and asserts no call carries a resolve flag, so a new comment
+  function belongs in that sweep. See `tests/crit-resolver.test.ts`,
+  `tests/crit-session.test.ts` and `tests/crit-comments.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
