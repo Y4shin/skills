@@ -73,6 +73,14 @@ title: Task Changelog
 
 
 
+
+## 2026-12-30, Architecture description model, validator, and skill surface (architecture-model-validator)
+
+Landed the architecture description model (`src/arch/model.ts`: read, write, and the ownership and subtree-coverage helpers), the validator with its nine stable refusal rules (`src/arch/validate.ts`), the `arch_validate` tool, and the `architecture` / `architecture-core` skill surface (registry row with gate `none`, gated manifest membership, READMEs, docs pages, router).
+The model round-trips byte-identically and ignores review-aid marks; ownership resolves by the single most-specific form-tagged selector and a parent's declaration covers observed edges from its whole subtree.
+`tw_open`'s `effort` is now optional and required only for registry entries whose gate is not `none`, so `architecture`, `intake`, `setup-workflow` and `skill-creator` open with a skill name alone; `arch_validate` registers in the ungated surface and is disclosed only through the `architecture` toolset, so each later `arch_*` tool lands with its row entry in the same change.
+Later tickets should keep `report.md` outside the description directory, because every root-level markdown file there is read as a unit and the writer prunes non-model markdown, and should know two provisional validator limits: `unknown-symbol-reference` checks `intended_api` only, and `unmapped-files` is read from the parent's `Observed` gaps line until a provider exists.
+
 ## 2026-12-23, Treat a repaired landing conflict as the ticket landing and stop re-entering implementation (treat-a-repaired-landing-conflict-as-the-ticket)
 
 A landing-conflict repair is now the ticket's landing: `repairGateway` takes a `landing` option, that commit carries `ticket(<slug>): <title>` (title from the ticket doc through `readArtifactTitle`, slug fallback), and the repair row's `changed_paths` is the union of accepted paths and the new `LoopGit.stagedPaths()` minus the loop's dirty state pointer, so commit and journal agree. Verifier feedback on a repaired landing goes through the new `recheckLandedState` (`runVerifyPhase({ refresh: false, landed: true })`) and dispatches the repairer against the effort-branch content with trigger `landing` and no `landing` option (so that follow-up commit keeps `fix(repair)`), climbing at step `verify` once the shared allowance or rung budget is spent; tdd is never dispatched again for an already-landed diff. Because the allowance is one pool per rung, a conflict repair plus one verifier-feedback repair spends the rung's two units, so the next refusal climbs. A later ticket should know the architecture landing seam prose in `docs/tasks/effort-loop-autonomy/architecture.md` still records the old accepted drift (`fix(repair)` landing commit, resolved-paths-only row and the claim that a landing-conflict repair re-enters implementation) and needs the reconcile writers to follow; I changed no file under `docs/tasks/`.

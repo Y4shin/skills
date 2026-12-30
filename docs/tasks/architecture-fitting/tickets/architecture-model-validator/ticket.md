@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Architecture description model, validator, and skill surface
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: l
 ---
@@ -28,3 +28,10 @@ The surface: `architecture` and `architecture-core` exist as skills, are registe
 ## Blocked by
 
 None (can start immediately)
+
+## Implementation notes
+
+Landed the architecture description model (`src/arch/model.ts`: read, write, and the ownership and subtree-coverage helpers), the validator with its nine stable refusal rules (`src/arch/validate.ts`), the `arch_validate` tool, and the `architecture` / `architecture-core` skill surface (registry row with gate `none`, gated manifest membership, READMEs, docs pages, router).
+The model round-trips byte-identically and ignores review-aid marks; ownership resolves by the single most-specific form-tagged selector and a parent's declaration covers observed edges from its whole subtree.
+`tw_open`'s `effort` is now optional and required only for registry entries whose gate is not `none`, so `architecture`, `intake`, `setup-workflow` and `skill-creator` open with a skill name alone; `arch_validate` registers in the ungated surface and is disclosed only through the `architecture` toolset, so each later `arch_*` tool lands with its row entry in the same change.
+Later tickets should keep `report.md` outside the description directory, because every root-level markdown file there is read as a unit and the writer prunes non-model markdown, and should know two provisional validator limits: `unknown-symbol-reference` checks `intended_api` only, and `unmapped-files` is read from the parent's `Observed` gaps line until a provider exists.
