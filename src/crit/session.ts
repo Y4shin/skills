@@ -11,6 +11,7 @@
  */
 
 import type { CritDeps, CritProcess } from "./deps.js";
+import { reviewFileSnapshot, type ReviewFileSnapshot } from "./comments.js";
 import type { WarningMessage } from "../warning.js";
 
 /** The custom message type a finished review round sends. */
@@ -55,6 +56,18 @@ export interface RoundResult {
   approved: boolean;
   round: number;
   unresolved: number;
+}
+
+/** The review file's round state and comments, captured before approval cleanup. */
+export type RoundSnapshot = ReviewFileSnapshot;
+
+/** What watching a round accepts beyond the session and its dependencies. */
+export interface WatchOptions {
+  /**
+   * Called once with the review file's snapshot when the approved line
+   * appears, before crit's approval cleanup removes the review file.
+   */
+  onSnapshot?(snapshot: RoundSnapshot): void;
 }
 
 const DAEMON_LINE = /crit daemon at (\S+) \(session ([0-9a-f]{12})/;
@@ -153,33 +166,6 @@ export async function startOrResumeSession(
   };
 }
 
-interface ReviewFileJson {
-  review_round?: unknown;
-  files?: Record<string, { comments?: Array<{ resolved?: unknown }> }>;
-  review_comments?: Array<{ resolved?: unknown }>;
-}
-
-function readRoundStats(
-  reviewFile: string,
-  deps: CritDeps,
-): { round: number; unresolved: number } {
-  const raw = JSON.parse(deps.fs.readText(reviewFile)) as ReviewFileJson;
-  const round =
-    typeof raw.review_round === "number" && raw.review_round > 0
-      ? raw.review_round
-      : 1;
-  let unresolved = 0;
-  for (const file of Object.values(raw.files ?? {})) {
-    for (const comment of file?.comments ?? []) {
-      if (comment?.resolved !== true) unresolved += 1;
-    }
-  }
-  for (const comment of raw.review_comments ?? []) {
-    if (comment?.resolved !== true) unresolved += 1;
-  }
-  return { round, unresolved };
-}
-
 function approvedFromStderr(stderr: string): boolean | null {
   let approved: boolean | null = null;
   for (const match of stderr.matchAll(/(?:^|\n)approved:\s*(true|false)\b/g)) {
@@ -204,6 +190,7 @@ function roundMessage(result: RoundResult): WarningMessage {
 export async function watchRound(
   session: CritSession,
   deps: CritDeps,
+  options: WatchOptions = {},
 ): Promise<RoundResult> {
   const proc = session.process;
   if (proc === undefined) {
@@ -212,21 +199,25 @@ export async function watchRound(
     );
   }
 
-  // Snapshot the round's numbers when the approved line appears: crit's
-  // default cleanup_on_approve removes the review file once the daemon stops,
-  // and the approved line is written before that cleanup starts.
-  const snapshots: Array<{ round: number; unresolved: number }> = [];
+  // Snapshot the round's numbers and comments when the approved line appears:
+  // crit's default cleanup_on_approve removes the review file once the daemon
+  // stops, and the approved line is written before that cleanup starts.
+  let snapshot: ReviewFileSnapshot | undefined;
+  const capture = (): void => {
+    if (snapshot !== undefined) return;
+    try {
+      const captured = reviewFileSnapshot(deps.fs.readText(session.reviewFile));
+      snapshot = captured;
+      options.onSnapshot?.(captured);
+    } catch {
+      /* the review file may already be gone; the exit read below decides */
+    }
+  };
   let seen = "";
   proc.onStderr((chunk) => {
-    if (snapshots.length > 0) return;
+    if (snapshot !== undefined) return;
     seen += chunk;
-    if (/(?:^|\n)approved:\s*(?:true|false)\b/.test(seen)) {
-      try {
-        snapshots.push(readRoundStats(session.reviewFile, deps));
-      } catch {
-        /* the review file may already be gone; the exit read below decides */
-      }
-    }
+    if (/(?:^|\n)approved:\s*(?:true|false)\b/.test(seen)) capture();
   });
 
   const exit = await proc.exit;
@@ -238,10 +229,10 @@ export async function watchRound(
     );
   }
 
-  let stats = snapshots[0];
-  if (stats === undefined) {
+  if (snapshot === undefined) {
     try {
-      stats = readRoundStats(session.reviewFile, deps);
+      snapshot = reviewFileSnapshot(deps.fs.readText(session.reviewFile));
+      options.onSnapshot?.(snapshot);
     } catch (error) {
       throw new Error(
         `crit finished without a readable review file at ${session.reviewFile}: ${error instanceof Error ? error.message : String(error)}`,
@@ -251,8 +242,8 @@ export async function watchRound(
 
   const result: RoundResult = {
     approved,
-    round: stats.round,
-    unresolved: stats.unresolved,
+    round: snapshot.round,
+    unresolved: snapshot.unresolved,
   };
   if (deps.live === true && deps.sendMessage !== undefined) {
     await deps.sendMessage(roundMessage(result), { triggerTurn: true });

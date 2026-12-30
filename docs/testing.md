@@ -697,13 +697,20 @@ suite normally; do not exclude this file.
   disk, holds a round process open until the test calls `finishRound` or
   `crash`, and records calls, confirmations, fetches, writes and messages, so
   no test touches a real binary, the network, the user's home directory or
-  `PATH`. Three things to keep when extending it: the resolver always runs an
+  `PATH`. Four things to keep when extending it: the resolver always runs an
   absolute binary path and the fake answers `crit` on `PATH` only when an
   option asks, so assert calls by path; the fake's `cleanupOnApprove` option
   reproduces crit's default `cleanup_on_approve`, which deletes the review
   file once the daemon stops, so a round finish snapshots the review file
-  when the approved line appears; and a surface-wide test drives every
-  function and asserts no call carries a resolve flag, so a new comment
+  when the approved line appears and `arch_review` stores the final comments
+  in `review-state.json` for `collect` to read after an approved round; the
+  recorded output of the real crit 0.25.1 binary lives under
+  `tests/fixtures/crit/` (version, started and connected daemon stderr,
+  status json, review files, comments json with and without `--all`, comment
+  stdout) and `tests/crit-session.test.ts`, `tests/crit-comments.test.ts` and
+  `tests/arch-review-tool.test.ts` parse those fixtures, so the fakes and
+  parsers stay measured against the binary; and a surface-wide test drives
+  every function and asserts no call carries a resolve flag, so a new comment
   function belongs in that sweep. See `tests/crit-resolver.test.ts`,
   `tests/crit-session.test.ts` and `tests/crit-comments.test.ts`.
 - **Synthetic fact providers are labelled at assembly, and the shared fact

@@ -184,6 +184,68 @@ function mapComment(value: unknown): CritComment {
   };
 }
 
+/** The review file's own round state and comments, in one reading. */
+export interface ReviewFileSnapshot {
+  round: number;
+  unresolved: number;
+  comments: CritComment[];
+}
+
+function withCommentContext(
+  value: unknown,
+  context: Record<string, unknown>,
+): Record<string, unknown> {
+  if (value === null || typeof value !== "object") return context;
+  return { ...(value as Record<string, unknown>), ...context };
+}
+
+/**
+ * Parse a crit review file (`<dataDir>/reviews/<session>/review.json`) into
+ * the same comment shape `crit comments --json --all` reports: review-level
+ * comments first, then each file's comments in sorted path order. Crit deletes
+ * the review file on an approved finish, so the session watcher reads this the
+ * moment the approved line appears and the round state survives that cleanup.
+ */
+export function reviewFileSnapshot(text: string): ReviewFileSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(
+      `review file is not JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const data = (parsed ?? {}) as {
+    review_round?: unknown;
+    files?: Record<string, { comments?: unknown }>;
+    review_comments?: unknown;
+  };
+  const comments: CritComment[] = [];
+  const reviewComments = Array.isArray(data.review_comments)
+    ? data.review_comments
+    : [];
+  for (const entry of reviewComments) {
+    comments.push(mapComment(withCommentContext(entry, { scope: "review" })));
+  }
+  const files =
+    data.files !== null && typeof data.files === "object" ? data.files : {};
+  for (const path of Object.keys(files).sort()) {
+    const file = files[path];
+    const entries = Array.isArray(file?.comments) ? file.comments : [];
+    for (const entry of entries) {
+      comments.push(
+        mapComment(withCommentContext(entry, { scope: "line", path })),
+      );
+    }
+  }
+  const round =
+    typeof data.review_round === "number" && data.review_round > 0
+      ? data.review_round
+      : 1;
+  const unresolved = comments.filter((comment) => !comment.resolved).length;
+  return { round, unresolved, comments };
+}
+
 /**
  * Read the review state of a stored session through its review file. Unresolved
  * comments only, unless `includeResolved` asks for the resolved ones too.

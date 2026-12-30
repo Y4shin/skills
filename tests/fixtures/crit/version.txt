@@ -1,0 +1,2 @@
+crit 0.25.1
+Inline code review for AI agent workflows

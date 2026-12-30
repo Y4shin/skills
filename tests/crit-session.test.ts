@@ -5,18 +5,44 @@
  * over a stored session.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   CRIT_ROUND_MESSAGE,
   startOrResumeSession,
   watchRound,
+  type CritProcess,
+  type CritRunResult,
   type CritSession,
+  type RoundSnapshot,
 } from "../src/crit/index.js";
 import { fakeCrit, type FakeReview } from "./lib/crit-fakes.js";
 
 const BINARY = "/home/tester/.cache/pi-task-workflow/crit/crit";
 const CWD = "/repo";
 const DATA_DIR = "/repo/docs/architecture/.crit";
+const CRIT_FIXTURES = join(process.cwd(), "tests", "fixtures", "crit");
+const RECORDED_REVIEW =
+  "/tmp/critfixture/data/reviews/a02f8b9aed5a/review.json";
+
+function critFixture(name: string): string {
+  return readFileSync(join(CRIT_FIXTURES, name), "utf-8");
+}
+
+function recordedProcess(
+  stderr: string,
+  result: CritRunResult = { code: 0, stdout: "", stderr },
+): CritProcess {
+  return {
+    exit: Promise.resolve(result),
+    stderr: () => stderr,
+    onStderr(handler) {
+      handler(stderr);
+    },
+    kill() {},
+  };
+}
 
 function reviewWith(round: number, unresolved: number): FakeReview {
   const comments = [];
@@ -215,6 +241,118 @@ describe("watchRound: finish detection and message", () => {
     await expect(watchRound(stored, fake.deps)).rejects.toThrow(
       /no running crit process/,
     );
+  });
+});
+
+describe("crit 0.25.1 recorded stderr and status", () => {
+  test("parses the recorded started daemon line and status json", async () => {
+    const fake = fakeCrit({ sessionId: "a02f8b9aed5a" });
+    const stderr = critFixture("round1.err");
+    fake.deps.spawn = () => recordedProcess(stderr, undefined as never);
+    fake.deps.run = async (_command, args) => {
+      if (args[0] === "status") {
+        return { code: 0, stdout: critFixture("status.json"), stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: `unexpected ${args.join(" ")}` };
+    };
+
+    const session = await startOrResumeSession(
+      { binaryPath: BINARY, cwd: CWD, dataDir: DATA_DIR },
+      fake.deps,
+    );
+
+    expect(session.sessionId).toBe("a02f8b9aed5a");
+    expect(session.url).toBe("http://localhost:46199");
+    expect(session.reviewFile).toBe(RECORDED_REVIEW);
+  });
+
+  test("parses the recorded connected daemon line and reuses the stored review file", async () => {
+    const fake = fakeCrit({ sessionId: "a02f8b9aed5a" });
+    const stderr = critFixture("round2.err");
+    fake.deps.spawn = () => recordedProcess(stderr, undefined as never);
+    fake.deps.run = async () => {
+      throw new Error(
+        "the status lookup must be skipped when a review file is stored",
+      );
+    };
+
+    const session = await startOrResumeSession(
+      {
+        binaryPath: BINARY,
+        cwd: CWD,
+        sessionId: "a02f8b9aed5a",
+        reviewFile: RECORDED_REVIEW,
+        resume: true,
+      },
+      fake.deps,
+    );
+
+    expect(session.sessionId).toBe("a02f8b9aed5a");
+    expect(session.url).toBe("http://localhost:46199");
+    expect(session.reviewFile).toBe(RECORDED_REVIEW);
+  });
+
+  test("reports the recorded unapproved round and snapshots its comments", async () => {
+    const fake = fakeCrit({});
+    fake.disk.set(RECORDED_REVIEW, critFixture("review.json"));
+    const stderr = critFixture("round1.err");
+    const session: CritSession = {
+      sessionId: "a02f8b9aed5a",
+      url: "http://localhost:46199",
+      reviewFile: RECORDED_REVIEW,
+      binaryPath: BINARY,
+      cwd: CWD,
+      process: recordedProcess(stderr, {
+        code: 0,
+        stdout: critFixture("round1.out"),
+        stderr,
+      }),
+    };
+    const snapshots: RoundSnapshot[] = [];
+
+    const result = await watchRound(session, fake.deps, {
+      onSnapshot: (snapshot) => snapshots.push(snapshot),
+    });
+
+    expect(result).toEqual({ approved: false, round: 1, unresolved: 3 });
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].comments.map((comment) => comment.id)).toEqual([
+      "r_907746",
+      "c_64c01a",
+      "c_a0c7d3",
+    ]);
+  });
+
+  test("reports the recorded approved round and snapshots its resolved comments", async () => {
+    const fake = fakeCrit({});
+    fake.disk.set(RECORDED_REVIEW, critFixture("review-resolved.json"));
+    const stderr = critFixture("round2.err");
+    const session: CritSession = {
+      sessionId: "a02f8b9aed5a",
+      url: "http://localhost:46199",
+      reviewFile: RECORDED_REVIEW,
+      binaryPath: BINARY,
+      cwd: CWD,
+      process: recordedProcess(stderr, {
+        code: 0,
+        stdout: "Review approved.\n",
+        stderr,
+      }),
+    };
+    const snapshots: RoundSnapshot[] = [];
+
+    const result = await watchRound(session, fake.deps, {
+      onSnapshot: (snapshot) => snapshots.push(snapshot),
+    });
+
+    expect(result).toEqual({ approved: true, round: 2, unresolved: 0 });
+    expect(snapshots).toHaveLength(1);
+    const resolved = snapshots[0].comments.find(
+      (comment) => comment.id === "c_64c01a",
+    )!;
+    expect(resolved.resolved).toBe(true);
+    expect(resolved.replies[0].body).toBe("Agreed, keep it.");
+    expect(snapshots[0].comments).toHaveLength(3);
   });
 });
 

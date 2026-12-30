@@ -1,0 +1,5 @@
+Started crit daemon at http://localhost:46199 (session a02f8b9aed5a, PID 842381)
+Tip: detected AI tools without crit integration: claude-code, cursor, opencode, pi
+     Run: crit install all  (or crit install <agent> for a specific one)
+     Disable: CRIT_NO_INTEGRATION_CHECK=1
+approved: false

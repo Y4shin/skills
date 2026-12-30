@@ -1,0 +1,29 @@
+{
+  "branch": "main",
+  "comments": {
+    "resolved": 0,
+    "unresolved": 3
+  },
+  "daemon": {
+    "pid": 842381,
+    "port": 46199,
+    "running": true
+  },
+  "review_file": "/tmp/critfixture/data/reviews/a02f8b9aed5a/review.json",
+  "review_file_exists": true,
+  "round": 1,
+  "sessions": [
+    {
+      "args": [
+        "arch/index.md",
+        "arch/report.md"
+      ],
+      "branch": "main",
+      "id": "a02f8b9aed5a",
+      "pid": 842381,
+      "port": 46199,
+      "review_file": "/tmp/critfixture/data/reviews/a02f8b9aed5a/review.json"
+    }
+  ],
+  "vcs": "git"
+}

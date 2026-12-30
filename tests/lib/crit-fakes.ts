@@ -25,15 +25,18 @@ export interface FakeComment {
   start_line?: number;
   end_line?: number;
   body: string;
-  quote?: string;
   anchor?: string;
   author?: string;
+  created_at?: string;
+  updated_at?: string;
   resolved?: boolean;
+  resolved_round?: number;
   replies?: Array<{
     id: string;
     body: string;
     author?: string;
     created_at?: string;
+    review_round?: number;
   }>;
 }
 
@@ -141,28 +144,42 @@ function countResolved(review: FakeReview): number {
   return resolved;
 }
 
-/** List comments the way `crit comments --json` does: review first, then files sorted by path. */
+/**
+ * List comments the way crit 0.25.1's `crit comments --json` does: review
+ * comments first, then files sorted by path, with a six-hex `c_`/`r_` id, an
+ * `anchor` holding the quoted line, `resolved` and `replies` present only when
+ * they apply, and no `path` on a review-level comment.
+ */
 function listedComments(review: FakeReview, includeResolved: boolean) {
   const out: Array<Record<string, unknown>> = [];
-  for (const comment of review.review_comments) {
-    if (!includeResolved && comment.resolved === true) continue;
+  const push = (comment: FakeComment, scope: string, path?: string) => {
+    if (!includeResolved && comment.resolved === true) return;
     out.push({
-      scope: comment.scope ?? "review",
-      ...comment,
-      resolved: comment.resolved === true,
-      replies: comment.replies ?? [],
+      scope: comment.scope ?? scope,
+      ...(path !== undefined ? { path } : {}),
+      id: comment.id,
+      start_line: comment.start_line ?? 0,
+      end_line: comment.end_line ?? 0,
+      body: comment.body,
+      ...(comment.anchor !== undefined ? { anchor: comment.anchor } : {}),
+      ...(comment.author !== undefined ? { author: comment.author } : {}),
+      created_at: comment.created_at ?? "2026-12-30T00:00:00Z",
+      updated_at: comment.updated_at ?? "2026-12-30T00:00:00Z",
+      ...(comment.resolved === true
+        ? {
+            resolved: true,
+            resolved_round: comment.resolved_round ?? 1,
+          }
+        : {}),
+      ...(comment.replies !== undefined && comment.replies.length > 0
+        ? { replies: comment.replies }
+        : {}),
     });
-  }
+  };
+  for (const comment of review.review_comments) push(comment, "review");
   for (const path of Object.keys(review.files).sort()) {
     for (const comment of review.files[path].comments) {
-      if (!includeResolved && comment.resolved === true) continue;
-      out.push({
-        scope: comment.scope ?? "line",
-        path,
-        ...comment,
-        resolved: comment.resolved === true,
-        replies: comment.replies ?? [],
-      });
+      push(comment, "line", path);
     }
   }
   return out;
@@ -535,7 +552,11 @@ export function fakeCrit(options: FakeCritOptions = {}): FakeCrit {
       const prompt = result.approved
         ? "Review approved. All comments are resolved\n"
         : `The review finished with ${unresolved} unresolved comment${unresolved === 1 ? "" : "s"}.\n`;
-      active.emit(`approved: ${result.approved}\n`);
+      active.emit(
+        result.approved
+          ? "approved: true\n\nSession: 1 file and 1s reviewed\n"
+          : "approved: false\n",
+      );
       if (result.approved) {
         daemonAlive = false;
         if (options.cleanupOnApprove === true) disk.delete(reviewFile);

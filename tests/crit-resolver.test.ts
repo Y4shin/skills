@@ -5,6 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -22,6 +23,22 @@ const MANAGED_LINUX = join(
 );
 
 describe("resolveCrit: identity and version", () => {
+  test("accepts the recorded crit 0.25.1 version output with its tagline line", async () => {
+    const version = readFileSync(
+      join(process.cwd(), "tests", "fixtures", "crit", "version.txt"),
+      "utf-8",
+    );
+    const fake = fakeCrit({
+      onPath: "/usr/local/bin/crit",
+      versions: { "/usr/local/bin/crit": version },
+    });
+
+    await expect(resolveCrit(fake.deps)).resolves.toEqual({
+      binaryPath: "/usr/local/bin/crit",
+      version: "0.25.1",
+    });
+  });
+
   test("rejects a binary that is not crit and uses the managed copy instead", async () => {
     const fake = fakeCrit({
       onPath: "/usr/bin/crit",

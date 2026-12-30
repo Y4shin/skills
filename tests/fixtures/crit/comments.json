@@ -1,0 +1,36 @@
+[
+  {
+    "scope": "review",
+    "id": "r_907746",
+    "start_line": 0,
+    "end_line": 0,
+    "body": "General note on the architecture.",
+    "author": "Reviewer",
+    "created_at": "2026-12-30T19:34:24Z",
+    "updated_at": "2026-12-30T19:34:24Z"
+  },
+  {
+    "scope": "line",
+    "path": "arch/index.md",
+    "id": "c_64c01a",
+    "start_line": 3,
+    "end_line": 3,
+    "body": "Assumption 1 (landed here): assumption one.",
+    "anchor": "Line one changed.",
+    "author": "Pi",
+    "created_at": "2026-12-30T19:34:24Z",
+    "updated_at": "2026-12-30T19:34:24Z"
+  },
+  {
+    "scope": "line",
+    "path": "arch/report.md",
+    "id": "c_a0c7d3",
+    "start_line": 5,
+    "end_line": 5,
+    "body": "Assumption 1: assumption one.",
+    "anchor": "1. Assumption one landed at `arch/index.md:3`.",
+    "author": "Pi",
+    "created_at": "2026-12-30T19:34:24Z",
+    "updated_at": "2026-12-30T19:34:24Z"
+  }
+]

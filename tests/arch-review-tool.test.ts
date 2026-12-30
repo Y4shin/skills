@@ -560,6 +560,80 @@ describe("arch_review collect and reply", () => {
   });
 });
 
+describe("arch_review collect after approval cleanup", () => {
+  test("returns the final resolved comments from the snapshot when crit removed the review file on approval", async () => {
+    const review: FakeCritOptions["review"] = {
+      review_round: 1,
+      files: {
+        "docs/architecture/loop.md": {
+          comments: [
+            {
+              id: "c_111111",
+              scope: "line",
+              path: "docs/architecture/loop.md",
+              start_line: 1,
+              end_line: 1,
+              body: "Assumption 1 (landed here): the loop owns the git branch.",
+              anchor: "the loop owns the git branch",
+              author: "Pi",
+              resolved: true,
+              replies: [
+                {
+                  id: "rp_111111",
+                  body: "Agreed, keep it.",
+                  author: "Reviewer",
+                  created_at: "2026-12-30T10:00:00Z",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      review_comments: [],
+    };
+    const fixture = reviewFixture({ review, cleanupOnApprove: true });
+    await fixture.run({
+      action: "request_review",
+      architecture_dir: "docs/architecture",
+    });
+
+    fixture.fake.finishRound({ approved: true, round: 2 });
+    await waitFor(() => storedState(fixture)?.status === "finished");
+    expect(fixture.fake.disk.has(fixture.fake.reviewFile)).toBe(false);
+
+    const collected = await fixture.run({
+      action: "collect",
+      architecture_dir: "docs/architecture",
+      include_resolved: true,
+    });
+    expect(collected.isError).toBeUndefined();
+    expect(collected.details.commentsError).toBeUndefined();
+    expect(collected.details.comments).toHaveLength(1);
+    expect(collected.details.comments[0]).toMatchObject({
+      id: "c_111111",
+      path: "docs/architecture/loop.md",
+      startLine: 1,
+      resolved: true,
+      anchor: "the loop owns the git branch",
+    });
+    expect(collected.details.comments[0].replies).toEqual([
+      {
+        id: "rp_111111",
+        body: "Agreed, keep it.",
+        author: "Reviewer",
+        createdAt: "2026-12-30T10:00:00Z",
+      },
+    ]);
+
+    const unresolvedOnly = await fixture.run({
+      action: "collect",
+      architecture_dir: "docs/architecture",
+    });
+    expect(unresolvedOnly.details.commentsError).toBeUndefined();
+    expect(unresolvedOnly.details.comments).toEqual([]);
+  });
+});
+
 describe("arch_review request_review: fresh", () => {
   test("fresh asks once and a declined confirmation fails the call explaining the user declined", async () => {
     const fixture = reviewFixture();

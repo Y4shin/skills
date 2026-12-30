@@ -49,6 +49,7 @@ import {
   type CritDeps,
   type CritHostSeams,
   type CritSession,
+  type RoundSnapshot,
 } from "../crit/index.js";
 import { fitArchitecture } from "../arch/fit.js";
 import { updateArchitecture } from "../arch/update.js";
@@ -79,6 +80,8 @@ interface ReviewState {
   approved?: boolean;
   unresolvedCount?: number;
   updatedAt: string;
+  /** The review file's comments read when the round finished, before crit's approval cleanup. */
+  finalComments?: CritComment[];
 }
 
 /** The reviewer-facing guidance carried by a started review. */
@@ -120,6 +123,9 @@ function readReviewState(archDir: string): ReviewState | null {
     ...(typeof raw.approved === "boolean" ? { approved: raw.approved } : {}),
     ...(typeof raw.unresolvedCount === "number"
       ? { unresolvedCount: raw.unresolvedCount }
+      : {}),
+    ...(Array.isArray(raw.finalComments)
+      ? { finalComments: raw.finalComments as CritComment[] }
       : {}),
     updatedAt:
       typeof raw.updatedAt === "string"
@@ -554,7 +560,12 @@ async function requestReview(
   };
   writeReviewState(dir, state);
   const watching = session;
-  void watchRound(watching, deps).then(
+  let finalSnapshot: RoundSnapshot | undefined;
+  void watchRound(watching, deps, {
+    onSnapshot: (snapshot) => {
+      finalSnapshot = snapshot;
+    },
+  }).then(
     (result) => {
       const current = safeReadReviewState(dir);
       if (
@@ -569,6 +580,9 @@ async function requestReview(
         round: result.round,
         approved: result.approved,
         unresolvedCount: result.unresolved,
+        ...(finalSnapshot !== undefined
+          ? { finalComments: finalSnapshot.comments }
+          : {}),
         updatedAt: new Date().toISOString(),
       });
     },
@@ -654,7 +668,17 @@ async function collectReview(
       deps,
     );
   } catch (error) {
-    commentsError = messageOf(error);
+    // Crit's default cleanup_on_approve removes the review file once the
+    // daemon stops, so an approved round reads its final comments back from
+    // the snapshot taken when the approved line appeared.
+    if (state.finalComments !== undefined) {
+      comments =
+        p.include_resolved === true
+          ? state.finalComments
+          : state.finalComments.filter((comment) => !comment.resolved);
+    } else {
+      commentsError = messageOf(error);
+    }
   }
   const approved = state.approved === true;
   const lines = [

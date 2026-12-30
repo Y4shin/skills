@@ -5,11 +5,14 @@
  */
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   readComments,
   replyToComments,
   resolveCrit,
+  reviewFileSnapshot,
   seedComments,
   startOrResumeSession,
   watchRound,
@@ -21,6 +24,11 @@ const SESSION_ID = "0172a642bbe1";
 const REVIEW_FILE = `/state/reviews/${SESSION_ID}/review.json`;
 const BINARY = "/home/tester/.cache/pi-task-workflow/crit/crit";
 const CWD = "/repo";
+const CRIT_FIXTURES = join(process.cwd(), "tests", "fixtures", "crit");
+
+function critFixture(name: string): string {
+  return readFileSync(join(CRIT_FIXTURES, name), "utf-8");
+}
 
 function storedReview(): FakeReview {
   return {
@@ -35,7 +43,7 @@ function storedReview(): FakeReview {
             start_line: 12,
             end_line: 12,
             body: "Assumption 1: the loop owns the git branch.",
-            quote: "the loop owns the git branch",
+            anchor: "the loop owns the git branch",
             author: "Pi",
             resolved: false,
             replies: [],
@@ -47,7 +55,7 @@ function storedReview(): FakeReview {
             start_line: 20,
             end_line: 22,
             body: "Assumption 2: agents stay package-local.",
-            quote: "agents stay package-local",
+            anchor: "agents stay package-local",
             author: "Pi",
             resolved: true,
             replies: [
@@ -303,6 +311,136 @@ describe("replyToComments", () => {
     expect(
       fake.review().files["architecture/agents.md"].comments[0].resolved,
     ).toBe(false);
+  });
+});
+
+describe("crit 0.25.1 recorded output", () => {
+  test("reads the recorded comments listing, unresolved and --all, with real resolve and reply shapes", async () => {
+    const fake = fakeCrit({});
+    fake.deps.run = async (_command, args) => {
+      if (args[0] === "comments") {
+        return {
+          code: 0,
+          stdout: args.includes("--all")
+            ? critFixture("comments-all.json")
+            : critFixture("comments.json"),
+          stderr: "",
+        };
+      }
+      return { code: 1, stdout: "", stderr: `unexpected ${args.join(" ")}` };
+    };
+
+    const unresolved = await readComments(storedSession(), {}, fake.deps);
+    expect(unresolved.map((comment) => comment.id)).toEqual([
+      "r_907746",
+      "c_64c01a",
+      "c_a0c7d3",
+    ]);
+    const reviewComment = unresolved.find(
+      (comment) => comment.id === "r_907746",
+    )!;
+    expect(reviewComment.scope).toBe("review");
+    expect(reviewComment.path).toBeUndefined();
+    expect(reviewComment.startLine).toBe(0);
+    expect(reviewComment.resolved).toBe(false);
+    const report = unresolved.find((comment) => comment.id === "c_a0c7d3")!;
+    expect(report.scope).toBe("line");
+    expect(report.path).toBe("arch/report.md");
+    expect(report.startLine).toBe(5);
+    expect(report.endLine).toBe(5);
+    expect(report.anchor).toBe(
+      "1. Assumption one landed at `arch/index.md:3`.",
+    );
+    expect(report.body).toBe("Assumption 1: assumption one.");
+    expect(report.author).toBe("Pi");
+    expect(report.resolved).toBe(false);
+    expect(report.replies).toEqual([]);
+
+    const all = await readComments(
+      storedSession(),
+      { includeResolved: true },
+      fake.deps,
+    );
+    expect(all.map((comment) => comment.id)).toEqual([
+      "r_907746",
+      "c_64c01a",
+      "c_a0c7d3",
+    ]);
+    const resolved = all.find((comment) => comment.id === "c_64c01a")!;
+    expect(resolved.resolved).toBe(true);
+    expect(resolved.replies).toEqual([
+      {
+        id: "rp_85dc7a",
+        body: "Agreed, keep it.",
+        author: "Reviewer",
+        createdAt: "2026-12-30T19:34:30Z",
+      },
+    ]);
+    const noted = all.find((comment) => comment.id === "r_907746")!;
+    expect(noted.resolved).toBe(true);
+    expect(noted.replies[0].body).toBe("Noted.");
+  });
+
+  test("parses the recorded crit comment stdout ids", async () => {
+    const fake = fakeCrit({});
+    fake.deps.run = async () => ({
+      code: 0,
+      stdout: critFixture("comment-added.stdout"),
+      stderr: "",
+    });
+
+    const seeded = await seedComments(
+      storedSession(),
+      [
+        {
+          path: "arch/index.md",
+          line: 3,
+          body: "Assumption 1 (landed here): assumption one.",
+        },
+      ],
+      fake.deps,
+    );
+
+    expect(seeded).toEqual([
+      { id: "c_64c01a", path: "arch/index.md", line: 3, endLine: 3 },
+    ]);
+  });
+
+  test("maps the recorded review file to the same comments as the --all listing", () => {
+    const snapshot = reviewFileSnapshot(critFixture("review-resolved.json"));
+    expect(snapshot.round).toBe(2);
+    expect(snapshot.unresolved).toBe(0);
+    expect(snapshot.comments.map((comment) => comment.id)).toEqual([
+      "r_907746",
+      "c_64c01a",
+      "c_a0c7d3",
+    ]);
+    const line = snapshot.comments.find(
+      (comment) => comment.id === "c_64c01a",
+    )!;
+    expect(line.scope).toBe("line");
+    expect(line.path).toBe("arch/index.md");
+    expect(line.startLine).toBe(3);
+    expect(line.endLine).toBe(3);
+    expect(line.anchor).toBe("Line one changed.");
+    expect(line.resolved).toBe(true);
+    expect(line.replies.map((reply) => reply.body)).toEqual([
+      "Agreed, keep it.",
+    ]);
+    const review = snapshot.comments.find(
+      (comment) => comment.id === "r_907746",
+    )!;
+    expect(review.scope).toBe("review");
+    expect(review.startLine).toBe(0);
+    expect(review.resolved).toBe(true);
+    expect(review.replies[0].body).toBe("Noted.");
+
+    const unresolvedSnapshot = reviewFileSnapshot(critFixture("review.json"));
+    expect(unresolvedSnapshot.round).toBe(1);
+    expect(unresolvedSnapshot.unresolved).toBe(3);
+    expect(unresolvedSnapshot.comments.every((c) => c.resolved === false)).toBe(
+      true,
+    );
   });
 });
 

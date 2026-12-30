@@ -151,6 +151,20 @@ finish instead of polling, and its collect and reply calls refuse until then.
 Switch crit's diff scope to the Unstaged view to read the rendered
 before-and-after page for each file.
 
+**What does crit do when a round finishes?**
+Crit 0.25.1 removes its review file and stops its daemon on an approved finish,
+while an unapproved finish keeps both so the next round can reconnect; resuming
+a stored session uses `crit --session <id>` and increments crit's round number.
+Because the approved cleanup removes the review file, `collect` after approval
+reads the resolved threads and their replies from the final comment snapshot
+the review tool stored in `review-state.json` when the approved line appeared.
+Crit's line comment ids are `c_` and review-level ids `r_` followed by six hex
+digits, session ids are twelve hex digits, and the daemon URL is
+`http://localhost:<port>`; `crit --version` prints the version line followed by
+a second tagline line. The daemon picks up comments written through the crit
+CLI after a short polling delay (about two seconds on the machine measured), so
+the seeded threads appear in the browser UI just after the review opens.
+
 **What does the analysis tell me when it could not cover everything?**
 Every fact names its producer, its evidence tier (semantic, exact syntax, or
 path-derived inference), and its version, and coverage is recorded per
