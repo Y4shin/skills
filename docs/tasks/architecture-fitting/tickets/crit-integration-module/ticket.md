@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Crit integration module: binary resolver, download consent, session lifecycle, comments"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: l
 ---
@@ -30,3 +30,7 @@ Comments: seed comments anchored on given lines, read the review state (unresolv
 ## Blocked by
 
 None (can start immediately)
+
+## Implementation notes
+
+The crit integration landed as src/crit/deps.ts, resolver.ts, session.ts, comments.ts and index.ts, with every host access through the injected CritDeps bundle and nodeCritDeps(CritHostSeams) as the production bundle; three vitest suites drive it against an in-memory fake crit (tests/lib/crit-fakes.ts) and touch no real binary, network, home directory or PATH. The accepted range is >=0.25.1 <1.0.0 with downloads pinned to the release floor 0.25.1, checksum-verified into pi-task-workflow/crit under the per-platform user cache, never added to PATH, and a declined confirmation fails with the settled abort message verbatim. Build against the shapes as landed: startOrResumeSession(request, deps) takes a request object and returns a CritSession carrying the background process, the comment functions take a trailing deps, and watchRound resolves in the foreground so the caller starts it without awaiting and the finish message is sent only in a live session. Comment ids are parsed from crit comment stdout and --all is passed for resolved comments; both were measured against the fake only and need re-checking against a real 0.25.1 binary when arch_review lands. Harvested the fake-CLI/blocking-daemon seaming pattern into docs/testing.md and the crit install and consent answer into docs/engineering/architecture.md.
