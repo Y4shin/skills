@@ -1,0 +1,7 @@
+  (refusal message: update refuses: open proposals remain: promote-loop, promote-tools, promote-surface, promote-agents, own-unown)
+PASS  update refuses the unreviewed diff (open proposals, open undeclared edges, uncleared flags)
+PASS  clean architecture carries no review layer: no tier, no change block, no proposals, no recheck flags
+PASS  a second diff with no code changes is empty: 0 changed units, 0 proposals
+PASS  a newly undeclared edge appears open: observed at HEAD: 22 reference sites (src/agents/loop-agent-sources.ts:20 ../loo
+PASS  a rejected edge stays rejected in the next diff
+SKIP  removed unit absent from the clean copy: no unit was removed between v5.4.0 and HEAD, so this repository has no data for it

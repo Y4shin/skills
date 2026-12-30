@@ -18,9 +18,10 @@ export function git(args, cwd = REPO) {
 }
 
 export function worktreeAt(ref, name) {
-  const dir = join(WT_ROOT, name);
+  const sha = git(["rev-parse", `${ref}^{commit}`]);
+  const dir = join(WT_ROOT, `${name}-${sha.slice(0, 8)}`);
   if (existsSync(join(dir, ".git"))) return dir;
-  git(["worktree", "add", "--detach", dir, ref]);
+  git(["worktree", "add", "--detach", dir, sha]);
   if (existsSync(NODE_MODULES) && !existsSync(join(dir, "node_modules"))) {
     symlinkSync(NODE_MODULES, join(dir, "node_modules"));
   }

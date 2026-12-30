@@ -5,7 +5,7 @@ described_commit: "3916fcf174b0fe9342b2fa9cbc1b2fc43f892971"
 base_commit: "b0f18df16e31983f483e0734fcb278d4b7efc56e"
 providers: [{"language":"typescript","provider":"native-ts","tier":"native-semantic","provider_version":"5.9.2","grammar_version":null,"inventory":{"in_scope":63,"owned":61,"unowned":2},"dependencies":{"internal_imports":297,"cross_unit_edges":22,"unresolved_imports":0}}]
 replacement_history: []
-proposals: [{"id":"promote-loop","unit":"","note":"new unit loop covering src/loop (27 files)","status":"open"},{"id":"promote-tools","unit":"","note":"new unit tools covering src/tools (9 files)","status":"open"},{"id":"promote-surface","unit":"","note":"new unit surface covering the five top-level status and warning modules","status":"open"},{"id":"promote-agents","unit":"","note":"new unit agents covering src/agents","status":"open"},{"id":"own-profiles","unit":"","note":"no unit owns src/profiles/default.json, src/profiles/flat.json","status":"open"}]
+proposals: [{"id":"promote-loop","unit":"","note":"new unit loop covering src/loop (23 files)","status":"open"},{"id":"promote-tools","unit":"","note":"new unit tools covering src/tools (10 files)","status":"open"},{"id":"promote-surface","unit":"","note":"new unit surface covering src/live-line.ts, src/status-note.ts, src/status.ts, src/subagent-client.ts, src/warning.ts (5 files)","status":"open"},{"id":"promote-agents","unit":"","note":"new unit agents covering src/agents (7 files)","status":"open"},{"id":"own-unowned","unit":"","note":"no unit owns src/profiles/default.json, src/profiles/flat.json","status":"open"}]
 ---
 # Architecture
 

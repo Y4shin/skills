@@ -64,7 +64,7 @@ const RAISES = {
   plugin: { tier: "structural-import", why: "gained outgoing edges to loop, tools and surface" },
 };
 
-export function diff(fitDir, outDir) {
+export function diff(fitDir, outDir, reportPath = join(outDir, "..", "04-diff-report.txt")) {
   const fitRoot = parseDoc(join(fitDir, "index.md"));
   const baseSha = fitRoot.data.described_commit;
   const headSha = git(["rev-parse", "HEAD"]);
@@ -73,13 +73,15 @@ export function diff(fitDir, outDir) {
     .map((f) => parseDoc(join(fitDir, f)));
 
   const fitDefs = baseUnits.map((b) => ({ ...b.data }));
-  const allDefs = [...fitDefs, ...NEW_UNITS.map((n) => ({ id: n.id, selectors: n.selectors }))];
+  const freshNew = NEW_UNITS.filter((n) => !baseUnits.some((b) => b.data.id === n.id));
+  const allDefs = [...fitDefs, ...freshNew.map((n) => ({ id: n.id, selectors: n.selectors }))];
   const baseWt = worktreeAt(baseSha, "fit");
   const headWt = worktreeAt(headSha, "headdiff");
   const baseFacts = extract(baseWt);
   const headFacts = extract(headWt);
   const baseEdges = aggregate(fitDefs, baseFacts, fileEdges(baseFacts));
-  const allUnits = [...baseUnits, ...NEW_UNITS.map((n) => ({ data: { id: n.id, selectors: n.selectors }, body: "", new: true, prose: n.prose }))];
+  const freshNewUnits = NEW_UNITS.filter((n) => !baseUnits.some((b) => b.data.id === n.id));
+  const allUnits = [...baseUnits, ...freshNewUnits.map((n) => ({ data: { id: n.id, selectors: n.selectors }, body: "", new: true, prose: n.prose }))];
   const headEdges = aggregate(allDefs, headFacts, fileEdges(headFacts));
 
   const filesAt = (sha) => git(["ls-tree", "-r", "--name-only", sha, "--", "src"]).split("\n").filter(Boolean);
@@ -147,12 +149,23 @@ export function diff(fitDir, outDir) {
 
     // Undeclared observed edges at HEAD, under the amended schema: an
     // undeclared edge is never declared automatically; it carries a status.
+    const priorDecisions = new Map((u.data.undeclared_edges ?? []).map((d) => [d.target, d]));
+    // Every observed cross-unit edge at HEAD that no declaration covers carries
+    // a status, not only the edges this diff added. A rejected edge keeps its
+    // status while its evidence is unchanged; new evidence asks again.
     const undeclared = isNew
       ? []
-      : edgeAdd.filter((t) => !declared.has(t)).map((t) => {
-          const e = headEdges.unitEdges.find((x) => x.from === id && x.to === t);
-          return { target: t, status: "open", reason: `observed at HEAD: ${e.count} reference sites (${e.samples.map((s) => `${s.file}:${s.line} ${s.symbol}`).join(", ")})` };
-        });
+      : [...edgesAfter]
+          .filter((t) => !declared.has(t))
+          .sort()
+          .map((t) => {
+            const e = headEdges.unitEdges.find((x) => x.from === id && x.to === t);
+            const reason = `observed at HEAD: ${e.count} reference sites (${e.samples.map((s) => `${s.file}:${s.line} ${s.symbol}`).join(", ")})`;
+            const prior = priorDecisions.get(t);
+            if (prior && prior.status === "rejected" && prior.reason === reason) return prior;
+            if (prior && prior.status === "open") return { target: t, status: "open", reason };
+            return { target: t, status: "open", reason };
+          });
 
     const kinds = [];
     if (isNew) kinds.push("new");
@@ -198,11 +211,13 @@ export function diff(fitDir, outDir) {
     ],
     replacement_history: fitRoot.data.replacement_history ?? [],
     proposals: [
-      { id: "promote-loop", unit: "", note: "new unit loop covering src/loop (27 files)", status: "open" },
-      { id: "promote-tools", unit: "", note: "new unit tools covering src/tools (9 files)", status: "open" },
-      { id: "promote-surface", unit: "", note: "new unit surface covering the five top-level status and warning modules", status: "open" },
-      { id: "promote-agents", unit: "", note: "new unit agents covering src/agents", status: "open" },
-      { id: "own-profiles", unit: "", note: `no unit owns ${unownedAtHead.join(", ")}`, status: "open" },
+      ...freshNew.map((n) => ({
+        id: `promote-${n.id}`,
+        unit: "",
+        note: `new unit ${n.id} covering ${n.selectors.map((x) => x.value).join(", ")} (${(headOwned.get(n.id) ?? []).length} files)`,
+        status: "open",
+      })),
+      ...(unownedAtHead.length ? [{ id: "own-unowned", unit: "", note: `no unit owns ${unownedAtHead.join(", ")}`, status: "open" }] : []),
     ],
   };
   const tierOf = (id) => unitsOut.find((x) => x.id === id)?.tier ?? null;
@@ -273,7 +288,7 @@ ${unitsOut.map((x) => `- ${x.id}${x.tier ? ` [${x.tier}]` : ""}`).join("\n")}
     }
   }
   report.push(`duplicate section headings: ${dupes.length ? dupes.join("; ") : "none"}`);
-  writeFileSync(join(outDir, "..", "04-diff-report.txt"), report.join("\n") + "\n");
+  writeFileSync(reportPath, report.join("\n") + "\n");
   return { report, unitsOut, unownedAtHead };
 }
 
