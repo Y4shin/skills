@@ -51,6 +51,49 @@ file in the description directory is read as a unit, and the writer prunes
 markdown that is not part of the model, so a report placed inside would be
 read as a unit and then deleted.
 
+**How does a fit decide the units, sub-units and ownership?**
+It derives the layout from the analyzed files alone. The deepest directory that
+every analyzed file shares is the scope root, its sub-directories become root
+units, and each directory unit carries a `path-prefix` selector for the path it
+covers. A directory unit with sub-directories is subdivided and owns nothing
+directly, and its Observed section shows the tiling: children, scope file
+count, files owned by sub-units, and gaps. A file sitting directly under a
+subdivided directory becomes its own leaf sub-unit with a `path` selector and a
+slug from its file stem (`index` is reserved for the parent's index file and
+becomes `index-module`). One case leaves a file unmapped: when its slug
+collides with a sibling sub-unit's slug (a `model.ts` beside `model/`), the
+file matches no child, appears in no unit's ownership list, and is named in
+the parent's Observed line with the instruction to create a sub-unit, which
+raises `unmapped-files`. Ownership is then resolved through the model's own
+selector rule, so the fit checks its ownership with the same code the
+validator enforces. Exported top-level declarations seed each unit's
+`intended_api` and its `Provides` bullets, observed resolved imports become
+declared relationships with their import sites and evidence, and observed
+external packages are written into the unit's allow list.
+
+Two things to know about the names. Root unit names drop the common directory
+prefix of the analyzed files, so sources that all sit under `src/` yield root
+units like `core` and `loop`, while a repository whose analyzed files span
+`src/` and `tests/` keeps `src/core` and so on; the selectors always carry the
+full repository-relative path, so ownership and tiling stay correct either way.
+And unit names are durable once fitted, because an update preserves them, so
+they are worth reading in the review.
+
+**What does `describe_commit` do?**
+It records the commit the description describes. The value is resolved through
+`git rev-parse --verify <ref>^{commit}`, so a short SHA or a branch name is
+accepted and normalised to the full commit id, and a value that resolves to no
+commit fails the call. The analysis always runs at `HEAD`; when the recorded
+commit differs from the analyzed one, the fit adds a numbered assumption naming
+both.
+
+**What happens when something is already at the destination?**
+The fit refuses before writing anything: a destination that exists as a file, a
+destination directory that already holds an architecture (`index.md`), one that
+holds any other entry (conflicting files), and an existing `report.md` beside
+the destination. A relative destination resolves against the session
+directory.
+
 **How is an assumption recorded in the report?**
 The report at `report.md` beside the description directory carries an
 `## Assumptions` numbered list, and each entry names where the assumption
@@ -91,7 +134,12 @@ supports the language and the fallback otherwise, and both are visible in the
 result. Where coverage is incomplete, an empty edge list is reported as a gap,
 never as "no dependency": a parse error, an unanalyzed file, or fewer files
 analyzed than seen all make the language incomplete. A test double is labelled
-synthetic in every fact it contributes.
+synthetic in every fact it contributes. One detail matters when reading a fit
+of a repository with dependencies: the dependency claim counts every gap kind,
+so a run that records external packages (`external-source`) or a type error
+(`type-error`) reports partial analysis even where every language's file
+coverage is complete. Read the gap kinds in the report before reading a
+partial line as missing analysis.
 
 **How is TypeScript analyzed?**
 TypeScript gets the native semantic adapter, which runs in-process on its own

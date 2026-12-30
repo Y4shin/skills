@@ -809,6 +809,36 @@ suite normally; do not exclude this file.
   undefined `shared()`, `barrel.ts` imports `./mid` without an extension under
   `NodeNext`), so the fixtures must stay untypechecked. See
   `tests/arch-typescript.test.ts`.
+- **The fit suite drives the real pipeline over throwaway git repos and over
+  this checkout.** `tests/arch-fit.test.ts` builds each fixture repo with a
+  local `makeRepo` (write the files, `git init`, `git add -A`, commit) and
+  drives `fitArchitecture({ repoRoot, destination, git, adapters })` directly,
+  with `gitRunner` and `runGit` from `tests/lib/loop-fixtures.ts`; the
+  tool-level cases run through `createTools().arch_fit.execute` with a
+  `ToolContext` carrying the same git runner. The destination is a temp
+  directory (usually `<scratch>/architecture`), never inside the fixture repo,
+  so the `dirname(destination)/report.md` sibling is unique per test. Four
+  things to keep when extending it: the test that fits `process.cwd()` runs the
+  whole facts pipeline over this checkout and asserts the units `src/core`,
+  `src/arch` and `src/arch/providers` exist, so it carries a 60 s timeout and
+  breaks if those directories move; the dirty-tree case runs the fit twice,
+  once clean and once with a modified tracked file, a staged edit and an
+  untracked file, compares every written markdown file and the report byte for
+  byte, and asserts `status --porcelain`, `diff --cached`, the tree bytes and
+  `git worktree list` are unchanged; the `adapters: { natives, fallback }`
+  seam is the only way to inject a fact producer, and the partial-analysis
+  case uses it with a fake TypeScript adapter returning one complete and one
+  `parse-error` file so coverage is deterministic; and the assumption
+  assertions read the report's `## Assumptions` numbered list, extract the
+  landing recorded as `file.md:line`, scan every written markdown file for
+  `data-arch-note="assumption N"`, check the line matches, and then drive
+  `arch_review`'s `request_review` with `fakeCrit` to assert `seededComments`
+  is twice the assumption count. `fitArchitecture` rescans the written files
+  for that note marker itself and throws when a note is missing, so the marker
+  string is a runtime contract, not only a review convention. The suite's
+  mermaid gate installs jsdom globals inside the test and only then awaits
+  `import("mermaid")`, the same shape as the diagram parser suite. See
+  `tests/arch-fit.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
