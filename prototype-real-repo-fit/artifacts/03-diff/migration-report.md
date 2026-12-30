@@ -41,13 +41,6 @@ The report text is pinned by a parity decision, so it is kept apart from the eng
 
 The report renderer takes the report type the migration engine produces.
 
-## Observed
-
-- depends on core: 2 reference sites (src/migrate-report.ts:9 imports ./core/migrate.js, src/migrate-report.ts:11 uses MigrateReport)
-- owned files: 1
-- external packages: none
-- external rules: all observed packages allowed
-- coverage: 14 in-scope files parsed, 0 unresolved internal imports
 
 ## Observed
 

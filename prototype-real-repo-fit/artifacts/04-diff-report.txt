@@ -9,3 +9,4 @@ surface: tier=new records=7 openND=0 proseFlags=0
 agents: tier=new records=5 openND=0 proseFlags=0
 unowned at HEAD: src/profiles/default.json, src/profiles/flat.json
 unresolved internal imports at HEAD: 0; diagnostics: 0
+duplicate section headings: none

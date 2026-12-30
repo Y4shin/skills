@@ -41,13 +41,6 @@ One data table per skill keeps disclosure rules reviewable and lets the engine b
 - the declared and open set derivation (openSkillsIn, buildOpenParameters)
 - consistency checks over the registry (assertDerivableOpenSets)
 
-## Observed
-
-- no outgoing dependency on another unit
-- owned files: 1
-- external packages: typebox (1)
-- external rules: all observed packages allowed
-- coverage: 14 in-scope files parsed, 0 unresolved internal imports
 
 ## Observed
 

@@ -54,15 +54,6 @@ tw_open, tw_close and tw_next read the registry and the open set from here.
 
 tw_migrate returns the frozen report text.
 
-## Observed
-
-- depends on core: 189 reference sites (src/pi.ts:24 imports ./core/frontmatter.js, src/pi.ts:247 uses parse, src/pi.ts:270 uses Document)
-- depends on disclosure: 22 reference sites (src/pi.ts:42 imports ./disclosure.js, src/pi.ts:116 uses GATED_SKILL_NAMES, src/pi.ts:160 uses GATED_SKILL_NAMES)
-- depends on migration-report: 2 reference sites (src/pi.ts:57 imports ./migrate-report.js, src/pi.ts:3170 uses renderMigrationReport)
-- owned files: 1
-- external packages: @earendil-works/pi-ai (1), @earendil-works/pi-coding-agent (1), node:child_process (1), node:fs (1), node:os (1), node:path (1), node:url (1), typebox (1), yaml (1)
-- external rules: all observed packages allowed
-- coverage: 14 in-scope files parsed, 0 unresolved internal imports
 
 ## Observed
 

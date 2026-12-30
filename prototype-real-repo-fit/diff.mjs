@@ -3,7 +3,7 @@
 // and produces the complete diff copy under the amended schema.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { extract, fileEdges, TS_VERSION } from "./lib/extract.mjs";
 import { git, worktreeAt, frontMatter, parseDoc, mostSpecific, aggregate, mermaidRoot } from "./fit.mjs";
@@ -249,9 +249,11 @@ ${unitsOut.map((x) => `- ${x.id}${x.tier ? ` [${x.tier}]` : ""}`).join("\n")}
       ...(x.proseRecheck.length ? { prose_recheck: x.proseRecheck } : {}),
     };
     const prose = x.isNew ? x.u.prose : null;
+    // Drop the fit's generated Observed section: the diff copy renders a fresh
+    // one from the HEAD facts.
     let body = prose
       ? `# ${x.id}\n\n## Responsibility\n\n${prose.responsibility}\n\n## Boundary\n\n${prose.boundary}\n\n## Rationale\n\n${prose.rationale}\n`
-      : x.u.body;
+      : x.u.body.replace(/\n## Observed\n[\s\S]*$/, "\n");
     body += `\n## Observed\n\n${x.headObserved}\n`;
     writeFileSync(join(outDir, `${x.id}.md`), frontMatter(data) + body);
   }
@@ -262,6 +264,15 @@ ${unitsOut.map((x) => `- ${x.id}${x.tier ? ` [${x.tier}]` : ""}`).join("\n")}
     report.push(`${x.id}: tier=${x.tier ?? "unchanged"}${x.raised ? " (raised)" : ""} records=${x.records.length} openND=${x.undeclared.length} proseFlags=${x.proseRecheck.length}`);
   report.push(`unowned at HEAD: ${unownedAtHead.join(", ") || "none"}`);
   report.push(`unresolved internal imports at HEAD: ${headFacts.unresolved.length}; diagnostics: ${headFacts.parseErrors.length}`);
+  const dupes = [];
+  for (const f of readdirSync(outDir).filter((n) => n.endsWith(".md"))) {
+    const seen = new Set();
+    for (const m of readFileSync(join(outDir, f), "utf8").matchAll(/^## (.+)$/gm)) {
+      if (seen.has(m[1])) dupes.push(`${f}: ## ${m[1]}`);
+      seen.add(m[1]);
+    }
+  }
+  report.push(`duplicate section headings: ${dupes.length ? dupes.join("; ") : "none"}`);
   writeFileSync(join(outDir, "..", "04-diff-report.txt"), report.join("\n") + "\n");
   return { report, unitsOut, unownedAtHead };
 }

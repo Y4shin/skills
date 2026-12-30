@@ -48,13 +48,6 @@ These algorithms are pure or go through a port, so tools, hooks and the migratio
 - the migration engine (migrate, verifyStagedWrite)
 - the repository gate (resolveGate, readGateConfig) and the FsPort adapter
 
-## Observed
-
-- no outgoing dependency on another unit
-- owned files: 11
-- external packages: node:child_process (1), node:fs (2), node:os (1), node:path (2), yaml (2)
-- external rules: all observed packages allowed
-- coverage: 14 in-scope files parsed, 0 unresolved internal imports
 
 ## Observed
 
