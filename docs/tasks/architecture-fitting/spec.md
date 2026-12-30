@@ -232,3 +232,5 @@ Evidence the implementation must honour: the format was exercised on this reposi
 Crit facts the implementation relies on, measured on crit 0.25.1: working-tree mode re-reads edited files at each round boundary while range mode pins both sides to commits; the rendered before-and-after view appears when the Diff scope is `Unstaged`; the document sanitizer strips style and data attributes from rendered HTML but keeps inline SVG with fill attributes and `<mark>`; mermaid labels in strict mode keep inline styled spans when colours are written `rgb(...)`; the machine may have no emoji font, so pictograms are drawn shapes rather than emoji.
 
 The operator treats the schema amendments as provisional, tried out on the real repository, and expects to return with experience from use. The described commit is always explicit, and an update never overwrites the source architecture.
+
+> The architecture content in this specification is archival: the living architecture document is [architecture.md](architecture.md); update it there, not here.
