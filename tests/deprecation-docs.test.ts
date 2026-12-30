@@ -130,7 +130,7 @@ describe("criterion 2: both skills remain in the package manifest and keep their
     for (const skill of EXPECTED_DEPRECATED_SKILLS) {
       expect(pkg.pi.skills).toContain(`./skills/engineering/${skill}`);
     }
-    expect(pkg.pi.skills.length).toBe(34);
+    expect(pkg.pi.skills.length).toBe(36);
   });
 
   test.each(DEPRECATED_SKILLS)(

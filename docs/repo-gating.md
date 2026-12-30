@@ -22,20 +22,20 @@ repo, the full surface works exactly as today.
   `tw_status_note`), plus skill-creator's bundled script tools
   (`skill_validate`, `skill_scaffold`, `skill_discover`, registered inactive
   exactly as in an ungated repo), plus `notify_user` (generic: it reads only
-  the user's ntfy config). Every other `tw_*` tool, including all writers and
+  the user's ntfy config). Every other `tw_*` tool, the `arch_*` family, and every writer stay
   the dispatcher companions `tw_next` and `tw_request_tool`, stays
   unregistered: the model never sees them. `tw_status_note` is in the passive
   set because it is not a writer: the note it sets lives in the extension's
   memory for the session and is never written to disk. An ungated repo
   registers the full surface.
-- **The ten workflow skills are stripped from the system prompt's
+- **The eleven gated skills are stripped from the system prompt's
   `<available_skills>` block**, so the model doesn't auto-invoke them. The
-  strip list is a static manifest of ten names: `task-workflow-overview`,
+  strip list is a static manifest of eleven names: `task-workflow-overview`,
   `setup-workflow`, `intake`, `wayfinder`, `to-spec`, `to-tickets`,
   `implement-ticket`, `finalize-effort`, `task-workflow-doctor`,
-  `workflow-failure`. `skill-creator` is not in the manifest and stays
-  visible.
-- **Explicit `/skill:<gated-name>` is blocked** for the ten manifest names: an
+  `workflow-failure`, `architecture`. `skill-creator` is not in the manifest
+  and stays visible.
+- **Explicit `/skill:<gated-name>` is blocked** for the eleven manifest names: an
   `input` event handler returns `{action:"handled"}` and notifies
   "task-workflow is gated in this work repo; not loading <name>".
   (Non-gated skills like `/skill:oracle` or `/skill:skill-creator` are
@@ -45,9 +45,8 @@ repo, the full surface works exactly as today.
   are outside the manifest (today exactly `skill-creator`), and a manifest
   name is refused at runtime in the opener's own refused-outcome shape
   (reason plus legal next calls) with the same warning notify family. The
-  refusal covers the **whole manifest**, including the three names that have
-  no registry entry (`task-workflow-overview`, `task-workflow-doctor`,
-  `workflow-failure`), so a workflow skill does not open in a work repo
+  refusal covers the **whole manifest**, including the three names that have no registry entry
+  (`task-workflow-overview`, `task-workflow-doctor`, `workflow-failure`), so a workflow skill does not open in a work repo
   whatever its phase gate would say about the tree. `tw_close` needs no
   restriction: closing what never opened is already a handled refusal.
 - **No `skill_*` tool is default-active.** The three script tools register
@@ -154,7 +153,7 @@ runs.
 
 pi exposes **no** extension hook to suppress skills from the `/help` /
 skill-list surface (that surface reads from the loaded skill set, and
-`resources_discover` is additive-only). So the **ten gated workflow skills
+`resources_discover` is additive-only). So the **eleven gated skills
 still appear on `/help` in a work repo**; the gap is scoped to them, and
 `skill-creator` (which is not stripped) appears as it does anywhere. The gate
 covers the system prompt only. Explicit `/skill:<name>` for a gated name is
@@ -163,7 +162,7 @@ prevented via the `input` event (see above).
 Two smaller rough edges are known and accepted in a gated repo:
 
 - An **unknown non-manifest skill name** passed to `tw_open` still errors with
-  the full registry list (all eight entries), which reveals the workflow skill
+  the full registry list (all nine entries), which reveals the workflow skill
   names on that hallucinated-name path. The schema never offers them; only a
   fabricated name reaches the error.
 - `tw_close`'s idle hint ("open a phase with tw_open") is imprecise in a gated

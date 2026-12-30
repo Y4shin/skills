@@ -166,6 +166,8 @@ const SKILL_FILES = [
   "skills/engineering/eval-review/SKILL.md",
   "skills/engineering/pr/SKILL.md",
   "skills/engineering/release/SKILL.md",
+  "skills/engineering/architecture/SKILL.md",
+  "skills/engineering/architecture-core/SKILL.md",
 ];
 
 describe("skill files", () => {
@@ -213,7 +215,7 @@ describe("package.json", () => {
 
   test("has skills list", () => {
     expect(Array.isArray(pkg.pi.skills)).toBe(true);
-    expect(pkg.pi.skills.length).toBe(34);
+    expect(pkg.pi.skills.length).toBe(36);
     expect(pkg.pi.skills).toContain("./skills/engineering/codebase-design");
     expect(pkg.pi.skills).toContain("./skills/engineering/status-notes");
     expect(pkg.pi.skills).toContain("./skills/engineering/domain-modeling");
@@ -268,10 +270,10 @@ describe("package.json", () => {
 describe("gated skill manifest", () => {
   const pkg = JSON.parse(readFile("package.json"));
 
-  // The settled gated set (the selective-repo-disable effort): the 10
-  // workflow skills a work repo disables. This literal is the independent
-  // pin: a manifest edit that is not a settled, reviewed change fails here
-  // instead of silently changing the strip.
+  // The settled gated set (the selective-repo-disable effort, plus the
+  // standalone architecture skill): the skills a work repo disables. This
+  // literal is the independent pin: a manifest edit that is not a settled,
+  // reviewed change fails here instead of silently changing the strip.
   const SETTLED_GATED_SKILLS = [
     "task-workflow-overview",
     "setup-workflow",
@@ -283,9 +285,10 @@ describe("gated skill manifest", () => {
     "finalize-effort",
     "task-workflow-doctor",
     "workflow-failure",
+    "architecture",
   ];
 
-  test("exports exactly the settled 10 names, in the settled order", () => {
+  test("exports exactly the settled 11 names, in the settled order", () => {
     expect([...GATED_SKILL_NAMES]).toEqual(SETTLED_GATED_SKILLS);
   });
 
@@ -626,7 +629,7 @@ describe("triage is retired (intake-skill)", () => {
     const pkg = JSON.parse(readFile("package.json"));
     expect(pkg.pi.skills).toContain("./skills/engineering/intake");
     expect(pkg.pi.skills).not.toContain("./skills/engineering/triage");
-    expect(pkg.pi.skills.length).toBe(34);
+    expect(pkg.pi.skills.length).toBe(36);
     expect(
       pkg.pi.skills.filter(
         (s: string) => s.includes("intake") || s.includes("triage"),
@@ -1783,10 +1786,16 @@ const CORPUS_SKIP_DIRS = new Set([
   ".venv",
   "dist",
 ]);
+// `crit install pi` drops third-party crit skills into `.pi/skills`, a
+// locally-excluded install (`.git/info/exclude`), never shipped, the same
+// class as `.agents`. Only that subdirectory is skipped: `.pi/settings.json`
+// beside it is tracked package surface.
+const CORPUS_SKIP_PATHS = new Set([".pi/skills"]);
 function corpusFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (CORPUS_SKIP_DIRS.has(entry.name)) continue;
+      if (CORPUS_SKIP_PATHS.has(repoRel(join(dir, entry.name)))) continue;
       corpusFiles(join(dir, entry.name), out);
     } else if (entry.isFile()) {
       out.push(join(dir, entry.name));
@@ -5338,6 +5347,7 @@ describe("the tool families (extract-tool-families)", () => {
     "feedback",
     "skill-creator",
     "status",
+    "arch",
     "support",
   ];
 
@@ -5359,7 +5369,7 @@ describe("the tool families (extract-tool-families)", () => {
 
   test("every tool has exactly one definition in the source tree, and it is not the entry", () => {
     const names = Object.keys(createTools());
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(44);
     for (const name of names) {
       const holders = SOURCE_CORPUS.filter(
         (file) =>
@@ -5494,9 +5504,9 @@ describe("the trimmed entry (trim-the-entry)", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
-    // Eight families, one spread each: a bare tool name would mean the entry
+    // Nine families, one spread each: a bare tool name would mean the entry
     // enumerates a definition again.
-    expect(spreads).toHaveLength(8);
+    expect(spreads).toHaveLength(9);
     for (const spread of spreads)
       expect(spread, "the entry enumerates a tool").toMatch(
         /^\.\.\.\w+\([^)]*\),$/,

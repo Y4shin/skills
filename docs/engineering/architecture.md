@@ -1,0 +1,76 @@
+# architecture
+
+## What it does
+
+`architecture` is the user-invoked entry point to the standalone architecture
+capability. It has two modes and one review loop.
+
+`fit` fits a reviewed architecture description over a codebase at clean `HEAD`.
+It asks once where to write the result, suggesting
+`${REPO_ROOT}/docs/architecture/` and accepting any path, and records the code
+commit the description describes. Static analysis proposes units, sub-units,
+ownership, relationships, and coverage; the agent drafts the authored intent
+and validates the result before the review.
+
+`update` carries an existing description forward to current `HEAD`. It asks
+where the source architecture is, refuses when the source records no valid base
+commit, compares the facts at the base commit with those at `HEAD`, and writes
+the candidate into the working tree as one ordinary description plus a thin
+review-aid layer. The source stays untouched until approval.
+
+Review runs in the review surface over the root index, every unit file, and the
+report, and shows the working-tree diff with rendered before-and-after views.
+Each assumption is a comment thread. Approval is the authoritative handoff;
+promotion then validates the closed state, strips the review aids, swaps the
+extended legend back to the regular one, recomputes each unit's prose basis,
+sets the new described commit, and appends the replacement history. Replacing
+the source asks for explicit confirmation once.
+
+The description schema, vocabulary, and refusal rules live in the model-invoked
+`architecture-core` skill. The existing `codebase-design` and
+`improve-codebase-architecture` skills stay unchanged.
+
+## When to reach for it
+
+Reach for `/skill:architecture fit` when a repository has no architecture
+description yet and you want a reviewed, evidence-backed one. Reach for
+`/skill:architecture update` when an existing description must catch up with
+code that landed since its recorded commit. Reach for it as a standalone
+capability; it does not run inside the planning or implementation phases and
+needs no effort tree.
+
+## Common questions
+
+**Where does the architecture live?**
+Wherever you choose. Fit asks once, suggests `${REPO_ROOT}/docs/architecture/`,
+and accepts any path, including one outside the repository.
+
+**Can an update overwrite my description without asking?**
+No. Update writes the candidate into the working tree beside the committed
+source. Promotion replaces the source only after your explicit confirmation.
+
+**What if my working tree is dirty during fit?**
+Fit analyzes clean `HEAD` through a detached worktree, so uncommitted work is
+neither analyzed nor touched.
+
+**Can the model change a prose basis to clear a recheck?**
+No. The candidate copies `prose_basis` verbatim from the source, validation
+refuses a moved basis, and promotion is the only writer of a new basis. An open
+recheck clears by editing the prose or by recording an acknowledged reason.
+
+**Does this replace codebase-design or improve-codebase-architecture?**
+No. Both stay as they are; this capability adds a recorded, reviewable model on
+top of the same repository.
+
+## It's working if
+
+- `/skill:architecture fit` asks once for the destination, states the described
+  commit, and produces a description that validates clean.
+- `/skill:architecture update` asks for the source, drafts newly observed edges
+  as open, and shows every change as a reviewable working-tree diff.
+- Every assumption appears in the report's numbered list and as a review
+  thread on the line where it landed.
+- Approval promotes the reviewed copy mechanically and leaves the source
+  untouched until you confirm the replacement.
+- Nothing is promoted while an undeclared edge, a prose recheck, or a review
+  comment is open.

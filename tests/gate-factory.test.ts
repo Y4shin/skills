@@ -110,6 +110,7 @@ const FULL_TOOL_SURFACE = [
   "tw_effort_state",
   // The manual note: registered off by default, granted by every open phase.
   "tw_status_note",
+  "arch_validate",
   "notify_user",
 ];
 
@@ -623,7 +624,7 @@ describe("factory gate", () => {
       expect(content).toContain("skill-list");
       // Re-scoped: the gap now covers the ten gated skills, not every skill
       // the package ships (skill-creator is not stripped).
-      expect(content).toMatch(/\bten\b|\b10\b/);
+      expect(content).toMatch(/\beleven\b|\b11\b/);
     });
 
     test("states the write lockdown keys on the workflow being enabled", () => {

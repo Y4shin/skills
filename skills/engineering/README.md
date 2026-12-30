@@ -20,6 +20,8 @@ Reachable only when you type them (`disable-model-invocation: true`).
   settled record, gated on the map's ready-for-spec flag.
 - **[to-tickets](./to-tickets/SKILL.md)**: Turn the specification into the
   living architecture document and a tracer-bullet ticket graph.
+- **[architecture](./architecture/SKILL.md)**: Fit or update a reviewed architecture
+  description, with the fit and update modes and the review loop.
 - **[improve-codebase-architecture](./improve-codebase-architecture/SKILL.md)**:
   Survey a repository for high-leverage architecture deepening opportunities
   and hand a selected candidate to Wayfinder.
@@ -55,6 +57,8 @@ Model- or user-reachable.
   Spec) of changes since a fixed point.
 - **[diagnosing-bugs](./diagnosing-bugs/SKILL.md)**: Diagnose and debug hard
   bugs, crashes, and performance regressions.
+- **[architecture-core](./architecture-core/SKILL.md)**: The architecture
+  description procedure, schema rules, and vocabulary.
 - **[codebase-design](./codebase-design/SKILL.md)**: Map an existing
   codebase's architecture, boundaries, dependencies, and extension points.
 - **[domain-modeling](./domain-modeling/SKILL.md)**: Model a problem

@@ -39,6 +39,7 @@ import { feedbackTools } from "./tools/feedback.js";
 import { gateTools } from "./tools/gates.js";
 import { resetDeprecationAnswers } from "./tools/deprecation.js";
 import { statusTools } from "./tools/status.js";
+import { archTools } from "./tools/arch.js";
 import { registerEffortStatus } from "./status.js";
 import { registerLoopCommand } from "./loop/command.js";
 import { registerWayfinderCommand } from "./loop/wayfinder-command.js";
@@ -107,6 +108,7 @@ export function createTools(gated: boolean = false): Record<string, Tool> {
     ...gateTools(gated),
     ...feedbackTools(),
     ...statusTools(),
+    ...archTools(),
   };
 }
 

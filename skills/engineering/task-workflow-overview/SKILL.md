@@ -129,12 +129,15 @@ A starting situation that generates work, then merges onto the main flow.
 
 ## References underneath
 
-Six model-invoked references that run *beneath* the other skills, each the
+Seven model-invoked references that run *beneath* the other skills, each the
 single source of truth for its vocabulary or its discipline.
 
 - **`/skill:domain-modeling`**: sharpen the project's *domain* language:
   challenge a fuzzy term, resolve an overloaded word, record a hard-to-reverse
   decision as an ADR.
+- **`/skill:architecture-core`** is the architecture description procedure,
+  schema rules, and vocabulary. `/skill:architecture` and any other workflow
+  wrap it without a second parser or schema.
 - **`/skill:codebase-design`** is the deep-module vocabulary (module,
   interface, depth, seam, adapter, leverage, locality) for designing a
   module's *shape*.
@@ -150,6 +153,14 @@ single source of truth for its vocabulary or its discipline.
   a model may write onto the live status line, when it is worth writing, how to
   phrase it, and what it must not be used for (restating what the line already
   derives, narrating routine steps).
+
+## Architecture
+
+- **`/skill:architecture`** fits or updates a recorded architecture
+  description and runs its review loop, with the `fit` and `update` modes.
+  **`/skill:architecture-core`** carries the schema rules and vocabulary it
+  delegates to. Both sit beside `/skill:codebase-design` and
+  `/skill:improve-codebase-architecture`, which stay unchanged.
 
 ## Standalone
 

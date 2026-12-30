@@ -63,6 +63,8 @@ promoted_skills:
     - tdd
     - code-review
     - diagnosing-bugs
+    - architecture # user-invoked: fit, update, and the review loop
+    - architecture-core # model-invoked: schema rules and vocabulary
     - codebase-design
     - grilling
     - domain-modeling

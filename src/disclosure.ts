@@ -135,6 +135,7 @@ export const GATED_SKILL_NAMES: readonly string[] = [
   "finalize-effort",
   "task-workflow-doctor",
   "workflow-failure",
+  "architecture",
 ];
 
 /**
@@ -396,6 +397,17 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     ],
   },
   {
+    name: "architecture",
+    takesTarget: false,
+    gate: "none",
+    // The standalone architecture capability: opens in any repository with no
+    // effort tree. Its toolset starts with the validator and gains each later
+    // architecture tool as its ticket lands; tw_feedback rides along so an
+    // open phase can always report friction.
+    toolset: ["arch_validate", "tw_feedback"],
+    conflicts: [],
+  },
+  {
     name: "skill-creator",
     takesTarget: false,
     gate: "none",
@@ -560,7 +572,12 @@ export function buildOpenParameters(gated: boolean = false): TSchema {
     skill: Type.String({
       description: `The workflow skill to open: one of ${openable}`,
     }),
-    effort: Type.String({ description: "The effort the skill works in" }),
+    effort: Type.Optional(
+      Type.String({
+        description:
+          "The effort the skill works in; gates above none require it",
+      }),
+    ),
     target: Type.Optional(
       Type.String({
         description:
@@ -589,7 +606,10 @@ export function validateOpenArgs(args: {
       `unknown skill '${String(args.skill)}': openable skills are ${SKILL_REGISTRY.map((s) => s.name).join(", ")}`,
     );
   }
-  if (typeof args.effort !== "string" || args.effort.trim() === "") {
+  if (
+    entry.gate !== "none" &&
+    (typeof args.effort !== "string" || args.effort.trim() === "")
+  ) {
     throw new Error(`opening '${entry.name}' requires a non-empty effort`);
   }
   // A missing target is the implementation gate's refusal (it returns the

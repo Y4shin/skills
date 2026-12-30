@@ -29,7 +29,10 @@ operator's yes. `/skill:implement-ticket` and `/skill:finalize-effort` stay
 reachable as the deprecated fallback: the one runs the per-ticket chains and
 close-out, the other runs the review, triage, changesets, archive, and
 landing.
-`/skill:setup-workflow` initializes or migrates a repo once. `/skill:release`
+`/skill:setup-workflow` initializes or migrates a repo once. The standalone
+architecture capability sits beside that flow: `/skill:architecture` fits or
+updates a recorded architecture description with its review loop, and
+`/skill:architecture-core` carries the schema rules and vocabulary it reuses. `/skill:release`
 is off that flow: it prepares a release, the version bump and the root
 `CHANGELOG.md`, then follows the repository's own release document. On-ramps
 merge onto it: `/skill:diagnosing-bugs` for something broken,

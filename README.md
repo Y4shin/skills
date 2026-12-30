@@ -253,6 +253,7 @@ the phases a request walks.
 
 ### User-invoked
 
+- [architecture](./skills/engineering/architecture/SKILL.md)
 - [improve-codebase-architecture](./skills/engineering/improve-codebase-architecture/SKILL.md)
 - [intake](./skills/engineering/intake/SKILL.md)
 - [release](./skills/engineering/release/SKILL.md)
@@ -267,6 +268,7 @@ the phases a request walks.
 
 ### Model-invoked
 
+- [architecture-core](./skills/engineering/architecture-core/SKILL.md)
 - [codebase-design](./skills/engineering/codebase-design/SKILL.md)
 - [code-review](./skills/engineering/code-review/SKILL.md)
 - [diagnosing-bugs](./skills/engineering/diagnosing-bugs/SKILL.md)
