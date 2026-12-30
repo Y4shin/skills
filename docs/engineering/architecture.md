@@ -163,7 +163,10 @@ digits, session ids are twelve hex digits, and the daemon URL is
 `http://localhost:<port>`; `crit --version` prints the version line followed by
 a second tagline line. The daemon picks up comments written through the crit
 CLI after a short polling delay (about two seconds on the machine measured), so
-the seeded threads appear in the browser UI just after the review opens.
+the seeded threads appear in the browser UI just after the review opens; wait
+for every seeded thread to appear before finishing, because a finish issued
+before that sync reads an empty review and can approve while comments are
+still unresolved.
 
 **What does the analysis tell me when it could not cover everything?**
 Every fact names its producer, its evidence tier (semantic, exact syntax, or

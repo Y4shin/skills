@@ -711,8 +711,16 @@ suite normally; do not exclude this file.
   `tests/arch-review-tool.test.ts` parse those fixtures, so the fakes and
   parsers stay measured against the binary; and a surface-wide test drives
   every function and asserts no call carries a resolve flag, so a new comment
-  function belongs in that sweep. See `tests/crit-resolver.test.ts`,
-  `tests/crit-session.test.ts` and `tests/crit-comments.test.ts`.
+  function belongs in that sweep. Two rules the fixture set settled, applying
+  to any faked external binary: the recorded output under `tests/fixtures/<tool>/`
+  plus its `README.md` (which records the live acceptance run and the behaviour
+  the docs did not carry) is the authority, so a live run that disagrees with
+  the fake corrects the parser and re-records the fixture instead of the fake
+  being adjusted to itself; and because the corpus em-dash sweep covers
+  `tests/fixtures/` too, verbatim output carrying an em-dash (crit's approved
+  finish prompt) is described in that `README.md` in prose rather than stored.
+  See `tests/crit-resolver.test.ts`, `tests/crit-session.test.ts` and
+  `tests/crit-comments.test.ts`.
 - **Synthetic fact providers are labelled at assembly, and the shared fact
   modules are kept language-agnostic by a source scan.**
   `tests/lib/fact-fakes.ts` holds the Go native-adapter double that proves
