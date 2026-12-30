@@ -1,7 +1,7 @@
 {
   "name": "@y4shin/pi-task-workflow",
   "version": "5.7.0",
-  "description": "Wayfinder grilling \u2192 task frontier \u2192 type-specific execution: a planning workflow for docs/tasks/. Pi extension.",
+  "description": "Wayfinder grilling → task frontier → type-specific execution: a planning workflow for docs/tasks/. Pi extension.",
   "keywords": [
     "pi-package"
   ],
@@ -70,7 +70,10 @@
     "@changesets/parse": "^1.0.0",
     "@earendil-works/pi-ai": "^1.0.3",
     "@earendil-works/pi-coding-agent": "^1.4.0",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.2",
+    "jsdom": "^31.3.0",
+    "mermaid": "^12.4.1",
     "pi-subagents": "^0.84.0",
     "prettier": "^3.10.3",
     "typebox": "^1.4.3",
