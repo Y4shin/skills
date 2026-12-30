@@ -375,6 +375,35 @@ suite normally; do not exclude this file.
   registered tool names; `tests/deprecation-docs.test.ts` repeats the
   `pi.skills` count. Extend the owning suite instead of adding a parallel
   one, as the architecture skill surface did.
+- **A skill surface whose prose mirrors landed behaviour is pinned in its own
+  suite.** `tests/arch-skill-surface.test.ts` hard-codes the repo-relative
+  paths and reads them off disk, asserting each claim against the literal it
+  mirrors: the two skills' invocation split, the five `arch_*` tools with their
+  key arguments, the `fit` and `update` flows, the hard blockers, the refusal
+  wording, the two docs pages, the README headings and bootstrap list, the
+  router's relation to the two existing architecture skills, and the gated
+  count. Five things to keep when extending it: a tool's argument is asserted
+  on the same line as the tool name (`arch_fit[^\n]*destination`,
+  `arch_update[^\n]*source_dir`, `arch_promote[^\n]*confirm`), so rewrapping
+  that sentence breaks the pin; the one-skill-per-instruction sweep strips the
+  frontmatter, splits the body on `(?<=[.!?])\s+`, keeps only sentences
+  containing `load`, `invoke`, `delegate`, `tell the user to run` or `use`, and
+  counts mentions of the backticked or `/skill:` form in a fixed four-name list
+  (`architecture`, `architecture-core`, `operator-communication`,
+  `workflow-failure`), so a newly named skill joins that list or the sweep
+  ignores it and an instruction phrased with another verb is never checked; the
+  hard-blocker and refusal wording is pinned as regexes (`rejected the
+  download`, `cannot continue without crit`), so a reworded message fails the
+  suite; the gated-skill count is the word `eleven` in `README.md` ("eleven
+  gated workflow skills", "those eleven") and `target-pi.md` ("eleven gated
+  workflow skills", "manifest of eleven workflow skill names"), with
+  `docs/repo-gating.md` carrying the same count in four places and
+  `tests/gate-factory.test.ts` pinning its `/help` section against
+  `\beleven\b|\b11\b`, so a twelfth gated skill edits the manifest, the README,
+  `target-pi.md` and `docs/repo-gating.md` together; and the em-dash sweep
+  covers nine prose files, including the router, `WORKFLOW-INTERNALS.md`,
+  `target-pi.md`, `README.md` and `docs/repo-gating.md`, so an edit to any of
+  them is caught. See `tests/arch-skill-surface.test.ts`.
 - **Producer prose is tested by running its templates through the engine.**
   A skill that teaches agents to write artifacts is a producer, and its
   prose templates are its real output contract: extract every fenced YAML
