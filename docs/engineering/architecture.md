@@ -208,7 +208,10 @@ the forbid rule it breaks, and a reason, permits the violation and the Observed
 line records the reason. A unit with no authored rules reports `no rules
 authored` rather than claiming its packages are allowed. A fit and an update of
 a newly added unit both leave the allow and forbid lists empty for the review to
-author.
+author. The check reads the packages from the unit's generated Observed section,
+so a leaf unit whose Observed section omits the `external packages:` line, and a
+subdivided unit, which has none, are not checked; a fit or update always writes
+the line, so only a hand edit drops it.
 
 **What do the symbols in a diagram mean?**
 An arrow from A to B means A depends on B. A solid arrow with a short label is

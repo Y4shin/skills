@@ -936,6 +936,37 @@ suite normally; do not exclude this file.
   `arch_promote`, and a new architecture tool moves the same four surface pins
   listed in the update bullet, which read 48 tools after this one. See
   `tests/arch-promote.test.ts`.
+- **The external-rule check reads a unit's generated Observed line, and one
+  seam owns both the refusal and the line.** `checkExternalRules` in
+  `src/arch/observe.ts` compares a unit's observed external packages with its
+  authored `allow` and `forbid` lists and its exceptions and returns
+  `{ observed, rulesAuthored, violations, permitted }`; `validateArchitecture`
+  turns `violations` into the `external-rule-violation` refusal and
+  `externalRulesLineFor` renders the same check into the unit's generated
+  `external rules` line, so the refusal and the line cannot disagree. Four
+  things to keep when extending it: the packages are read back out of the
+  generated Observed section with `observedExternalPackages`, not from provider
+  facts, so any change to the `external packages: name (count)` line, and any
+  second Observed writer beyond `observedLinesFor` (whose optional fifth
+  parameter is `external: { rules, exceptions }`, passed explicitly by the fit
+  and by both update branches), must keep that grammar or the check silently
+  exempts the unit; a unit whose Observed section carries no such line is
+  exempt, which is every subdivided unit and any hand-edited leaf; `allow` and
+  `forbid` entries match package names exactly with no glob or prefix semantics,
+  an empty allow list restricts nothing, and a forbid entry beats the allow
+  list; and an allow-list violation has no exception route of its own yet,
+  because `checkExternalRules` accepts any non-blank exception `rule` for one
+  while the unchanged `exception-without-rule` rule still requires that rule to
+  appear in the unit's `forbid` list, so a unit with an allow list and no forbid
+  list cannot permit an allow-list violation and no test exercises that path. In
+  the suites, `tests/arch-validate.test.ts` writes the Observed line by hand,
+  while the update fixture drives a real external package through the facts
+  pipeline by adding a `node:fs` import over a base that imports `yaml`. A fit
+  and an update of a new unit both leave `external_rules` empty, so a
+  description fitted before this check existed keeps the fixed line
+  `external rules: all observed packages allowed` until its next update rewrites
+  it to `no rules authored` and marks it as a changed Observed line in the
+  review aids. See `tests/arch-validate.test.ts` and `tests/arch-update.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls
