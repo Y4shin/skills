@@ -478,7 +478,7 @@ function fitStyleNewUnitProse(
   const packageNames = observation.packages.map((pkg) => pkg.name);
   const externalClause =
     packageNames.length > 0
-      ? `, with its observed external packages allowed (${packageNames.join(", ")})`
+      ? `, with its observed external packages recorded (${packageNames.join(", ")})`
       : "";
   if (subdivided) {
     return {
@@ -1201,6 +1201,7 @@ export async function updateArchitecture(
         children,
         plan.subdivided,
         headFacts,
+        { rules: unit.externalRules, exceptions: unit.exceptions },
       );
       candidateUnits[name] = unit;
     } else {
@@ -1214,7 +1215,6 @@ export async function updateArchitecture(
         children,
         plan.subdivided,
       );
-      const packageNames = observation.packages.map((pkg) => pkg.name);
       const unit: ArchitectureUnit = {
         id: info.id,
         name,
@@ -1222,7 +1222,7 @@ export async function updateArchitecture(
         selectors: info.selectors,
         declaredRelationships: [],
         intendedApi: [...observation.api],
-        externalRules: { allow: packageNames, forbid: [] },
+        externalRules: { allow: [], forbid: [] },
         exceptions: [],
         undeclaredEdges: undeclaredByUnit.get(name) ?? [],
         proseBasis: proseBasisFor(observation),
@@ -1239,6 +1239,7 @@ export async function updateArchitecture(
             children,
             plan.subdivided,
             headFacts,
+            { rules: { allow: [], forbid: [] }, exceptions: [] },
           ),
         },
         extra: {},

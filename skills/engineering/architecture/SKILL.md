@@ -64,7 +64,10 @@ touched. `arch_fit` grounds the description in the facts (units, sub-units,
 source ownership, relationships, and coverage), drafts the authored intent
 (prose, declared relationships, intended APIs, external rules, exceptions),
 writes the whole description and its report at `dirname(destination)/report.md`,
-and validates what it wrote. It refuses a destination that already holds an
+and validates what it wrote. The generated Observed section records the external
+packages each unit imports and states what the authored allow and forbid rules
+established; a fitted unit starts with empty rules rather than treating every
+observed package as allowed. It refuses a destination that already holds an
 architecture or any other entry, so never overwrite an existing architecture.
 Correct whatever the returned validation refusals name in the written
 description, re-check it with `arch_validate`, and hand the destination to the
@@ -88,9 +91,11 @@ highlighted changed lines and prose, `+ NEW EDGE` on newly declared
 relationships, the prose recheck badge, and the changed diagram labels and
 notes. Preserve the fitted assignments, refresh the tool-derived facts, add a
 unit or sub-unit where new code fits nothing existing, draft every newly
-observed edge as undeclared and `open`, and flag prose whose facts moved.
-Prose basis is copied verbatim from the source architecture and never
-recomputed by the model.
+observed edge as undeclared and `open`, and flag prose whose facts moved. The
+refreshed Observed section re-checks each unit's preserved allow and forbid
+rules against its observed packages and names any violation; an unpermitted
+violation refuses validation with `external-rule-violation`. Prose basis is
+copied verbatim from the source architecture and never recomputed by the model.
 
 Raise a unit's change tier above the fact-implied floor through `tier_raises`,
 each entry naming the unit, the tier, and a `why` with a file or symbol

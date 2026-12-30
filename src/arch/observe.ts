@@ -22,6 +22,8 @@ import {
   resolveOwner,
   type Architecture,
   type ArchitectureUnit,
+  type ExceptionEntry,
+  type ExternalRules,
   type Selector,
 } from "./model.js";
 
@@ -364,6 +366,127 @@ export function observedEdgeTarget(line: string): string | undefined {
   return target === "" ? undefined : target;
 }
 
+/** One observed package that a unit's authored external rules refuse. */
+export interface ExternalRuleViolation {
+  package: string;
+  kind: "forbidden" | "not-on-allow-list";
+  /** The forbid rule the package matched, for a forbidden violation. */
+  rule?: string;
+  /** The authored exception reason when an exception permits the violation. */
+  exceptionReason?: string;
+}
+
+/** The result of comparing a unit's observed packages with its external rules. */
+export interface ExternalRuleCheck {
+  observed: string[];
+  rulesAuthored: boolean;
+  /** Violations no authored exception permits. */
+  violations: ExternalRuleViolation[];
+  /** Violations an authored exception knowingly permits, with its reason. */
+  permitted: ExternalRuleViolation[];
+}
+
+/**
+ * Compare the observed external packages of one unit with its authored allow
+ * and forbid rules, honouring the authored exceptions. A forbid entry names a
+ * package it forbids; a non-empty allow list admits only the packages it names,
+ * while an empty allow list restricts nothing. A forbidden package passes when
+ * an exception names that package and the forbid rule it breaks with a
+ * non-blank reason, and an allow-list violation passes when an exception names
+ * the package with a non-blank reason.
+ */
+export function checkExternalRules(
+  packages: string[],
+  rules: ExternalRules | undefined,
+  exceptions: ExceptionEntry[] | undefined,
+): ExternalRuleCheck {
+  const allow = rules?.allow ?? [];
+  const forbid = rules?.forbid ?? [];
+  const observed = [...new Set(packages)].sort((a, b) =>
+    a.localeCompare(b, "en"),
+  );
+  const rulesAuthored = allow.length > 0 || forbid.length > 0;
+  const violations: ExternalRuleViolation[] = [];
+  const permitted: ExternalRuleViolation[] = [];
+  for (const pkg of observed) {
+    const forbidRule = forbid.find((rule) => rule === pkg);
+    const violation: ExternalRuleViolation | undefined =
+      forbidRule !== undefined
+        ? { package: pkg, kind: "forbidden", rule: forbidRule }
+        : allow.length > 0 && !allow.includes(pkg)
+          ? { package: pkg, kind: "not-on-allow-list" }
+          : undefined;
+    if (violation === undefined) continue;
+    const exception = (exceptions ?? []).find(
+      (entry) =>
+        entry.target === pkg &&
+        entry.reason.trim() !== "" &&
+        (violation.kind === "forbidden"
+          ? entry.rule === violation.rule
+          : entry.rule.trim() !== ""),
+    );
+    if (exception !== undefined) {
+      permitted.push({ ...violation, exceptionReason: exception.reason });
+    } else {
+      violations.push(violation);
+    }
+  }
+  return { observed, rulesAuthored, violations, permitted };
+}
+
+function externalViolationClause(violation: ExternalRuleViolation): string {
+  return violation.kind === "forbidden"
+    ? `${violation.package} violates forbid rule '${violation.rule}'`
+    : `${violation.package} is not on the allow list`;
+}
+
+/**
+ * The generated Observed `external rules` line of one unit, derived from the
+ * unit's authored rules and exceptions and its observed packages. An empty rule
+ * set claims nothing about the packages; a permitted violation keeps its
+ * recorded exception reason.
+ */
+export function externalRulesLineFor(
+  packages: string[],
+  rules: ExternalRules | undefined,
+  exceptions: ExceptionEntry[] | undefined,
+): string {
+  const check = checkExternalRules(packages, rules, exceptions);
+  if (!check.rulesAuthored) return "external rules: no rules authored";
+  const clauses = [
+    ...check.permitted.map(
+      (violation) =>
+        `permitted by exception: ${externalViolationClause(violation)} (${violation.exceptionReason})`,
+    ),
+    ...check.violations.map(
+      (violation) => `violation: ${externalViolationClause(violation)}`,
+    ),
+  ];
+  if (clauses.length > 0) return `external rules: ${clauses.join("; ")}`;
+  if (check.observed.length === 0) {
+    return "external rules: no external packages observed";
+  }
+  return "external rules: all observed packages allowed";
+}
+
+/**
+ * The observed external package names named by a unit's generated Observed
+ * section, one grammar for the `external packages:` line.
+ */
+export function observedExternalPackages(lines: string[]): string[] {
+  for (const line of lines) {
+    const match = /^external packages:\s*(.*)$/i.exec(line.trim());
+    if (match === null) continue;
+    const value = match[1].trim();
+    if (value === "" || /^none$/i.test(value)) return [];
+    return value
+      .split(",")
+      .map((part) => part.trim().replace(/\s*\(\d+\)\s*$/, ""))
+      .filter((name) => name !== "" && !/^none$/i.test(name));
+  }
+  return [];
+}
+
 /**
  * The generated `## Observed` lines of one unit: the tiling for a subdivided
  * unit, or the observed edges, ownership, external packages and rules for a
@@ -374,6 +497,7 @@ export function observedLinesFor(
   children: string[],
   subdivided: boolean,
   facts: FactSet,
+  external: { rules?: ExternalRules; exceptions?: ExceptionEntry[] } = {},
 ): string[] {
   const lines: string[] = [];
   if (subdivided) {
@@ -418,7 +542,13 @@ export function observedLinesFor(
           : "none"
       }`,
     );
-    lines.push("external rules: all observed packages allowed");
+    lines.push(
+      externalRulesLineFor(
+        observation.packages.map((pkg) => pkg.name),
+        external.rules,
+        external.exceptions,
+      ),
+    );
   }
   lines.push(observation.coverage.text);
   const evidence = evidenceLineFor(observation.languages, facts);

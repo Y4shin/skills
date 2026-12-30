@@ -928,3 +928,26 @@ describe("observed edge helpers", () => {
     expect(observedEdgeTarget("owned files: 2")).toBeUndefined();
   });
 });
+
+describe("arch_fit: external package rules and observations", () => {
+  test("a fit records observed external packages without authoring a vacuous allow list", async () => {
+    const { repo } = makeRepo({
+      "src/core/a.ts":
+        'import { parse } from "yaml";\n\nexport function alpha(): unknown {\n  return parse("a: 1");\n}\n',
+      "src/loop/c.ts": "export function gamma(): number {\n  return 2;\n}\n",
+    });
+    const destination = join(scratch("arch-fit-external-"), "architecture");
+    const result = await fitArchitecture({
+      repoRoot: repo,
+      destination,
+      git: gitRunner(repo),
+    });
+    expect(result.validation).toEqual({ ok: true, refusals: [] });
+    const arch = readArchitecture(destination);
+    expect(arch.units.core.externalRules).toEqual({ allow: [], forbid: [] });
+    const observed = arch.units.core.sections.observed.join("\n");
+    expect(observed).toContain("external packages: yaml (1)");
+    expect(observed).toContain("external rules: no rules authored");
+    expect(observed).not.toContain("all observed packages allowed");
+  }, 60000);
+});

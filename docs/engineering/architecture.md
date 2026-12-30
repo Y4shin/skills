@@ -91,7 +91,10 @@ selector rule, so the fit checks its ownership with the same code the
 validator enforces. Exported top-level declarations seed each unit's
 `intended_api` and its `Provides` bullets, observed resolved imports become
 declared relationships with their import sites and evidence, and observed
-external packages are written into the unit's allow list.
+external packages are recorded in the unit's Observed section while
+`external_rules` starts empty: the allow and forbid lists are authored intent,
+so the fit does not copy every observed package into the allow list and make
+the rule check vacuous.
 
 Two things to know about the names. Root unit names drop the common directory
 prefix of the analyzed files, so sources that all sit under `src/` yield root
@@ -192,6 +195,20 @@ path rule is labelled path-derived beside its tier rather than presented as
 exact syntax. A parse failure is reported as a coverage gap with its file and
 grammar version, never as an empty result, and usage evidence is aggregated
 and sampled rather than kept in full.
+
+**How are external package allow and forbid rules checked?**
+Every unit's Observed section records the full set of external packages it
+imports, and the generated `external rules` line is derived from the unit's
+authored rules, its exceptions, and those observations. A forbid entry naming
+an observed package is a violation, and so is an observed package outside a
+non-empty allow list; an empty allow list restricts nothing. Validation refuses
+each unpermitted violation with `external-rule-violation`, naming the unit and
+the package. A matching authored exception, carrying the package as its target,
+the forbid rule it breaks, and a reason, permits the violation and the Observed
+line records the reason. A unit with no authored rules reports `no rules
+authored` rather than claiming its packages are allowed. A fit and an update of
+a newly added unit both leave the allow and forbid lists empty for the review to
+author.
 
 **What do the symbols in a diagram mean?**
 An arrow from A to B means A depends on B. A solid arrow with a short label is

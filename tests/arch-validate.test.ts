@@ -246,6 +246,115 @@ describe("architecture validation: clean and refusals", () => {
     expect(validateArchitecture(dir)).toEqual({ ok: true, refusals: [] });
   });
 
+  test("a forbidden external package imported with no exception is refused, naming the package and rule", () => {
+    const dir = tempDir();
+    const arch = baseArchitecture(dir);
+    arch.units["core/model"].externalRules = {
+      allow: [],
+      forbid: ["node:fs"],
+    };
+    arch.units["core/model"].sections.observed = [
+      "depends on core/store: 2 reference sites",
+      "external packages: node:fs (1)",
+    ];
+    writeArchitecture(dir, arch);
+    const result = validateArchitecture(dir);
+    expect(result.ok).toBe(false);
+    const refusal = result.refusals.find(
+      (r) => r.rule === "external-rule-violation",
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal!.unit).toBe("core/model");
+    expect(refusal!.detail).toContain("node:fs");
+    expect(refusal!.detail).toContain("forbid");
+  });
+
+  test("a forbidden external package with a matching exception validates clean", () => {
+    const dir = tempDir();
+    const arch = baseArchitecture(dir);
+    arch.units["core/model"].externalRules = {
+      allow: [],
+      forbid: ["node:fs"],
+    };
+    arch.units["core/model"].exceptions = [
+      {
+        target: "node:fs",
+        rule: "node:fs",
+        reason: "needed to read the fixture",
+      },
+    ];
+    arch.units["core/model"].sections.observed = [
+      "depends on core/store: 2 reference sites",
+      "external packages: node:fs (1)",
+    ];
+    writeArchitecture(dir, arch);
+    expect(validateArchitecture(dir)).toEqual({ ok: true, refusals: [] });
+  });
+
+  test("an exception for another package does not permit the violation", () => {
+    const dir = tempDir();
+    const arch = baseArchitecture(dir);
+    arch.units["core/model"].externalRules = {
+      allow: [],
+      forbid: ["node:fs"],
+    };
+    arch.units["core/model"].exceptions = [
+      { target: "node:os", rule: "node:fs", reason: "different package" },
+    ];
+    arch.units["core/model"].sections.observed = [
+      "external packages: node:fs (1)",
+    ];
+    writeArchitecture(dir, arch);
+    const result = validateArchitecture(dir);
+    expect(result.ok).toBe(false);
+    expect(
+      result.refusals.some((r) => r.rule === "external-rule-violation"),
+    ).toBe(true);
+  });
+
+  test("an observed package outside a non-empty allow list is refused, and one on it validates clean", () => {
+    const dir = tempDir();
+    const arch = baseArchitecture(dir);
+    arch.units["core/model"].externalRules = {
+      allow: ["yaml"],
+      forbid: [],
+    };
+    arch.units["core/model"].sections.observed = [
+      "external packages: yaml (2), node:fs (1)",
+    ];
+    writeArchitecture(dir, arch);
+    const refused = validateArchitecture(dir);
+    expect(refused.ok).toBe(false);
+    const refusal = refused.refusals.find(
+      (r) => r.rule === "external-rule-violation",
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal!.unit).toBe("core/model");
+    expect(refusal!.detail).toContain("node:fs");
+    expect(refusal!.detail).toContain("allow");
+    expect(
+      refused.refusals.filter((r) => r.rule === "external-rule-violation"),
+    ).toHaveLength(1);
+
+    arch.units["core/model"].externalRules = {
+      allow: ["yaml", "node:fs"],
+      forbid: [],
+    };
+    writeArchitecture(dir, arch);
+    expect(validateArchitecture(dir)).toEqual({ ok: true, refusals: [] });
+  });
+
+  test("a unit with no authored external rules validates clean whatever it imports", () => {
+    const dir = tempDir();
+    const arch = baseArchitecture(dir);
+    arch.units["core/model"].externalRules = { allow: [], forbid: [] };
+    arch.units["core/model"].sections.observed = [
+      "external packages: node:fs (1), yaml (2)",
+    ];
+    writeArchitecture(dir, arch);
+    expect(validateArchitecture(dir)).toEqual({ ok: true, refusals: [] });
+  });
+
   test("a does not own entry naming a unit that does not exist is refused", () => {
     const dir = tempDir();
     const arch = baseArchitecture(dir);

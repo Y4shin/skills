@@ -13,11 +13,13 @@ import {
   type Architecture,
   type ArchitectureUnit,
 } from "./model.js";
+import { checkExternalRules, observedExternalPackages } from "./observe.js";
 
 export type RefusalRule =
   | "unmapped-files"
   | "multiple-owners"
   | "exception-without-rule"
+  | "external-rule-violation"
   | "unknown-unit-reference"
   | "unknown-symbol-reference"
   | "duplicate-heading"
@@ -175,6 +177,26 @@ export function validateArchitecture(
           detail: `exception for '${exception.target}' names rule '${exception.rule}' which no forbid rule supports`,
         });
       }
+    }
+
+    // Observed external packages must satisfy the authored allow and forbid
+    // rules; a matching authored exception permits a violation with its reason.
+    const externalCheck = checkExternalRules(
+      observedExternalPackages(unit.sections.observed),
+      unit.externalRules,
+      unit.exceptions,
+    );
+    const allow = unit.externalRules?.allow ?? [];
+    for (const violation of externalCheck.violations) {
+      add({
+        rule: "external-rule-violation",
+        unit: unit.name,
+        path,
+        detail:
+          violation.kind === "forbidden"
+            ? `observed external package '${violation.package}' violates forbid rule '${violation.rule}'; record an exception with its reason or remove the import`
+            : `observed external package '${violation.package}' is not on the allow list (${allow.join(", ")}); add it to external_rules.allow or remove the import`,
+      });
     }
 
     // Declared relationship targets and their prose sections.

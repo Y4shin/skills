@@ -1232,3 +1232,104 @@ describe("arch_update: tool contract and disclosure", () => {
     expect(validateArchitecture(dir).ok).toBe(true);
   });
 });
+
+// ─── External package allow and forbid rules ──────────────────────────────────
+
+describe("arch_update: external package rule violations", () => {
+  const BASE_EXTERNAL_CODE: Record<string, string> = {
+    "src/core/a.ts":
+      'import { parse } from "yaml";\n\nexport function alpha(): unknown {\n  return parse("a: 1");\n}\n',
+    "src/loop/c.ts": "export function gamma(): number {\n  return 1;\n}\n",
+  };
+  const HEAD_CORE = [
+    'import { readFileSync } from "node:fs";',
+    'import { parse } from "yaml";',
+    "",
+    "export function alpha(): unknown {",
+    '  return parse(readFileSync("core.yaml", "utf-8"));',
+    "}",
+    "",
+  ].join("\n");
+
+  async function updateWithImport(
+    coreOptions: Parameters<typeof unit>[1],
+  ): Promise<{
+    result: Awaited<ReturnType<typeof updateArchitecture>>;
+    repo: string;
+    dir: string;
+  }> {
+    const { repo, head: base } = makeRepo(BASE_EXTERNAL_CODE);
+    const dir = seedArchitecture(repo, "docs/architecture", base, {
+      core: unit("core", {
+        proseBasis: "core-basis",
+        intendedApi: ["alpha"],
+        provides: ["alpha"],
+        ...coreOptions,
+      }),
+      loop: unit("loop", {
+        proseBasis: "loop-basis",
+        intendedApi: ["gamma"],
+        provides: ["gamma"],
+      }),
+    });
+    put(repo, "src/core/a.ts", HEAD_CORE);
+    commitAll(repo, "core imports node:fs");
+    const result = await updateArchitecture({
+      repoRoot: repo,
+      sourceDir: dir,
+      git: gitRunner(repo),
+    });
+    return { result, repo, dir };
+  }
+
+  test("a forbidden package imported with no exception is refused and named in the Observed line", async () => {
+    const { result, dir } = await updateWithImport({
+      externalRules: { allow: [], forbid: ["node:fs"] },
+    });
+    expect(result.validation.ok).toBe(false);
+    const refusal = result.validation.refusals.find(
+      (item) => item.rule === "external-rule-violation",
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal!.unit).toBe("core");
+    expect(refusal!.detail).toContain("node:fs");
+    const observed =
+      readArchitecture(dir).units.core.sections.observed.join("\n");
+    expect(observed).toContain("external rules:");
+    expect(observed).toContain("violation:");
+    expect(observed).toContain("node:fs");
+    expect(observed).toContain("violates forbid rule 'node:fs'");
+    expect(observed).not.toContain("all observed packages allowed");
+  }, 60000);
+
+  test("the same forbidden package with a matching exception passes and records its reason in the Observed line", async () => {
+    const { result, dir } = await updateWithImport({
+      externalRules: { allow: [], forbid: ["node:fs"] },
+      exceptions: [
+        {
+          target: "node:fs",
+          rule: "node:fs",
+          reason: "reads the fixture configuration from disk",
+        },
+      ],
+    });
+    expect(result.validation).toEqual({ ok: true, refusals: [] });
+    const observed =
+      readArchitecture(dir).units.core.sections.observed.join("\n");
+    expect(observed).toContain("permitted by exception:");
+    expect(observed).toContain("node:fs");
+    expect(observed).toContain("reads the fixture configuration from disk");
+    expect(observed).not.toContain("violation:");
+  }, 60000);
+
+  test("a permitted package passes and the Observed line reports all observed packages allowed", async () => {
+    const { result, dir } = await updateWithImport({
+      externalRules: { allow: ["node:fs", "yaml"], forbid: [] },
+    });
+    expect(result.validation).toEqual({ ok: true, refusals: [] });
+    const observed =
+      readArchitecture(dir).units.core.sections.observed.join("\n");
+    expect(observed).toContain("external rules: all observed packages allowed");
+    expect(observed).not.toContain("violation:");
+  }, 60000);
+});

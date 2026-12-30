@@ -236,7 +236,7 @@ function buildFitModel(input: FitModelInput): FitModel {
     const packageNames = factsForUnit.packages.map((pkg) => pkg.name);
     const externalClause =
       packageNames.length > 0
-        ? `, with its observed external packages allowed (${packageNames.join(", ")})`
+        ? `, with its observed external packages recorded (${packageNames.join(", ")})`
         : "";
     if (draft.subdivided) {
       planParts.push({
@@ -290,7 +290,6 @@ function buildFitModel(input: FitModelInput): FitModel {
         assumption.landing.unit === draft.name,
     );
 
-    const packageNames = factsForUnit.packages.map((pkg) => pkg.name);
     const declaredRelationships = factsForUnit.edges.map((edge) => ({
       target: edge.to,
       kind: "depends-on",
@@ -326,6 +325,7 @@ function buildFitModel(input: FitModelInput): FitModel {
       draft.childNames,
       draft.subdivided,
       facts,
+      { rules: { allow: [], forbid: [] }, exceptions: [] },
     );
     const observedNotes = gapAssumptions.map((assumption) =>
       noteLine(assumption.number, assumption.text),
@@ -381,7 +381,7 @@ function buildFitModel(input: FitModelInput): FitModel {
       selectors: draft.selectors,
       declaredRelationships,
       intendedApi: factsForUnit.api,
-      externalRules: { allow: packageNames, forbid: [] },
+      externalRules: { allow: [], forbid: [] },
       exceptions: [],
       undeclaredEdges: [],
       proseBasis: proseBasisFor(factsForUnit),

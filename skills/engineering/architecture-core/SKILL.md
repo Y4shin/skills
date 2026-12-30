@@ -112,7 +112,15 @@ No section heading may appear twice in one file.
   forbid rule it breaks, and the reason. An exception no forbid rule supports
   is refused with `exception-without-rule`.
 - **External rules** carry the authored `allow` and `forbid` lists checked
-  against the full set of external packages each unit imports.
+  against the full set of external packages each unit imports, as recorded in
+  its Observed section. A forbid entry naming an observed package is a
+  violation, and so is an observed package outside a non-empty allow list; an
+  empty allow list restricts nothing. An unpermitted violation is refused with
+  `external-rule-violation`. A matching exception, naming the package as its
+  target and carrying the forbid rule and a reason, permits the violation. A
+  fitted unit starts with empty allow and forbid lists rather than copying its
+  observed packages into allow, and its generated Observed `external rules` line
+  states what the check established, never more.
 - **Undeclared edges** record an observed dependency nobody declared, with
   status `open`, `accepted`, or `rejected` and a reason. Only `accepted` writes
   the edge into `declared_relationships`; `rejected` stays remembered while
@@ -129,7 +137,8 @@ No section heading may appear twice in one file.
 
 The validator answers accept or the exact refusals. The stable rule names are:
 `unmapped-files`, `multiple-owners`, `exception-without-rule`,
-`unknown-unit-reference`, `unknown-symbol-reference`, `duplicate-heading`,
+`external-rule-violation`, `unknown-unit-reference`,
+`unknown-symbol-reference`, `duplicate-heading`,
 `declared-relationship-without-prose`, `missing-prose-basis`, and
 `prose-basis-moved`. Each refusal names the offending unit or file and a
 detail that says what to fix.

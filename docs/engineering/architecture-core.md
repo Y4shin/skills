@@ -17,9 +17,10 @@ It states the procedure for producing and consuming a description, the
 vocabulary, and the rules that keep a description honest: form-tagged selectors
 resolved by the single most-specific match, strict partitioning with a refusal
 naming unmapped files, declared relationships covering a whole subtree,
-supported exceptions, checked unit and symbol references, the mechanical prose
-recheck gate, and the undeclared edge statuses. When the architecture toolset
-is open, `arch_validate` checks a description against these rules.
+supported exceptions, checked unit and symbol references, external package
+allow and forbid rules checked against the recorded imports, the mechanical
+prose recheck gate, and the undeclared edge statuses. When the architecture
+toolset is open, `arch_validate` checks a description against these rules.
 
 ## When to reach for it
 
@@ -51,6 +52,16 @@ the child edge still appears in diagrams and Observed sections.
 No. An exception names the target, the forbid rule it breaks, and the reason.
 An exception no forbid rule supports is refused with
 `exception-without-rule`.
+
+**How are external package allow and forbid rules checked?**
+The unit's Observed section records every external package it imports, and a
+forbid entry naming an observed package is a violation, as is an observed
+package outside a non-empty allow list. Validation refuses each unpermitted
+violation with `external-rule-violation`. A matching authored exception naming
+the package and the forbid rule, with its reason, permits the violation, and
+the generated Observed line keeps that reason. A unit whose rules are empty
+reports `no rules authored` instead of claiming its packages are allowed, and a
+fitted unit starts with empty allow and forbid lists for the review to author.
 
 **How does a description treat partial analysis?**
 Every fact carries its producer, evidence tier, and version, and coverage is
