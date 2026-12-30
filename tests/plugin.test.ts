@@ -247,6 +247,7 @@ describe("task-workflow tools", () => {
       const names = Object.keys(tools).sort();
       expect(names).toEqual([
         "arch_fit",
+        "arch_promote",
         "arch_review",
         "arch_update",
         "arch_validate",

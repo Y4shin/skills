@@ -409,6 +409,7 @@ export const SKILL_REGISTRY: SkillEntry[] = [
       "arch_fit",
       "arch_update",
       "arch_review",
+      "arch_promote",
       "tw_feedback",
     ],
     conflicts: [],

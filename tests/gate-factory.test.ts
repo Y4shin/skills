@@ -114,6 +114,7 @@ const FULL_TOOL_SURFACE = [
   "arch_fit",
   "arch_update",
   "arch_review",
+  "arch_promote",
   "notify_user",
 ];
 

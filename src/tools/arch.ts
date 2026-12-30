@@ -54,6 +54,7 @@ import {
 } from "../crit/index.js";
 import { fitArchitecture } from "../arch/fit.js";
 import { updateArchitecture } from "../arch/update.js";
+import { promoteArchitecture } from "../arch/promote.js";
 import { validateArchitecture } from "../arch/validate.js";
 import {
   defStructured,
@@ -1104,6 +1105,119 @@ export function archTools(
           return fail(`Cannot update architecture: ${messageOf(error)}`, {
             candidateFiles: [],
             openItems: {},
+          });
+        }
+      },
+    ),
+
+    arch_promote: defStructured(
+      "Promote the reviewed architecture candidate at source_dir into the clean authoritative " +
+        "architecture, mechanically. Validates the closed state and refuses while any undeclared edge is open, " +
+        "any prose recheck is open, or any review comment is open (a round in progress, an unapproved round, " +
+        "or unresolved comments in the stored review state). It strips the review-aid layer byte for byte, swaps " +
+        "the extended legend back to the regular one while the model's own pills stay, recomputes and writes " +
+        "each unit's prose_basis from the facts at the described commit, collapses a subdivided unit whose every " +
+        "child was removed into a leaf and normalizes a unit between directory and file form, sets the " +
+        "described commit, and appends the replacement history entry (old described commit, new described " +
+        "commit, when) to the root index. Asks once for the operator's explicit confirmation before replacing " +
+        "an existing source; declining leaves the source untouched. Commits the promoted copy on confirmation. " +
+        "Pass confirm: true only after the operator has explicitly confirmed the replacement in conversation; " +
+        "when omitted the tool asks through the confirmation dialog once.",
+      Type.Object({
+        source_dir: Type.String({
+          description:
+            "Path to the architecture description directory holding the approved candidate (absolute or relative to the session directory); the promoted copy replaces it in place",
+        }),
+        confirm: Type.Optional(
+          Type.Boolean({
+            description:
+              "Explicit operator confirmation of the replacement; when omitted the tool asks through the confirmation dialog once",
+          }),
+        ),
+      }),
+      async (p, ctx) => {
+        const raw = p.source_dir;
+        if (typeof raw !== "string" || raw.trim() === "") {
+          return fail(
+            "Cannot promote architecture: source_dir is required (the directory holding the reviewed architecture candidate).",
+            { promoted: false, declined: false, status: "refused" },
+          );
+        }
+        if (ctx.git === undefined) {
+          return fail(
+            "Cannot promote architecture: promotion needs the git seam to resolve the described commit and commit the promoted copy.",
+            { promoted: false, declined: false, status: "refused" },
+          );
+        }
+        const sourceDir = resolveInputPath(ctx, raw.trim());
+        const root = findRoot(ctx.directory);
+        const confirmArg = p.confirm;
+        const ask = async (
+          title: string,
+          message: string,
+        ): Promise<boolean> => {
+          if (confirmArg === true) return true;
+          if (confirmArg === false) return false;
+          if (ctx.confirm === undefined) {
+            throw new Error(
+              "the replacement needs the operator's explicit confirmation, but the session has no dialog-capable UI to ask; the source architecture was left untouched",
+            );
+          }
+          return ctx.confirm(title, message);
+        };
+        try {
+          const result = await promoteArchitecture({
+            repoRoot: root,
+            sourceDir,
+            git: ctx.git,
+            confirm: ask,
+          });
+          if (result.declined) {
+            return outcome(
+              `Promotion declined; the source architecture at ${result.sourceDir} was left untouched.`,
+              { ...result, status: "declined" },
+            );
+          }
+          const lines: string[] = [
+            `Promoted the architecture description at ${result.sourceDir}.`,
+            `Described commit: ${result.describedCommit}`,
+          ];
+          if (result.previousDescribedCommit !== undefined) {
+            lines.push(
+              `Replaced the description of ${result.previousDescribedCommit}.`,
+            );
+          }
+          if (result.historyEntry !== undefined) {
+            lines.push(
+              `Replacement history entry: ${result.historyEntry.old_described_commit} -> ` +
+                `${result.historyEntry.new_described_commit} at ${result.historyEntry.when}.`,
+            );
+          }
+          lines.push(
+            `Recomputed prose_basis for ${Object.keys(result.proseBasis).length} unit(s); units: ${result.units.join(", ")}.`,
+          );
+          if (result.form.collapsed.length > 0) {
+            lines.push(
+              `Collapsed to leaves: ${result.form.collapsed.join(", ")}.`,
+            );
+          }
+          if (result.form.toDirectory.length > 0) {
+            lines.push(
+              `Normalized to directories: ${result.form.toDirectory.join(", ")}.`,
+            );
+          }
+          lines.push(
+            result.committed
+              ? `Committed the promoted copy at ${result.commit}.`
+              : "The promoted copy is in the working tree and was not committed.",
+          );
+          return outcome(lines.join("\n"), { ...result, status: "promoted" });
+        } catch (error) {
+          return fail(`Cannot promote architecture: ${messageOf(error)}`, {
+            promoted: false,
+            declined: false,
+            status: "refused",
+            sourceDir,
           });
         }
       },

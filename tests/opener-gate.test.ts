@@ -1248,6 +1248,7 @@ describe("the phase-to-toolset registry", () => {
     expect(toolsetOf).toEqual({
       architecture: [
         "arch_fit",
+        "arch_promote",
         "arch_review",
         "arch_update",
         "arch_validate",
