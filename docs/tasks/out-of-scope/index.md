@@ -21,3 +21,9 @@ reason it was ruled out.
 This is distinct from `docs/tasks/archive/` (completed work) and
 `docs/bugs/` (active bug reports): this directory holds only *rejected*
 requests, not built or in-flight work.
+
+## Notes
+
+- [Independent description of an actual architecture diff](independent-architecture-diff-description.md)
+- [Planned versus actual architecture diff](planned-versus-actual-architecture-diff.md)
+- [Planning gate against duplicated functionality](planning-gate-against-duplication.md)

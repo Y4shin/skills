@@ -48,6 +48,12 @@ The operator reviews whether the highlighted copy is readable, whether the revie
 
 ## Notes
 
+## External review of the prototype, 2026-12-29
+
+An external review of `prototype-diff-update-roundtrip` at `af8b0d22` agrees with the format and the round trip this task settled, and limits what the sixteen checks prove: they validate the format and the round trip on a small fixture, not change detection, real extraction, or usefulness on a real codebase. The script finds imports with a regex while its output claims `native-ts` 5.9.2. Reproduced defects: undeclared edges are declared automatically and re-drafted after rejection, content-only edits are invisible, `intended_api` is never compared with real exports, removed edges are never recorded, update leaves a removed diagram node and stale prose behind, "coverage complete" is a fixed string, and parent units omit their children's edges.
+
+The settled decision for this task stands. The amendments the review asks for are in `schema-amendments`, and the real-codebase proof is in `real-repo-fit`.
+
 ## Round 3 follow-up: mermaid parse error fixed
 
 - The operator reported a mermaid render error (screenshot; the content was independently reproduced with the real parser): 7 of 11 generated diagrams failed to parse. Root cause: mermaid's flowchart grammar rejects unquoted edge labels containing spaces, and every edge label added in round 3 ("reads records", "[ND] imports findRecords") was multi-word and unquoted.
