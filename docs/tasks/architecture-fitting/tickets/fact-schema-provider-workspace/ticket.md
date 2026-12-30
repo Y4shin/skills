@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Shared fact schema, provider selection, and clean-HEAD analysis workspace
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by: []
 size: m
 ---
@@ -29,3 +29,7 @@ The native-adapter contract is proven by a Go adapter test double that exercises
 ## Blocked by
 
 None (can start immediately)
+
+## Implementation notes
+
+Landed the shared fact pipeline: `src/arch/fact.ts` (fact schema, provenance, `assembleFactSet`, `emptyFactSet`, `dependencyClaim`), `src/arch/workspace.ts` (`withCleanHead`, `Workspace`), and `src/arch/providers/index.ts` (`FactAdapter`, `selectProviders`, `provenanceOf`, `extractFacts`). Assembly is the enforcement point: it stamps synthetic records from a synthetic provider, forces a language incomplete on any incomplete file, parse-error gap, or `filesAnalyzed < filesSeen`, and inserts a `partial-analysis` gap, while `dependencyClaim` is the only place an absent edge becomes a no-dependency claim. Downstream adapters return a `FactSetPart`, the fallback declares `language: "*"` plus its `languages` list, `selectProviders` throws on a language no adapter supports, and `extractFacts(repoRoot, { git, natives?, fallback?, languages? })` defaults its languages from the adapters' declared set. The synthetic Go double and its sloppy variant live in `tests/lib/fact-fakes.ts`, and a source scan keeps language names out of the three shared modules.
