@@ -706,6 +706,28 @@ suite normally; do not exclude this file.
   `os.tmpdir()` with an `arch-head-` prefix, so a test takes the worktree path
   off the `Workspace` its callback receives and expects it outside the
   repository. See `tests/arch-workspace.test.ts`.
+- **A real mermaid parser gate needs a DOM on `globalThis` before `mermaid` is
+  imported.** `mermaid` and `jsdom` are devDependencies for the diagram gate
+  alone: `beforeAll` installs jsdom's `window`, `document`, `Element`, `Node`,
+  `SVGElement` and `HTMLElement` on `globalThis`, redefines `navigator` through
+  `Object.defineProperty` (Node's own is a read-only accessor, so a plain
+  assignment throws), then imports `mermaid`, calls
+  `mermaid.initialize({ startOnLoad: false })` and parses through
+  `mermaid.parse`. A top-level import of `mermaid` fails because the DOM is not
+  there yet. Four properties the gate keeps: it strips the fence and hands the
+  init directive line to the parser, so the block is parsed as it is written; it
+  parses a deliberately malformed diagram and asserts the promise rejects, so a
+  stubbed parser cannot pass; it parses both the plain diagram and one carrying
+  the review pills, which the test injects itself with `pill(glyph, "mermaid")`
+  (a `▲` node pill and a `+` edge pill, asserting the text changed before
+  parsing) because the aid layer lands later; and it puts every glyph of the
+  palette inside both a node and an edge label. Add a new diagram shape, label
+  form or glyph to this gate instead of inspecting the emitted text. The sibling
+  suite pins the prose rules the same way: `/\p{Extended_Pictographic}|\uFE0F/u`
+  finds no emoji and `\u2014` finds no em-dash in every rendered legend, diagram
+  and pill, and the module source is read for the em-dash half. See
+  `tests/arch-diagram-parser.test.ts` and
+  `tests/arch-diagram.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

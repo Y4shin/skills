@@ -72,6 +72,18 @@ never as "no dependency": a parse error, an unanalyzed file, or fewer files
 analyzed than seen all make the language incomplete. A test double is labelled
 synthetic in every fact it contributes.
 
+**What do the symbols in a diagram mean?**
+An arrow from A to B means A depends on B. A solid arrow with a short label is
+a declared relationship. A dashed red arrow with a red `?` badge is an observed
+dependency nobody declared. A dashed amber arrow with an amber `∅` badge is a
+declared relationship the code does not show. A grey-blue arrow with a `≠`
+badge is a recorded exception, a permitted violation with its reason. The legend
+above the root diagram says the same, sits between fixed comment markers, and
+stays in the promoted description; while you review it carries one extra line
+naming the diff badges, and promotion swaps it back to the model's own
+symbols. The badges are drawn shapes rather than emoji, so a machine with no
+emoji font renders them.
+
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.
