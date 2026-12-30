@@ -1,0 +1,119 @@
+{
+  "base_ref": "v5.4.0",
+  "overview": "Three root units and one report unit. The plugin is the single extension entry and owns every tool registration, hook and file write; it reads through disclosure for the open and close rules, through migration-report for the frozen report text, and through core for every workflow algorithm. Core holds the shared workflow domain: artifacts, workflow state, the dependency graph, the migration engine, the repository gate and the file-system port.",
+  "units": [
+    {
+      "id": "core",
+      "parent": "",
+      "selectors": [{ "form": "path-prefix", "value": "src/core" }],
+      "declared_relationships": [],
+      "intended_api": ["parse", "dump", "fromFrontmatter", "findAnomalies", "dependencyLevels", "migrate", "resolveGate", "FsPort"],
+      "external": {
+        "allow": ["yaml", "node:fs", "node:path", "node:os", "node:child_process"],
+        "forbid": []
+      },
+      "prose": {
+        "responsibility": "The shared workflow domain: artifact and frontmatter handling, the workflow state document, the effort dependency graph, the schema migration engine, the repository gate, and the file-system port that carries the migration's tree access.",
+        "boundary": "No pi wiring, no tool registration and no skill text. Process spawning and file access stay behind the repository gate and the file-system port.",
+        "rationale": "These algorithms are pure or go through a port, so tools, hooks and the migration can reuse them without the extension entry.",
+        "owns": [
+          "artifact validation, frontmatter parsing and the workflow state document",
+          "the effort dependency graph and its frontier computation",
+          "the schema migration engine and its tree port",
+          "the repository gate and origin reading",
+          "text encoding and slug rules",
+          "the git queries the repository gate runs"
+        ],
+        "does_not_own": [
+          { "what": "tool registration, lifecycle hooks and file writes", "unit": "plugin" },
+          { "what": "the skill registry and the declared and open tool sets", "unit": "disclosure" },
+          { "what": "the migration report text", "unit": "migration-report" }
+        ],
+        "provides": [
+          "artifact and frontmatter helpers (parse, dump, fromFrontmatter, findAnomalies)",
+          "workflow state reading and writing",
+          "the effort dependency graph (dependencyLevels, effortFrontier)",
+          "the migration engine (migrate, verifyStagedWrite)",
+          "the repository gate (resolveGate, readGateConfig) and the FsPort adapter"
+        ]
+      }
+    },
+    {
+      "id": "disclosure",
+      "parent": "",
+      "selectors": [{ "form": "path-prefix", "value": "src/disclosure.ts" }],
+      "declared_relationships": [],
+      "intended_api": ["SKILL_REGISTRY", "ALWAYS_DECLARED", "CLOSER", "assertDerivableOpenSets", "buildOpenParameters", "openSkillsIn"],
+      "external": { "allow": ["typebox"], "forbid": ["node:fs", "node:child_process"] },
+      "prose": {
+        "responsibility": "The open and close engine behind tw_open, tw_close and tw_next: the skill registry with toolset declarations and symmetric exclusivity, the declared-set computation, and the open-set derivation from the active tool set.",
+        "boundary": "Pure data and pure functions; all file I/O and pi wiring live in plugin.",
+        "rationale": "One data table per skill keeps disclosure rules reviewable and lets the engine be checked without a running extension.",
+        "owns": [
+          "the skill registry: toolsets, always-declared tools, the closer and the symmetric exclusivity table",
+          "the declared-set and open-set computations",
+          "the open and close argument validation"
+        ],
+        "does_not_own": [
+          { "what": "registering tools and carrying out the open and close calls", "unit": "plugin" }
+        ],
+        "provides": [
+          "the skill registry data (SKILL_REGISTRY, ALWAYS_DECLARED, CLOSER)",
+          "the declared and open set derivation (openSkillsIn, buildOpenParameters)",
+          "consistency checks over the registry (assertDerivableOpenSets)"
+        ]
+      }
+    },
+    {
+      "id": "migration-report",
+      "parent": "",
+      "selectors": [{ "form": "path-prefix", "value": "src/migrate-report.ts" }],
+      "declared_relationships": [
+        { "target": "core", "kind": "depends-on", "label": "renders the migration report", "note": "The report renderer takes the report type the migration engine produces." }
+      ],
+      "intended_api": ["renderMigrationReport"],
+      "external": { "allow": [], "forbid": [] },
+      "prose": {
+        "responsibility": "The frozen rendering of the migration report that tw_migrate returns.",
+        "boundary": "Renders a report it is handed; the migration itself belongs to core.",
+        "rationale": "The report text is pinned by a parity decision, so it is kept apart from the engine that produces the data.",
+        "owns": ["the migration report text and its formatting"],
+        "does_not_own": [
+          { "what": "detecting the vintage and migrating the tree", "unit": "core" }
+        ],
+        "provides": ["renderMigrationReport"]
+      }
+    },
+    {
+      "id": "plugin",
+      "parent": "",
+      "selectors": [{ "form": "path-prefix", "value": "src/pi.ts" }],
+      "declared_relationships": [
+        { "target": "core", "kind": "depends-on", "label": "runs the workflow algorithms", "note": "The extension entry calls core for artifacts, state, graph, migration and the gate." },
+        { "target": "disclosure", "kind": "depends-on", "label": "derives the declared tool set", "note": "tw_open, tw_close and tw_next read the registry and the open set from here." },
+        { "target": "migration-report", "kind": "depends-on", "label": "renders the migration report", "note": "tw_migrate returns the frozen report text." }
+      ],
+      "intended_api": ["createTools", "default", "notifyConfigPath"],
+      "external": {
+        "allow": ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "typebox", "yaml", "node:child_process", "node:fs", "node:os", "node:path", "node:url"],
+        "forbid": []
+      },
+      "prose": {
+        "responsibility": "The single extension entry: registers the tw_* tools, the lifecycle hooks and the commands, and owns every file write and process spawn.",
+        "boundary": "No workflow algorithms and no disclosure rules; it composes core, disclosure and migration-report and does the I/O around them.",
+        "rationale": "One entry point keeps the extension surface in one reviewable place while the pure parts stay testable elsewhere.",
+        "owns": [
+          "the tw_* tool registrations and their arguments",
+          "the lifecycle hooks for pi-subagents and pi-telemetry checks",
+          "all file reads and writes and the subprocess spawns"
+        ],
+        "does_not_own": [
+          { "what": "artifact, state, graph and migration algorithms", "unit": "core" },
+          { "what": "the skill registry and the open and close rules", "unit": "disclosure" },
+          { "what": "the migration report text", "unit": "migration-report" }
+        ],
+        "provides": ["the extension entry (default) and its tool factory (createTools)", "the notify config path helper"]
+      }
+    }
+  ]
+}
