@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "The arch_review tool: working-tree crit rounds over a candidate"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - architecture-model-validator
 - crit-integration-module
@@ -33,3 +33,9 @@ The review state is a JSON file inside the repository, in the architecture outpu
 
 - `architecture-model-validator`
 - `crit-integration-module`
+
+## Implementation notes
+
+`arch_review { action }` landed as planned, thin over `src/crit/index.ts` (`request_review`, `collect`, `reply`), registered in the `architecture` toolset with `src/pi.ts` unchanged; `archTools()` gained an optional `ArchToolsOptions { critDeps? }` so tests inject a fake crit bundle. `request_review` reviews the working-tree set (every markdown file in the description directory plus `report.md` beside it), returns at once, seeds one comment per assumption on its landing line and on its report entry, and posts the finished round through `sendMessage`; stored state is `<architecture_dir>/review-state.json`, which holds `status` of `in_progress` or `finished`.
+A later ticket must honour the report contract the tool now enforces: `report.md` beside the description directory with a `## Assumptions` numbered list whose entries name the landing as `path.md:line` (a missing report, missing landing or out-of-range line refuses before a session starts).
+Known debt flagged in the deviation report: crit's data directory sits at `<architecture_dir>/.crit` against the model writer's prune invariant (`readArchitecture` skips dot entries, `writeArchitecture`'s `listMarkdown` does not), `resume: false` is treated as `fresh`, the prose-basis guard is skipped silently when `ctx.git` is absent, and the committed source is copied to a temp directory.

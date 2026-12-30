@@ -77,6 +77,13 @@ title: Task Changelog
 
 
 
+
+## 2026-12-30, The arch_review tool: working-tree crit rounds over a candidate (architecture-review-tool)
+
+`arch_review { action }` landed as planned, thin over `src/crit/index.ts` (`request_review`, `collect`, `reply`), registered in the `architecture` toolset with `src/pi.ts` unchanged; `archTools()` gained an optional `ArchToolsOptions { critDeps? }` so tests inject a fake crit bundle. `request_review` reviews the working-tree set (every markdown file in the description directory plus `report.md` beside it), returns at once, seeds one comment per assumption on its landing line and on its report entry, and posts the finished round through `sendMessage`; stored state is `<architecture_dir>/review-state.json`, which holds `status` of `in_progress` or `finished`.
+A later ticket must honour the report contract the tool now enforces: `report.md` beside the description directory with a `## Assumptions` numbered list whose entries name the landing as `path.md:line` (a missing report, missing landing or out-of-range line refuses before a session starts).
+Known debt flagged in the deviation report: crit's data directory sits at `<architecture_dir>/.crit` against the model writer's prune invariant (`readArchitecture` skips dot entries, `writeArchitecture`'s `listMarkdown` does not), `resume: false` is treated as `fresh`, the prose-basis guard is skipped silently when `ctx.git` is absent, and the committed source is copied to a temp directory.
+
 ## 2026-12-30, Diagrams, pictograms, and the two legends (architecture-diagrams)
 
 `src/arch/diagram.ts` renders mermaid diagrams for the root index and every subdivided unit and exports `renderDiagram`, `renderLegend`, `LEGEND_MARKERS` and `pill`, with the pictogram palette split by context: inline SVG with hex fills in markdown, a styled span with `rgb()` colours in mermaid labels because strict mode keeps the span and mangles `#` hex. Edge colour is reserved for the three model states (`?` undeclared, `∅` unobserved, `≠` exception), the regular legend between the fixed markers names only the model's own symbols, and the extended legend adds one line for the diff badges. `mermaid` and `jsdom` are devDependencies for the parser gate alone: `tests/arch-diagram-parser.test.ts` installs the jsdom globals before importing `mermaid`, proves the parser rejects a broken diagram, and parses both plain and review-pill diagrams, so the aids ticket can reuse `pill(glyph, "mermaid")` and must extend that gate for any new glyph, label form or diagram shape.
