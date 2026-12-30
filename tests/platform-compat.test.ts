@@ -618,9 +618,18 @@ describe(".gitattributes keeps every checkout on LF", () => {
     () => {
       const files = trackedFiles();
       expect(files.length).toBeGreaterThan(0);
+      // Declared `binary` in .gitattributes: binary assets have no line endings.
+      const attributes = readFileSync(
+        join(REPO_ROOT, ".gitattributes"),
+        "utf-8",
+      );
+      const binaryPatterns = [
+        ...attributes.matchAll(/^(\*\.[A-Za-z0-9]+)\s+binary$/gm),
+      ].map((match) => match[1].slice(1));
       for (const file of files) {
         // Declared `-text` in .gitattributes: the rule does not apply to them.
         if (file.endsWith(".min.js")) continue;
+        if (binaryPatterns.some((ext) => file.endsWith(ext))) continue;
         // A tracked symlink has no bytes of its own.
         if (lstatSync(join(REPO_ROOT, file)).isSymbolicLink()) continue;
         const bytes = readFileSync(join(REPO_ROOT, file));

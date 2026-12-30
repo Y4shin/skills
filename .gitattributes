@@ -28,3 +28,4 @@
 *.ico binary
 *.woff binary
 *.woff2 binary
+*.wasm binary

@@ -13,6 +13,7 @@ devenv.lock
 prototypes/
 evals/out/
 evals/fixtures/
+tests/fixtures/
 docs/tasks/
 skills/**/vendor/
 **/.work/

@@ -1,0 +1,3 @@
+package parsebad
+
+func Broken( {

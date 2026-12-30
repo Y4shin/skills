@@ -18,6 +18,8 @@ export interface Provenance {
   tier: Tier;
   /** The producer's version. */
   version: string;
+  /** The grammar artifact that shaped the syntax, e.g. "typescript@0.23.2". */
+  grammar?: string;
   /** True when a test double produced the fact rather than real analysis. */
   synthetic?: boolean;
 }
@@ -70,6 +72,8 @@ export interface DeclarationFact {
   /** The containing function or method, when the declaration is nested. */
   containing?: string;
   line?: number;
+  /** The last line of the declaration's exact source range, 1-based. */
+  endLine?: number;
   provenance: Provenance;
 }
 
@@ -88,6 +92,14 @@ export interface ImportFact {
   resolved?: string;
   /** The imported names, when the adapter can name them. */
   names?: string[];
+  /** The local-to-imported alias bindings, e.g. { renamed: "helper" }. */
+  aliases?: Record<string, string>;
+  /** The import form: static, dynamic or reexport. */
+  kind?: string;
+  /** Why the resolution stayed unresolved, when it did. */
+  reason?: string;
+  /** Set when the resolution or reachability is path-derived inference. */
+  derivedFrom?: "path";
   line?: number;
   provenance: Provenance;
 }
@@ -103,9 +115,13 @@ export interface UsageFact {
   resolution: UsageResolution;
   /** The resolved declaration identity, when the adapter proved one. */
   resolved?: string;
+  /** Why the usage stayed unresolved, when it did. */
+  reason?: string;
   /** The containing function or method, when one surrounds the usage. */
   containing?: string;
   line?: number;
+  /** How many occurrences this aggregated usage record covers. */
+  count?: number;
   provenance: Provenance;
 }
 
@@ -119,6 +135,8 @@ export interface PackageFact {
   kind?: string;
   /** True when the package is external to the analyzed root. */
   external?: boolean;
+  /** Set when the package path or reachability is path-derived inference. */
+  derivedFrom?: "path";
   provenance: Provenance;
 }
 
