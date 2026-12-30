@@ -728,6 +728,35 @@ suite normally; do not exclude this file.
   and pill, and the module source is read for the em-dash half. See
   `tests/arch-diagram-parser.test.ts` and
   `tests/arch-diagram.test.ts`.
+- **The review tool is tested through an injected crit bundle, and its stored
+  state is read back off disk.** `archTools({ critDeps })` takes a builder that
+  receives the tool's `CritHostSeams`, so the fixture spreads `fakeCrit()`'s
+  deps and overlays the seams' `confirm`, `sendMessage` and `live`: without
+  that overlay the fake's own confirmation answers and a declined-discard case
+  cannot run. The fixture builds a real description with `writeArchitecture`,
+  writes `report.md` beside it, and puts an empty `.git` directory in the temp
+  repo so `findRoot` stops there instead of walking up to the outer checkout;
+  the prose-basis guard gets a fake `git` answering `ls-tree` and `show` from a
+  second `writeArchitecture` tree, and a refusal asserts zero spawns and no
+  `review-state.json`. Because the finished-round message is asynchronous, the
+  suite waits for `review-state.json` to read `status: "finished"` rather than
+  sleeping, and captures `sendMessage` under `hasUI: true` to assert the
+  `task-workflow.crit-round` custom type and `triggerTurn: true`. Four things
+  to keep when extending it: seeding asserts exact `start_line`/`end_line`
+  pairs, one per assumption on its landing line and one on its numbered report
+  line, so a shift in the report fixture changes those numbers; resume is
+  proved with a second `fakeCrit` built over the stored `reviewFile` and review
+  state, asserting one spawn with `["--no-open", "--session", id]`, no
+  `--range` and the same total comment count, which is what exercises the
+  de-duplication of assumption threads; the reply parameter's item properties
+  must contain neither `resolve` nor `resolved` and a reply carrying
+  `resolve: true` must be refused with no `--reply-to` run; and `fresh: true`
+  with no stored session asks no confirmation. One layout fact the fixture
+  relies on: crit's data directory sits at `<architecture dir>/.crit`, which
+  `readArchitecture` skips as a dot-prefixed entry but `writeArchitecture`'s
+  prune walk (`listMarkdown`) does not, so write the reviewed markdown before
+  anything that might add markdown under `.crit`. See
+  `tests/arch-review-tool.test.ts`.
 - **A landing that writes files before an external call: the written file is
   the rerun's key.** `tw_land_effort` prepares the pull-request title and body
   through `preparePullRequestBody` in `src/loop/provider.ts` before it calls

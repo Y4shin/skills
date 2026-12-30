@@ -51,6 +51,16 @@ file in the description directory is read as a unit, and the writer prunes
 markdown that is not part of the model, so a report placed inside would be
 read as a unit and then deleted.
 
+**How is an assumption recorded in the report?**
+The report at `report.md` beside the description directory carries an
+`## Assumptions` numbered list, and each entry names where the assumption
+landed as `path.md:line`, relative to the repository root or the description
+directory. The review seeds one comment per assumption on that landing line and
+one on its entry in the report. A candidate whose report is missing, whose
+entry names no landing, or whose landing line is not in the reviewed markdown
+is refused before a session starts, and so is a candidate whose prose basis
+differs from the committed source.
+
 **Does the review install crit, and where?**
 It uses a crit already on your `PATH` when its version is in the accepted
 range, and otherwise a copy in the per-platform user cache
@@ -61,6 +71,17 @@ anything to `PATH`. A binary that is not crit (the CRIU image tool shares the
 name) or is outside the accepted range is rejected. Declining the download
 aborts the run with a report that it cannot continue without crit; you can
 install crit yourself, or tell it to retry and approve.
+
+**Where does the review state live, and can I resume a review?**
+In the description directory as `review-state.json`, committed with the
+description, so a review survives a commit, a push and a fresh session without
+the original conversation. Starting a review again resumes the stored session
+and does not seed an assumption thread a second time; asking for a fresh review
+discards the stored session after one confirmation, and declining that
+confirmation fails the call. While a round runs the agent is notified when you
+finish instead of polling, and its collect and reply calls refuse until then.
+Switch crit's diff scope to the Unstaged view to read the rendered
+before-and-after page for each file.
 
 **What does the analysis tell me when it could not cover everything?**
 Every fact names its producer, its evidence tier (semantic, exact syntax, or
