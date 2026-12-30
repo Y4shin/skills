@@ -66,8 +66,8 @@ test("has skills list", () => {
 `task-workflow` (this package) has a **repo gate**: it disables the workflow
 in work repositories. The gate reads `settings.json` for
 `taskWorkflow.disableOnRepo` patterns and matches them against the git
-remote origin. When the gate is active, the ten workflow skills are stripped
-from the system prompt, the `tw_*` writers never register, explicit
+remote origin. When the gate is active, the eleven gated workflow skills are
+stripped from the system prompt, the `tw_*` writers never register, explicit
 `/skill:<workflow-skill>` invocations are blocked, and `tw_open` refuses
 workflow skill names.
 
@@ -76,7 +76,7 @@ skill manifest, its bundled script tools register in gated repos too, and
 `tw_open skill-creator` opens it there exactly as in a personal repo. State
 this so the author isn't surprised in the other direction: a skill you
 **produce** for this package is NOT auto-gated either. The gate's strip list
-is a static manifest of ten workflow skill names, so a new skill loads
+is a static manifest of eleven workflow skill names, so a new skill loads
 everywhere the package is installed, work repos included. If a produced
 skill must not load in work repos, that is a change to the manifest, which is
 a settled, reviewed change pinned by tests, not a local edit.

@@ -13,11 +13,13 @@ defines the authored front matter fields and their stable order, the fixed
 prose headers and their order, and the generated Observed and Diagram
 sections.
 
-It states the rules that keep a description honest: form-tagged selectors
+It states the procedure for producing and consuming a description, the
+vocabulary, and the rules that keep a description honest: form-tagged selectors
 resolved by the single most-specific match, strict partitioning with a refusal
 naming unmapped files, declared relationships covering a whole subtree,
 supported exceptions, checked unit and symbol references, the mechanical prose
-recheck gate, and the undeclared edge statuses.
+recheck gate, and the undeclared edge statuses. When the architecture toolset
+is open, `arch_validate` checks a description against these rules.
 
 ## When to reach for it
 
@@ -33,6 +35,8 @@ operator-facing mode of its own.
 No. The review loop and the `fit` and `update` modes belong to
 `/skill:architecture`. `architecture-core` owns the description and its rules
 only, so a different entry point can reuse it without the user-facing flow.
+When a request needs the review or an operator-facing mode, point the user at
+`/skill:architecture` rather than reproducing its steps.
 
 **What makes an unmapped file a refusal instead of a new child?**
 Strict partitioning. When files in a subdivided unit match no child, the

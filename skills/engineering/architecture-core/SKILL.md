@@ -12,10 +12,41 @@ If a `tw_*` tool or the workflow misbehaves, refuses you, or otherwise surprises
 
 This skill owns the architecture description itself: the document shape, the
 schema rules, the vocabulary, and the refusals that keep a description honest.
-It carries no review flow and no operator-facing mode. `/skill:architecture`
-puts the `fit` and `update` modes and the review loop on top of it, and
-another workflow may wrap the same procedure by instructing its agent to use
-this skill.
+It carries no review responsibility and no operator-facing mode.
+`/skill:architecture` puts the `fit` and `update` modes and the review loop on
+top of it, and another workflow may wrap the same procedure by instructing
+its agent to use this skill.
+
+When a request needs the operator-facing `fit` or `update` flow or the review
+loop, tell the user to run `/skill:architecture`; do not reproduce those steps
+here.
+
+## Procedure
+
+Producing a description:
+
+1. Ground the model in facts. Every unit, selector, relationship, and coverage
+   line traces to provider facts with their producer, evidence tier, and
+   commit. Report coverage gaps instead of claiming an absent edge where
+   coverage is incomplete.
+2. Shape the unit tree. Give each directory unit a `path-prefix` selector and
+   each loose leaf a `path` selector, keep slugs unique among siblings, and
+   keep a subdivided unit owning nothing directly.
+3. Draft the authored intent. Write the front matter, the fixed prose headers
+   in order, the declared relationships with their prose, the allow and forbid
+   rules, and the exceptions, then let the generated `Observed` and `Diagram`
+   sections carry only what the tools derived.
+4. Validate. Run `arch_validate` when the architecture toolset is open, and fix
+   every refusal it names before handing the description on.
+
+Consuming a description:
+
+1. Read the root index first for provenance, coverage, the described commit,
+   and the replacement history, then each unit's authored front matter and
+   prose, and treat `Observed` and `Diagram` as derived.
+2. Ignore review-aid marks while reading; a candidate reads as the model it is.
+3. Check with `arch_validate`, passing `source_dir` when comparing a candidate
+   against its source architecture so a moved prose basis is refused.
 
 ## Description shape
 

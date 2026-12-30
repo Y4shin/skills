@@ -158,9 +158,12 @@ single source of truth for its vocabulary or its discipline.
 
 - **`/skill:architecture`** fits or updates a recorded architecture
   description and runs its review loop, with the `fit` and `update` modes.
-  **`/skill:architecture-core`** carries the schema rules and vocabulary it
-  delegates to. Both sit beside `/skill:codebase-design` and
-  `/skill:improve-codebase-architecture`, which stay unchanged.
+  **`/skill:architecture-core`** carries the procedure, schema rules, and
+  vocabulary it delegates to. The pair sits beside `/skill:codebase-design`,
+  the deep-module vocabulary for designing a module's shape, and
+  `/skill:improve-codebase-architecture`, the survey for deepening
+  opportunities. Neither existing skill is replaced or retired, and both stay
+  unchanged.
 
 ## Standalone
 

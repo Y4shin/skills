@@ -3,28 +3,46 @@
 ## What it does
 
 `architecture` is the user-invoked entry point to the standalone architecture
-capability. It has two modes and one review loop.
+capability. It has two modes, `fit` and `update`, and one review loop, and it
+discloses five architecture tools when opened: `arch_fit`, `arch_update`,
+`arch_validate`, `arch_review`, and `arch_promote` (`tw_feedback` rides along
+so an open phase can always report friction). They write only inside the
+chosen architecture directory and the report beside it; a clean architecture
+is written only by `arch_promote`.
 
 `fit` fits a reviewed architecture description over a codebase at clean `HEAD`.
 It asks once where to write the result, suggesting
 `${REPO_ROOT}/docs/architecture/` and accepting any path, and records the code
 commit the description describes. Static analysis proposes units, sub-units,
-ownership, relationships, and coverage; the agent drafts the authored intent
-and validates the result before the review.
+ownership, relationships, and coverage; the agent drafts the authored intent,
+validates it with `arch_validate`, and hands the result to the review through
+`arch_fit { destination, describe_commit? }`.
 
 `update` carries an existing description forward to current `HEAD`. It asks
 where the source architecture is, refuses when the source records no valid base
 commit, compares the facts at the base commit with those at `HEAD`, and writes
 the candidate into the working tree as one ordinary description plus a thin
-review-aid layer. The source stays untouched until approval.
+review-aid layer through `arch_update { source_dir, tier_raises? }`. The source
+stays untouched until approval.
 
-Review runs in the review surface over the root index, every unit file, and the
-report, and shows the working-tree diff with rendered before-and-after views.
-Each assumption is a comment thread. Approval is the authoritative handoff;
-promotion then validates the closed state, strips the review aids, swaps the
-extended legend back to the regular one, recomputes each unit's prose basis,
-sets the new described commit, and appends the replacement history. Replacing
-the source asks for explicit confirmation once.
+Review runs through `arch_review` in working-tree mode over the root index,
+every unit file, and the report, and shows the working-tree diff with rendered
+before-and-after views. `request_review` verifies the description and the
+prose basis, starts crit, seeds each assumption as comment threads on the line
+where it landed and on its report entry, and returns at once; `collect` reads
+a finished round; `reply` posts replies and can never resolve a thread. The
+agent revises the candidate and continues the round until the reviewer
+approves. The approve click is the authoritative handoff, and `arch_promote`
+then validates the closed state, strips the review aids, swaps the extended
+legend back to the regular one, recomputes each unit's prose basis, sets the
+new described commit, drops `base_commit`, and appends the `replacement_history`
+entry. Replacing the source asks for explicit confirmation once.
+
+An agent run completes on its own: where it would once have asked, it decides
+and records the assumption in the report's numbered list and as a review
+thread. It stops mid-run only for a hard blocker: a missing or unreadable
+source, an unresolvable base commit, a destination holding conflicting files,
+or an unavailable tool or provider.
 
 The description schema, vocabulary, and refusal rules live in the model-invoked
 `architecture-core` skill. The existing `codebase-design` and
@@ -221,13 +239,16 @@ gets none, because all of its prose is new.
 
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
-source. Promotion replaces the source only after your explicit confirmation.
-The confirmation is asked once through the confirmation dialog, and declining
-leaves the description files and `HEAD` untouched. A session with no dialog to
-ask refuses the replacement rather than replacing the source silently. The
-promoted copy is committed with a pathspec scoped to the description directory
-and excluding its `.crit` data directory, so unrelated staged work is left
-alone.
+source. Promotion, through `arch_promote { source_dir, confirm? }`, replaces
+the source only after your explicit confirmation. Leave `confirm` omitted and
+the tool asks once through the confirmation dialog; `confirm: true` answers yes
+and `confirm: false` declines without a dialog, so the agent passes
+`confirm: true` only after you confirm in conversation. Declining leaves the
+description files and `HEAD` untouched. A session with no dialog and no
+`confirm` argument refuses the replacement rather than replacing the source
+silently. The promoted copy is committed with a pathspec scoped to the
+description directory and excluding its `.crit` data directory, so unrelated
+staged work is left alone.
 
 **What does promotion write into the root index?**
 It resolves the candidate's described commit through

@@ -626,7 +626,7 @@ describe("factory gate", () => {
       // and is the stable reference.
       expect(content).toContain("/help");
       expect(content).toContain("skill-list");
-      // Re-scoped: the gap now covers the ten gated skills, not every skill
+      // Re-scoped: the gap now covers the eleven gated skills, not every skill
       // the package ships (skill-creator is not stripped).
       expect(content).toMatch(/\beleven\b|\b11\b/);
     });

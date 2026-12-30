@@ -358,8 +358,8 @@ The shapes, by surface:
   next list is empty on purpose. Conflicting open: `tw_close` the named
   skill, then reopen.
 - **Argument-shape refusals.** An unknown skill names the openable set; a
-  phase that takes no target refuses a stray one; an open needs a
-  non-empty effort.
+  phase that takes no target refuses a stray one; an open for a gated entry
+  needs a non-empty effort, while a `gate: "none"` entry opens with no effort.
 - **The closer's refusals.** A name that is not an openable skill; a name
   that is not open (when nothing is open, the legal next is `tw_open`;
   otherwise the open set is named); a checkout that is not on the branch the

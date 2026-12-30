@@ -235,9 +235,9 @@ still works there and the status line still has a manual note: the note is
 held in memory for the session and never written to disk. You do not configure
 per repo. Read [`docs/repo-gating.md`](docs/repo-gating.md).
 
-One known limitation: the ten gated workflow skills still show in `/help` in
+One known limitation: the eleven gated workflow skills still show in `/help` in
 a work repo (`skill-creator` is not stripped). Explicit `/skill:<name>` calls
-for those ten are blocked.
+for those eleven are blocked.
 
 ## Skills
 
