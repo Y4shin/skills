@@ -27,6 +27,7 @@ import { observeUnits, proseBasisFor } from "./observe.js";
 import { extractFacts, typescriptAdapter } from "./providers/index.js";
 import { treesitterAdapter } from "./providers/treesitter/index.js";
 import { validateArchitecture } from "./validate.js";
+import { resolveCommit, resolveHead } from "./workspace.js";
 
 const REVIEW_STATE_FILE = "review-state.json";
 
@@ -127,18 +128,6 @@ function assertClosed(archDir: string): void {
   }
 }
 
-async function resolveCommitRef(
-  repoRoot: string,
-  git: GitRun,
-  ref: string,
-): Promise<string> {
-  const resolved = (
-    await git(["-C", repoRoot, "rev-parse", "--verify", `${ref}^{commit}`])
-  ).trim();
-  if (resolved === "") throw new Error(`'${ref}' does not resolve to a commit`);
-  return resolved;
-}
-
 /** The markdown files the committed source holds under the description path. */
 async function committedMarkdownFiles(
   repoRoot: string,
@@ -202,30 +191,14 @@ async function resolveDescribedCommit(
   const declared = arch.describedCommit.trim();
   if (declared !== "") {
     try {
-      const resolved = (
-        await git([
-          "-C",
-          repoRoot,
-          "rev-parse",
-          "--verify",
-          `${declared}^{commit}`,
-        ])
-      ).trim();
-      if (resolved !== "") return resolved;
+      return await resolveCommit(repoRoot, git, declared);
     } catch {
-      /* reported below */
+      throw new Error(
+        `the candidate's described commit '${declared}' does not resolve to a commit`,
+      );
     }
-    throw new Error(
-      `the candidate's described commit '${declared}' does not resolve to a commit`,
-    );
   }
-  try {
-    const head = (await git(["-C", repoRoot, "rev-parse", "HEAD"])).trim();
-    if (head !== "") return head;
-  } catch {
-    /* reported below */
-  }
-  throw new Error(`cannot resolve HEAD for '${repoRoot}'`);
+  return resolveHead(repoRoot, git);
 }
 
 async function recomputeProseBasis(
@@ -316,7 +289,7 @@ export async function promoteArchitecture(
   }
   if (previousDescribedCommit !== "") {
     try {
-      previousDescribedCommit = await resolveCommitRef(
+      previousDescribedCommit = await resolveCommit(
         options.repoRoot,
         options.git,
         previousDescribedCommit,
@@ -416,9 +389,7 @@ export async function promoteArchitecture(
         spec,
       ]);
       committed = true;
-      commit = (
-        await options.git(["-C", options.repoRoot, "rev-parse", "HEAD"])
-      ).trim();
+      commit = await resolveHead(options.repoRoot, options.git);
     } catch (error) {
       if (!/nothing (?:to commit|added to commit)/i.test(messageOf(error))) {
         throw error;

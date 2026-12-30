@@ -13,10 +13,14 @@ is written only by `arch_promote`.
 `fit` fits a reviewed architecture description over a codebase at clean `HEAD`.
 It asks once where to write the result, suggesting
 `${REPO_ROOT}/docs/architecture/` and accepting any path, and records the code
-commit the description describes. Static analysis proposes units, sub-units,
-ownership, relationships, and coverage; the agent drafts the authored intent,
-validates it with `arch_validate`, and hands the result to the review through
-`arch_fit { destination, describe_commit? }`.
+commit the description describes. `arch_fit { destination, describe_commit? }`
+analyzes the committed state, derives the units and sub-units with their
+ownership, relationships, and evidence from the facts, drafts the authored
+intent, writes the description and its report, and validates what it wrote. It
+refuses a destination that already holds an architecture or any other entry, so
+the directory is empty until it writes. The agent then corrects whatever the
+returned validation refusals name in the written description, re-checks it with
+`arch_validate`, and hands the destination to the review.
 
 `update` carries an existing description forward to current `HEAD`. It asks
 where the source architecture is, refuses when the source records no valid base

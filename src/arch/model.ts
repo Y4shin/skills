@@ -165,12 +165,19 @@ interface ParsedSection {
 const LEGEND_START = "<!-- arch-diagram-legend:start -->";
 const LEGEND_END = "<!-- arch-diagram-legend:end -->";
 
+/**
+ * Strip the trailing run of review-badge spans from one line. The one badge
+ * grammar, shared by the reader that ignores review-aid marks and the
+ * promotion strip pass that removes them.
+ */
+export function stripTrailingReviewBadges(text: string): string {
+  return text.replace(/(\s*<span\b[^>]*>[\s\S]*?<\/span>)+\s*$/i, "");
+}
+
 function stripReviewBadges(text: string): string {
-  return text
-    .replace(/<mark\b[^>]*>/gi, "")
-    .replace(/<\/mark>/gi, "")
-    .replace(/(\s*<span\b[^>]*>[\s\S]*?<\/span>)+\s*$/i, "")
-    .trim();
+  return stripTrailingReviewBadges(
+    text.replace(/<mark\b[^>]*>/gi, "").replace(/<\/mark>/gi, ""),
+  ).trim();
 }
 
 function cleanHeading(raw: string): string {
@@ -227,24 +234,6 @@ function parseSections(body: string): {
   }
   push();
   return { sections, duplicates };
-}
-
-function renderBody(
-  title: string,
-  sections: Array<[string, string | undefined]>,
-  extraBlocks: string[] = [],
-): string {
-  const parts: string[] = [`# ${title}`];
-  for (const [heading, body] of sections) {
-    parts.push(`## ${heading}`);
-    const cleaned = body === undefined ? "" : body.trim();
-    if (cleaned !== "") parts.push(cleaned);
-  }
-  // Legends and other marker blocks sit between the sections named by the
-  // caller: the caller passes the heading order and the block position is
-  // handled by `renderRootBody` below.
-  void extraBlocks;
-  return `${parts.join("\n\n")}\n`;
 }
 
 function parseBullets(body: string): string[] {
@@ -768,18 +757,43 @@ function unitPathFor(dir: string, name: string, hasChildren: boolean): string {
   return join(dir, ...parentSegments, file);
 }
 
-function listMarkdown(dir: string): string[] {
+/**
+ * Every markdown file under `dir`, recursively, as sorted POSIX paths relative
+ * to `dir`. Dot-prefixed entries are skipped everywhere, so review state such
+ * as `.crit` is never read as a unit nor pruned by the writer.
+ */
+export function markdownRelativePaths(dir: string): string[] {
   const out: string[] = [];
-  const walk = (current: string): void => {
-    if (!existsSync(current)) return;
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (entry.isFile() && entry.name.endsWith(".md")) out.push(path);
+  const walk = (current: string, prefix: string): void => {
+    let names: string[];
+    try {
+      names = readdirSync(current).sort();
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name.startsWith(".")) continue;
+      const path = join(current, name);
+      let isDirectory = false;
+      try {
+        isDirectory = statSync(path).isDirectory();
+      } catch {
+        continue;
+      }
+      if (isDirectory) {
+        walk(path, prefix === "" ? name : `${prefix}/${name}`);
+        continue;
+      }
+      if (!name.endsWith(".md")) continue;
+      out.push(prefix === "" ? name : `${prefix}/${name}`);
     }
   };
-  walk(dir);
+  walk(dir, "");
   return out;
+}
+
+function listMarkdown(dir: string): string[] {
+  return markdownRelativePaths(dir).map((rel) => join(dir, rel));
 }
 
 function removeEmptyDirs(dir: string, root: string): void {

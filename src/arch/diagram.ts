@@ -20,6 +20,7 @@ import {
   type DeclaredRelationship,
   type ExceptionEntry,
 } from "./model.js";
+import { observedEdgeTarget } from "./observe.js";
 
 /** The fixed comment markers that bracket the diagram legend. */
 export const LEGEND_MARKERS = {
@@ -118,13 +119,8 @@ function subtreeUnits(arch: Architecture, name: string): string[] {
 function observedTargets(unit: ArchitectureUnit): string[] {
   const targets = new Set<string>();
   for (const line of unit.sections.observed) {
-    const match = /^depends on\s+(.+)$/i.exec(line.trim());
-    if (match === null) continue;
-    const token = match[1]
-      .trim()
-      .split(/[\s:,()]/)[0]
-      .replace(/^`+|`+$/g, "");
-    if (token !== "") targets.add(token);
+    const target = observedEdgeTarget(line);
+    if (target !== undefined) targets.add(target);
   }
   for (const edge of unit.undeclaredEdges) {
     const target = edge.target.trim();

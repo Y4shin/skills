@@ -60,16 +60,19 @@ when it differs from the analyzed commit.
 
 Analyze the committed state only: when the working tree is dirty, the tool
 uses a detached worktree at `HEAD` so uncommitted work is neither analyzed nor
-touched. Static analysis grounds the facts: units, sub-units, source
-ownership, relationships, and coverage. Draft the authored intent (prose,
-declared relationships, intended APIs, external rules, exceptions), validate
-the description, and hand it to the operator as one reviewable document with
-its report at `dirname(destination)/report.md`.
+touched. `arch_fit` grounds the description in the facts (units, sub-units,
+source ownership, relationships, and coverage), drafts the authored intent
+(prose, declared relationships, intended APIs, external rules, exceptions),
+writes the whole description and its report at `dirname(destination)/report.md`,
+and validates what it wrote. It refuses a destination that already holds an
+architecture or any other entry, so never overwrite an existing architecture.
+Correct whatever the returned validation refusals name in the written
+description, re-check it with `arch_validate`, and hand the destination to the
+operator as one reviewable document.
 
 The report carries an `## Assumptions` numbered list, and each entry names
 where the assumption landed as `path.md:line` so the review can seed one
-comment on the landing and one on its report entry. Never overwrite an
-existing architecture.
+comment on the landing and one on its report entry.
 
 ## Mode: update
 

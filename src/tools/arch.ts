@@ -21,9 +21,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +34,7 @@ import {
 } from "node:path";
 import { Type } from "typebox";
 import { messageOf } from "../core/err.js";
-import { readArchitecture } from "../arch/model.js";
+import { markdownRelativePaths, readArchitecture } from "../arch/model.js";
 import {
   nodeCritDeps,
   readComments,
@@ -149,23 +147,7 @@ function safeReadReviewState(archDir: string): ReviewState | null {
 
 /** Every markdown file under the architecture directory, recursively, sorted. */
 function markdownFilesUnder(dir: string): string[] {
-  const found: string[] = [];
-  const walk = (current: string): void => {
-    for (const name of readdirSync(current).sort()) {
-      if (name.startsWith(".")) continue;
-      const path = join(current, name);
-      let isDirectory = false;
-      try {
-        isDirectory = statSync(path).isDirectory();
-      } catch {
-        continue;
-      }
-      if (isDirectory) walk(path);
-      else if (name.endsWith(".md")) found.push(path);
-    }
-  };
-  if (existsSync(dir)) walk(dir);
-  return found;
+  return markdownRelativePaths(dir).map((rel) => join(dir, rel));
 }
 
 /** The report beside the architecture description directory. */
@@ -333,6 +315,9 @@ function fail(
 } {
   return { text, details, isError: true };
 }
+
+/** What a tool handler answers: a result or a refusal, both structured. */
+type ArchToolResult = ReturnType<typeof outcome> | ReturnType<typeof fail>;
 
 /** Read the committed source architecture at HEAD, when the directory has one. */
 async function committedArchitecture(
@@ -629,7 +614,7 @@ async function collectReview(
   dir: string,
   ctx: ToolContext,
   options: ArchToolsOptions,
-): Promise<any> {
+): Promise<ArchToolResult> {
   const action = "collect";
   let state: ReviewState | null;
   try {
@@ -704,7 +689,7 @@ async function replyReview(
   dir: string,
   ctx: ToolContext,
   options: ArchToolsOptions,
-): Promise<any> {
+): Promise<ArchToolResult> {
   const action = "reply";
   if (carriesResolveFlag(p)) {
     return fail(RESOLVE_REFUSAL, { action, status: "refused" });

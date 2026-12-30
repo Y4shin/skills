@@ -13,14 +13,7 @@
  * never recomputed for an existing unit.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { GitRun } from "../core/git-profile.js";
 import {
@@ -34,6 +27,7 @@ import {
 import { renderDiagram, renderLegend } from "./diagram.js";
 import type { FactSet } from "./fact.js";
 import {
+  markdownRelativePaths,
   readArchitecture,
   resolveOwner,
   writeArchitecture,
@@ -53,9 +47,9 @@ import {
   coverageSummary,
   deriveUnits,
   dirOfPath,
-  evidenceLineFor,
-  evidenceSummary,
   observeUnits,
+  observedEdgeTarget,
+  observedLinesFor,
   proseBasisFor,
   relationshipLabel,
   siteSummary,
@@ -73,6 +67,7 @@ import {
 } from "./providers/index.js";
 import { treesitterAdapter } from "./providers/treesitter/index.js";
 import { validateArchitecture, type Refusal } from "./validate.js";
+import { resolveCommit, resolveHead } from "./workspace.js";
 
 /** A tier the explaining agent raised above the fact-implied floor. */
 export interface TierRaise {
@@ -265,19 +260,8 @@ function edgeEvidence(edge: UnitEdge): string {
   return `observed at HEAD: ${edge.sites.length} reference site(s) (${samples})`;
 }
 
-function coverageOverviewLines(input: {
-  facts: FactSet;
-  providers: FitProviderRecord[];
-  coverage: FitCoverageSummary;
-  fileCount: number;
-}): string[] {
-  const { facts, providers, coverage } = input;
+function coverageOverviewLines(coverage: FitCoverageSummary): string[] {
   const languageCoverage = coverage.languages;
-  const providerSummaries = facts.providers.map(
-    (provider) =>
-      `${provider.language} via ${provider.producer} ${provider.version} ` +
-      `(${provider.tier}, ${provider.role})`,
-  );
   const lines: string[] = [];
   lines.push(
     `Coverage: ${
@@ -302,8 +286,6 @@ function coverageOverviewLines(input: {
         `${kinds ? `: ${kinds}` : ""}); an absent edge is a gap, not a claim.`,
     );
   }
-  void providers;
-  void input.fileCount;
   return lines;
 }
 
@@ -326,25 +308,12 @@ export async function resolveBaseCommit(
     );
   }
   try {
-    const resolved = (
-      await git(["-C", repoRoot, "rev-parse", "--verify", `${raw}^{commit}`])
-    ).trim();
-    if (resolved === "") throw new Error("empty revision");
-    return resolved;
+    return await resolveCommit(repoRoot, git, raw);
   } catch {
     throw new Error(
       `source architecture records no valid base commit ('${raw}' does not resolve to a commit); update refuses to guess a comparison point`,
     );
   }
-}
-
-async function resolveHeadCommit(
-  repoRoot: string,
-  git: GitRun,
-): Promise<string> {
-  const head = (await git(["-C", repoRoot, "rev-parse", "HEAD"])).trim();
-  if (head === "") throw new Error(`cannot resolve HEAD for '${repoRoot}'`);
-  return head;
 }
 
 // ─── New units for code that fits nothing existing ────────────────────────────
@@ -492,64 +461,6 @@ function childNamesFor(names: string[], unit: string): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function observedLinesFor(
-  name: string,
-  observation: UnitObservation,
-  children: string[],
-  subdivided: boolean,
-  facts: FactSet,
-): string[] {
-  const lines: string[] = [];
-  if (subdivided) {
-    lines.push(`no direct ownership: subdivided into ${children.join(", ")}`);
-    lines.push(`children: ${children.join(", ")}`);
-    lines.push(
-      `scope files: ${observation.scopeFiles.length}, ` +
-        `owned by sub-units: ${observation.childOwned.length}, ` +
-        `gaps: ${observation.gaps.length > 0 ? observation.gaps.join(", ") : "none"}`,
-    );
-    if (observation.gaps.length > 0) {
-      lines.push(
-        `unmapped files: ${observation.gaps.join(", ")}; create a sub-unit for them`,
-      );
-    }
-  } else {
-    for (const edge of observation.edges) {
-      const samples = edge.sites
-        .slice(0, 3)
-        .map((site) => siteSummary(site))
-        .join("; ");
-      lines.push(
-        `depends on ${edge.to}: ${edge.sites.length} reference site(s) (${samples}) ` +
-          `[${evidenceSummary(edge)}]`,
-      );
-    }
-    if (observation.edges.length === 0) {
-      lines.push(
-        observation.claim.complete
-          ? "no outgoing dependency on another unit"
-          : `no outgoing dependency observed; the dependency claim is a gap ` +
-              `(${observation.claim.gaps.length} recorded gap(s)), so this is not a claim`,
-      );
-    }
-    lines.push(`owned files: ${observation.ownedFiles.length}`);
-    lines.push(
-      `external packages: ${
-        observation.packages.length > 0
-          ? observation.packages
-              .map((pkg) => `${pkg.name} (${pkg.count})`)
-              .join(", ")
-          : "none"
-      }`,
-    );
-    lines.push("external rules: all observed packages allowed");
-  }
-  lines.push(observation.coverage.text);
-  const evidence = evidenceLineFor(observation.languages, facts);
-  if (evidence !== undefined) lines.push(evidence);
-  return lines;
-}
-
 function fitStyleNewUnitProse(
   name: string,
   info: CandidateUnitInfo,
@@ -683,7 +594,7 @@ export async function updateArchitecture(
     options.git,
     sourceArch.describedCommit,
   );
-  const headCommit = await resolveHeadCommit(options.repoRoot, options.git);
+  const headCommit = await resolveHead(options.repoRoot, options.git);
 
   const baseFacts = await extractAt(options.repoRoot, options, baseCommit);
   const headFacts = await extractAt(options.repoRoot, options, undefined);
@@ -1286,7 +1197,6 @@ export async function updateArchitecture(
         unit.sections.owns = [];
       }
       unit.sections.observed = observedLinesFor(
-        name,
         observation,
         children,
         plan.subdivided,
@@ -1325,7 +1235,6 @@ export async function updateArchitecture(
           provides: prose.provides,
           relationships: [],
           observed: observedLinesFor(
-            name,
             observation,
             children,
             plan.subdivided,
@@ -1388,12 +1297,7 @@ export async function updateArchitecture(
         )
         .join("; ") || "none"
     }.`;
-  const refreshedLines = coverageOverviewLines({
-    facts: headFacts,
-    providers: providerRecords,
-    coverage,
-    fileCount: headFiles.length,
-  });
+  const refreshedLines = coverageOverviewLines(coverage);
   const overview = [
     ...overviewSourceParts,
     [updateSummarySentence, ...refreshedLines].join("\n"),
@@ -1638,9 +1542,8 @@ export async function updateArchitecture(
       changesByUnit.get(name)?.newlyDeclaredEdges ?? [],
     );
     const newEdgeLines = observed.filter((line) => {
-      const match = /^depends on ([^:]+):/.exec(line);
-      if (match === null) return false;
-      const target = match[1].trim();
+      const target = observedEdgeTarget(line);
+      if (target === undefined) return false;
       return addedTargets.has(target) || newlyDeclaredTargets.has(target);
     });
     if (newEdgeLines.length > 0) newEdgeObservedLines[name] = newEdgeLines;
@@ -1899,25 +1802,6 @@ function describeChange(change: UnitChange): string {
   return parts.join("; ") || "changed";
 }
 
-export function markdownRelativePaths(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (current: string, prefix: string): void => {
-    if (!existsSync(current)) return;
-    for (const name of readdirSync(current).sort()) {
-      if (name.startsWith(".")) continue;
-      const path = join(current, name);
-      if (statSync(path).isDirectory()) {
-        walk(path, prefix === "" ? name : `${prefix}/${name}`);
-        continue;
-      }
-      if (!name.endsWith(".md")) continue;
-      out.push(prefix === "" ? name : `${prefix}/${name}`);
-    }
-  };
-  walk(dir, "");
-  return out.sort();
-}
-
 function markdownPathsAbsolute(dir: string): string[] {
   return markdownRelativePaths(dir).map((rel) => join(dir, ...rel.split("/")));
 }
@@ -2079,3 +1963,4 @@ function renderUpdateReport(input: {
 // Convenience alias matching the ticket vocabulary.
 export const updateToHead = updateArchitecture;
 export type { ChangeTier } from "./aids.js";
+export { markdownRelativePaths } from "./model.js";

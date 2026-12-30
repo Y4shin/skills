@@ -39,9 +39,9 @@ import {
   chunk,
   deriveUnits,
   dirOfPath,
-  evidenceLineFor,
   evidenceSummary,
   observeUnits,
+  observedLinesFor,
   proseBasisFor,
   relationshipLabel,
   siteSummary,
@@ -57,6 +57,7 @@ import {
 } from "./providers/index.js";
 import { treesitterAdapter } from "./providers/treesitter/index.js";
 import { validateArchitecture, type Refusal } from "./validate.js";
+import { resolveCommit } from "./workspace.js";
 
 export type { FitCoverageSummary, FitProviderRecord } from "./observe.js";
 export { deriveUnits } from "./observe.js";
@@ -273,8 +274,6 @@ function buildFitModel(input: FitModelInput): FitModel {
   const units: Record<string, ArchitectureUnit> = {};
   for (const draft of drafts) {
     const factsForUnit = unitFacts.get(draft.name)!;
-    const languages = factsForUnit.languages;
-    const claimForUnit = factsForUnit.claim;
     const boundaries = assumptions.filter(
       (assumption) =>
         assumption.landing.kind === "responsibility" &&
@@ -322,56 +321,12 @@ function buildFitModel(input: FitModelInput): FitModel {
       },
     );
 
-    const observed: string[] = [];
-    if (draft.subdivided) {
-      observed.push(
-        `no direct ownership: subdivided into ${draft.childNames.join(", ")}`,
-      );
-      observed.push(`children: ${draft.childNames.join(", ")}`);
-      observed.push(
-        `scope files: ${factsForUnit.scopeFiles.length}, ` +
-          `owned by sub-units: ${factsForUnit.childOwned.length}, ` +
-          `gaps: ${factsForUnit.gaps.length > 0 ? factsForUnit.gaps.join(", ") : "none"}`,
-      );
-      if (factsForUnit.gaps.length > 0) {
-        observed.push(
-          `unmapped files: ${factsForUnit.gaps.join(", ")}; create a sub-unit for them`,
-        );
-      }
-    } else {
-      for (const edge of factsForUnit.edges) {
-        const samples = edge.sites
-          .slice(0, 3)
-          .map((site) => siteSummary(site))
-          .join("; ");
-        observed.push(
-          `depends on ${edge.to}: ${edge.sites.length} reference site(s) (${samples}) ` +
-            `[${evidenceSummary(edge)}]`,
-        );
-      }
-      if (factsForUnit.edges.length === 0) {
-        observed.push(
-          claimForUnit.complete
-            ? "no outgoing dependency on another unit"
-            : `no outgoing dependency observed; the dependency claim is a gap ` +
-                `(${claimForUnit.gaps.length} recorded gap(s)), so this is not a claim`,
-        );
-      }
-      observed.push(`owned files: ${factsForUnit.ownedFiles.length}`);
-      observed.push(
-        `external packages: ${
-          factsForUnit.packages.length > 0
-            ? factsForUnit.packages
-                .map((pkg) => `${pkg.name} (${pkg.count})`)
-                .join(", ")
-            : "none"
-        }`,
-      );
-      observed.push("external rules: all observed packages allowed");
-    }
-    observed.push(factsForUnit.coverage.text);
-    const evidence = evidenceLineFor(languages, facts);
-    if (evidence !== undefined) observed.push(evidence);
+    const observed = observedLinesFor(
+      factsForUnit,
+      draft.childNames,
+      draft.subdivided,
+      facts,
+    );
     const observedNotes = gapAssumptions.map((assumption) =>
       noteLine(assumption.number, assumption.text),
     );
@@ -670,11 +625,7 @@ async function resolveDescribeCommit(
   ref: string,
 ): Promise<string> {
   try {
-    const resolved = (
-      await git(["-C", repoRoot, "rev-parse", "--verify", `${ref}^{commit}`])
-    ).trim();
-    if (resolved === "") throw new Error("empty revision");
-    return resolved;
+    return await resolveCommit(repoRoot, git, ref);
   } catch {
     throw new Error(`cannot resolve describe_commit '${ref}' to a commit`);
   }

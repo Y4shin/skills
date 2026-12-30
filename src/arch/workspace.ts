@@ -21,7 +21,11 @@ export interface Workspace {
   languages?: string[];
 }
 
-async function resolveHead(repoRoot: string, git: GitRun): Promise<string> {
+/** Resolve HEAD of the repository to its full commit id, or throw. */
+export async function resolveHead(
+  repoRoot: string,
+  git: GitRun,
+): Promise<string> {
   const commit = (await git(["-C", repoRoot, "rev-parse", "HEAD"])).trim();
   if (commit === "") {
     throw new Error(`cannot resolve HEAD for '${repoRoot}'`);
@@ -29,7 +33,8 @@ async function resolveHead(repoRoot: string, git: GitRun): Promise<string> {
   return commit;
 }
 
-async function resolveCommit(
+/** Resolve a commit-ish ref to its full commit id, or throw. */
+export async function resolveCommit(
   repoRoot: string,
   git: GitRun,
   ref: string,

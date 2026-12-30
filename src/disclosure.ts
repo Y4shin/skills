@@ -401,9 +401,9 @@ export const SKILL_REGISTRY: SkillEntry[] = [
     takesTarget: false,
     gate: "none",
     // The standalone architecture capability: opens in any repository with no
-    // effort tree. Its toolset starts with the validator and gains each later
-    // architecture tool as its ticket lands; tw_feedback rides along so an
-    // open phase can always report friction.
+    // effort tree. The toolset is the complete architecture surface (validate,
+    // fit, update, review, promote), all five tools landed; tw_feedback rides
+    // along so an open phase can always report friction.
     toolset: [
       "arch_validate",
       "arch_fit",

@@ -10,9 +10,10 @@
  * returns the plain description byte for byte.
  */
 
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LEGEND_MARKERS, pill, renderLegend } from "./diagram.js";
+import { markdownRelativePaths, stripTrailingReviewBadges } from "./model.js";
 
 /** The strict change-tier ladder, lowest to highest. */
 export const CHANGE_TIERS = [
@@ -375,7 +376,6 @@ function applyUnitFile(ctx: FileContext, spec: ReviewAidsSpec): string[] {
 function applyRootIndex(ctx: FileContext, spec: ReviewAidsSpec): string[] {
   let lines = [...ctx.lines];
   // Swap the regular legend for the extended legend.
-  const regular = renderLegend("regular");
   let legendExtended = false;
   for (let i = 0; i < lines.length; i += 1) {
     if (lines[i].includes(LEGEND_MARKERS.start)) {
@@ -422,7 +422,6 @@ function applyRootIndex(ctx: FileContext, spec: ReviewAidsSpec): string[] {
   }
   // Root-level diagram unit headings have no heading line; tier badges live in
   // the unit list and the diagram node pills.
-  void regular;
   return lines;
 }
 
@@ -430,7 +429,7 @@ function processMermaid(
   lines: string[],
   spec: ReviewAidsSpec,
   relPath: string,
-): { lines: string[]; noteAt: number } {
+): string[] {
   const out: string[] = [];
   const note = spec.diagramNotes[relPath];
   let inserted = false;
@@ -460,7 +459,7 @@ function processMermaid(
     }
     i = j + 1;
   }
-  return { lines: out, noteAt: -1 };
+  return out;
 }
 
 function insertAssumptions(
@@ -509,8 +508,7 @@ export function renderReviewAids(
     } else {
       lines = applyUnitFile({ relPath, lines, unitName, isRoot: false }, spec);
     }
-    const mermaid = processMermaid(lines, spec, relPath);
-    let result = mermaid.lines;
+    let result = processMermaid(lines, spec, relPath);
     result = insertAssumptions(result, relPath, spec.assumptions);
     out[relPath] = result.join("\n");
   }
@@ -521,8 +519,6 @@ export const applyReviewAids = renderReviewAids;
 
 // ─── Strip pass ───────────────────────────────────────────────────────────────
 
-const TRAILING_BADGES =
-  /(\s*<span><svg\b[\s\S]*?<\/svg>\s*<b>[^<]*<\/b><\/span>)+\s*$/;
 const GREEN_PILL =
   /<span style='background:rgb\(30,126,52\)[^']*'>\+<\/span>\s*/g;
 const REVIEW_NODE_PILL =
@@ -544,8 +540,9 @@ function stripLine(line: string, inMermaid: boolean): string {
     }
     return line;
   }
-  let result = line.replace(/<mark\b[^>]*>/gi, "").replace(/<\/mark>/gi, "");
-  result = result.replace(TRAILING_BADGES, "");
+  let result = stripTrailingReviewBadges(
+    line.replace(/<mark\b[^>]*>/gi, "").replace(/<\/mark>/gi, ""),
+  );
   const marked = /^(\s*[-*]\s+)\u00b1\s+(.*)$/.exec(result);
   if (marked !== null) result = `${marked[1]}${marked[2]}`;
   return result;
@@ -587,21 +584,12 @@ export function stripReviewAids(text: string): string {
 /** Strip every markdown file under a description directory in place. */
 export function stripReviewAidsInDir(dir: string): string[] {
   const touched: string[] = [];
-  const walk = (current: string): void => {
-    for (const name of readdirSync(current).sort()) {
-      if (name.startsWith(".")) continue;
-      const path = join(current, name);
-      if (statSync(path).isDirectory()) {
-        walk(path);
-        continue;
-      }
-      if (!name.endsWith(".md")) continue;
-      const before = readFileSync(path, "utf-8");
-      const after = stripReviewAids(before);
-      if (after !== before) writeFileSync(path, after, "utf-8");
-      touched.push(path);
-    }
-  };
-  walk(dir);
+  for (const rel of markdownRelativePaths(dir)) {
+    const path = join(dir, rel);
+    const before = readFileSync(path, "utf-8");
+    const after = stripReviewAids(before);
+    if (after !== before) writeFileSync(path, after, "utf-8");
+    touched.push(path);
+  }
   return touched.sort();
 }

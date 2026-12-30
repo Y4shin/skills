@@ -23,6 +23,11 @@ import { fitArchitecture } from "../src/arch/fit.js";
 import type { FactSetPart } from "../src/arch/fact.js";
 import type { FactAdapter } from "../src/arch/providers/index.js";
 import { readArchitecture, resolveOwner } from "../src/arch/model.js";
+import {
+  evidenceSummary,
+  observedEdgeTarget,
+  strongestTier,
+} from "../src/arch/observe.js";
 import { validateArchitecture } from "../src/arch/validate.js";
 import { parse } from "../src/core/frontmatter.js";
 import { ALWAYS_DECLARED, CLOSER, SKILL_REGISTRY } from "../src/disclosure.js";
@@ -904,4 +909,22 @@ describe("arch_fit: produced diagrams pass a real mermaid parser", () => {
       await expect(mermaid.parse(match![1])).resolves.toBeDefined();
     }
   }, 60000);
+});
+
+describe("observed edge helpers", () => {
+  test("an edge with no sites reports no evidence instead of crashing", () => {
+    expect(strongestTier([])).toBeUndefined();
+    expect(evidenceSummary({ from: "a", to: "b", sites: [] })).toBe(
+      "no evidence",
+    );
+  });
+
+  test("one grammar reads the generated Observed edge line", () => {
+    expect(
+      observedEdgeTarget(
+        "depends on src/core: 3 reference site(s) (src/a.ts:2 imports x)",
+      ),
+    ).toBe("src/core");
+    expect(observedEdgeTarget("owned files: 2")).toBeUndefined();
+  });
 });

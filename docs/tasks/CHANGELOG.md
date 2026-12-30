@@ -67,23 +67,6 @@ title: Task Changelog
   skill-review skill, wired into skill-creator phase 7. Adds a 'Cut meta-level
   narrative' core principle. 28 promoted skills.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ## 2026-12-30, Architecture skill flows, review-loop guidance, docs and router sync (architecture-flows-and-docs)
 
 Landed the operator- and agent-facing documentation of the finished architecture capability: both skills now state the flows and the tool surface as built (`architecture` the two modes, the review loop over `arch_review` with its reply-and-revise rounds, the approve handoff, promotion and the replacement question, the hard blockers and the crit download refusal; `architecture-core` the procedure, schema rules and vocabulary with no review responsibility), each delegating to the other rather than duplicating steps. The two docs pages carry the four sections, the README and bucket READMEs list both, and the workflow overview router names both beside `codebase-design` and `improve-codebase-architecture` as unchanged. The gated-skill count moved from ten to eleven across README, `skill-creator/references/target-pi.md`, `docs/repo-gating.md` and `tests/gate-factory.test.ts`, and WORKFLOW-INTERNALS now states the opener effort rule (a `gate: "none"` entry opens with no effort). `tests/arch-skill-surface.test.ts` grew the pins for all of it, including a one-skill-per-instruction sweep that only knows four skill names and five verbs, same-line tool-and-argument regexes, and the refusal wording; a harvest added the suite's shape to `docs/testing.md`. No behaviour or tool code changed; a new gated skill has to edit the manifest, README, `target-pi.md`, `docs/repo-gating.md` and the gate-factory assertion together.

@@ -298,7 +298,8 @@ export function deriveUnits(
 
 const TIER_STRENGTH: Record<Tier, number> = { E1: 3, E2: 2, E3: 1 };
 
-export function strongestTier(tiers: Tier[]): Tier {
+export function strongestTier(tiers: Tier[]): Tier | undefined {
+  if (tiers.length === 0) return undefined;
   return [...tiers].sort((a, b) => TIER_STRENGTH[b] - TIER_STRENGTH[a])[0];
 }
 
@@ -341,11 +342,88 @@ export function evidenceSummary(edge: UnitEdge): string {
     edge.sites.find(
       (site) => effectiveTier(site.tier, site.derivedFrom) === strongest,
     ) ?? edge.sites[0];
+  if (strongest === undefined || representative === undefined) {
+    return "no evidence";
+  }
   const pathDerived = edge.sites.some((site) => site.derivedFrom === "path");
   return (
     `${representative.producer} ${strongest} ${representative.version}` +
     `${pathDerived ? ", path-derived" : ""}`
   );
+}
+
+/**
+ * The target named by a generated Observed `depends on <target>:` line, or
+ * undefined when the line is not an observed dependency line. One grammar for
+ * the generated format, read by diagram rendering and review-aid edge marking.
+ */
+export function observedEdgeTarget(line: string): string | undefined {
+  const match = /^depends on\s+([^\s:(),]+)/i.exec(line.trim());
+  if (match === null) return undefined;
+  const target = match[1].replace(/^`+|`+$/g, "");
+  return target === "" ? undefined : target;
+}
+
+/**
+ * The generated `## Observed` lines of one unit: the tiling for a subdivided
+ * unit, or the observed edges, ownership, external packages and rules for a
+ * leaf, followed by the coverage statement and the language evidence line.
+ */
+export function observedLinesFor(
+  observation: UnitObservation,
+  children: string[],
+  subdivided: boolean,
+  facts: FactSet,
+): string[] {
+  const lines: string[] = [];
+  if (subdivided) {
+    lines.push(`no direct ownership: subdivided into ${children.join(", ")}`);
+    lines.push(`children: ${children.join(", ")}`);
+    lines.push(
+      `scope files: ${observation.scopeFiles.length}, ` +
+        `owned by sub-units: ${observation.childOwned.length}, ` +
+        `gaps: ${observation.gaps.length > 0 ? observation.gaps.join(", ") : "none"}`,
+    );
+    if (observation.gaps.length > 0) {
+      lines.push(
+        `unmapped files: ${observation.gaps.join(", ")}; create a sub-unit for them`,
+      );
+    }
+  } else {
+    for (const edge of observation.edges) {
+      const samples = edge.sites
+        .slice(0, 3)
+        .map((site) => siteSummary(site))
+        .join("; ");
+      lines.push(
+        `depends on ${edge.to}: ${edge.sites.length} reference site(s) (${samples}) ` +
+          `[${evidenceSummary(edge)}]`,
+      );
+    }
+    if (observation.edges.length === 0) {
+      lines.push(
+        observation.claim.complete
+          ? "no outgoing dependency on another unit"
+          : `no outgoing dependency observed; the dependency claim is a gap ` +
+              `(${observation.claim.gaps.length} recorded gap(s)), so this is not a claim`,
+      );
+    }
+    lines.push(`owned files: ${observation.ownedFiles.length}`);
+    lines.push(
+      `external packages: ${
+        observation.packages.length > 0
+          ? observation.packages
+              .map((pkg) => `${pkg.name} (${pkg.count})`)
+              .join(", ")
+          : "none"
+      }`,
+    );
+    lines.push("external rules: all observed packages allowed");
+  }
+  lines.push(observation.coverage.text);
+  const evidence = evidenceLineFor(observation.languages, facts);
+  if (evidence !== undefined) lines.push(evidence);
+  return lines;
 }
 
 export function relationshipLabel(target: string): string {
