@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Diagrams, pictograms, and the two legends
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - architecture-model-validator
 size: m
@@ -30,3 +30,7 @@ Every produced diagram passes a real mermaid parser check as a test gate, includ
 ## Blocked by
 
 - `architecture-model-validator`
+
+## Implementation notes
+
+`src/arch/diagram.ts` renders mermaid diagrams for the root index and every subdivided unit and exports `renderDiagram`, `renderLegend`, `LEGEND_MARKERS` and `pill`, with the pictogram palette split by context: inline SVG with hex fills in markdown, a styled span with `rgb()` colours in mermaid labels because strict mode keeps the span and mangles `#` hex. Edge colour is reserved for the three model states (`?` undeclared, `∅` unobserved, `≠` exception), the regular legend between the fixed markers names only the model's own symbols, and the extended legend adds one line for the diff badges. `mermaid` and `jsdom` are devDependencies for the parser gate alone: `tests/arch-diagram-parser.test.ts` installs the jsdom globals before importing `mermaid`, proves the parser rejects a broken diagram, and parses both plain and review-pill diagrams, so the aids ticket can reuse `pill(glyph, "mermaid")` and must extend that gate for any new glyph, label form or diagram shape.

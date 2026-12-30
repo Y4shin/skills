@@ -76,6 +76,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-30, Diagrams, pictograms, and the two legends (architecture-diagrams)
+
+`src/arch/diagram.ts` renders mermaid diagrams for the root index and every subdivided unit and exports `renderDiagram`, `renderLegend`, `LEGEND_MARKERS` and `pill`, with the pictogram palette split by context: inline SVG with hex fills in markdown, a styled span with `rgb()` colours in mermaid labels because strict mode keeps the span and mangles `#` hex. Edge colour is reserved for the three model states (`?` undeclared, `∅` unobserved, `≠` exception), the regular legend between the fixed markers names only the model's own symbols, and the extended legend adds one line for the diff badges. `mermaid` and `jsdom` are devDependencies for the parser gate alone: `tests/arch-diagram-parser.test.ts` installs the jsdom globals before importing `mermaid`, proves the parser rejects a broken diagram, and parses both plain and review-pill diagrams, so the aids ticket can reuse `pill(glyph, "mermaid")` and must extend that gate for any new glyph, label form or diagram shape.
+
 ## 2026-12-30, Shared fact schema, provider selection, and clean-HEAD analysis workspace (fact-schema-provider-workspace)
 
 Landed the shared fact pipeline: `src/arch/fact.ts` (fact schema, provenance, `assembleFactSet`, `emptyFactSet`, `dependencyClaim`), `src/arch/workspace.ts` (`withCleanHead`, `Workspace`), and `src/arch/providers/index.ts` (`FactAdapter`, `selectProviders`, `provenanceOf`, `extractFacts`). Assembly is the enforcement point: it stamps synthetic records from a synthetic provider, forces a language incomplete on any incomplete file, parse-error gap, or `filesAnalyzed < filesSeen`, and inserts a `partial-analysis` gap, while `dependencyClaim` is the only place an absent edge becomes a no-dependency claim. Downstream adapters return a `FactSetPart`, the fallback declares `language: "*"` plus its `languages` list, `selectProviders` throws on a language no adapter supports, and `extractFacts(repoRoot, { git, natives?, fallback?, languages? })` defaults its languages from the adapters' declared set. The synthetic Go double and its sloppy variant live in `tests/lib/fact-fakes.ts`, and a source scan keeps language names out of the three shared modules.
