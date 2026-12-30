@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Fit: a reviewed architecture fitted over a codebase at clean HEAD"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - architecture-model-validator
 - fact-schema-provider-workspace
@@ -38,3 +38,7 @@ The write goes only inside the chosen architecture directory and the report besi
 - `typescript-semantic-facts`
 - `treesitter-facts-adapter`
 - `architecture-diagrams`
+
+## Implementation notes
+
+Fit landed as `fitArchitecture(options)` in `src/arch/fit.ts` behind `arch_fit` in the `architecture` toolset, writing into the chosen destination and `report.md` at `dirname(destination)/report.md`. Units derive from the deepest common directory of the analyzed files with `path-prefix` selectors; a loose file under a subdivided directory becomes a leaf sub-unit with a `path` selector unless its slug collides with a sibling sub-unit, which is the case that raises `unmapped-files`. `intended_api` is seeded from observed top-level exports and `Provides` is written from that list, so `unknown-symbol-reference` was not widened yet, and `dependencyClaim` over every gap kind makes a repository run report partial analysis whenever any gap is recorded. The destination guard refuses a file, an existing `index.md`, any non-empty directory and an existing report; `describe_commit` is normalised through `rev-parse --verify <ref>^{commit}` and a mismatch with analyzed HEAD adds a numbered assumption. Assumptions are `<div data-arch-note="assumption N">` lines in the artifact plus `## Assumptions` landings in the report, and the fit rescans the written files and throws when a note is missing; `deriveUnits` and `buildFitModel` stay private, so `update-to-head` must export them to honour one fitting implementation.

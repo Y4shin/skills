@@ -80,6 +80,11 @@ title: Task Changelog
 
 
 
+
+## 2026-12-30, Fit: a reviewed architecture fitted over a codebase at clean HEAD (fit-over-codebase)
+
+Fit landed as `fitArchitecture(options)` in `src/arch/fit.ts` behind `arch_fit` in the `architecture` toolset, writing into the chosen destination and `report.md` at `dirname(destination)/report.md`. Units derive from the deepest common directory of the analyzed files with `path-prefix` selectors; a loose file under a subdivided directory becomes a leaf sub-unit with a `path` selector unless its slug collides with a sibling sub-unit, which is the case that raises `unmapped-files`. `intended_api` is seeded from observed top-level exports and `Provides` is written from that list, so `unknown-symbol-reference` was not widened yet, and `dependencyClaim` over every gap kind makes a repository run report partial analysis whenever any gap is recorded. The destination guard refuses a file, an existing `index.md`, any non-empty directory and an existing report; `describe_commit` is normalised through `rev-parse --verify <ref>^{commit}` and a mismatch with analyzed HEAD adds a numbered assumption. Assumptions are `<div data-arch-note="assumption N">` lines in the artifact plus `## Assumptions` landings in the report, and the fit rescans the written files and throws when a note is missing; `deriveUnits` and `buildFitModel` stay private, so `update-to-head` must export them to honour one fitting implementation.
+
 ## 2026-12-30, Native TypeScript facts adapter (typescript-semantic-facts)
 
 Landed the native TypeScript facts adapter at `src/arch/providers/typescript/` (`index.ts` adapter, `extract.ts` per-file extraction, `runtime.ts` the pinned runtime), re-exported from `src/arch/providers/index.ts` as `typescriptAdapter(options?: { maxUsagesPerFile? })` with `TYPESCRIPT_LANGUAGE`, `TYPESCRIPT_RUNTIME`, `typescriptProvenance` and `TypeScriptAdapterOptions`; it runs one in-process program on the npm alias `typescript5: npm:typescript@5.9.3`, distinct from the build compiler (`typescript@^7.0.2`), at tier E1 and producer `typescript`.
