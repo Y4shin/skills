@@ -45,6 +45,12 @@ needs no effort tree.
 Wherever you choose. Fit asks once, suggests `${REPO_ROOT}/docs/architecture/`,
 and accepts any path, including one outside the repository.
 
+**Where does the fit report live?**
+Beside the architecture directory, never inside it. Every root-level markdown
+file in the description directory is read as a unit, and the writer prunes
+markdown that is not part of the model, so a report placed inside would be
+read as a unit and then deleted.
+
 **Can an update overwrite my description without asking?**
 No. Update writes the candidate into the working tree beside the committed
 source. Promotion replaces the source only after your explicit confirmation.

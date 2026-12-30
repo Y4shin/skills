@@ -22,12 +22,12 @@ repo, the full surface works exactly as today.
   `tw_status_note`), plus skill-creator's bundled script tools
   (`skill_validate`, `skill_scaffold`, `skill_discover`, registered inactive
   exactly as in an ungated repo), plus `notify_user` (generic: it reads only
-  the user's ntfy config). Every other `tw_*` tool, the `arch_*` family, and every writer stay
-  the dispatcher companions `tw_next` and `tw_request_tool`, stays
-  unregistered: the model never sees them. `tw_status_note` is in the passive
-  set because it is not a writer: the note it sets lives in the extension's
-  memory for the session and is never written to disk. An ungated repo
-  registers the full surface.
+  the user's ntfy config). Every other `tw_*` tool, every writer, and the
+  whole `arch_*` family stays unregistered along with the dispatcher
+  companions `tw_next` and `tw_request_tool`: the model never sees them.
+  `tw_status_note` is in the passive set because it is not a writer: the note
+  it sets lives in the extension's memory for the session and is never
+  written to disk. An ungated repo registers the full surface.
 - **The eleven gated skills are stripped from the system prompt's
   `<available_skills>` block**, so the model doesn't auto-invoke them. The
   strip list is a static manifest of eleven names: `task-workflow-overview`,
@@ -49,6 +49,18 @@ repo, the full surface works exactly as today.
   (`task-workflow-overview`, `task-workflow-doctor`, `workflow-failure`), so a workflow skill does not open in a work repo
   whatever its phase gate would say about the tree. `tw_close` needs no
   restriction: closing what never opened is already a handled refusal.
+- **`tw_open` needs an effort label only for gated entries.** `effort` is
+  optional in the opener's schema, and the non-empty check applies only to a
+  registry entry whose `gate` is not `none`. The `gate: "none"` entries
+  (`architecture`, `skill-creator`, `intake`, `setup-workflow`) open with a
+  skill name alone; every phase-gated skill still refuses an empty effort.
+- **The `arch_*` family rides the disclosure and stays out of a gated repo.**
+  Architecture tools register in the ungated surface and activate only
+  through the `architecture` row's `toolset` in `src/disclosure.ts`, so
+  opening that skill is the only way the model sees them; none is in the
+  gated registration list. A new `arch_*` tool lands in the same change as
+  its name in that toolset, because the disclosure suite fails on a toolset
+  name that is not a registered tool.
 - **No `skill_*` tool is default-active.** The three script tools register
   inactive in both gate states and activate only through the disclosure: the
   restricted `tw_open` is the activation path for skill-creator's toolset in

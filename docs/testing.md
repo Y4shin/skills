@@ -297,6 +297,13 @@ byte-order mark.
   exemption set for the historical-record class. Guard the wildcard form too
   (`<prefix>*`), not only exact identifiers. See the `tool prefix rename`
   block in `tests/skills.test.ts`.
+- **A locally-installed, git-excluded tree is skipped in the corpus walk by
+  path, not by name.** `crit install pi` drops third-party crit skills into
+  `.pi/skills`, excluded through `.git/info/exclude` and never shipped, so
+  `CORPUS_SKIP_PATHS` in `tests/skills.test.ts` skips exactly that path while
+  the tracked `.pi/settings.json` beside it stays in the sweep. Add a new
+  locally-installed tree the same way: a `CORPUS_SKIP_DIRS` name would skip a
+  legitimate directory of the same name anywhere in the tree.
 - **A prose-guidance corpus sweep must exempt the implementation's own
   records.** The sweep that requires every file giving `kind` guidance to name
   `tw_feedback` tripped on a fresh deviation report describing how the new
@@ -354,7 +361,16 @@ suite normally; do not exclude this file.
 - Skills are tested via **structure/cross-reference assertions** in
   `tests/skills.test.ts` (e.g. "implement-ticket references
   tdd-worker"). When adding a skill: extend `SKILL_FILES` and bump the
-  manifest count assertion.
+  manifest count assertion. A new skill or a new tool also trips a fixed
+  set of exact literal pins beyond that count: `tests/skills.test.ts` pins
+  the gated manifest names in order, the tool-family list, the number of
+  tools `createTools` returns and the one-spread-per-family count in
+  `src/pi.ts`; `tests/gate-factory.test.ts` pins the full tool surface and
+  the gated-skill count wording on the docs page; `tests/opener-gate.test.ts`
+  pins the registry-to-toolset map; `tests/plugin.test.ts` pins the
+  registered tool names; `tests/deprecation-docs.test.ts` repeats the
+  `pi.skills` count. Extend the owning suite instead of adding a parallel
+  one, as the architecture skill surface did.
 - **Producer prose is tested by running its templates through the engine.**
   A skill that teaches agents to write artifacts is a producer, and its
   prose templates are its real output contract: extract every fenced YAML
