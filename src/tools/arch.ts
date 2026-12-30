@@ -7,23 +7,784 @@
  * settled schema rules and answers accept or the exact refusals. It works in
  * any repository with no effort tree, and is disclosed only while the
  * `architecture` skill is open.
+ *
+ * `arch_review` puts an architecture candidate in front of the operator as a
+ * crit review round in working-tree mode, as a thin layer over the crit
+ * integration module: it starts the session in the background, seeds one
+ * comment per assumption, returns at once, and stores committable review
+ * state inside the architecture output directory so a later session can
+ * resume the review.
  */
 
-import { isAbsolute, resolve as resolvePath } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  resolve as resolvePath,
+} from "node:path";
 import { Type } from "typebox";
+import { messageOf } from "../core/err.js";
+import { readArchitecture } from "../arch/model.js";
+import {
+  nodeCritDeps,
+  readComments,
+  replyToComments,
+  resolveCrit,
+  seedComments,
+  startOrResumeSession,
+  watchRound,
+  type AnchorComment,
+  type CommentReply,
+  type CritComment,
+  type CritDeps,
+  type CritHostSeams,
+  type CritSession,
+} from "../crit/index.js";
 import { validateArchitecture } from "../arch/validate.js";
 import {
   defStructured,
+  findRoot,
+  isInside,
   outcome,
+  relPosix,
   type Tool,
   type ToolContext,
 } from "./support.js";
 
-function resolveInputPath(ctx: ToolContext, path: string): string {
-  return isAbsolute(path) ? path : resolvePath(ctx.directory, path);
+/** One stored review state file inside the architecture output directory. */
+const REVIEW_STATE_FILE = "review-state.json";
+/** Crit's data root inside the architecture directory, so its review file travels with the repo. */
+const CRIT_DATA_DIR = ".crit";
+
+/** The stored review state, committable and not gitignored. */
+interface ReviewState {
+  sessionId: string;
+  url: string;
+  reviewFile: string;
+  round: number;
+  status: "in_progress" | "finished";
+  approved?: boolean;
+  unresolvedCount?: number;
+  updatedAt: string;
 }
 
-export function archTools(): Record<string, Tool> {
+/** The reviewer-facing guidance carried by a started review. */
+const REVIEW_GUIDANCE =
+  "In crit, switch the Diff scope to the Unstaged view (the uncommitted view) to read the rendered before-and-after page for each file.";
+
+/** The options the arch tool family accepts; tests inject a fake crit here. */
+export interface ArchToolsOptions {
+  /** Build the crit dependency bundle; production uses nodeCritDeps. */
+  critDeps?(seams: CritHostSeams): CritDeps;
+}
+
+function resolveInputPath(ctx: ToolContext, path: string): string {
+  return resolvePath(ctx.directory, path);
+}
+
+function statePathFor(archDir: string): string {
+  return join(archDir, REVIEW_STATE_FILE);
+}
+
+function readReviewState(archDir: string): ReviewState | null {
+  const path = statePathFor(archDir);
+  if (!existsSync(path)) return null;
+  const raw = JSON.parse(readFileSync(path, "utf-8")) as Partial<ReviewState>;
+  if (
+    typeof raw.sessionId !== "string" ||
+    typeof raw.url !== "string" ||
+    typeof raw.reviewFile !== "string" ||
+    (raw.status !== "in_progress" && raw.status !== "finished")
+  ) {
+    throw new Error(`unreadable review state at ${path}`);
+  }
+  return {
+    sessionId: raw.sessionId,
+    url: raw.url,
+    reviewFile: raw.reviewFile,
+    round: typeof raw.round === "number" ? raw.round : 0,
+    status: raw.status,
+    ...(typeof raw.approved === "boolean" ? { approved: raw.approved } : {}),
+    ...(typeof raw.unresolvedCount === "number"
+      ? { unresolvedCount: raw.unresolvedCount }
+      : {}),
+    updatedAt:
+      typeof raw.updatedAt === "string"
+        ? raw.updatedAt
+        : new Date(0).toISOString(),
+  };
+}
+
+function writeReviewState(archDir: string, state: ReviewState): void {
+  mkdirSync(archDir, { recursive: true });
+  writeFileSync(
+    statePathFor(archDir),
+    `${JSON.stringify(state, null, 2)}\n`,
+    "utf-8",
+  );
+}
+
+function safeReadReviewState(archDir: string): ReviewState | null {
+  try {
+    return readReviewState(archDir);
+  } catch {
+    return null;
+  }
+}
+
+/** Every markdown file under the architecture directory, recursively, sorted. */
+function markdownFilesUnder(dir: string): string[] {
+  const found: string[] = [];
+  const walk = (current: string): void => {
+    for (const name of readdirSync(current).sort()) {
+      if (name.startsWith(".")) continue;
+      const path = join(current, name);
+      let isDirectory = false;
+      try {
+        isDirectory = statSync(path).isDirectory();
+      } catch {
+        continue;
+      }
+      if (isDirectory) walk(path);
+      else if (name.endsWith(".md")) found.push(path);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return found;
+}
+
+/** The report beside the architecture description directory. */
+function reportPathFor(archDir: string): string {
+  return join(dirname(archDir), "report.md");
+}
+
+/** A path as crit names it, relative to the review root when inside it. */
+function critPath(root: string, path: string): string {
+  return isInside(root, path) ? relPosix(root, path) : path;
+}
+
+/** The whole reviewable set: every markdown file plus the report beside it. */
+function reviewableFiles(archDir: string, reportPath: string): string[] {
+  const files = new Set<string>(markdownFilesUnder(archDir));
+  files.add(resolvePath(reportPath));
+  return [...files].sort();
+}
+
+interface ParsedAssumption {
+  number: number;
+  text: string;
+  reportLine: number;
+  landingFile: string;
+  landingLine: number;
+}
+
+interface RawAssumption {
+  number: number;
+  text: string;
+  reportLine: number;
+  landingPath: string;
+  landingLine: number;
+}
+
+function lineCount(path: string): number {
+  const content = readFileSync(path, "utf-8").replace(/\r?\n$/, "");
+  return content.split(/\r?\n/).length;
+}
+
+function landingReference(text: string): { path: string; line: number } | null {
+  const labeled =
+    /landed(?:\s+(?:at|in))?\s*:?\s*`?([^\s`()]+?\.md):(\d+)`?/i.exec(text);
+  if (labeled) return { path: labeled[1], line: Number(labeled[2]) };
+  const backticked = /`([^`]+?\.md):(\d+)`/.exec(text);
+  if (backticked) return { path: backticked[1], line: Number(backticked[2]) };
+  const bare = /(?:^|\s)([^\s`()]+?\.md):(\d+)(?=$|[\s.,;:)])/.exec(text);
+  if (bare) return { path: bare[1], line: Number(bare[2]) };
+  return null;
+}
+
+function parseReportAssumptions(reportText: string): RawAssumption[] {
+  const lines = reportText.split(/\r?\n/);
+  let headingIndex = -1;
+  let headingLevel = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = /^(#{1,6})\s+assumptions\s*$/i.exec(lines[index].trim());
+    if (match !== null) {
+      headingIndex = index;
+      headingLevel = match[1].length;
+      break;
+    }
+  }
+  if (headingIndex === -1) return [];
+  const items: Array<{ number: number; lineIndex: number; parts: string[] }> =
+    [];
+  let current: { number: number; lineIndex: number; parts: string[] } | null =
+    null;
+  for (let index = headingIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    const heading = /^(#{1,6})\s+/.exec(line.trim());
+    if (heading !== null) {
+      if (heading[1].length <= headingLevel) break;
+      current = null;
+      continue;
+    }
+    const numbered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
+    if (numbered !== null) {
+      current = {
+        number: Number(numbered[1]),
+        lineIndex: index,
+        parts: [numbered[2].trim()],
+      };
+      items.push(current);
+      continue;
+    }
+    if (current !== null && line.trim() !== "") current.parts.push(line.trim());
+  }
+  return items.map((item) => {
+    const text = item.parts.join(" ");
+    const landing = landingReference(text);
+    if (landing === null) {
+      throw new Error(
+        `assumption ${item.number} in the report names no landing location (expected path.md:line)`,
+      );
+    }
+    return {
+      number: item.number,
+      text,
+      reportLine: item.lineIndex + 1,
+      landingPath: landing.path,
+      landingLine: landing.line,
+    };
+  });
+}
+
+function resolveAssumptions(
+  raw: RawAssumption[],
+  reviewable: string[],
+  archDir: string,
+  root: string,
+): ParsedAssumption[] {
+  const known = new Set(reviewable.map((path) => resolvePath(path)));
+  return raw.map((assumption) => {
+    const candidates = isAbsolute(assumption.landingPath)
+      ? [resolvePath(assumption.landingPath)]
+      : [
+          resolvePath(root, assumption.landingPath),
+          resolvePath(archDir, assumption.landingPath),
+        ];
+    const landingFile = candidates.find((candidate) => known.has(candidate));
+    if (landingFile === undefined) {
+      throw new Error(
+        `assumption ${assumption.number} lands at '${assumption.landingPath}', which is not one of the reviewed markdown files`,
+      );
+    }
+    if (
+      assumption.landingLine < 1 ||
+      assumption.landingLine > lineCount(landingFile)
+    ) {
+      throw new Error(
+        `assumption ${assumption.number} lands at ${assumption.landingPath}:${assumption.landingLine}, past the end of the file`,
+      );
+    }
+    return {
+      number: assumption.number,
+      text: assumption.text,
+      reportLine: assumption.reportLine,
+      landingFile,
+      landingLine: assumption.landingLine,
+    };
+  });
+}
+
+function hostSeams(ctx: ToolContext): CritHostSeams {
+  return {
+    confirm: ctx.confirm ?? (async () => false),
+    ...(ctx.sendMessage !== undefined ? { sendMessage: ctx.sendMessage } : {}),
+    live: ctx.hasUI === true,
+  };
+}
+
+function critDepsFor(ctx: ToolContext, options: ArchToolsOptions): CritDeps {
+  const build = options.critDeps ?? nodeCritDeps;
+  return build(hostSeams(ctx));
+}
+
+function fail(
+  text: string,
+  details: Record<string, unknown>,
+): {
+  text: string;
+  details: Record<string, unknown>;
+  isError: true;
+} {
+  return { text, details, isError: true };
+}
+
+/** Read the committed source architecture at HEAD, when the directory has one. */
+async function committedArchitecture(
+  ctx: ToolContext,
+  archDir: string,
+  root: string,
+): Promise<{ sourceDir: string; cleanup(): void } | null> {
+  const git = ctx.git;
+  if (git === undefined) return null;
+  const relArch = relPosix(root, archDir);
+  const spec = relArch === "" ? "." : relArch;
+  let listing: string;
+  try {
+    listing = await git([
+      "-C",
+      root,
+      "ls-tree",
+      "-r",
+      "--name-only",
+      "HEAD",
+      "--",
+      spec,
+    ]);
+  } catch {
+    return null;
+  }
+  const files = listing
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && line.endsWith(".md"));
+  if (files.length === 0) return null;
+  const temp = mkdtempSync(join(tmpdir(), "arch-source-"));
+  try {
+    for (const file of files) {
+      const content = await git(["-C", root, "show", `HEAD:${file}`]);
+      const inner =
+        relArch === ""
+          ? file
+          : file.startsWith(`${relArch}/`)
+            ? file.slice(relArch.length + 1)
+            : basename(file);
+      const dest = join(temp, inner);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, content, "utf-8");
+    }
+    return {
+      sourceDir: temp,
+      cleanup: () => rmSync(temp, { recursive: true, force: true }),
+    };
+  } catch {
+    rmSync(temp, { recursive: true, force: true });
+    return null;
+  }
+}
+
+async function requestReview(
+  p: Record<string, unknown>,
+  dir: string,
+  ctx: ToolContext,
+  options: ArchToolsOptions,
+): Promise<ReturnType<typeof outcome> | ReturnType<typeof fail>> {
+  try {
+    readArchitecture(dir);
+  } catch (error) {
+    return fail(
+      `Cannot start review: ${dir} is not an architecture description: ${messageOf(error)}`,
+      { action: "request_review", status: "refused" },
+    );
+  }
+  const root = findRoot(ctx.directory);
+  const source = await committedArchitecture(ctx, dir, root);
+  if (source !== null) {
+    let drift: Array<{ unit?: string; detail: string }> = [];
+    try {
+      drift = validateArchitecture(dir, {
+        sourceDir: source.sourceDir,
+      }).refusals.filter((refusal) => refusal.rule === "prose-basis-moved");
+    } catch {
+      drift = [];
+    } finally {
+      source.cleanup();
+    }
+    if (drift.length > 0) {
+      return fail(
+        `Cannot start review: candidate prose_basis differs from the source architecture: ${drift.map((refusal) => refusal.detail).join("; ")}`,
+        { action: "request_review", status: "refused", refusals: drift },
+      );
+    }
+  }
+  const reportPath = resolvePath(reportPathFor(dir));
+  if (!existsSync(reportPath)) {
+    return fail(
+      `Cannot start review: no report at ${reportPath}; the review covers every markdown file plus the report beside the architecture description`,
+      { action: "request_review", status: "refused" },
+    );
+  }
+  const reviewable = reviewableFiles(dir, reportPath);
+  const reviewFiles = reviewable.map((path) => critPath(root, path));
+  let assumptions: ParsedAssumption[];
+  try {
+    assumptions = resolveAssumptions(
+      parseReportAssumptions(readFileSync(reportPath, "utf-8")),
+      reviewable,
+      dir,
+      root,
+    );
+  } catch (error) {
+    return fail(`Cannot start review: ${messageOf(error)}`, {
+      action: "request_review",
+      status: "refused",
+    });
+  }
+  let previous: ReviewState | null;
+  try {
+    previous = readReviewState(dir);
+  } catch (error) {
+    return fail(`Cannot start review: ${messageOf(error)}`, {
+      action: "request_review",
+      status: "refused",
+    });
+  }
+  const fresh = p.fresh === true || p.resume === false;
+  let reconnecting = false;
+  if (previous !== null) {
+    if (fresh) {
+      if (ctx.confirm === undefined) {
+        return fail(
+          "Cannot discard the stored review session: the session has no dialog-capable UI to confirm the discard; the stored session was kept.",
+          { action: "request_review", status: "refused" },
+        );
+      }
+      const discard = await ctx.confirm(
+        "Discard stored review session",
+        `Discard the stored crit review session ${previous.sessionId} and start a fresh review? The stored review state at ${statePathFor(dir)} will be replaced.`,
+      );
+      if (!discard) {
+        return fail(
+          `The user declined to discard the stored review session at ${statePathFor(dir)}; the stored session was kept.`,
+          {
+            action: "request_review",
+            status: "declined",
+            sessionId: previous.sessionId,
+          },
+        );
+      }
+      previous = null;
+    } else {
+      reconnecting = true;
+    }
+  }
+  const deps = critDepsFor(ctx, options);
+  const resolved = await resolveCrit(deps);
+  const session = await startOrResumeSession(
+    reconnecting && previous !== null
+      ? {
+          binaryPath: resolved.binaryPath,
+          cwd: root,
+          sessionId: previous.sessionId,
+          reviewFile: previous.reviewFile,
+          resume: true,
+        }
+      : {
+          binaryPath: resolved.binaryPath,
+          cwd: root,
+          files: reviewFiles,
+          dataDir: join(dir, CRIT_DATA_DIR),
+          resume: false,
+        },
+    deps,
+  );
+  let pendingAnchors: Array<{ number: number; anchor: AnchorComment }> = [];
+  for (const assumption of assumptions) {
+    pendingAnchors.push({
+      number: assumption.number,
+      anchor: {
+        path: critPath(root, assumption.landingFile),
+        line: assumption.landingLine,
+        body: `Assumption ${assumption.number} (landed here): ${assumption.text}`,
+      },
+    });
+    pendingAnchors.push({
+      number: assumption.number,
+      anchor: {
+        path: critPath(root, reportPath),
+        line: assumption.reportLine,
+        body: `Assumption ${assumption.number}: ${assumption.text}`,
+      },
+    });
+  }
+  // Resuming a stored session must not seed the same assumption twice: an
+  // assumption number that already has a thread keeps its existing comments.
+  if (reconnecting && previous !== null && pendingAnchors.length > 0) {
+    try {
+      const existing = await readComments(
+        session,
+        { includeResolved: true },
+        deps,
+      );
+      const seen = new Set<number>();
+      for (const comment of existing) {
+        const match = /^\s*assumption\s+(\d+)\b/i.exec(comment.body);
+        if (match !== null) seen.add(Number(match[1]));
+      }
+      pendingAnchors = pendingAnchors.filter(
+        (pending) => !seen.has(pending.number),
+      );
+    } catch {
+      /* seeding again is the fallback when the review comments cannot be read */
+    }
+  }
+  let seeded: Awaited<ReturnType<typeof seedComments>> = [];
+  try {
+    if (pendingAnchors.length > 0) {
+      seeded = await seedComments(
+        session,
+        pendingAnchors.map((pending) => pending.anchor),
+        deps,
+      );
+    }
+  } catch (error) {
+    session.process?.kill();
+    return fail(`Cannot seed assumption comments: ${messageOf(error)}`, {
+      action: "request_review",
+      status: "refused",
+    });
+  }
+  const state: ReviewState = {
+    sessionId: session.sessionId,
+    url: session.url,
+    reviewFile: session.reviewFile,
+    round: reconnecting && previous !== null ? previous.round : 0,
+    status: "in_progress",
+    updatedAt: new Date().toISOString(),
+  };
+  writeReviewState(dir, state);
+  const watching = session;
+  void watchRound(watching, deps).then(
+    (result) => {
+      const current = safeReadReviewState(dir);
+      if (
+        current === null ||
+        current.sessionId !== watching.sessionId ||
+        current.status !== "in_progress"
+      )
+        return;
+      writeReviewState(dir, {
+        ...current,
+        status: "finished",
+        round: result.round,
+        approved: result.approved,
+        unresolvedCount: result.unresolved,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    () => {
+      const current = safeReadReviewState(dir);
+      if (
+        current === null ||
+        current.sessionId !== watching.sessionId ||
+        current.status !== "in_progress"
+      )
+        return;
+      writeReviewState(dir, {
+        ...current,
+        status: "finished",
+        updatedAt: new Date().toISOString(),
+      });
+    },
+  );
+  return outcome(
+    `Review started (review_started).\nSession: ${session.sessionId}\nURL: ${session.url}\nReview file: ${session.reviewFile}\nReview set (${reviewFiles.length} files): ${reviewFiles.join(", ")}\nSeeded assumption comments: ${seeded.length}\nReviewer guidance: ${REVIEW_GUIDANCE}\nThe round runs in the background; the agent is notified when the reviewer finishes and must not poll for it.`,
+    {
+      action: "request_review",
+      status: "review_started",
+      review_started: true,
+      sessionId: session.sessionId,
+      url: session.url,
+      reviewFile: session.reviewFile,
+      stateFile: statePathFor(dir),
+      files: reviewFiles,
+      seededComments: seeded.length,
+      resumed: reconnecting,
+      guidance: REVIEW_GUIDANCE,
+    },
+  );
+}
+
+function inProgressMessage(action: "collect" | "reply"): string {
+  return `A crit review round is in progress. The agent will be notified when the reviewer finishes the round; do not call arch_review ${action} again while it runs.`;
+}
+
+async function collectReview(
+  p: Record<string, unknown>,
+  dir: string,
+  ctx: ToolContext,
+  options: ArchToolsOptions,
+): Promise<any> {
+  const action = "collect";
+  let state: ReviewState | null;
+  try {
+    state = readReviewState(dir);
+  } catch (error) {
+    return fail(`Cannot collect review: ${messageOf(error)}`, { action });
+  }
+  if (state === null) {
+    return fail(
+      `Cannot collect review: no stored review state at ${statePathFor(dir)}; call request_review first.`,
+      { action, status: "refused" },
+    );
+  }
+  if (state.status !== "finished") {
+    return fail(inProgressMessage("collect"), {
+      action,
+      status: state.status,
+      sessionId: state.sessionId,
+    });
+  }
+  const root = findRoot(ctx.directory);
+  const deps = critDepsFor(ctx, options);
+  let comments: CritComment[] = [];
+  let commentsError: string | undefined;
+  try {
+    const resolved = await resolveCrit(deps);
+    const session: CritSession = {
+      sessionId: state.sessionId,
+      url: state.url,
+      reviewFile: state.reviewFile,
+      binaryPath: resolved.binaryPath,
+      cwd: root,
+    };
+    comments = await readComments(
+      session,
+      { includeResolved: p.include_resolved === true },
+      deps,
+    );
+  } catch (error) {
+    commentsError = messageOf(error);
+  }
+  const approved = state.approved === true;
+  const lines = [
+    `Review round ${state.round} finished (approved: ${state.approved ?? "unknown"}).`,
+    `Unresolved comments: ${state.unresolvedCount ?? comments.filter((comment) => !comment.resolved).length}.`,
+    `Returned ${comments.length} comment(s)${p.include_resolved === true ? " including resolved ones" : ""}.`,
+    ...(commentsError !== undefined
+      ? [`Comments could not be read: ${commentsError}`]
+      : []),
+  ];
+  return outcome(lines.join("\n"), {
+    action,
+    status: state.status,
+    state,
+    comments,
+    ...(commentsError !== undefined ? { commentsError } : {}),
+  });
+}
+
+function carriesResolveFlag(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return ["resolve", "resolved", "resolves"].some(
+    (key) => key in (value as Record<string, unknown>),
+  );
+}
+
+const RESOLVE_REFUSAL =
+  "A reply to a review comment can never resolve a thread; resolution belongs to the reviewer alone.";
+
+async function replyReview(
+  p: Record<string, unknown>,
+  dir: string,
+  ctx: ToolContext,
+  options: ArchToolsOptions,
+): Promise<any> {
+  const action = "reply";
+  if (carriesResolveFlag(p)) {
+    return fail(RESOLVE_REFUSAL, { action, status: "refused" });
+  }
+  const raw: Array<Record<string, unknown>> = Array.isArray(p.replies)
+    ? (p.replies as Array<Record<string, unknown>>)
+    : [];
+  if (raw.length === 0) {
+    return fail(
+      "Cannot reply: replies[] must name at least one comment id and body.",
+      { action, status: "refused" },
+    );
+  }
+  for (const item of raw) {
+    if (carriesResolveFlag(item)) {
+      return fail(RESOLVE_REFUSAL, { action, status: "refused" });
+    }
+    if (
+      typeof item.comment_id !== "string" ||
+      item.comment_id.trim() === "" ||
+      typeof item.body !== "string"
+    ) {
+      return fail("Cannot reply: each reply needs a comment_id and a body.", {
+        action,
+        status: "refused",
+      });
+    }
+  }
+  let state: ReviewState | null;
+  try {
+    state = readReviewState(dir);
+  } catch (error) {
+    return fail(`Cannot reply: ${messageOf(error)}`, { action });
+  }
+  if (state === null) {
+    return fail(
+      `Cannot reply: no stored review state at ${statePathFor(dir)}; call request_review first.`,
+      { action, status: "refused" },
+    );
+  }
+  if (state.status !== "finished") {
+    return fail(inProgressMessage("reply"), {
+      action,
+      status: state.status,
+      sessionId: state.sessionId,
+    });
+  }
+  const replies: CommentReply[] = raw.map((item) => ({
+    commentId: String(item.comment_id),
+    body: String(item.body),
+    ...(typeof item.author === "string" ? { author: item.author } : {}),
+  }));
+  const root = findRoot(ctx.directory);
+  const deps = critDepsFor(ctx, options);
+  try {
+    const resolved = await resolveCrit(deps);
+    const session: CritSession = {
+      sessionId: state.sessionId,
+      url: state.url,
+      reviewFile: state.reviewFile,
+      binaryPath: resolved.binaryPath,
+      cwd: root,
+    };
+    await replyToComments(session, replies, deps);
+  } catch (error) {
+    return fail(`Cannot reply: ${messageOf(error)}`, { action });
+  }
+  const current = safeReadReviewState(dir);
+  if (current !== null && current.status === "finished") {
+    writeReviewState(dir, {
+      ...current,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return outcome(`Posted ${replies.length} reply(ies) to the review.`, {
+    action,
+    posted: replies.length,
+  });
+}
+
+export function archTools(
+  options: ArchToolsOptions = {},
+): Record<string, Tool> {
   return {
     arch_validate: defStructured(
       "Validate an architecture description directory against the settled schema rules: strict " +
@@ -79,6 +840,95 @@ export function archTools(): Record<string, Tool> {
             isError: true,
           };
         }
+      },
+    ),
+
+    arch_review: defStructured(
+      "Run the crit review round over an architecture candidate in working-tree mode. " +
+        "`request_review { architecture_dir, resume?, fresh? }` verifies the description and that no " +
+        "candidate prose_basis differs from the committed source architecture, starts a crit session " +
+        "over every markdown file plus the report beside the description directory (no file list is " +
+        "accepted), seeds one comment per assumption at its landing and report anchors (the report " +
+        "carries a `## Assumptions` numbered list whose entries name the landing as path.md:line), runs the round " +
+        "in the background and returns at once with review_started, the session id, the URL and the " +
+        "review file; `resume` defaults to true and reuses a stored session, while `fresh` discards one " +
+        "only after the operator confirms. `collect { architecture_dir, include_resolved? }` returns " +
+        "the stored state after a finished round and refuses while a review is in progress with the " +
+        "guidance that the agent will be notified and should not call again. `reply { architecture_dir, " +
+        "replies[] }` is refused while a review runs, posts replies to comment ids, and can never " +
+        "resolve a thread. There is no wait or timeout parameter. Review guidance tells the reviewer " +
+        "to switch crit's Diff scope to the Unstaged view for the rendered before-and-after reading.",
+      Type.Object({
+        action: Type.Union(
+          [
+            Type.Literal("request_review"),
+            Type.Literal("collect"),
+            Type.Literal("reply"),
+          ],
+          { description: "Which review action to take" },
+        ),
+        architecture_dir: Type.String({
+          description:
+            "Path to the architecture description directory (absolute or relative to the session directory)",
+        }),
+        resume: Type.Optional(
+          Type.Boolean({
+            description:
+              "Reuse a stored review session when one exists; defaults to true",
+          }),
+        ),
+        fresh: Type.Optional(
+          Type.Boolean({
+            description:
+              "Discard a stored review session after one operator confirmation and start a new one",
+          }),
+        ),
+        include_resolved: Type.Optional(
+          Type.Boolean({
+            description:
+              "For collect: include resolved comments as well as unresolved ones",
+          }),
+        ),
+        replies: Type.Optional(
+          Type.Array(
+            Type.Object({
+              comment_id: Type.String({
+                description: "The crit comment id to reply to",
+              }),
+              body: Type.String({ description: "The reply body" }),
+              author: Type.Optional(
+                Type.String({ description: "The author label; Pi by default" }),
+              ),
+            }),
+            {
+              description:
+                "For reply: replies to post; a reply can never resolve a thread",
+            },
+          ),
+        ),
+      }),
+      async (p, ctx) => {
+        const action = String(p.action);
+        const rawDir = p.architecture_dir;
+        if (typeof rawDir !== "string" || rawDir.trim() === "") {
+          return fail(
+            "Cannot review architecture: architecture_dir is required.",
+            {
+              action,
+            },
+          );
+        }
+        const dir = resolveInputPath(ctx, rawDir);
+        if (action === "request_review") {
+          return requestReview(p as Record<string, unknown>, dir, ctx, options);
+        }
+        if (action === "collect") {
+          return collectReview(p as Record<string, unknown>, dir, ctx, options);
+        }
+        if (action === "reply") {
+          return replyReview(p as Record<string, unknown>, dir, ctx, options);
+        }
+        return fail(`Unknown review action '${action}'.`, { action });
       },
     ),
   };

@@ -111,6 +111,7 @@ const FULL_TOOL_SURFACE = [
   // The manual note: registered off by default, granted by every open phase.
   "tw_status_note",
   "arch_validate",
+  "arch_review",
   "notify_user",
 ];
 
