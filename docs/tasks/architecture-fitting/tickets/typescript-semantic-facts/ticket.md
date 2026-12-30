@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: Native TypeScript facts adapter
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - fact-schema-provider-workspace
 size: l
@@ -28,3 +28,9 @@ Coverage and gaps come out as facts: what was analyzed, what was skipped, and wh
 ## Blocked by
 
 - `fact-schema-provider-workspace`
+
+## Implementation notes
+
+Landed the native TypeScript facts adapter at `src/arch/providers/typescript/` (`index.ts` adapter, `extract.ts` per-file extraction, `runtime.ts` the pinned runtime), re-exported from `src/arch/providers/index.ts` as `typescriptAdapter(options?: { maxUsagesPerFile? })` with `TYPESCRIPT_LANGUAGE`, `TYPESCRIPT_RUNTIME`, `typescriptProvenance` and `TypeScriptAdapterOptions`; it runs one in-process program on the npm alias `typescript5: npm:typescript@5.9.3`, distinct from the build compiler (`typescript@^7.0.2`), at tier E1 and producer `typescript`.
+It reads the target's `tsconfig.json` options with a file-walk fallback, resolves imports, bindings and usages through the type checker in one cached pass with `containing` scopes, normalizes builtins to `node:*`, keeps non-literal dynamic imports unresolved, skips external package sources as `external-source` gaps, and aggregates usages with a per-file cap of 1000 (`usage-sampled` gap). Tests are `tests/arch-typescript.test.ts` over `tests/fixtures/arch-typescript/`; the runtime pin reads `package.json` and `node_modules/typescript5/package.json`.
+A later ticket should know three landed deviations: a bare specifier that resolves nowhere is still classified `external` with a synthesised `node_modules/<name>` path and no gap, so the zero-unresolved repository run does not prove a dependency is installed; `usage-sampled` and `external-source` gaps live in `facts.gaps`/`file.gaps` only and leave coverage `complete: true`; and the provider seam re-exports `typescriptAdapter` while `treesitterAdapter` remains only on its deep path, so `fit-over-codebase` imports the two from different paths.
