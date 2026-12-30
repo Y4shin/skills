@@ -157,3 +157,6 @@ export async function extractFacts(
     return assembleFactSet(workspace.commit, parts);
   });
 }
+
+export { typescriptAdapter } from "./typescript/index.js";
+export type { TypeScriptAdapterOptions } from "./typescript/index.js";
