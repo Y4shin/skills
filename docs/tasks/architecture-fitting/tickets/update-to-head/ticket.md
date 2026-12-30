@@ -3,7 +3,7 @@ type: ticket
 subtype: feature
 title: "Update: carry an architecture forward to HEAD as a reviewable candidate"
 status: stable
-workflow_state: ready
+workflow_state: done
 blocked_by:
 - architecture-model-validator
 - fact-schema-provider-workspace
@@ -43,3 +43,7 @@ Change tiers come from the strict ladder, the unit taking the highest tier among
 - `treesitter-facts-adapter`
 - `architecture-diagrams`
 - `fit-over-codebase`
+
+## Implementation notes
+
+Landed `/skill:architecture update` as `updateArchitecture` behind `arch_update` (disclosed by the `architecture` registry entry), writing the candidate over the source path with its report at `dirname(source_dir)/report.md` and the review-aid layer rendered from `src/arch/aids.ts`. The observation code both fit and update read moved to `src/arch/observe.ts` (fit re-exports `deriveUnits`, `FitCoverageSummary`, `FitProviderRecord`), base-commit extraction goes through `withCleanCommit` and the optional `ExtractFactsOptions.commit`, and the strip pass (`stripReviewAids`, `stripReviewAidsInDir`) is already exported for `promote-candidate` to reuse. Decisions to know: `prose_basis` is copied verbatim and validated against the source; a declared relationship whose observed edge vanished is retired (removed with its prose) rather than kept as an unobserved `∅` declaration; the prose recheck opens on a base-to-head fingerprint change or stale prose names, not on a stored-basis mismatch. The deviation report leaves three repairs for the user (the owed `unknown-symbol-reference` widening, the retired-declaration reading, the recheck trigger), and a new architecture tool moves the four tool-surface pins (47 tools today).
